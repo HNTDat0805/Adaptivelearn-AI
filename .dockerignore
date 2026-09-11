@@ -1,0 +1,35 @@
+# Git and VCS
+.git/
+.gitignore
+
+# Python artifacts and virtualenvs
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# IDE & Editor artifacts
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Documentation and temporary scripts
+docs/
+scripts/
+
+# Frontend (if built separately)
+frontend/
+node_modules/

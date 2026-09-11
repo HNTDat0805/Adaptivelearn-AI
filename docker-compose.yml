@@ -1,0 +1,32 @@
+# ==============================================================================
+# AdaptiveLearn AI - Local Development Docker Compose
+# ==============================================================================
+# NOTE (Phase 1): PostgreSQL and Redis containers are deferred to subsequent
+# milestones when persistence and caching layers are actively integrated.
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: adaptivelearn-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_NAME=AdaptiveLearn AI (Docker)
+      - APP_ENV=local
+      - APP_VERSION=0.1.0
+      - DEBUG=true
+      - API_PREFIX=/api/v1
+      - HOST=0.0.0.0
+      - PORT=8000
+      - SECRET_KEY=local-dev-insecure-secret-key-replace-in-production-min32chars
+      - ALLOWED_ORIGINS=["http://localhost:3000","http://localhost:5173"]
+      - LOG_LEVEL=INFO
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

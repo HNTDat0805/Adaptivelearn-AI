@@ -1,0 +1,80 @@
+"""Application entrypoint and FastAPI application factory for AdaptiveLearn AI."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from starlette.middleware.cors import CORSMiddleware
+
+from backend.app.api.v1.endpoints.health import router as health_router
+from backend.app.api.v1.router import api_v1_router
+from backend.app.core.config import Settings, get_settings
+from backend.app.core.errors import setup_exception_handlers
+from backend.app.core.logging import configure_logging, get_logger
+from backend.app.core.middleware import RequestCorrelationMiddleware
+
+logger = get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Manage application startup and shutdown lifecycle events."""
+    settings = app.state.settings if hasattr(app.state, "settings") else get_settings()
+    logger.info(
+        "Starting %s [version: %s, env: %s, debug: %s]",
+        settings.APP_NAME,
+        settings.APP_VERSION,
+        settings.APP_ENV,
+        settings.DEBUG,
+    )
+    yield
+    logger.info("Shutting down %s gracefully", settings.APP_NAME)
+
+
+def create_app(custom_settings: Settings | None = None) -> FastAPI:
+    """FastAPI application factory."""
+    settings = custom_settings or get_settings()
+
+    # Configure centralized logging
+    configure_logging(settings.LOG_LEVEL)
+
+    application = FastAPI(
+        title=settings.APP_NAME,
+        version=settings.APP_VERSION,
+        description="Engineering Foundation for AdaptiveLearn AI Platform",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url=f"{settings.API_PREFIX}/openapi.json",
+        lifespan=lifespan,
+    )
+
+    application.state.settings = settings
+    if custom_settings is not None:
+        application.dependency_overrides[get_settings] = lambda: custom_settings
+
+    # 1. Register Request Correlation & Timing Middleware
+    application.add_middleware(RequestCorrelationMiddleware)
+
+    # 2. Register Cross-Origin Resource Sharing (CORS)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.ALLOWED_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Request-ID", "X-Process-Time"],
+    )
+
+    # 3. Setup Centralized Exception Handlers
+    setup_exception_handlers(application)
+
+    # 4. Mount Root Level Probes for Container Orchestrators
+    application.include_router(health_router)
+
+    # 5. Mount Versioned API Router
+    application.include_router(api_v1_router, prefix=settings.API_PREFIX)
+
+    return application
+
+
+app = create_app()

@@ -1,0 +1,48 @@
+name: CI Quality Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-gate:
+    name: Lint, Type Check & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify lockfile consistency
+        run: uv lock --check
+
+      - name: Synchronize dependencies from lockfile
+        run: uv sync --frozen
+
+      - name: Verify code formatting (Ruff)
+        run: uv run ruff format --check .
+
+      - name: Run linter (Ruff)
+        run: uv run ruff check .
+
+      - name: Run type checker (Mypy)
+        run: uv run mypy backend/app
+
+      - name: Execute test suite (Pytest)
+        run: uv run pytest -v

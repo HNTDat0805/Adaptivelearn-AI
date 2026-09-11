@@ -1,0 +1,1 @@
+"""AdaptiveLearn AI Application Package."""

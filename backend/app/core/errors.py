@@ -1,0 +1,194 @@
+"""Centralized error handling and standardized JSON error responses."""
+
+import logging
+from typing import Any
+
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from backend.app.core.logging import request_id_ctx
+from backend.app.schemas.common import ErrorDetail, ErrorEnvelope, ErrorResponse
+
+logger = logging.getLogger(__name__)
+
+
+class AppException(Exception):
+    """Base application exception for predictable business/domain errors."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        status_code: int = status.HTTP_400_BAD_REQUEST,
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        self.details = details or []
+
+
+class NotFoundError(AppException):
+    """Raised when a requested resource is not found."""
+
+    def __init__(
+        self,
+        message: str = "Resource not found",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="RESOURCE_NOT_FOUND",
+            message=message,
+            status_code=status.HTTP_404_NOT_FOUND,
+            details=details,
+        )
+
+
+class ValidationError(AppException):
+    """Raised when request payload or business validation fails."""
+
+    def __init__(
+        self,
+        message: str = "Validation error",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="VALIDATION_ERROR",
+            message=message,
+            status_code=422,
+            details=details,
+        )
+
+
+class ConfigurationError(AppException):
+    """Raised when runtime or environment configuration is invalid."""
+
+    def __init__(
+        self,
+        message: str = "Configuration error",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="CONFIGURATION_ERROR",
+            message=message,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            details=details,
+        )
+
+
+def _build_error_response(
+    status_code: int,
+    code: str,
+    message: str,
+    details: list[Any] | None = None,
+) -> JSONResponse:
+    """Construct a standardized JSONResponse with ErrorEnvelope."""
+    envelope = ErrorEnvelope(
+        code=code,
+        message=message,
+        request_id=request_id_ctx.get(),
+        details=details or [],
+    )
+    return JSONResponse(
+        status_code=status_code,
+        content=ErrorResponse(error=envelope).model_dump(mode="json"),
+    )
+
+
+async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:
+    """Handle custom application exceptions."""
+    logger.warning(
+        "Application exception [%s]: %s (path: %s)",
+        exc.code,
+        exc.message,
+        request.url.path,
+    )
+    return _build_error_response(
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        details=exc.details,
+    )
+
+
+async def validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Handle FastAPI/Pydantic request validation errors."""
+    logger.info("Request validation failed on %s: %s", request.url.path, exc.errors())
+    details: list[dict[str, Any]] = []
+    for err in exc.errors():
+        detail = ErrorDetail(
+            loc=[str(loc_item) for loc_item in err.get("loc", [])],
+            msg=str(err.get("msg", "Invalid value")),
+            type=str(err.get("type", "value_error")),
+        )
+        details.append(detail.model_dump())
+
+    return _build_error_response(
+        status_code=422,
+        code="VALIDATION_ERROR",
+        message="Request validation failed. Please check your input parameters.",
+        details=details,
+    )
+
+
+async def http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> JSONResponse:
+    """Handle standard FastAPI/Starlette HTTPExceptions (including 404s)."""
+    code_map = {
+        400: "BAD_REQUEST",
+        401: "UNAUTHORIZED",
+        403: "FORBIDDEN",
+        404: "RESOURCE_NOT_FOUND",
+        405: "METHOD_NOT_ALLOWED",
+        409: "CONFLICT",
+        429: "TOO_MANY_REQUESTS",
+        500: "INTERNAL_SERVER_ERROR",
+        502: "BAD_GATEWAY",
+        503: "SERVICE_UNAVAILABLE",
+    }
+    code = code_map.get(exc.status_code, "HTTP_ERROR")
+    default_msg = (
+        "Resource not found" if exc.status_code == 404 else "An HTTP error occurred"
+    )
+    message = str(exc.detail) if exc.detail else default_msg
+
+    logger.warning(
+        "HTTP error %d [%s] on %s: %s",
+        exc.status_code,
+        code,
+        request.url.path,
+        message,
+    )
+    return _build_error_response(
+        status_code=exc.status_code,
+        code=code,
+        message=message,
+    )
+
+
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Handle unexpected internal exceptions safely."""
+    logger.exception(
+        "Unhandled internal server error on %s: %s",
+        request.url.path,
+        str(exc),
+    )
+    return _build_error_response(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        code="INTERNAL_SERVER_ERROR",
+        message="An unexpected internal server error occurred. Please contact support.",
+    )
+
+
+def setup_exception_handlers(app: FastAPI) -> None:
+    """Register all global exception handlers on the FastAPI application."""
+    app.add_exception_handler(AppException, app_exception_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(Exception, unhandled_exception_handler)
