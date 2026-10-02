@@ -1,0 +1,840 @@
+"""Application service orchestrating Question Bank and Assessment workflows."""
+
+import math
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.core.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
+from backend.app.core.logging import get_logger
+from backend.app.models.assessment import (
+    Assessment,
+    AssessmentAttempt,
+    AssessmentQuestion,
+    AssessmentResult,
+    AssessmentStatus,
+    AttemptAnswer,
+    AttemptStatus,
+    Question,
+    QuestionDifficulty,
+    QuestionOption,
+    QuestionStatus,
+    QuestionType,
+)
+from backend.app.models.auth import SystemRole, User
+from backend.app.models.course import Class, Course, EnrollmentStatus
+from backend.app.repositories.assessment_repository import AssessmentRepository
+from backend.app.repositories.course_repository import CourseRepository
+from backend.app.schemas.assessment import (
+    AssessmentCreate,
+    AssessmentQuestionAdd,
+    AssessmentUpdate,
+    AttemptSubmitRequest,
+    QuestionCreate,
+    QuestionOptionCreate,
+    QuestionUpdate,
+    StudentQuestionOptionResponse,
+    StudentQuestionResponse,
+)
+from backend.app.schemas.course import PaginationMeta
+from backend.app.services.grading_service import GradingService
+
+logger = get_logger(__name__)
+
+
+class AssessmentService:
+    """Service orchestrating assessment creation, question bank,
+    attempts, and grading.
+    """
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._repo = AssessmentRepository(session)
+        self._course_repo = CourseRepository(session)
+
+    @staticmethod
+    def _to_utc(dt: datetime | None) -> datetime | None:
+        """Ensure datetime object is timezone-aware in UTC."""
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
+
+    # ==========================================================================
+    # AUTHORIZATION HELPERS
+    # ==========================================================================
+
+    def _is_admin(self, user: User) -> bool:
+        """Check if user has system administrator privileges."""
+        return any(role.name == SystemRole.ADMIN.value for role in user.roles)
+
+    def _check_course_ownership(self, course: Course, user: User) -> None:
+        """Assert that user is course owner or system admin."""
+        if not self._is_admin(user) and course.creator_id != user.id:
+            raise ForbiddenError(
+                message="You do not have permission to manage course assessments",
+                code="COURSE_ACCESS_DENIED",
+            )
+
+    def _check_class_ownership(self, class_: Class, user: User) -> None:
+        """Assert that user is assigned teacher of class, course creator, or admin."""
+        if not self._is_admin(user):
+            if class_.teacher_id != user.id and class_.course.creator_id != user.id:
+                raise ForbiddenError(
+                    message=(
+                        "You do not have permission to manage this class assessment"
+                    ),
+                    code="CLASS_ACCESS_DENIED",
+                )
+
+    # ==========================================================================
+    # QUESTION BANK USE-CASES
+    # ==========================================================================
+
+    def _validate_question_options(
+        self, question_type: QuestionType, options: list[QuestionOptionCreate]
+    ) -> None:
+        """Verify logical correctness requirements per question type."""
+        if len(options) < 2:
+            raise ValidationError("A question must have at least 2 option choices.")
+
+        correct_count = sum(1 for opt in options if opt.is_correct)
+
+        if question_type == QuestionType.SINGLE_CHOICE:
+            if correct_count != 1:
+                raise ValidationError(
+                    "Single choice questions must have exactly 1 correct answer option."
+                )
+
+        elif question_type == QuestionType.TRUE_FALSE:
+            if len(options) != 2:
+                raise ValidationError(
+                    "True/False questions must contain exactly 2 options."
+                )
+            if correct_count != 1:
+                raise ValidationError(
+                    "True/False questions must have exactly 1 correct answer option."
+                )
+
+        elif question_type == QuestionType.MULTIPLE_CHOICE:
+            if correct_count < 1:
+                raise ValidationError(
+                    "Multiple choice questions must have at least 1 correct option."
+                )
+
+    async def create_question(self, payload: QuestionCreate, creator: User) -> Question:
+        """Create a new Question Bank item with answer options."""
+        course = await self._course_repo.get_course_by_id(payload.course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {payload.course_id} not found")
+
+        self._check_course_ownership(course, creator)
+        self._validate_question_options(payload.question_type, payload.options)
+
+        question = Question(
+            course_id=payload.course_id,
+            creator_id=creator.id,
+            question_text=payload.question_text,
+            question_type=payload.question_type.value,
+            difficulty=payload.difficulty.value,
+            explanation=payload.explanation,
+            points=payload.points,
+            status=QuestionStatus.ACTIVE.value,
+        )
+
+        for opt in payload.options:
+            question.options.append(
+                QuestionOption(
+                    option_text=opt.option_text,
+                    position=opt.position,
+                    is_correct=opt.is_correct,
+                )
+            )
+
+        created = await self._repo.create_question(question)
+        logger.info(
+            "Question created: id=%s course_id=%s type=%s by user=%s",
+            created.id,
+            created.course_id,
+            created.question_type,
+            creator.id,
+        )
+        return created
+
+    async def get_question(
+        self, question_id: uuid.UUID, current_user: User
+    ) -> Question:
+        """Retrieve question bank item verifying teacher/admin ownership."""
+        question = await self._repo.get_question_by_id(question_id)
+        if question is None:
+            raise NotFoundError(f"Question with ID {question_id} not found")
+
+        self._check_course_ownership(question.course, current_user)
+        return question
+
+    async def list_questions(
+        self,
+        course_id: uuid.UUID,
+        current_user: User,
+        *,
+        difficulty: QuestionDifficulty | None = None,
+        question_type: QuestionType | None = None,
+        status: QuestionStatus | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Question], PaginationMeta]:
+        """List questions in a course Question Bank."""
+        course = await self._course_repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        self._check_course_ownership(course, current_user)
+
+        items, total = await self._repo.list_questions_by_course(
+            course_id=course_id,
+            difficulty=difficulty,
+            question_type=question_type,
+            status=status,
+            page=page,
+            page_size=page_size,
+        )
+        pages = math.ceil(total / page_size) if total > 0 else 0
+        pagination = PaginationMeta(
+            page=page, page_size=page_size, total=total, pages=pages
+        )
+        return items, pagination
+
+    async def update_question(
+        self,
+        question_id: uuid.UUID,
+        payload: QuestionUpdate,
+        current_user: User,
+    ) -> Question:
+        """Update question metadata attributes."""
+        question = await self._repo.get_question_by_id(question_id)
+        if question is None:
+            raise NotFoundError(f"Question with ID {question_id} not found")
+
+        self._check_course_ownership(question.course, current_user)
+
+        if payload.question_text is not None:
+            question.question_text = payload.question_text
+        if payload.question_type is not None:
+            question.question_type = payload.question_type.value
+        if payload.difficulty is not None:
+            question.difficulty = payload.difficulty.value
+        if payload.explanation is not None:
+            question.explanation = payload.explanation
+        if payload.points is not None:
+            question.points = payload.points
+        if payload.status is not None:
+            question.status = payload.status.value
+
+        return await self._repo.update_question(question)
+
+    async def delete_question(self, question_id: uuid.UUID, current_user: User) -> None:
+        """Delete question from bank."""
+        question = await self._repo.get_question_by_id(question_id)
+        if question is None:
+            raise NotFoundError(f"Question with ID {question_id} not found")
+
+        self._check_course_ownership(question.course, current_user)
+        await self._repo.delete_question(question)
+        logger.info("Question deleted: id=%s by user=%s", question_id, current_user.id)
+
+    # ==========================================================================
+    # ASSESSMENT DOMAIN USE-CASES
+    # ==========================================================================
+
+    async def create_assessment(
+        self, payload: AssessmentCreate, creator: User
+    ) -> Assessment:
+        """Create a new Assessment (Assignment, Quiz, or Exam) in DRAFT state."""
+        course = await self._course_repo.get_course_by_id(payload.course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {payload.course_id} not found")
+
+        self._check_course_ownership(course, creator)
+
+        if payload.lesson_id is not None:
+            lesson = await self._course_repo.get_lesson_by_id(payload.lesson_id)
+            if lesson is None or lesson.course_id != payload.course_id:
+                raise ValidationError(
+                    "Specified lesson does not belong to this course."
+                )
+
+        if payload.class_id is not None:
+            class_ = await self._course_repo.get_class_by_id(payload.class_id)
+            if class_ is None or class_.course_id != payload.course_id:
+                raise ValidationError("Specified class does not belong to this course.")
+
+        st = self._to_utc(payload.start_time)
+        et = self._to_utc(payload.end_time)
+        if st and et and st >= et:
+            raise ValidationError(
+                "Assessment start_time must be strictly before end_time."
+            )
+
+        assessment = Assessment(
+            course_id=payload.course_id,
+            lesson_id=payload.lesson_id,
+            class_id=payload.class_id,
+            creator_id=creator.id,
+            title=payload.title,
+            description=payload.description,
+            assessment_type=payload.assessment_type.value,
+            status=AssessmentStatus.DRAFT.value,
+            time_limit_minutes=payload.time_limit_minutes,
+            max_attempts=payload.max_attempts,
+            passing_score_percentage=payload.passing_score_percentage,
+            start_time=payload.start_time,
+            end_time=payload.end_time,
+        )
+        created = await self._repo.create_assessment(assessment)
+        logger.info(
+            "Assessment created: id=%s course_id=%s type=%s by user=%s",
+            created.id,
+            created.course_id,
+            created.assessment_type,
+            creator.id,
+        )
+        return created
+
+    async def get_assessment(
+        self, assessment_id: uuid.UUID, current_user: User
+    ) -> Assessment:
+        """Retrieve assessment applying publication and enrollment visibility rules."""
+        assessment = await self._repo.get_assessment_by_id(
+            assessment_id, include_relations=True
+        )
+        if assessment is None:
+            raise NotFoundError(f"Assessment with ID {assessment_id} not found")
+
+        is_admin = self._is_admin(current_user)
+        is_owner = assessment.creator_id == current_user.id or (
+            assessment.course and assessment.course.creator_id == current_user.id
+        )
+
+        if not is_admin and not is_owner:
+            # Student access checks:
+            if assessment.status != AssessmentStatus.PUBLISHED.value:
+                raise NotFoundError(f"Assessment with ID {assessment_id} not found")
+
+            # Check student enrollment
+            if assessment.class_id:
+                enrollment = await self._course_repo.get_enrollment(
+                    student_id=current_user.id, class_id=assessment.class_id
+                )
+                if not enrollment or enrollment.status != EnrollmentStatus.ACTIVE.value:
+                    raise ForbiddenError(
+                        "You must be enrolled in this class to access this assessment",
+                        code="NOT_ENROLLED",
+                    )
+            else:
+                enrolled = await self._course_repo.is_student_enrolled_in_course(
+                    student_id=current_user.id, course_id=assessment.course_id
+                )
+                if not enrolled:
+                    raise ForbiddenError(
+                        "You must be enrolled in this course to access this assessment",
+                        code="NOT_ENROLLED",
+                    )
+
+        return assessment
+
+    async def list_assessments(
+        self,
+        current_user: User,
+        *,
+        course_id: uuid.UUID | None = None,
+        class_id: uuid.UUID | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Assessment], PaginationMeta]:
+        """List assessments with role-based visibility."""
+        is_admin = self._is_admin(current_user)
+        is_teacher = any(r.name == SystemRole.TEACHER.value for r in current_user.roles)
+
+        status_filter = None
+        if not is_admin and not is_teacher:
+            # Students only see published assessments
+            status_filter = AssessmentStatus.PUBLISHED.value
+
+        items, total = await self._repo.list_assessments(
+            course_id=course_id,
+            class_id=class_id,
+            status=status_filter,
+            page=page,
+            page_size=page_size,
+        )
+        pages = math.ceil(total / page_size) if total > 0 else 0
+        pagination = PaginationMeta(
+            page=page, page_size=page_size, total=total, pages=pages
+        )
+        return items, pagination
+
+    async def update_assessment(
+        self,
+        assessment_id: uuid.UUID,
+        payload: AssessmentUpdate,
+        current_user: User,
+    ) -> Assessment:
+        """Update assessment attributes and manage state machine transitions."""
+        assessment = await self._repo.get_assessment_by_id(
+            assessment_id, include_relations=True
+        )
+        if assessment is None:
+            raise NotFoundError(f"Assessment with ID {assessment_id} not found")
+
+        self._check_course_ownership(assessment.course, current_user)
+
+        # Transition validation
+        if payload.status is not None:
+            target_status = payload.status
+            if (
+                target_status == AssessmentStatus.PUBLISHED
+                and not assessment.assessment_questions
+            ):
+                raise ValidationError(
+                    "Cannot publish an assessment with zero configured questions."
+                )
+            assessment.status = target_status.value
+
+        if payload.title is not None:
+            assessment.title = payload.title
+        if payload.description is not None:
+            assessment.description = payload.description
+        if payload.time_limit_minutes is not None:
+            assessment.time_limit_minutes = payload.time_limit_minutes
+        if payload.max_attempts is not None:
+            assessment.max_attempts = payload.max_attempts
+        if payload.passing_score_percentage is not None:
+            assessment.passing_score_percentage = payload.passing_score_percentage
+        if payload.start_time is not None:
+            assessment.start_time = payload.start_time
+        if payload.end_time is not None:
+            assessment.end_time = payload.end_time
+
+        return await self._repo.update_assessment(assessment)
+
+    async def delete_assessment(
+        self, assessment_id: uuid.UUID, current_user: User
+    ) -> None:
+        """Delete an assessment entity and attached configurations."""
+        assessment = await self._repo.get_assessment_by_id(
+            assessment_id, include_relations=True
+        )
+        if assessment is None:
+            raise NotFoundError(f"Assessment with ID {assessment_id} not found")
+
+        self._check_course_ownership(assessment.course, current_user)
+        await self._repo.delete_assessment(assessment)
+        logger.info(
+            "Assessment deleted: id=%s by user=%s", assessment_id, current_user.id
+        )
+
+    # ==========================================================================
+    # ASSESSMENT QUESTION CONFIGURATION & SNAPSHOT USE-CASES
+    # ==========================================================================
+
+    async def add_question_to_assessment(
+        self,
+        assessment_id: uuid.UUID,
+        payload: AssessmentQuestionAdd,
+        current_user: User,
+    ) -> AssessmentQuestion:
+        """Attach a question snapshot to an assessment."""
+        assessment = await self._repo.get_assessment_by_id(
+            assessment_id, include_relations=True
+        )
+        if assessment is None:
+            raise NotFoundError(f"Assessment with ID {assessment_id} not found")
+
+        self._check_course_ownership(assessment.course, current_user)
+
+        if assessment.status in (
+            AssessmentStatus.CLOSED.value,
+            AssessmentStatus.ARCHIVED.value,
+        ):
+            raise ValidationError(
+                "Cannot modify questions on closed or archived assessments."
+            )
+
+        # Ensure question exists and belongs to the same course
+        question = await self._repo.get_question_by_id(payload.question_id)
+        if question is None:
+            raise NotFoundError(f"Question with ID {payload.question_id} not found")
+
+        if question.course_id != assessment.course_id:
+            raise ValidationError("Question does not belong to the same course.")
+
+        # Check for duplicates
+        existing = await self._repo.get_assessment_question(
+            assessment_id, payload.question_id
+        )
+        if existing:
+            raise ConflictError(
+                "Question is already attached to this assessment",
+                code="DUPLICATE_ASSESSMENT_QUESTION",
+            )
+
+        # Snapshot question options and text
+        options_snapshot: list[dict[str, Any]] = [
+            {
+                "id": str(opt.id),
+                "option_text": opt.option_text,
+                "position": opt.position,
+                "is_correct": opt.is_correct,
+            }
+            for opt in question.options
+        ]
+
+        position = (
+            payload.position
+            if payload.position is not None
+            else await self._repo.get_next_assessment_question_position(assessment_id)
+        )
+        points = payload.points if payload.points is not None else question.points
+
+        aq = AssessmentQuestion(
+            assessment_id=assessment_id,
+            question_id=payload.question_id,
+            position=position,
+            points=points,
+            question_type_snapshot=question.question_type,
+            question_text_snapshot=question.question_text,
+            options_snapshot=options_snapshot,
+        )
+        created = await self._repo.add_assessment_question(aq)
+        logger.info(
+            "Question attached: assessment_id=%s question_id=%s position=%d",
+            assessment_id,
+            payload.question_id,
+            position,
+        )
+        return created
+
+    async def remove_question_from_assessment(
+        self,
+        assessment_id: uuid.UUID,
+        question_id: uuid.UUID,
+        current_user: User,
+    ) -> None:
+        """Remove a question from an assessment."""
+        assessment = await self._repo.get_assessment_by_id(
+            assessment_id, include_relations=True
+        )
+        if assessment is None:
+            raise NotFoundError(f"Assessment with ID {assessment_id} not found")
+
+        self._check_course_ownership(assessment.course, current_user)
+
+        aq = await self._repo.get_assessment_question(assessment_id, question_id)
+        if aq is None:
+            raise NotFoundError("Question is not linked to this assessment")
+
+        await self._repo.remove_assessment_question(aq)
+
+    # ==========================================================================
+    # ATTEMPT & SUBMISSION USE-CASES
+    # ==========================================================================
+
+    def _sanitize_questions_for_student(
+        self, assessment_questions: list[AssessmentQuestion]
+    ) -> list[StudentQuestionResponse]:
+        """Strip correct answers and teacher explanations for student delivery."""
+        student_questions: list[StudentQuestionResponse] = []
+        for aq in assessment_questions:
+            student_options: list[StudentQuestionOptionResponse] = []
+            for opt in aq.options_snapshot:
+                student_options.append(
+                    StudentQuestionOptionResponse(
+                        id=uuid.UUID(str(opt["id"])),
+                        option_text=str(opt["option_text"]),
+                        position=int(str(opt["position"])),
+                    )
+                )
+
+            student_questions.append(
+                StudentQuestionResponse(
+                    id=aq.question_id,
+                    question_text=aq.question_text_snapshot,
+                    question_type=QuestionType(aq.question_type_snapshot),
+                    points=aq.points,
+                    options=student_options,
+                )
+            )
+        return student_questions
+
+    async def start_attempt(
+        self, assessment_id: uuid.UUID, student: User
+    ) -> tuple[AssessmentAttempt, list[StudentQuestionResponse]]:
+        """Start a new student attempt with strict availability validation."""
+        assessment = await self._repo.get_assessment_by_id(
+            assessment_id, include_relations=True
+        )
+        if assessment is None:
+            raise NotFoundError(f"Assessment with ID {assessment_id} not found")
+
+        # 1. State check
+        if assessment.status != AssessmentStatus.PUBLISHED.value:
+            raise ForbiddenError(
+                "Assessment is not published",
+                code="ASSESSMENT_NOT_PUBLISHED",
+            )
+
+        # 2. Enrollment check
+        if assessment.class_id:
+            enrollment = await self._course_repo.get_enrollment(
+                student_id=student.id, class_id=assessment.class_id
+            )
+            if not enrollment or enrollment.status != EnrollmentStatus.ACTIVE.value:
+                raise ForbiddenError(
+                    "You must be enrolled in this class to attempt this assessment",
+                    code="NOT_ENROLLED",
+                )
+        else:
+            enrolled = await self._course_repo.is_student_enrolled_in_course(
+                student_id=student.id, course_id=assessment.course_id
+            )
+            if not enrolled:
+                raise ForbiddenError(
+                    "You must be enrolled in this course to attempt this assessment",
+                    code="NOT_ENROLLED",
+                )
+
+        now = datetime.now(UTC)
+
+        # 3. Availability window check
+        st = self._to_utc(assessment.start_time)
+        et = self._to_utc(assessment.end_time)
+        if st and now < st:
+            raise ForbiddenError(
+                "Assessment is not yet available.",
+                code="ASSESSMENT_NOT_STARTED",
+            )
+        if et and now > et:
+            raise ForbiddenError(
+                "Assessment deadline has already passed.",
+                code="ASSESSMENT_CLOSED",
+            )
+
+        # 4. Check active in-progress attempt
+        active = await self._repo.get_active_attempt(student.id, assessment_id)
+        if active:
+            act_exp = self._to_utc(active.expires_at)
+            if act_exp and now > act_exp:
+                active.status = AttemptStatus.EXPIRED.value
+                await self._repo.update_attempt(active)
+            else:
+                raise ConflictError(
+                    "An active attempt is already in progress for this assessment",
+                    code="ACTIVE_ATTEMPT_EXISTS",
+                )
+
+        # 5. Check attempt limit
+        attempts_count = await self._repo.count_student_attempts(
+            student.id, assessment_id
+        )
+        if attempts_count >= assessment.max_attempts:
+            raise ConflictError(
+                f"Maximum attempts ({assessment.max_attempts}) reached",
+                code="MAX_ATTEMPTS_EXCEEDED",
+            )
+
+        attempt_number = attempts_count + 1
+
+        # 6. Calculate expiration
+        expires_at = None
+        assessment_end_utc = self._to_utc(assessment.end_time)
+        if assessment.time_limit_minutes:
+            duration_limit = now + timedelta(minutes=assessment.time_limit_minutes)
+            expires_at = (
+                min(duration_limit, assessment_end_utc)
+                if assessment_end_utc
+                else duration_limit
+            )
+        elif assessment_end_utc:
+            expires_at = assessment_end_utc
+
+        attempt = AssessmentAttempt(
+            assessment_id=assessment_id,
+            student_id=student.id,
+            attempt_number=attempt_number,
+            status=AttemptStatus.IN_PROGRESS.value,
+            started_at=now,
+            expires_at=expires_at,
+        )
+        created = await self._repo.create_attempt(attempt)
+        sanitized_questions = self._sanitize_questions_for_student(
+            assessment.assessment_questions
+        )
+        logger.info(
+            "Attempt started: id=%s assessment_id=%s student_id=%s attempt_number=%d",
+            created.id,
+            assessment_id,
+            student.id,
+            attempt_number,
+        )
+        return created, sanitized_questions
+
+    async def get_attempt(
+        self, attempt_id: uuid.UUID, current_user: User
+    ) -> tuple[AssessmentAttempt, list[StudentQuestionResponse]]:
+        """Retrieve attempt details verifying student ownership or teacher role."""
+        attempt = await self._repo.get_attempt_by_id(attempt_id)
+        if attempt is None:
+            raise NotFoundError(f"Attempt with ID {attempt_id} not found")
+
+        is_admin = self._is_admin(current_user)
+        is_student_owner = attempt.student_id == current_user.id
+        is_teacher = any(r.name == SystemRole.TEACHER.value for r in current_user.roles)
+
+        if not is_admin and not is_student_owner and not is_teacher:
+            raise ForbiddenError(
+                "You do not have permission to access this assessment attempt",
+                code="ATTEMPT_ACCESS_DENIED",
+            )
+
+        # Check expiry
+        now = datetime.now(UTC)
+        if (
+            attempt.status == AttemptStatus.IN_PROGRESS.value
+            and attempt.expires_at
+            and now > attempt.expires_at
+        ):
+            attempt.status = AttemptStatus.EXPIRED.value
+            await self._repo.update_attempt(attempt)
+
+        sanitized_questions = self._sanitize_questions_for_student(
+            attempt.assessment.assessment_questions
+        )
+        return attempt, sanitized_questions
+
+    async def submit_attempt(
+        self,
+        attempt_id: uuid.UUID,
+        payload: AttemptSubmitRequest,
+        student: User,
+    ) -> tuple[AssessmentAttempt, AssessmentResult]:
+        """Evaluate and finalize submitted assessment answers in one transaction."""
+        attempt = await self._repo.get_attempt_by_id(attempt_id)
+        if attempt is None:
+            raise NotFoundError(f"Attempt with ID {attempt_id} not found")
+
+        if attempt.student_id != student.id:
+            raise ForbiddenError(
+                "You do not have permission to submit this attempt",
+                code="ATTEMPT_ACCESS_DENIED",
+            )
+
+        if attempt.status != AttemptStatus.IN_PROGRESS.value:
+            raise ConflictError(
+                f"Attempt cannot be submitted because it is currently {attempt.status}",
+                code="ATTEMPT_ALREADY_FINALIZED",
+            )
+
+        now = datetime.now(UTC)
+
+        # Validate time expiration
+        att_exp = self._to_utc(attempt.expires_at)
+        if att_exp and now > att_exp:
+            attempt.status = AttemptStatus.EXPIRED.value
+            await self._repo.update_attempt(attempt)
+            raise ValidationError(
+                "Attempt time limit or deadline has expired and cannot be submitted."
+            )
+
+        assessment = attempt.assessment
+        assessment_questions = assessment.assessment_questions
+        aq_map = {aq.question_id: aq for aq in assessment_questions}
+
+        # Validate that all submitted question IDs belong to this assessment
+        for ans in payload.answers:
+            if ans.question_id not in aq_map:
+                raise ValidationError(
+                    f"Question ID {ans.question_id} does not belong to this assessment."
+                )
+
+        # Format submitted options for grading
+        submitted_answers_map: dict[uuid.UUID, list[str]] = {
+            ans.question_id: [str(opt_id) for opt_id in ans.selected_option_ids]
+            for ans in payload.answers
+        }
+
+        # Run pure grading domain service
+        summary = GradingService.grade_assessment(
+            assessment_questions=assessment_questions,
+            submitted_answers=submitted_answers_map,
+            passing_score_percentage=assessment.passing_score_percentage,
+        )
+
+        # Assemble AttemptAnswer records
+        answer_entities: list[AttemptAnswer] = []
+        for q_res in summary.question_results:
+            answer_entities.append(
+                AttemptAnswer(
+                    attempt_id=attempt.id,
+                    question_id=q_res.question_id,
+                    selected_option_ids=q_res.selected_option_ids,
+                    is_correct=q_res.is_correct,
+                    score_awarded=q_res.score_awarded,
+                )
+            )
+
+        # Assemble AssessmentResult record
+        result_entity = AssessmentResult(
+            attempt_id=attempt.id,
+            assessment_id=assessment.id,
+            student_id=student.id,
+            total_score=summary.total_score,
+            max_score=summary.max_score,
+            percentage=summary.percentage,
+            passed=summary.passed,
+            correct_count=summary.correct_count,
+            incorrect_count=summary.incorrect_count,
+            graded_at=now,
+        )
+
+        attempt.status = AttemptStatus.GRADED.value
+        attempt.submitted_at = now
+
+        finalized_attempt, saved_result = await self._repo.record_submission(
+            attempt=attempt, answers=answer_entities, result=result_entity
+        )
+        logger.info(
+            "Attempt evaluated: id=%s score=%.2f/%.2f (%.1f%%) passed=%s",
+            attempt.id,
+            saved_result.total_score,
+            saved_result.max_score,
+            saved_result.percentage,
+            saved_result.passed,
+        )
+        return finalized_attempt, saved_result
+
+    async def get_assessment_result(
+        self, attempt_id: uuid.UUID, current_user: User
+    ) -> AssessmentResult:
+        """Retrieve evaluation result verifying student or teacher authorization."""
+        result = await self._repo.get_result_by_attempt_id(attempt_id)
+        if result is None:
+            raise NotFoundError(f"Result for attempt ID {attempt_id} not found")
+
+        is_admin = self._is_admin(current_user)
+        is_student_owner = result.student_id == current_user.id
+        is_teacher = any(r.name == SystemRole.TEACHER.value for r in current_user.roles)
+
+        if not is_admin and not is_student_owner and not is_teacher:
+            raise ForbiddenError(
+                "You do not have permission to view this assessment result",
+                code="RESULT_ACCESS_DENIED",
+            )
+
+        return result

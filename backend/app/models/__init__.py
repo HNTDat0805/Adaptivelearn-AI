@@ -1,5 +1,18 @@
-"""Domain persistence entities module boundary."""
-
+from backend.app.models.assessment import (
+    Assessment,
+    AssessmentAttempt,
+    AssessmentQuestion,
+    AssessmentResult,
+    AssessmentStatus,
+    AssessmentType,
+    AttemptAnswer,
+    AttemptStatus,
+    Question,
+    QuestionDifficulty,
+    QuestionOption,
+    QuestionStatus,
+    QuestionType,
+)
 from backend.app.models.auth import (
     Permission,
     Role,
@@ -44,4 +57,18 @@ __all__ = [
     "Video",
     "Document",
     "ContentStatus",
+    # Assessment System
+    "Question",
+    "QuestionOption",
+    "QuestionType",
+    "QuestionDifficulty",
+    "QuestionStatus",
+    "Assessment",
+    "AssessmentType",
+    "AssessmentStatus",
+    "AssessmentQuestion",
+    "AssessmentAttempt",
+    "AttemptStatus",
+    "AttemptAnswer",
+    "AssessmentResult",
 ]

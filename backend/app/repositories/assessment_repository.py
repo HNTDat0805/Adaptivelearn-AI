@@ -1,0 +1,380 @@
+"""Async SQLAlchemy 2.0 repository for Assessment System domain entities."""
+
+import uuid
+from typing import cast
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from backend.app.models.assessment import (
+    Assessment,
+    AssessmentAttempt,
+    AssessmentQuestion,
+    AssessmentResult,
+    AssessmentStatus,
+    AssessmentType,
+    AttemptAnswer,
+    AttemptStatus,
+    Question,
+    QuestionDifficulty,
+    QuestionStatus,
+    QuestionType,
+)
+
+
+class AssessmentRepository:
+    """Encapsulates async persistence queries and mutations for Assessments."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    # ==========================================================================
+    # QUESTION BANK OPERATIONS
+    # ==========================================================================
+
+    async def create_question(self, question: Question) -> Question:
+        """Persist a new question and attached options in the Question Bank."""
+        self._session.add(question)
+        await self._session.commit()
+        await self._session.refresh(question)
+        return question
+
+    async def get_question_by_id(self, question_id: uuid.UUID) -> Question | None:
+        """Retrieve question with eagerly loaded options and course context."""
+        stmt = (
+            select(Question)
+            .where(Question.id == question_id)
+            .options(
+                selectinload(Question.options),
+                selectinload(Question.course),
+                selectinload(Question.creator),
+            )
+        )
+        return cast(Question | None, await self._session.scalar(stmt))
+
+    async def list_questions_by_course(
+        self,
+        course_id: uuid.UUID,
+        *,
+        difficulty: QuestionDifficulty | str | None = None,
+        question_type: QuestionType | str | None = None,
+        status: QuestionStatus | str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Question], int]:
+        """List paginated questions for a course with optional taxonomy filters."""
+        query = select(Question).where(Question.course_id == course_id)
+        count_query = select(func.count(Question.id)).where(
+            Question.course_id == course_id
+        )
+
+        if difficulty is not None:
+            diff_val = (
+                difficulty.value
+                if isinstance(difficulty, QuestionDifficulty)
+                else str(difficulty)
+            )
+            query = query.where(Question.difficulty == diff_val)
+            count_query = count_query.where(Question.difficulty == diff_val)
+
+        if question_type is not None:
+            type_val = (
+                question_type.value
+                if isinstance(question_type, QuestionType)
+                else str(question_type)
+            )
+            query = query.where(Question.question_type == type_val)
+            count_query = count_query.where(Question.question_type == type_val)
+
+        if status is not None:
+            stat_val = (
+                status.value if isinstance(status, QuestionStatus) else str(status)
+            )
+            query = query.where(Question.status == stat_val)
+            count_query = count_query.where(Question.status == stat_val)
+
+        total = await self._session.scalar(count_query) or 0
+        query = (
+            query.order_by(Question.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .options(selectinload(Question.options))
+        )
+        result = await self._session.scalars(query)
+        return list(result.all()), total
+
+    async def update_question(self, question: Question) -> Question:
+        """Flush updates to a Question entity."""
+        await self._session.commit()
+        await self._session.refresh(question)
+        return question
+
+    async def delete_question(self, question: Question) -> None:
+        """Delete a Question entity and cascade options."""
+        await self._session.delete(question)
+        await self._session.commit()
+
+    # ==========================================================================
+    # ASSESSMENT OPERATIONS
+    # ==========================================================================
+
+    async def create_assessment(self, assessment: Assessment) -> Assessment:
+        """Persist a new Assessment configuration."""
+        self._session.add(assessment)
+        await self._session.commit()
+        await self._session.refresh(assessment)
+        return assessment
+
+    async def get_assessment_by_id(
+        self,
+        assessment_id: uuid.UUID,
+        *,
+        include_relations: bool = True,
+    ) -> Assessment | None:
+        """Retrieve Assessment by ID with optional relationship loading."""
+        stmt = select(Assessment).where(Assessment.id == assessment_id)
+        if include_relations:
+            stmt = stmt.options(
+                selectinload(Assessment.assessment_questions),
+                selectinload(Assessment.course),
+                selectinload(Assessment.lesson),
+                selectinload(Assessment.class_),
+                selectinload(Assessment.creator),
+            )
+        return cast(Assessment | None, await self._session.scalar(stmt))
+
+    async def list_assessments(
+        self,
+        *,
+        course_id: uuid.UUID | None = None,
+        class_id: uuid.UUID | None = None,
+        status: AssessmentStatus | str | None = None,
+        assessment_type: AssessmentType | str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Assessment], int]:
+        """List paginated assessments with flexible scoping filters."""
+        query = select(Assessment)
+        count_query = select(func.count(Assessment.id))
+
+        if course_id is not None:
+            query = query.where(Assessment.course_id == course_id)
+            count_query = count_query.where(Assessment.course_id == course_id)
+
+        if class_id is not None:
+            # Matches specific cohort or general course assessments (class_id is null)
+            query = query.where(
+                (Assessment.class_id == class_id) | (Assessment.class_id.is_(None))
+            )
+            count_query = count_query.where(
+                (Assessment.class_id == class_id) | (Assessment.class_id.is_(None))
+            )
+
+        if status is not None:
+            stat_val = (
+                status.value if isinstance(status, AssessmentStatus) else str(status)
+            )
+            query = query.where(Assessment.status == stat_val)
+            count_query = count_query.where(Assessment.status == stat_val)
+
+        if assessment_type is not None:
+            type_val = (
+                assessment_type.value
+                if isinstance(assessment_type, AssessmentType)
+                else str(assessment_type)
+            )
+            query = query.where(Assessment.assessment_type == type_val)
+            count_query = count_query.where(Assessment.assessment_type == type_val)
+
+        total = await self._session.scalar(count_query) or 0
+        query = (
+            query.order_by(Assessment.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .options(
+                selectinload(Assessment.assessment_questions),
+                selectinload(Assessment.course),
+            )
+        )
+        result = await self._session.scalars(query)
+        return list(result.all()), total
+
+    async def update_assessment(self, assessment: Assessment) -> Assessment:
+        """Flush changes to an Assessment entity."""
+        await self._session.commit()
+        await self._session.refresh(assessment)
+        return assessment
+
+    async def delete_assessment(self, assessment: Assessment) -> None:
+        """Delete an Assessment entity."""
+        await self._session.delete(assessment)
+        await self._session.commit()
+
+    # ==========================================================================
+    # ASSESSMENT QUESTION (SNAPSHOT) OPERATIONS
+    # ==========================================================================
+
+    async def add_assessment_question(
+        self, aq: AssessmentQuestion
+    ) -> AssessmentQuestion:
+        """Attach a question snapshot to an assessment."""
+        self._session.add(aq)
+        await self._session.commit()
+        await self._session.refresh(aq)
+        return aq
+
+    async def get_assessment_question(
+        self, assessment_id: uuid.UUID, question_id: uuid.UUID
+    ) -> AssessmentQuestion | None:
+        """Lookup link between assessment and question."""
+        stmt = select(AssessmentQuestion).where(
+            AssessmentQuestion.assessment_id == assessment_id,
+            AssessmentQuestion.question_id == question_id,
+        )
+        return cast(AssessmentQuestion | None, await self._session.scalar(stmt))
+
+    async def get_next_assessment_question_position(
+        self, assessment_id: uuid.UUID
+    ) -> int:
+        """Get the next integer position for a question in an assessment."""
+        stmt = select(func.max(AssessmentQuestion.position)).where(
+            AssessmentQuestion.assessment_id == assessment_id
+        )
+        max_pos = await self._session.scalar(stmt)
+        return (max_pos or 0) + 1
+
+    async def remove_assessment_question(self, aq: AssessmentQuestion) -> None:
+        """Remove a question from an assessment."""
+        await self._session.delete(aq)
+        await self._session.commit()
+
+    # ==========================================================================
+    # ATTEMPT & SUBMISSION OPERATIONS
+    # ==========================================================================
+
+    async def create_attempt(self, attempt: AssessmentAttempt) -> AssessmentAttempt:
+        """Persist a new student assessment attempt."""
+        self._session.add(attempt)
+        await self._session.commit()
+        await self._session.refresh(attempt)
+        return attempt
+
+    async def get_attempt_by_id(
+        self,
+        attempt_id: uuid.UUID,
+    ) -> AssessmentAttempt | None:
+        """Retrieve attempt with eagerly loaded assessment and result."""
+        stmt = (
+            select(AssessmentAttempt)
+            .where(AssessmentAttempt.id == attempt_id)
+            .options(
+                selectinload(AssessmentAttempt.assessment).selectinload(
+                    Assessment.assessment_questions
+                ),
+                selectinload(AssessmentAttempt.student),
+                selectinload(AssessmentAttempt.answers),
+                selectinload(AssessmentAttempt.result),
+            )
+        )
+        return cast(AssessmentAttempt | None, await self._session.scalar(stmt))
+
+    async def get_active_attempt(
+        self, student_id: uuid.UUID, assessment_id: uuid.UUID
+    ) -> AssessmentAttempt | None:
+        """Find an in-progress attempt for a student."""
+        stmt = (
+            select(AssessmentAttempt)
+            .where(
+                AssessmentAttempt.student_id == student_id,
+                AssessmentAttempt.assessment_id == assessment_id,
+                AssessmentAttempt.status == AttemptStatus.IN_PROGRESS.value,
+            )
+            .options(
+                selectinload(AssessmentAttempt.assessment).selectinload(
+                    Assessment.assessment_questions
+                ),
+                selectinload(AssessmentAttempt.student),
+            )
+        )
+        return cast(AssessmentAttempt | None, await self._session.scalar(stmt))
+
+    async def count_student_attempts(
+        self, student_id: uuid.UUID, assessment_id: uuid.UUID
+    ) -> int:
+        """Count total historical attempts for a student on an assessment."""
+        stmt = select(func.count(AssessmentAttempt.id)).where(
+            AssessmentAttempt.student_id == student_id,
+            AssessmentAttempt.assessment_id == assessment_id,
+        )
+        return await self._session.scalar(stmt) or 0
+
+    async def list_attempts_by_assessment(
+        self,
+        assessment_id: uuid.UUID,
+        *,
+        student_id: uuid.UUID | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[AssessmentAttempt], int]:
+        """List paginated attempts for an assessment, optionally filtered by student."""
+        query = select(AssessmentAttempt).where(
+            AssessmentAttempt.assessment_id == assessment_id
+        )
+        count_query = select(func.count(AssessmentAttempt.id)).where(
+            AssessmentAttempt.assessment_id == assessment_id
+        )
+
+        if student_id is not None:
+            query = query.where(AssessmentAttempt.student_id == student_id)
+            count_query = count_query.where(AssessmentAttempt.student_id == student_id)
+
+        total = await self._session.scalar(count_query) or 0
+        query = (
+            query.order_by(AssessmentAttempt.started_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .options(
+                selectinload(AssessmentAttempt.student),
+                selectinload(AssessmentAttempt.result),
+            )
+        )
+        result = await self._session.scalars(query)
+        return list(result.all()), total
+
+    async def record_submission(
+        self,
+        attempt: AssessmentAttempt,
+        answers: list[AttemptAnswer],
+        result: AssessmentResult,
+    ) -> tuple[AssessmentAttempt, AssessmentResult]:
+        """Atomically persist submitted answers, evaluation result,
+        and finalized attempt.
+        """
+        for ans in answers:
+            self._session.add(ans)
+        self._session.add(result)
+        await self._session.commit()
+        await self._session.refresh(attempt)
+        await self._session.refresh(result)
+        return attempt, result
+
+    async def update_attempt(self, attempt: AssessmentAttempt) -> AssessmentAttempt:
+        """Flush changes to an AssessmentAttempt entity."""
+        await self._session.commit()
+        await self._session.refresh(attempt)
+        return attempt
+
+    async def get_result_by_attempt_id(
+        self, attempt_id: uuid.UUID
+    ) -> AssessmentResult | None:
+        """Retrieve evaluation result by attempt ID."""
+        stmt = (
+            select(AssessmentResult)
+            .where(AssessmentResult.attempt_id == attempt_id)
+            .options(
+                selectinload(AssessmentResult.student),
+                selectinload(AssessmentResult.assessment),
+            )
+        )
+        return cast(AssessmentResult | None, await self._session.scalar(stmt))

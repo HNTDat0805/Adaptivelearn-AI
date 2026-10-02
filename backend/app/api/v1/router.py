@@ -3,12 +3,14 @@
 from fastapi import APIRouter
 
 from backend.app.api.v1.endpoints import (
+    assessments,
     auth,
     classes,
     content,
     courses,
     health,
     lessons,
+    questions,
     root,
 )
 
@@ -24,3 +26,10 @@ api_v1_router.include_router(courses.router, prefix="/courses", tags=["courses"]
 api_v1_router.include_router(classes.router, prefix="/classes", tags=["classes"])
 api_v1_router.include_router(lessons.router, prefix="/lessons", tags=["lessons"])
 api_v1_router.include_router(content.router, tags=["content"])
+
+# Register Assessment System endpoints
+api_v1_router.include_router(questions.router, prefix="/questions", tags=["questions"])
+api_v1_router.include_router(
+    assessments.router, prefix="/assessments", tags=["assessments"]
+)
+api_v1_router.include_router(assessments.attempts_router, tags=["attempts"])

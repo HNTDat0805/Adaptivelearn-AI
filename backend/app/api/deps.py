@@ -22,6 +22,7 @@ from backend.app.core.security import JWTService, TokenType
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.storage import get_storage_service
 from backend.app.models.auth import Role, SystemPermission, SystemRole, User
+from backend.app.services.assessment_service import AssessmentService
 from backend.app.services.course_service import CourseService
 
 # Bearer token scheme with auto_error=False for OpenAPI docs
@@ -195,3 +196,10 @@ def get_course_service(
     """FastAPI dependency providing CourseService with active DB session and storage."""
     storage = get_storage_service(settings=settings)
     return CourseService(session=db, storage=storage, settings=settings)
+
+
+def get_assessment_service(
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AssessmentService:
+    """FastAPI dependency providing AssessmentService with active DB session."""
+    return AssessmentService(session=db)
