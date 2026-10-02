@@ -1,0 +1,949 @@
+"""Integration and security test suite for Course & Learning APIs."""
+
+import io
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import jwt
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import NullPool
+
+from backend.app.core.config import Settings, get_settings
+from backend.app.core.security import TokenType
+from backend.app.db.base import Base
+from backend.app.db.session import get_db_session
+from backend.app.main import create_app
+from backend.app.models.auth import (
+    Permission,
+    Role,
+    RolePermission,
+    SystemPermission,
+    SystemRole,
+    User,
+    UserRole,
+)
+
+
+@pytest.fixture
+async def course_client(
+    tmp_path: Path,
+) -> AsyncIterator[
+    tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]]
+]:
+    """Fixture providing isolated SQLite DB and HTTP client with seed users."""
+    db_file = tmp_path / "course_api_test.db"
+    db_url = f"sqlite+aiosqlite:///{db_file}"
+    storage_root = tmp_path / "storage"
+    storage_root.mkdir(parents=True, exist_ok=True)
+
+    settings = Settings(
+        APP_NAME="AdaptiveLearn AI (Course API Test)",
+        APP_ENV="test",
+        SECRET_KEY="test-course-api-secret-key-at-least-32-chars-long",
+        JWT_SECRET_KEY="test-course-api-jwt-secret-key-at-least-32-chars",
+        DATABASE_URL=db_url,
+        REDIS_URL="redis://localhost:6379/0",
+        STORAGE_BACKEND="local",
+        STORAGE_LOCAL_ROOT=str(storage_root),
+        JWT_ACCESS_TOKEN_EXPIRE_MINUTES=30,
+        JWT_REFRESH_TOKEN_EXPIRE_DAYS=7,
+        JWT_ISSUER="test-issuer",
+        JWT_AUDIENCE="test-audience",
+    )
+
+    engine = create_async_engine(
+        db_url,
+        poolclass=NullPool,
+        connect_args={"check_same_thread": False},
+    )
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(
+        engine, expire_on_commit=False, class_=AsyncSession
+    )
+
+    # Seed baseline roles and permissions
+    async with session_factory() as session:
+        perm_map = {}
+        for p_enum in SystemPermission:
+            p = Permission(name=p_enum.value, description=f"Permission {p_enum.value}")
+            session.add(p)
+            perm_map[p_enum.value] = p
+        await session.flush()
+
+        role_map = {}
+        for r_enum in SystemRole:
+            r = Role(name=r_enum.value, description=f"Role {r_enum.value}")
+            session.add(r)
+            role_map[r_enum.value] = r
+        await session.flush()
+
+        # Teacher gets course permissions
+        teacher_perms = [
+            SystemPermission.PROFILE_READ.value,
+            SystemPermission.COURSE_READ.value,
+            SystemPermission.COURSE_CREATE.value,
+            SystemPermission.COURSE_UPDATE.value,
+            SystemPermission.LESSON_READ.value,
+            SystemPermission.LESSON_CREATE.value,
+            SystemPermission.LESSON_UPDATE.value,
+        ]
+        for tp in teacher_perms:
+            session.add(
+                RolePermission(
+                    role_id=role_map[SystemRole.TEACHER.value].id,
+                    permission_id=perm_map[tp].id,
+                )
+            )
+
+        # Admin gets system admin
+        session.add(
+            RolePermission(
+                role_id=role_map[SystemRole.ADMIN.value].id,
+                permission_id=perm_map[SystemPermission.SYSTEM_ADMIN.value].id,
+            )
+        )
+
+        # Student gets course read
+        session.add(
+            RolePermission(
+                role_id=role_map[SystemRole.STUDENT.value].id,
+                permission_id=perm_map[SystemPermission.COURSE_READ.value].id,
+            )
+        )
+        await session.flush()
+
+        # Seed Users: Teacher 1, Teacher 2, Student 1, Student 2, Admin
+        t1 = User(
+            email="teacher1@adaptivelearn.ai",
+            password_hash="dummy",
+            full_name="Teacher One",
+        )
+        t2 = User(
+            email="teacher2@adaptivelearn.ai",
+            password_hash="dummy",
+            full_name="Teacher Two",
+        )
+        s1 = User(
+            email="student1@adaptivelearn.ai",
+            password_hash="dummy",
+            full_name="Student One",
+        )
+        s2 = User(
+            email="student2@adaptivelearn.ai",
+            password_hash="dummy",
+            full_name="Student Two",
+        )
+        admin = User(
+            email="admin@adaptivelearn.ai",
+            password_hash="dummy",
+            full_name="Admin User",
+        )
+
+        session.add_all([t1, t2, s1, s2, admin])
+        await session.flush()
+
+        # Map roles
+        session.add(
+            UserRole(user_id=t1.id, role_id=role_map[SystemRole.TEACHER.value].id)
+        )
+        session.add(
+            UserRole(user_id=t2.id, role_id=role_map[SystemRole.TEACHER.value].id)
+        )
+        session.add(
+            UserRole(user_id=s1.id, role_id=role_map[SystemRole.STUDENT.value].id)
+        )
+        session.add(
+            UserRole(user_id=s2.id, role_id=role_map[SystemRole.STUDENT.value].id)
+        )
+        session.add(
+            UserRole(user_id=admin.id, role_id=role_map[SystemRole.ADMIN.value].id)
+        )
+        await session.commit()
+
+        user_ids = {
+            "teacher1": str(t1.id),
+            "teacher2": str(t2.id),
+            "student1": str(s1.id),
+            "student2": str(s2.id),
+            "admin": str(admin.id),
+        }
+
+    # Generate auth tokens
+    tokens = {}
+    now = datetime.now(UTC)
+    for name, uid in user_ids.items():
+        role = (
+            SystemRole.ADMIN.value
+            if name == "admin"
+            else (
+                SystemRole.TEACHER.value
+                if "teacher" in name
+                else SystemRole.STUDENT.value
+            )
+        )
+        payload = {
+            "sub": uid,
+            "email": f"{name}@adaptivelearn.ai",
+            "roles": [role],
+            "type": TokenType.ACCESS.value,
+            "jti": str(uuid.uuid4()),
+            "iat": now,
+            "exp": now + timedelta(minutes=30),
+            "iss": settings.JWT_ISSUER,
+            "aud": settings.JWT_AUDIENCE,
+        }
+        tokens[name] = jwt.encode(
+            payload,
+            settings.jwt_secret_key_resolved,
+            algorithm=settings.JWT_ALGORITHM,
+        )
+
+    # FastAPI app override
+    app = create_app(custom_settings=settings)
+
+    async def override_get_db() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as session:
+            try:
+                yield session
+            except Exception:
+                await session.rollback()
+                raise
+            finally:
+                await session.close()
+
+    app.dependency_overrides[get_db_session] = override_get_db
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(
+        transport=transport, base_url="http://testserver", follow_redirects=True
+    ) as client:
+        yield client, session_factory, settings, tokens
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_course_crud_and_lifecycle(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify course CRUD and publication lifecycle."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+
+    # 1. Create course as Teacher
+    res = await client.post(
+        "/api/v1/courses",
+        headers=t1_headers,
+        json={
+            "title": "Machine Learning Fundamentals",
+            "description": "Learn ML algorithms and neural networks.",
+            "slug": "ml-fundamentals",
+        },
+    )
+    assert res.status_code == 201
+    course_data = res.json()
+    assert course_data["title"] == "Machine Learning Fundamentals"
+    assert course_data["status"] == "DRAFT"
+    course_id = course_data["id"]
+
+    # 2. Student cannot create course (403)
+    s_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+    res = await client.post(
+        "/api/v1/courses",
+        headers=s_headers,
+        json={"title": "Hacker Course"},
+    )
+    assert res.status_code == 403
+
+    # 3. Publish course
+    res = await client.patch(
+        f"/api/v1/courses/{course_id}",
+        headers=t1_headers,
+        json={"status": "PUBLISHED"},
+    )
+    assert res.status_code == 200
+    assert res.json()["status"] == "PUBLISHED"
+
+    # 4. Student can view published course in catalog
+    res = await client.get("/api/v1/courses", headers=s_headers)
+    assert res.status_code == 200
+    assert any(c["id"] == course_id for c in res.json()["items"])
+
+
+@pytest.mark.asyncio
+async def test_teacher_ownership_enforcement(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify that Teacher A cannot edit or delete Teacher B's course, but Admin can."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    t2_headers = {"Authorization": f"Bearer {tokens['teacher2']}"}
+    admin_headers = {"Authorization": f"Bearer {tokens['admin']}"}
+
+    # Teacher 1 creates course
+    create_res = await client.post(
+        "/api/v1/courses",
+        headers=t1_headers,
+        json={"title": "Teacher 1 Exclusive Course"},
+    )
+    assert create_res.status_code == 201
+    course_id = create_res.json()["id"]
+
+    # Teacher 2 attempts to modify Teacher 1's course -> 403
+    patch_res = await client.patch(
+        f"/api/v1/courses/{course_id}",
+        headers=t2_headers,
+        json={"title": "Hacked Title"},
+    )
+    assert patch_res.status_code == 403
+    assert patch_res.json()["error"]["code"] == "COURSE_ACCESS_DENIED"
+
+    # Teacher 2 attempts to delete Teacher 1's course -> 403
+    del_res = await client.delete(
+        f"/api/v1/courses/{course_id}",
+        headers=t2_headers,
+    )
+    assert del_res.status_code == 403
+
+    # Admin can update Teacher 1's course -> 200
+    admin_patch = await client.patch(
+        f"/api/v1/courses/{course_id}",
+        headers=admin_headers,
+        json={"description": "Admin updated syllabus description"},
+    )
+    assert admin_patch.status_code == 200
+    assert admin_patch.json()["description"] == "Admin updated syllabus description"
+
+
+@pytest.mark.asyncio
+async def test_class_cohort_and_enrollment_management(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify class creation, enrollment, and duplicate enrollment prevention."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+
+    # Create published course
+    c_res = await client.post(
+        "/api/v1/courses",
+        headers=t1_headers,
+        json={"title": "Web Architecture", "slug": "web-arch"},
+    )
+    course_id = c_res.json()["id"]
+    await client.patch(
+        f"/api/v1/courses/{course_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    # Teacher 1 creates class
+    cl_res = await client.post(
+        f"/api/v1/courses/{course_id}/classes",
+        headers=t1_headers,
+        json={"name": "Cohort 2026-Q1"},
+    )
+    assert cl_res.status_code == 201
+    class_id = cl_res.json()["id"]
+
+    # Student cannot self-enroll in DRAFT class -> 403
+    s_enroll = await client.post(
+        f"/api/v1/classes/{class_id}/enrollments",
+        headers=s1_headers,
+        json={},
+    )
+    assert s_enroll.status_code == 403
+    assert s_enroll.json()["error"]["code"] == "CLASS_NOT_PUBLISHED"
+
+    # Publish class
+    await client.patch(
+        f"/api/v1/classes/{class_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    # Student self-enrolls in PUBLISHED class -> 201
+    enroll_res = await client.post(
+        f"/api/v1/classes/{class_id}/enrollments",
+        headers=s1_headers,
+        json={},
+    )
+    assert enroll_res.status_code == 201
+    assert enroll_res.json()["status"] == "ACTIVE"
+
+    # Duplicate enrollment attempt -> 409 Conflict
+    dup_res = await client.post(
+        f"/api/v1/classes/{class_id}/enrollments",
+        headers=s1_headers,
+        json={},
+    )
+    assert dup_res.status_code == 409
+    assert dup_res.json()["error"]["code"] == "DUPLICATE_ENROLLMENT"
+
+    # Teacher views class roster
+    roster_res = await client.get(
+        f"/api/v1/classes/{class_id}/enrollments", headers=t1_headers
+    )
+    assert roster_res.status_code == 200
+    assert len(roster_res.json()["items"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_lesson_deterministic_ordering_and_reorder(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify lessons receive deterministic positions and can be batch reordered."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+
+    c_res = await client.post(
+        "/api/v1/courses",
+        headers=t1_headers,
+        json={"title": "Discrete Math"},
+    )
+    course_id = c_res.json()["id"]
+
+    # Create 3 lessons without explicit positions
+    l1 = await client.post(
+        f"/api/v1/courses/{course_id}/lessons",
+        headers=t1_headers,
+        json={"title": "Sets"},
+    )
+    l2 = await client.post(
+        f"/api/v1/courses/{course_id}/lessons",
+        headers=t1_headers,
+        json={"title": "Relations"},
+    )
+    l3 = await client.post(
+        f"/api/v1/courses/{course_id}/lessons",
+        headers=t1_headers,
+        json={"title": "Functions"},
+    )
+
+    assert l1.json()["position"] == 1
+    assert l2.json()["position"] == 2
+    assert l3.json()["position"] == 3
+
+    # Batch reorder: invert positions
+    reorder_res = await client.post(
+        f"/api/v1/courses/{course_id}/lessons/reorder",
+        headers=t1_headers,
+        json={
+            "orders": [
+                {"lesson_id": l1.json()["id"], "position": 3},
+                {"lesson_id": l2.json()["id"], "position": 2},
+                {"lesson_id": l3.json()["id"], "position": 1},
+            ]
+        },
+    )
+    assert reorder_res.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_idor_protection_student_content_access(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify IDOR isolation: Enrolled student can access content; unenrolled cannot."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+    s2_headers = {"Authorization": f"Bearer {tokens['student2']}"}
+
+    # 1. Teacher 1 creates course, published class, published lesson
+    c_res = await client.post(
+        "/api/v1/courses", headers=t1_headers, json={"title": "Private Course A"}
+    )
+    course_id = c_res.json()["id"]
+    await client.patch(
+        f"/api/v1/courses/{course_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    cl_res = await client.post(
+        f"/api/v1/courses/{course_id}/classes",
+        headers=t1_headers,
+        json={"name": "Class A"},
+    )
+    class_id = cl_res.json()["id"]
+    await client.patch(
+        f"/api/v1/classes/{class_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    l_res = await client.post(
+        f"/api/v1/courses/{course_id}/lessons",
+        headers=t1_headers,
+        json={"title": "Secret Lesson"},
+    )
+    lesson_id = l_res.json()["id"]
+    await client.patch(
+        f"/api/v1/lessons/{lesson_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    # Attach video to lesson
+    v_res = await client.post(
+        f"/api/v1/lessons/{lesson_id}/videos",
+        headers=t1_headers,
+        json={
+            "title": "Video A",
+            "storage_path": "videos/a.mp4",
+            "duration_seconds": 120,
+        },
+    )
+    video_id = v_res.json()["id"]
+
+    # Student 1 enrolls in Class A
+    await client.post(
+        f"/api/v1/classes/{class_id}/enrollments", headers=s1_headers, json={}
+    )
+
+    # Student 1 CAN access lesson and video
+    s1_lesson = await client.get(f"/api/v1/lessons/{lesson_id}", headers=s1_headers)
+    assert s1_lesson.status_code == 200
+
+    s1_video = await client.get(f"/api/v1/videos/{video_id}", headers=s1_headers)
+    assert s1_video.status_code == 200
+
+    # Student 2 is NOT enrolled: MUST be rejected with 403 FORBIDDEN
+    s2_lesson = await client.get(f"/api/v1/lessons/{lesson_id}", headers=s2_headers)
+    assert s2_lesson.status_code == 403
+    assert s2_lesson.json()["error"]["code"] == "NOT_ENROLLED"
+
+    s2_video = await client.get(f"/api/v1/videos/{video_id}", headers=s2_headers)
+    assert s2_video.status_code == 403
+    assert s2_video.json()["error"]["code"] == "NOT_ENROLLED"
+
+
+@pytest.mark.asyncio
+async def test_file_upload_safety_and_validation(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify document upload validation: PDF accepted; invalid extension rejected."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+
+    # Setup Course and Lesson
+    c_res = await client.post(
+        "/api/v1/courses", headers=t1_headers, json={"title": "Security Course"}
+    )
+    course_id = c_res.json()["id"]
+    l_res = await client.post(
+        f"/api/v1/courses/{course_id}/lessons",
+        headers=t1_headers,
+        json={"title": "Lab 1"},
+    )
+    lesson_id = l_res.json()["id"]
+
+    # 1. Valid PDF file upload -> 201 Created
+    pdf_content = b"%PDF-1.4 sample pdf document content"
+    files = {"file": ("syllabus.pdf", io.BytesIO(pdf_content), "application/pdf")}
+    data = {"title": "Official Course Syllabus", "description": "Weekly reading list"}
+
+    upload_res = await client.post(
+        f"/api/v1/lessons/{lesson_id}/documents/upload",
+        headers=t1_headers,
+        files=files,
+        data=data,
+    )
+    assert upload_res.status_code == 201
+    doc_data = upload_res.json()
+    assert doc_data["file_name"] == "syllabus.pdf"
+    assert doc_data["mime_type"] == "application/pdf"
+    assert doc_data["file_size"] == len(pdf_content)
+    document_id = doc_data["id"]
+
+    # 2. Disallowed extension (.exe / script) -> 422 Validation Error
+    bad_files = {
+        "file": ("malware.exe", io.BytesIO(b"bad binary"), "application/octet-stream")
+    }
+    bad_res = await client.post(
+        f"/api/v1/lessons/{lesson_id}/documents/upload",
+        headers=t1_headers,
+        files=bad_files,
+        data={"title": "Malware"},
+    )
+    assert bad_res.status_code == 422
+    assert "not permitted" in bad_res.json()["error"]["message"]
+
+    # 3. Path traversal attack in filename -> sanitized or rejected
+    traversal_files = {
+        "file": (
+            "../../../../etc/passwd.pdf",
+            io.BytesIO(pdf_content),
+            "application/pdf",
+        )
+    }
+    traversal_res = await client.post(
+        f"/api/v1/lessons/{lesson_id}/documents/upload",
+        headers=t1_headers,
+        files=traversal_files,
+        data={"title": "Path Traversal"},
+    )
+    assert traversal_res.status_code in (201, 422)
+    if traversal_res.status_code == 201:
+        # If accepted, filename MUST NOT contain path traversal segments
+        assert ".." not in traversal_res.json()["file_name"]
+        assert "/" not in traversal_res.json()["file_name"]
+
+    # 4. Clean up document
+    del_res = await client.delete(
+        f"/api/v1/documents/{document_id}", headers=t1_headers
+    )
+    assert del_res.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_document_metadata_registration_and_download(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify document metadata registration, access URL generation, and update."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+
+    # Setup Course, Class, Lesson
+    c_res = await client.post(
+        "/api/v1/courses", headers=t1_headers, json={"title": "Cloud Computing"}
+    )
+    course_id = c_res.json()["id"]
+    await client.patch(
+        f"/api/v1/courses/{course_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    cl_res = await client.post(
+        f"/api/v1/courses/{course_id}/classes",
+        headers=t1_headers,
+        json={"name": "Cohort Cloud"},
+    )
+    class_id = cl_res.json()["id"]
+    await client.patch(
+        f"/api/v1/classes/{class_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    l_res = await client.post(
+        f"/api/v1/courses/{course_id}/lessons",
+        headers=t1_headers,
+        json={"title": "S3 Architecture"},
+    )
+    lesson_id = l_res.json()["id"]
+    await client.patch(
+        f"/api/v1/lessons/{lesson_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    # Student 1 enrolls
+    await client.post(
+        f"/api/v1/classes/{class_id}/enrollments", headers=s1_headers, json={}
+    )
+
+    # Register document metadata
+    doc_res = await client.post(
+        f"/api/v1/lessons/{lesson_id}/documents",
+        headers=t1_headers,
+        json={
+            "title": "AWS Architecture Guide",
+            "description": "Overview of AWS services",
+            "storage_path": "docs/aws_guide.pdf",
+            "file_name": "aws_guide.pdf",
+            "mime_type": "application/pdf",
+            "file_size": 204800,
+        },
+    )
+    assert doc_res.status_code == 201
+    doc_id = doc_res.json()["id"]
+
+    # Student accesses document and gets access URL
+    s_doc = await client.get(f"/api/v1/documents/{doc_id}", headers=s1_headers)
+    assert s_doc.status_code == 200
+    assert s_doc.json()["access_url"] is not None
+
+    # Teacher updates document metadata
+    patch_doc = await client.patch(
+        f"/api/v1/documents/{doc_id}",
+        headers=t1_headers,
+        json={"title": "Updated AWS Architecture Guide"},
+    )
+    assert patch_doc.status_code == 200
+    assert patch_doc.json()["title"] == "Updated AWS Architecture Guide"
+
+
+@pytest.mark.asyncio
+async def test_unenrollment_and_class_lifecycle(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify student unenrollment, class deletion, and course cascade deletion."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+
+    c_res = await client.post(
+        "/api/v1/courses", headers=t1_headers, json={"title": "Database Systems"}
+    )
+    course_id = c_res.json()["id"]
+    await client.patch(
+        f"/api/v1/courses/{course_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    cl_res = await client.post(
+        f"/api/v1/courses/{course_id}/classes",
+        headers=t1_headers,
+        json={"name": "DB Cohort 1"},
+    )
+    class_id = cl_res.json()["id"]
+    await client.patch(
+        f"/api/v1/classes/{class_id}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    # Student self-enrolls
+    enroll_res = await client.post(
+        f"/api/v1/classes/{class_id}/enrollments", headers=s1_headers, json={}
+    )
+    student_id = enroll_res.json()["student_id"]
+
+    # Student unenrolls
+    unenroll_res = await client.delete(
+        f"/api/v1/classes/{class_id}/enrollments/{student_id}", headers=s1_headers
+    )
+    assert unenroll_res.status_code == 204
+
+    # Delete class
+    del_class = await client.delete(f"/api/v1/classes/{class_id}", headers=t1_headers)
+    assert del_class.status_code == 204
+
+    # Delete course
+    del_course = await client.delete(f"/api/v1/courses/{course_id}", headers=t1_headers)
+    assert del_course.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_draft_course_and_lesson_visibility(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify DRAFT courses and lessons are invisible (404) to students."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+
+    # Teacher creates course in DRAFT
+    c_res = await client.post(
+        "/api/v1/courses", headers=t1_headers, json={"title": "Draft Secret Course"}
+    )
+    course_id = c_res.json()["id"]
+
+    # Student attempts to retrieve draft course -> 404 Not Found
+    get_res = await client.get(f"/api/v1/courses/{course_id}", headers=s1_headers)
+    assert get_res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_student_access_authorization_chain(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify complete student authorization chain:
+    Student -> active enrollment -> class -> course -> published learning content.
+    """
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+    s2_headers = {"Authorization": f"Bearer {tokens['student2']}"}
+
+    # Setup Course 1 (PUBLISHED) with Class 1, Lesson 1, Lesson 2 (DRAFT)
+    c1 = (
+        await client.post(
+            "/api/v1/courses", headers=t1_headers, json={"title": "Biology 101"}
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/courses/{c1['id']}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+
+    cl1 = (
+        await client.post(
+            f"/api/v1/courses/{c1['id']}/classes",
+            headers=t1_headers,
+            json={"name": "Bio Class A"},
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/classes/{cl1['id']}",
+        headers=t1_headers,
+        json={"status": "PUBLISHED"},
+    )
+
+    l1_pub = (
+        await client.post(
+            f"/api/v1/courses/{c1['id']}/lessons",
+            headers=t1_headers,
+            json={"title": "Cell Structure"},
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/lessons/{l1_pub['id']}",
+        headers=t1_headers,
+        json={"status": "PUBLISHED"},
+    )
+
+    l2_draft = (
+        await client.post(
+            f"/api/v1/courses/{c1['id']}/lessons",
+            headers=t1_headers,
+            json={"title": "DNA Replication (Draft)"},
+        )
+    ).json()
+
+    # Setup Course 2 (DRAFT) with Lesson 3
+    c2 = (
+        await client.post(
+            "/api/v1/courses",
+            headers=t1_headers,
+            json={"title": "Unpublished Chemistry"},
+        )
+    ).json()
+    l3_unpub = (
+        await client.post(
+            f"/api/v1/courses/{c2['id']}/lessons",
+            headers=t1_headers,
+            json={"title": "Organic Chem"},
+        )
+    ).json()
+
+    # 1. Student A enrolls in Class 1
+    enroll_res = await client.post(
+        f"/api/v1/classes/{cl1['id']}/enrollments", headers=s1_headers, json={}
+    )
+    assert enroll_res.status_code == 201
+
+    # Rule 1: Student A -> own enrolled class -> PASS
+    res = await client.get(f"/api/v1/classes/{cl1['id']}", headers=s1_headers)
+    assert res.status_code == 200
+
+    # Rule 2: Student A -> another student's unenrollment attempt -> DENY
+    fake_student_id = uuid.uuid4()
+    res = await client.delete(
+        f"/api/v1/classes/{cl1['id']}/enrollments/{fake_student_id}",
+        headers=s1_headers,
+    )
+    assert res.status_code in (403, 404)
+
+    # Rule 3: Student A -> unpublished course -> DENY (404)
+    res = await client.get(f"/api/v1/courses/{c2['id']}", headers=s1_headers)
+    assert res.status_code == 404
+
+    # Rule 4: Student A -> unpublished lesson in enrolled course -> DENY (404)
+    res = await client.get(f"/api/v1/lessons/{l2_draft['id']}", headers=s1_headers)
+    assert res.status_code == 404
+
+    # Rule 5: Student A -> lesson in unpublished course -> DENY (403 or 404)
+    res = await client.get(f"/api/v1/lessons/{l3_unpub['id']}", headers=s1_headers)
+    assert res.status_code in (403, 404)
+
+    # Rule 6: Student B (unenrolled) -> content from Course 1 -> DENY
+    res = await client.get(f"/api/v1/lessons/{l1_pub['id']}", headers=s2_headers)
+    assert res.status_code == 403
+    assert res.json()["error"]["code"] == "NOT_ENROLLED"
+
+
+@pytest.mark.asyncio
+async def test_teacher_granularity_ownership_checks(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify Teacher A cannot mutate Teacher B's class, lesson, video, or document."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    t2_headers = {"Authorization": f"Bearer {tokens['teacher2']}"}
+
+    # Teacher 1 creates course, class, lesson, video, document
+    c = (
+        await client.post(
+            "/api/v1/courses", headers=t1_headers, json={"title": "Physics 101"}
+        )
+    ).json()
+    cl = (
+        await client.post(
+            f"/api/v1/courses/{c['id']}/classes",
+            headers=t1_headers,
+            json={"name": "Cohort P1"},
+        )
+    ).json()
+    lesson_obj = (
+        await client.post(
+            f"/api/v1/courses/{c['id']}/lessons",
+            headers=t1_headers,
+            json={"title": "Kinematics"},
+        )
+    ).json()
+    v = (
+        await client.post(
+            f"/api/v1/lessons/{lesson_obj['id']}/videos",
+            headers=t1_headers,
+            json={"title": "Velocity Video", "storage_path": "v/1.mp4"},
+        )
+    ).json()
+    d = (
+        await client.post(
+            f"/api/v1/lessons/{lesson_obj['id']}/documents",
+            headers=t1_headers,
+            json={
+                "title": "Kinematics PDF",
+                "storage_path": "d/1.pdf",
+                "file_name": "kin.pdf",
+                "mime_type": "application/pdf",
+                "file_size": 1024,
+            },
+        )
+    ).json()
+
+    # Teacher 2 attempts mutation on Teacher 1's class -> 403
+    patch_cl = await client.patch(
+        f"/api/v1/classes/{cl['id']}", headers=t2_headers, json={"name": "Hacked Class"}
+    )
+    assert patch_cl.status_code == 403
+
+    # Teacher 2 attempts mutation on Teacher 1's lesson -> 403
+    patch_l = await client.patch(
+        f"/api/v1/lessons/{lesson_obj['id']}",
+        headers=t2_headers,
+        json={"title": "Hacked Lesson"},
+    )
+    assert patch_l.status_code == 403
+
+    # Teacher 2 attempts mutation on Teacher 1's video -> 403
+    patch_v = await client.patch(
+        f"/api/v1/videos/{v['id']}", headers=t2_headers, json={"title": "Hacked Video"}
+    )
+    assert patch_v.status_code == 403
+
+    # Teacher 2 attempts mutation on Teacher 1's document -> 403
+    patch_d = await client.patch(
+        f"/api/v1/documents/{d['id']}",
+        headers=t2_headers,
+        json={"title": "Hacked Doc"},
+    )
+    assert patch_d.status_code == 403

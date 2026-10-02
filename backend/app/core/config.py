@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import BeforeValidator, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -88,6 +88,20 @@ class Settings(BaseSettings):
     JWT_AUDIENCE: str = "adaptivelearn-api"
 
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+
+    # Course & Learning Content Upload Configuration
+    MAX_DOCUMENT_UPLOAD_SIZE_BYTES: int = 50 * 1024 * 1024  # 50 MB
+    ALLOWED_DOCUMENT_MIME_TYPES: list[str] = Field(
+        default_factory=lambda: [
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/msword",
+            "text/plain",
+        ]
+    )
+    ALLOWED_DOCUMENT_EXTENSIONS: list[str] = Field(
+        default_factory=lambda: [".pdf", ".docx", ".doc", ".txt"]
+    )
 
     @property
     def async_database_url(self) -> str:

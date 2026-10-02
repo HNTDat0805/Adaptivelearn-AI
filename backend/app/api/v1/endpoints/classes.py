@@ -1,0 +1,144 @@
+"""API endpoints for Class cohort management and student enrollments."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, status
+
+from backend.app.api.deps import (
+    get_course_service,
+    get_current_user,
+    require_roles,
+)
+from backend.app.models.auth import SystemRole, User
+from backend.app.models.course import EnrollmentStatus
+from backend.app.schemas.course import (
+    ClassResponse,
+    ClassUpdate,
+    EnrollmentCreate,
+    EnrollmentListResponse,
+    EnrollmentResponse,
+)
+from backend.app.services.course_service import CourseService
+
+router = APIRouter()
+
+
+@router.get(
+    "/{class_id}",
+    response_model=ClassResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get class details by ID",
+)
+async def get_class(
+    class_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> ClassResponse:
+    """Retrieve class cohort information."""
+    class_ = await service.get_class(class_id, current_user)
+    return ClassResponse.model_validate(class_)
+
+
+@router.patch(
+    "/{class_id}",
+    response_model=ClassResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update class metadata",
+    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+)
+async def update_class(
+    class_id: uuid.UUID,
+    payload: ClassUpdate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> ClassResponse:
+    """Update class attributes or assigned teacher."""
+    class_ = await service.update_class(class_id, payload, current_user)
+    return ClassResponse.model_validate(class_)
+
+
+@router.delete(
+    "/{class_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a class",
+    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+)
+async def delete_class(
+    class_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> None:
+    """Delete a class cohort and its enrollments."""
+    await service.delete_class(class_id, current_user)
+
+
+# ==============================================================================
+# ENROLLMENT ENDPOINTS
+# ==============================================================================
+
+
+@router.post(
+    "/{class_id}/enrollments",
+    response_model=EnrollmentResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Enroll student into a class",
+)
+async def enroll_student(
+    class_id: uuid.UUID,
+    payload: EnrollmentCreate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> EnrollmentResponse:
+    """Enroll the authenticated student or enroll a student by teacher/admin."""
+    enrollment = await service.enroll_student(class_id, payload, current_user)
+    resp = EnrollmentResponse.model_validate(enrollment)
+    if enrollment.student:
+        resp.student_name = enrollment.student.full_name
+        resp.student_email = enrollment.student.email
+    return resp
+
+
+@router.get(
+    "/{class_id}/enrollments",
+    response_model=EnrollmentListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List students enrolled in class",
+    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+)
+async def list_class_enrollments(
+    class_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+    status: EnrollmentStatus | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> EnrollmentListResponse:
+    """List student roster in a cohort. Restricted to educators and admins."""
+    items, pagination = await service.list_class_enrollments(
+        class_id, current_user, status_filter=status, page=page, page_size=page_size
+    )
+    result = []
+    for e in items:
+        resp = EnrollmentResponse.model_validate(e)
+        if e.student:
+            resp.student_name = e.student.full_name
+            resp.student_email = e.student.email
+        result.append(resp)
+
+    return EnrollmentListResponse(items=result, pagination=pagination)
+
+
+@router.delete(
+    "/{class_id}/enrollments/{student_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove student enrollment",
+)
+async def unenroll_student(
+    class_id: uuid.UUID,
+    student_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> None:
+    """Unenroll a student from a class cohort."""
+    await service.unenroll_student(class_id, student_id, current_user)

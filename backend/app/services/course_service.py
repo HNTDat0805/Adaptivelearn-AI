@@ -1,0 +1,983 @@
+"""Business domain logic and use-cases for Course and Learning Management."""
+
+import math
+import re
+import uuid
+from pathlib import Path
+
+from fastapi import UploadFile
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.core.config import Settings, get_settings
+from backend.app.core.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
+from backend.app.core.logging import get_logger
+from backend.app.infrastructure.storage.base import StorageService
+from backend.app.models.auth import SystemRole, User
+from backend.app.models.course import (
+    Class,
+    ClassStatus,
+    ContentStatus,
+    Course,
+    CourseStatus,
+    Document,
+    Enrollment,
+    EnrollmentStatus,
+    Lesson,
+    LessonStatus,
+    Video,
+)
+from backend.app.repositories.course_repository import CourseRepository
+from backend.app.schemas.course import (
+    ClassCreate,
+    ClassUpdate,
+    CourseCreate,
+    CourseUpdate,
+    DocumentCreate,
+    DocumentUpdate,
+    EnrollmentCreate,
+    LessonCreate,
+    LessonReorderItem,
+    LessonUpdate,
+    PaginationMeta,
+    VideoCreate,
+    VideoUpdate,
+)
+
+logger = get_logger(__name__)
+
+
+def generate_slug(title: str) -> str:
+    """Generate a clean, URL-friendly slug from a title string."""
+    clean = title.strip().lower()
+    clean = re.sub(r"[^\w\s-]", "", clean)
+    clean = re.sub(r"[\s_-]+", "-", clean)
+    slug = clean.strip("-")
+    return slug or "course"
+
+
+class CourseService:
+    """Service orchestrating course, class, lesson, and content use-cases."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        storage: StorageService,
+        settings: Settings | None = None,
+    ) -> None:
+        self._repo = CourseRepository(session)
+        self._storage = storage
+        self._settings = settings or get_settings()
+
+    def _is_admin(self, user: User) -> bool:
+        """Check if user has system administrator privileges."""
+        return any(role.name == SystemRole.ADMIN.value for role in user.roles)
+
+    def _check_course_ownership(self, course: Course, user: User) -> None:
+        """Assert that user is course owner or system admin."""
+        if not self._is_admin(user) and course.creator_id != user.id:
+            raise ForbiddenError(
+                message="You do not have permission to modify this course",
+                code="COURSE_ACCESS_DENIED",
+            )
+
+    def _check_class_ownership(self, class_: Class, user: User) -> None:
+        """Assert that user is class teacher, course owner, or admin."""
+        if not self._is_admin(user):
+            if class_.teacher_id != user.id and class_.course.creator_id != user.id:
+                raise ForbiddenError(
+                    message="You do not have permission to manage this class",
+                    code="CLASS_ACCESS_DENIED",
+                )
+
+    # ==========================================================================
+    # COURSE DOMAIN USE-CASES
+    # ==========================================================================
+
+    async def create_course(self, payload: CourseCreate, creator: User) -> Course:
+        """Create a new course in DRAFT state."""
+        base_slug = payload.slug or generate_slug(payload.title)
+        slug = base_slug
+        suffix = 1
+        while await self._repo.get_course_by_slug(slug) is not None:
+            suffix += 1
+            slug = f"{base_slug}-{suffix}"
+
+        course = Course(
+            title=payload.title,
+            slug=slug,
+            description=payload.description,
+            creator_id=creator.id,
+            status=CourseStatus.DRAFT.value,
+        )
+        created = await self._repo.create_course(course)
+        logger.info(
+            "Course created successfully: id=%s slug=%s creator_id=%s",
+            created.id,
+            created.slug,
+            creator.id,
+        )
+        return created
+
+    async def get_course(
+        self,
+        course_id: uuid.UUID,
+        current_user: User | None = None,
+    ) -> Course:
+        """Retrieve course details by ID applying publication visibility rules."""
+        course = await self._repo.get_course_by_id(course_id, include_relations=True)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        # Visibility check: DRAFT courses visible only to creator or admin
+        if course.status == CourseStatus.DRAFT.value:
+            if not current_user or (
+                not self._is_admin(current_user)
+                and course.creator_id != current_user.id
+            ):
+                raise NotFoundError(f"Course with ID {course_id} not found")
+
+        return course
+
+    async def list_courses(
+        self,
+        current_user: User,
+        *,
+        status_filter: CourseStatus | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Course], PaginationMeta]:
+        """List courses tailored to the requester's role."""
+        is_teacher = any(r.name == SystemRole.TEACHER.value for r in current_user.roles)
+        is_admin = self._is_admin(current_user)
+
+        if is_admin:
+            items, total = await self._repo.list_courses(
+                status=status_filter, page=page, page_size=page_size
+            )
+        elif is_teacher:
+            # Teachers see their own courses (any status) or published catalog
+            if status_filter == CourseStatus.DRAFT:
+                items, total = await self._repo.list_courses(
+                    creator_id=current_user.id,
+                    status=CourseStatus.DRAFT,
+                    page=page,
+                    page_size=page_size,
+                )
+            else:
+                items, total = await self._repo.list_courses(
+                    status=CourseStatus.PUBLISHED,
+                    page=page,
+                    page_size=page_size,
+                )
+        else:
+            # Students only see published courses
+            items, total = await self._repo.list_courses(
+                status=CourseStatus.PUBLISHED,
+                page=page,
+                page_size=page_size,
+            )
+
+        pages = math.ceil(total / page_size) if total > 0 else 0
+        pagination = PaginationMeta(
+            page=page, page_size=page_size, total=total, pages=pages
+        )
+        return items, pagination
+
+    async def update_course(
+        self,
+        course_id: uuid.UUID,
+        payload: CourseUpdate,
+        current_user: User,
+    ) -> Course:
+        """Update course metadata and enforce lifecycle transitions."""
+        course = await self._repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        self._check_course_ownership(course, current_user)
+
+        # Prevent modifications to archived courses unless unarchiving
+        if (
+            course.status == CourseStatus.ARCHIVED.value
+            and payload.status != CourseStatus.DRAFT
+            and payload.status != CourseStatus.PUBLISHED
+        ):
+            raise ValidationError(
+                "Archived courses cannot be modified without changing status."
+            )
+
+        if payload.title is not None:
+            course.title = payload.title
+        if payload.description is not None:
+            course.description = payload.description
+
+        if payload.slug is not None and payload.slug != course.slug:
+            existing = await self._repo.get_course_by_slug(payload.slug)
+            if existing and existing.id != course.id:
+                raise ConflictError(
+                    f"Slug '{payload.slug}' is already in use by another course",
+                    code="SLUG_CONFLICT",
+                )
+            course.slug = payload.slug
+
+        if payload.status is not None:
+            old_status = course.status
+            course.status = payload.status.value
+            logger.info(
+                "Course %s status transition: %s -> %s by user %s",
+                course.id,
+                old_status,
+                course.status,
+                current_user.id,
+            )
+
+        return await self._repo.update_course(course)
+
+    async def delete_course(
+        self,
+        course_id: uuid.UUID,
+        current_user: User,
+    ) -> None:
+        """Delete course entity and associated cascaded data."""
+        course = await self._repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        self._check_course_ownership(course, current_user)
+        await self._repo.delete_course(course)
+        logger.info("Course deleted: id=%s by user=%s", course_id, current_user.id)
+
+    # ==========================================================================
+    # CLASS DOMAIN USE-CASES
+    # ==========================================================================
+
+    async def create_class(
+        self,
+        course_id: uuid.UUID,
+        payload: ClassCreate,
+        current_user: User,
+    ) -> Class:
+        """Create a new teaching cohort for a course."""
+        course = await self._repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        self._check_course_ownership(course, current_user)
+
+        teacher_id = payload.teacher_id or current_user.id
+        class_ = Class(
+            course_id=course_id,
+            teacher_id=teacher_id,
+            name=payload.name,
+            description=payload.description,
+            status=ClassStatus.DRAFT.value,
+        )
+        created = await self._repo.create_class(class_)
+        logger.info(
+            "Class created: id=%s course_id=%s teacher_id=%s",
+            created.id,
+            course_id,
+            teacher_id,
+        )
+        return created
+
+    async def get_class(
+        self,
+        class_id: uuid.UUID,
+        current_user: User,
+    ) -> Class:
+        """Retrieve class details by ID verifying access."""
+        class_ = await self._repo.get_class_by_id(class_id, include_relations=True)
+        if class_ is None:
+            raise NotFoundError(f"Class with ID {class_id} not found")
+
+        # Allow creator, assigned teacher, admin, or enrolled students
+        if not self._is_admin(current_user):
+            if (
+                class_.teacher_id != current_user.id
+                and class_.course.creator_id != current_user.id
+            ):
+                enrollment = await self._repo.get_enrollment(
+                    student_id=current_user.id, class_id=class_id
+                )
+                if enrollment is None or enrollment.status != EnrollmentStatus.ACTIVE:
+                    if class_.status == ClassStatus.DRAFT.value:
+                        raise NotFoundError(f"Class with ID {class_id} not found")
+
+        return class_
+
+    async def list_classes_by_course(
+        self,
+        course_id: uuid.UUID,
+        current_user: User,
+        *,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Class], PaginationMeta]:
+        """List classes belonging to a course."""
+        course = await self._repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        # Filter draft classes for students
+        status_filter = None
+        if not self._is_admin(current_user) and course.creator_id != current_user.id:
+            status_filter = ClassStatus.PUBLISHED
+
+        items, total = await self._repo.list_classes_by_course(
+            course_id, status=status_filter, page=page, page_size=page_size
+        )
+        pages = math.ceil(total / page_size) if total > 0 else 0
+        pagination = PaginationMeta(
+            page=page, page_size=page_size, total=total, pages=pages
+        )
+        return items, pagination
+
+    async def update_class(
+        self,
+        class_id: uuid.UUID,
+        payload: ClassUpdate,
+        current_user: User,
+    ) -> Class:
+        """Update class attributes."""
+        class_ = await self._repo.get_class_by_id(class_id, include_relations=True)
+        if class_ is None:
+            raise NotFoundError(f"Class with ID {class_id} not found")
+
+        self._check_class_ownership(class_, current_user)
+
+        if payload.name is not None:
+            class_.name = payload.name
+        if payload.description is not None:
+            class_.description = payload.description
+        if payload.teacher_id is not None:
+            class_.teacher_id = payload.teacher_id
+        if payload.status is not None:
+            class_.status = payload.status.value
+
+        return await self._repo.update_class(class_)
+
+    async def delete_class(
+        self,
+        class_id: uuid.UUID,
+        current_user: User,
+    ) -> None:
+        """Delete a class cohort."""
+        class_ = await self._repo.get_class_by_id(class_id, include_relations=True)
+        if class_ is None:
+            raise NotFoundError(f"Class with ID {class_id} not found")
+
+        self._check_class_ownership(class_, current_user)
+        await self._repo.delete_class(class_)
+        logger.info("Class deleted: id=%s by user=%s", class_id, current_user.id)
+
+    # ==========================================================================
+    # ENROLLMENT DOMAIN USE-CASES
+    # ==========================================================================
+
+    async def enroll_student(
+        self,
+        class_id: uuid.UUID,
+        payload: EnrollmentCreate,
+        current_user: User,
+    ) -> Enrollment:
+        """Enroll a student in a class preventing duplicates."""
+        class_ = await self._repo.get_class_by_id(class_id, include_relations=True)
+        if class_ is None:
+            raise NotFoundError(f"Class with ID {class_id} not found")
+
+        # Determine target student
+        target_student_id = payload.student_id or current_user.id
+
+        # If enrolling another user, requester must be teacher of class or admin
+        if target_student_id != current_user.id:
+            self._check_class_ownership(class_, current_user)
+        else:
+            # Self-enrollment: class must be published
+            if class_.status != ClassStatus.PUBLISHED.value:
+                raise ForbiddenError(
+                    "Cannot enroll in an unpublished class",
+                    code="CLASS_NOT_PUBLISHED",
+                )
+
+        existing = await self._repo.get_enrollment(target_student_id, class_id)
+        if existing:
+            if existing.status == EnrollmentStatus.ACTIVE.value:
+                raise ConflictError(
+                    "Student is already actively enrolled in this class",
+                    code="DUPLICATE_ENROLLMENT",
+                )
+            # Re-activate previously dropped enrollment
+            existing.status = EnrollmentStatus.ACTIVE.value
+            return await self._repo.update_enrollment(existing)
+
+        enrollment = Enrollment(
+            student_id=target_student_id,
+            class_id=class_id,
+            status=EnrollmentStatus.ACTIVE.value,
+        )
+        created = await self._repo.create_enrollment(enrollment)
+        logger.info(
+            "Student enrolled: student_id=%s class_id=%s",
+            target_student_id,
+            class_id,
+        )
+        return created
+
+    async def list_class_enrollments(
+        self,
+        class_id: uuid.UUID,
+        current_user: User,
+        *,
+        status_filter: EnrollmentStatus | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Enrollment], PaginationMeta]:
+        """List students enrolled in a class (educators and admins only)."""
+        class_ = await self._repo.get_class_by_id(class_id, include_relations=True)
+        if class_ is None:
+            raise NotFoundError(f"Class with ID {class_id} not found")
+
+        self._check_class_ownership(class_, current_user)
+
+        items, total = await self._repo.list_enrollments_by_class(
+            class_id, status=status_filter, page=page, page_size=page_size
+        )
+        pages = math.ceil(total / page_size) if total > 0 else 0
+        pagination = PaginationMeta(
+            page=page, page_size=page_size, total=total, pages=pages
+        )
+        return items, pagination
+
+    async def unenroll_student(
+        self,
+        class_id: uuid.UUID,
+        student_id: uuid.UUID,
+        current_user: User,
+    ) -> None:
+        """Remove or drop student enrollment."""
+        class_ = await self._repo.get_class_by_id(class_id, include_relations=True)
+        if class_ is None:
+            raise NotFoundError(f"Class with ID {class_id} not found")
+
+        # Allow student self-drop or teacher/admin removal
+        if student_id != current_user.id:
+            self._check_class_ownership(class_, current_user)
+
+        enrollment = await self._repo.get_enrollment(student_id, class_id)
+        if enrollment is None:
+            raise NotFoundError("Enrollment record not found")
+
+        await self._repo.delete_enrollment(enrollment)
+        logger.info(
+            "Enrollment removed: student_id=%s class_id=%s by user=%s",
+            student_id,
+            class_id,
+            current_user.id,
+        )
+
+    # ==========================================================================
+    # LESSON DOMAIN USE-CASES
+    # ==========================================================================
+
+    async def create_lesson(
+        self,
+        course_id: uuid.UUID,
+        payload: LessonCreate,
+        current_user: User,
+    ) -> Lesson:
+        """Add a deterministic position lesson to a course."""
+        course = await self._repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        self._check_course_ownership(course, current_user)
+
+        position = (
+            payload.position
+            if payload.position is not None
+            else await self._repo.get_next_lesson_position(course_id)
+        )
+        lesson = Lesson(
+            course_id=course_id,
+            title=payload.title,
+            description=payload.description,
+            position=position,
+            status=LessonStatus.DRAFT.value,
+        )
+        created = await self._repo.create_lesson(lesson)
+        logger.info(
+            "Lesson created: id=%s course_id=%s position=%d",
+            created.id,
+            course_id,
+            created.position,
+        )
+        return created
+
+    async def get_lesson(
+        self,
+        lesson_id: uuid.UUID,
+        current_user: User,
+    ) -> Lesson:
+        """Retrieve lesson and enforce student enrollment access."""
+        lesson = await self._repo.get_lesson_by_id(lesson_id, include_content=True)
+        if lesson is None:
+            raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        course = lesson.course
+        if not self._is_admin(current_user) and course.creator_id != current_user.id:
+            if course.status != CourseStatus.PUBLISHED.value:
+                raise ForbiddenError(
+                    "Course is not published",
+                    code="COURSE_NOT_PUBLISHED",
+                )
+            # User is a student: verify active enrollment in course
+            enrolled = await self._repo.is_student_enrolled_in_course(
+                current_user.id, course.id
+            )
+            if not enrolled:
+                raise ForbiddenError(
+                    "You must be actively enrolled in a class for this course "
+                    "to access its lessons",
+                    code="NOT_ENROLLED",
+                )
+            if lesson.status == LessonStatus.DRAFT.value:
+                raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        return lesson
+
+    async def list_lessons(
+        self,
+        course_id: uuid.UUID,
+        current_user: User,
+    ) -> tuple[list[Lesson], PaginationMeta]:
+        """List deterministic ordered lessons for a course."""
+        course = await self._repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        status_filter = None
+        if not self._is_admin(current_user) and course.creator_id != current_user.id:
+            if course.status != CourseStatus.PUBLISHED.value:
+                raise ForbiddenError(
+                    "Course is not published",
+                    code="COURSE_NOT_PUBLISHED",
+                )
+            # Enrolled student check
+            enrolled = await self._repo.is_student_enrolled_in_course(
+                current_user.id, course_id
+            )
+            if not enrolled:
+                raise ForbiddenError(
+                    "You must be actively enrolled in a class for this course "
+                    "to view syllabus lessons",
+                    code="NOT_ENROLLED",
+                )
+            status_filter = LessonStatus.PUBLISHED
+
+        items, total = await self._repo.list_lessons_by_course(
+            course_id, status=status_filter
+        )
+        pagination = PaginationMeta(
+            page=1, page_size=len(items) or 1, total=total, pages=1
+        )
+        return items, pagination
+
+    async def update_lesson(
+        self,
+        lesson_id: uuid.UUID,
+        payload: LessonUpdate,
+        current_user: User,
+    ) -> Lesson:
+        """Update lesson content or position."""
+        lesson = await self._repo.get_lesson_by_id(lesson_id, include_content=False)
+        if lesson is None:
+            raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        self._check_course_ownership(lesson.course, current_user)
+
+        if payload.title is not None:
+            lesson.title = payload.title
+        if payload.description is not None:
+            lesson.description = payload.description
+        if payload.position is not None:
+            lesson.position = payload.position
+        if payload.status is not None:
+            lesson.status = payload.status.value
+
+        return await self._repo.update_lesson(lesson)
+
+    async def reorder_lessons(
+        self,
+        course_id: uuid.UUID,
+        orders: list[LessonReorderItem],
+        current_user: User,
+    ) -> list[Lesson]:
+        """Batch reorder lessons in a course."""
+        course = await self._repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        self._check_course_ownership(course, current_user)
+        order_tuples = [(item.lesson_id, item.position) for item in orders]
+        return await self._repo.reorder_lessons(course_id, order_tuples)
+
+    async def delete_lesson(
+        self,
+        lesson_id: uuid.UUID,
+        current_user: User,
+    ) -> None:
+        """Delete lesson and attached content."""
+        lesson = await self._repo.get_lesson_by_id(lesson_id, include_content=True)
+        if lesson is None:
+            raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        self._check_course_ownership(lesson.course, current_user)
+
+        # Clean up storage for documents
+        for doc in lesson.documents:
+            try:
+                await self._storage.delete(doc.storage_path)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to delete storage file %s for document %s: %s",
+                    doc.storage_path,
+                    doc.id,
+                    exc,
+                )
+
+        await self._repo.delete_lesson(lesson)
+        logger.info("Lesson deleted: id=%s by user=%s", lesson_id, current_user.id)
+
+    # ==========================================================================
+    # VIDEO DOMAIN USE-CASES
+    # ==========================================================================
+
+    async def create_video(
+        self,
+        lesson_id: uuid.UUID,
+        payload: VideoCreate,
+        current_user: User,
+    ) -> Video:
+        """Attach video metadata to a lesson."""
+        lesson = await self._repo.get_lesson_by_id(lesson_id, include_content=False)
+        if lesson is None:
+            raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        self._check_course_ownership(lesson.course, current_user)
+
+        existing_videos = await self._repo.list_videos_by_lesson(lesson_id)
+        position = (
+            payload.position
+            if payload.position is not None
+            else len(existing_videos) + 1
+        )
+
+        video = Video(
+            lesson_id=lesson_id,
+            title=payload.title,
+            description=payload.description,
+            storage_path=payload.storage_path,
+            duration_seconds=payload.duration_seconds,
+            position=position,
+            status=ContentStatus.PUBLISHED.value,
+        )
+        return await self._repo.create_video(video)
+
+    async def get_video(
+        self,
+        video_id: uuid.UUID,
+        current_user: User,
+    ) -> Video:
+        """Retrieve video metadata verifying access."""
+        video = await self._repo.get_video_by_id(video_id)
+        if video is None:
+            raise NotFoundError(f"Video with ID {video_id} not found")
+
+        course = video.lesson.course
+        if not self._is_admin(current_user) and course.creator_id != current_user.id:
+            if course.status != CourseStatus.PUBLISHED.value:
+                raise ForbiddenError(
+                    "Course is not published",
+                    code="COURSE_NOT_PUBLISHED",
+                )
+            if video.lesson.status == LessonStatus.DRAFT.value:
+                raise NotFoundError(f"Video with ID {video_id} not found")
+            enrolled = await self._repo.is_student_enrolled_in_course(
+                current_user.id, course.id
+            )
+            if not enrolled:
+                raise ForbiddenError(
+                    "You must be actively enrolled in this course to view videos",
+                    code="NOT_ENROLLED",
+                )
+            if video.status == ContentStatus.DRAFT.value:
+                raise NotFoundError(f"Video with ID {video_id} not found")
+
+        return video
+
+    async def update_video(
+        self,
+        video_id: uuid.UUID,
+        payload: VideoUpdate,
+        current_user: User,
+    ) -> Video:
+        """Update video metadata."""
+        video = await self._repo.get_video_by_id(video_id)
+        if video is None:
+            raise NotFoundError(f"Video with ID {video_id} not found")
+
+        self._check_course_ownership(video.lesson.course, current_user)
+
+        if payload.title is not None:
+            video.title = payload.title
+        if payload.description is not None:
+            video.description = payload.description
+        if payload.storage_path is not None:
+            video.storage_path = payload.storage_path
+        if payload.duration_seconds is not None:
+            video.duration_seconds = payload.duration_seconds
+        if payload.position is not None:
+            video.position = payload.position
+        if payload.status is not None:
+            video.status = payload.status.value
+
+        return await self._repo.update_video(video)
+
+    async def delete_video(
+        self,
+        video_id: uuid.UUID,
+        current_user: User,
+    ) -> None:
+        """Delete video metadata record."""
+        video = await self._repo.get_video_by_id(video_id)
+        if video is None:
+            raise NotFoundError(f"Video with ID {video_id} not found")
+
+        self._check_course_ownership(video.lesson.course, current_user)
+        await self._repo.delete_video(video)
+
+    # ==========================================================================
+    # DOCUMENT DOMAIN USE-CASES
+    # ==========================================================================
+
+    def _validate_uploaded_file(
+        self,
+        filename: str,
+        content_type: str,
+        file_size: int,
+    ) -> str:
+        """Verify upload security: MIME, extension, size, path traversal."""
+        # 1. Path traversal & filename safety
+        safe_name = Path(filename).name.strip()
+        if not safe_name or ".." in filename or "/" in filename or "\\" in filename:
+            raise ValidationError("Invalid or unsafe filename detected.")
+
+        # 2. Extension validation
+        ext = Path(safe_name).suffix.lower()
+        if ext not in self._settings.ALLOWED_DOCUMENT_EXTENSIONS:
+            raise ValidationError(
+                f"File extension '{ext}' is not permitted. Allowed: "
+                f"{', '.join(self._settings.ALLOWED_DOCUMENT_EXTENSIONS)}"
+            )
+
+        # 3. MIME validation
+        clean_content_type = content_type.lower().split(";")[0].strip()
+        if clean_content_type not in self._settings.ALLOWED_DOCUMENT_MIME_TYPES:
+            raise ValidationError(f"MIME type '{clean_content_type}' is not supported.")
+
+        # 4. File size check
+        if file_size > self._settings.MAX_DOCUMENT_UPLOAD_SIZE_BYTES:
+            max_mb = self._settings.MAX_DOCUMENT_UPLOAD_SIZE_BYTES // (1024 * 1024)
+            raise ValidationError(
+                f"File size exceeds maximum permitted limit of {max_mb} MB."
+            )
+
+        return safe_name
+
+    async def upload_document(
+        self,
+        lesson_id: uuid.UUID,
+        file: UploadFile,
+        title: str,
+        description: str | None,
+        current_user: User,
+    ) -> Document:
+        """Securely validate, store, and record document metadata."""
+        lesson = await self._repo.get_lesson_by_id(lesson_id, include_content=False)
+        if lesson is None:
+            raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        self._check_course_ownership(lesson.course, current_user)
+
+        # Read file with size bounding to prevent memory exhaustion
+        chunk_size = 1024 * 1024  # 1MB chunks
+        file_bytes = bytearray()
+        while chunk := await file.read(chunk_size):
+            file_bytes.extend(chunk)
+            if len(file_bytes) > self._settings.MAX_DOCUMENT_UPLOAD_SIZE_BYTES:
+                max_mb = self._settings.MAX_DOCUMENT_UPLOAD_SIZE_BYTES // (1024 * 1024)
+                raise ValidationError(
+                    f"File size exceeds maximum permitted limit of {max_mb} MB."
+                )
+        contents = bytes(file_bytes)
+        file_size = len(contents)
+        raw_name = file.filename or "document.pdf"
+        content_type = file.content_type or "application/octet-stream"
+
+        safe_name = self._validate_uploaded_file(raw_name, content_type, file_size)
+
+        # Generate isolated storage key
+        storage_key = (
+            f"courses/{lesson.course_id}/lessons/{lesson_id}/"
+            f"{uuid.uuid4().hex}_{safe_name}"
+        )
+
+        # Upload through storage abstraction
+        await self._storage.upload(
+            file_data=contents,
+            destination_path=storage_key,
+            content_type=content_type,
+        )
+
+        existing_docs = await self._repo.list_documents_by_lesson(lesson_id)
+        position = len(existing_docs) + 1
+
+        document = Document(
+            lesson_id=lesson_id,
+            title=title,
+            description=description,
+            storage_path=storage_key,
+            file_name=safe_name,
+            mime_type=content_type,
+            file_size=file_size,
+            position=position,
+            status=ContentStatus.PUBLISHED.value,
+        )
+        created = await self._repo.create_document(document)
+        logger.info(
+            "Document uploaded: id=%s lesson_id=%s size=%d path=%s",
+            created.id,
+            lesson_id,
+            file_size,
+            storage_key,
+        )
+        return created
+
+    async def register_document_metadata(
+        self,
+        lesson_id: uuid.UUID,
+        payload: DocumentCreate,
+        current_user: User,
+    ) -> Document:
+        """Register document metadata referencing external storage."""
+        lesson = await self._repo.get_lesson_by_id(lesson_id, include_content=False)
+        if lesson is None:
+            raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        self._check_course_ownership(lesson.course, current_user)
+
+        existing_docs = await self._repo.list_documents_by_lesson(lesson_id)
+        position = (
+            payload.position if payload.position is not None else len(existing_docs) + 1
+        )
+
+        document = Document(
+            lesson_id=lesson_id,
+            title=payload.title,
+            description=payload.description,
+            storage_path=payload.storage_path,
+            file_name=payload.file_name,
+            mime_type=payload.mime_type,
+            file_size=payload.file_size,
+            position=position,
+            status=ContentStatus.PUBLISHED.value,
+        )
+        return await self._repo.create_document(document)
+
+    async def get_document(
+        self,
+        document_id: uuid.UUID,
+        current_user: User,
+    ) -> tuple[Document, str]:
+        """Retrieve document metadata and access URL verifying enrollment."""
+        document = await self._repo.get_document_by_id(document_id)
+        if document is None:
+            raise NotFoundError(f"Document with ID {document_id} not found")
+
+        course = document.lesson.course
+        if not self._is_admin(current_user) and course.creator_id != current_user.id:
+            if course.status != CourseStatus.PUBLISHED.value:
+                raise ForbiddenError(
+                    "Course is not published",
+                    code="COURSE_NOT_PUBLISHED",
+                )
+            if document.lesson.status == LessonStatus.DRAFT.value:
+                raise NotFoundError(f"Document with ID {document_id} not found")
+            enrolled = await self._repo.is_student_enrolled_in_course(
+                current_user.id, course.id
+            )
+            if not enrolled:
+                raise ForbiddenError(
+                    "You must be actively enrolled in this course to access documents",
+                    code="NOT_ENROLLED",
+                )
+            if document.status == ContentStatus.DRAFT.value:
+                raise NotFoundError(f"Document with ID {document_id} not found")
+
+        access_url = await self._storage.generate_access_url(document.storage_path)
+        return document, access_url
+
+    async def update_document(
+        self,
+        document_id: uuid.UUID,
+        payload: DocumentUpdate,
+        current_user: User,
+    ) -> Document:
+        """Update document metadata attributes."""
+        document = await self._repo.get_document_by_id(document_id)
+        if document is None:
+            raise NotFoundError(f"Document with ID {document_id} not found")
+
+        self._check_course_ownership(document.lesson.course, current_user)
+
+        if payload.title is not None:
+            document.title = payload.title
+        if payload.description is not None:
+            document.description = payload.description
+        if payload.position is not None:
+            document.position = payload.position
+        if payload.status is not None:
+            document.status = payload.status.value
+
+        return await self._repo.update_document(document)
+
+    async def delete_document(
+        self,
+        document_id: uuid.UUID,
+        current_user: User,
+    ) -> None:
+        """Delete document record and clean up underlying storage."""
+        document = await self._repo.get_document_by_id(document_id)
+        if document is None:
+            raise NotFoundError(f"Document with ID {document_id} not found")
+
+        self._check_course_ownership(document.lesson.course, current_user)
+
+        try:
+            await self._storage.delete(document.storage_path)
+        except Exception as exc:
+            logger.warning(
+                "Failed to delete storage file %s for document %s: %s",
+                document.storage_path,
+                document.id,
+                exc,
+            )
+
+        await self._repo.delete_document(document)
+        logger.info("Document deleted: id=%s by user=%s", document_id, current_user.id)
