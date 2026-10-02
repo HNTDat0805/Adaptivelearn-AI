@@ -69,3 +69,46 @@ def test_production_accepts_strong_secret_key() -> None:
     )
     assert settings.SECRET_KEY == strong_key
     assert settings.APP_ENV == "production"
+    assert settings.jwt_secret_key_resolved == strong_key
+
+
+def test_jwt_settings_defaults_and_resolution() -> None:
+    """Verify default JWT configuration and fallback resolution."""
+    settings = Settings()
+    assert settings.JWT_ALGORITHM == "HS256"
+    assert settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES == 30
+    assert settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS == 7
+    assert settings.JWT_ISSUER == "adaptivelearn-backend"
+    assert settings.JWT_AUDIENCE == "adaptivelearn-api"
+    assert settings.jwt_secret_key_resolved == settings.SECRET_KEY
+
+    # Explicit JWT_SECRET_KEY takes precedence
+    custom_key = "custom-jwt-secret-key-at-least-32-chars-long"
+    custom_settings = Settings(JWT_SECRET_KEY=custom_key)
+    assert custom_settings.jwt_secret_key_resolved == custom_key
+
+
+def test_jwt_rejects_negative_or_zero_expiration() -> None:
+    """Verify that zero or negative token expiration values are rejected."""
+    with pytest.raises(ValidationError, match="JWT_ACCESS_TOKEN_EXPIRE_MINUTES"):
+        Settings(JWT_ACCESS_TOKEN_EXPIRE_MINUTES=0)
+
+    with pytest.raises(ValidationError, match="JWT_ACCESS_TOKEN_EXPIRE_MINUTES"):
+        Settings(JWT_ACCESS_TOKEN_EXPIRE_MINUTES=-5)
+
+    with pytest.raises(ValidationError, match="JWT_REFRESH_TOKEN_EXPIRE_DAYS"):
+        Settings(JWT_REFRESH_TOKEN_EXPIRE_DAYS=0)
+
+    with pytest.raises(ValidationError, match="JWT_REFRESH_TOKEN_EXPIRE_DAYS"):
+        Settings(JWT_REFRESH_TOKEN_EXPIRE_DAYS=-1)
+
+
+def test_production_rejects_insecure_jwt_secret_key() -> None:
+    """Verify that production rejects insecure explicit JWT_SECRET_KEY."""
+    strong_secret = "a" * 32
+    with pytest.raises(ValidationError, match="Insecure JWT secret key"):
+        Settings(
+            APP_ENV="production",
+            SECRET_KEY=strong_secret,
+            JWT_SECRET_KEY="insecure-jwt-key",
+        )

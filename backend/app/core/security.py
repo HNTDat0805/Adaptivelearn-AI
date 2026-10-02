@@ -1,11 +1,31 @@
-"""Password hashing, verification, and rehash detection using Argon2id."""
+"""Security utilities: password hashing (Argon2id) and JWT lifecycle management."""
 
 import logging
+import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import Final
 
+import jwt
 from argon2.exceptions import Argon2Error
 from pwdlib import PasswordHash
 from pwdlib.exceptions import PwdlibError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+)
+from pydantic import (
+    ValidationError as PydanticValidationError,
+)
+
+from backend.app.core.config import Settings, get_settings
+from backend.app.core.errors import (
+    InvalidTokenError,
+    TokenExpiredError,
+    TokenTypeMismatchError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +34,29 @@ logger = logging.getLogger(__name__)
 # Denial-of-Service (DoS) and memory exhaustion from pathological inputs.
 # Excessively long inputs are rejected immediately and never silently truncated.
 MAX_PASSWORD_BYTES: Final[int] = 4096
+
+
+class TokenType(StrEnum):
+    """Supported JWT token classification types."""
+
+    ACCESS = "access"
+    REFRESH = "refresh"
+
+
+class JWTPayload(BaseModel):
+    """Typed representation of standard, validated JWT claims."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    sub: str
+    email: str
+    roles: list[str] = Field(default_factory=list)
+    type: TokenType
+    jti: str
+    iat: datetime
+    exp: datetime
+    iss: str
+    aud: str
 
 
 class PasswordHasher:
@@ -107,10 +150,216 @@ class PasswordHasher:
             return True
 
 
-# Global default instance
+class JWTService:
+    """Core service managing JWT creation, validation, and token lifecycle."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        """Initialize JWTService with typed application settings."""
+        self._settings = settings if settings is not None else get_settings()
+
+    def _create_token(
+        self,
+        *,
+        subject: str | uuid.UUID,
+        email: str,
+        roles: Sequence[str] | None,
+        token_type: TokenType,
+        expires_delta: timedelta,
+    ) -> str:
+        """Internal helper to construct, claim-populate, and sign a JWT."""
+        if not isinstance(subject, (str, uuid.UUID)):
+            raise TypeError("Subject must be a string or UUID.")
+
+        sub_str = str(subject).strip()
+        if not sub_str:
+            raise ValueError("Subject cannot be empty.")
+
+        if not isinstance(email, str):
+            raise TypeError("Email must be a string.")
+
+        email_str = email.strip().lower()
+        if not email_str:
+            raise ValueError("Email cannot be empty.")
+
+        now = datetime.now(UTC)
+        payload = {
+            "sub": sub_str,
+            "email": email_str,
+            "roles": [str(role) for role in roles] if roles is not None else [],
+            "type": token_type.value,
+            "jti": str(uuid.uuid4()),
+            "iat": now,
+            "exp": now + expires_delta,
+            "iss": self._settings.JWT_ISSUER,
+            "aud": self._settings.JWT_AUDIENCE,
+        }
+
+        signing_key = self._settings.jwt_secret_key_resolved
+        algorithm = self._settings.JWT_ALGORITHM
+
+        return str(jwt.encode(payload, signing_key, algorithm=algorithm))
+
+    def create_access_token(
+        self,
+        *,
+        subject: str | uuid.UUID,
+        email: str,
+        roles: Sequence[str] | None = None,
+    ) -> str:
+        """Create a signed short-lived access token with standard claims.
+
+        Args:
+            subject: User identifier (UUID or string).
+            email: Normalized user email.
+            roles: Collection of assigned role identifiers.
+
+        Returns:
+            The signed JWT access token string.
+        """
+        expires_delta = timedelta(
+            minutes=self._settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+        )
+        return self._create_token(
+            subject=subject,
+            email=email,
+            roles=roles,
+            token_type=TokenType.ACCESS,
+            expires_delta=expires_delta,
+        )
+
+    def create_refresh_token(
+        self,
+        *,
+        subject: str | uuid.UUID,
+        email: str,
+        roles: Sequence[str] | None = None,
+    ) -> str:
+        """Create a signed long-lived refresh token with standard claims.
+
+        Args:
+            subject: User identifier (UUID or string).
+            email: Normalized user email.
+            roles: Collection of assigned role identifiers.
+
+        Returns:
+            The signed JWT refresh token string.
+        """
+        expires_delta = timedelta(days=self._settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
+        return self._create_token(
+            subject=subject,
+            email=email,
+            roles=roles,
+            token_type=TokenType.REFRESH,
+            expires_delta=expires_delta,
+        )
+
+    def decode_token(
+        self,
+        token: str,
+        *,
+        expected_type: TokenType | None = None,
+    ) -> JWTPayload:
+        """Decode and validate a JWT string against signature, expiration, and claims.
+
+        Args:
+            token: The raw JWT string to decode.
+            expected_type: Optional expected token type (ACCESS or REFRESH).
+
+        Returns:
+            A validated JWTPayload instance containing verified claims.
+
+        Raises:
+            InvalidTokenError: If token is malformed, untrusted, or missing claims.
+            TokenExpiredError: If the token expiration timestamp has elapsed.
+            TokenTypeMismatchError: If decoded token type does not match expected_type.
+        """
+        if not isinstance(token, str) or not token.strip():
+            raise InvalidTokenError("Invalid token format: token cannot be empty.")
+
+        signing_key = self._settings.jwt_secret_key_resolved
+        algorithm = self._settings.JWT_ALGORITHM
+        issuer = self._settings.JWT_ISSUER
+        audience = self._settings.JWT_AUDIENCE
+
+        try:
+            raw_payload = jwt.decode(
+                token.strip(),
+                signing_key,
+                algorithms=[algorithm],
+                issuer=issuer,
+                audience=audience,
+                options={
+                    "verify_signature": True,
+                    "verify_exp": True,
+                    "verify_iat": True,
+                    "verify_iss": True,
+                    "verify_aud": True,
+                    "require": [
+                        "sub",
+                        "email",
+                        "roles",
+                        "type",
+                        "jti",
+                        "iat",
+                        "exp",
+                        "iss",
+                        "aud",
+                    ],
+                },
+            )
+        except jwt.ExpiredSignatureError as exc:
+            logger.debug("Token decode failed: token expired (%s)", type(exc).__name__)
+            raise TokenExpiredError("Authentication token has expired.") from exc
+        except (
+            jwt.InvalidTokenError,
+            jwt.DecodeError,
+            jwt.InvalidSignatureError,
+            jwt.InvalidIssuerError,
+            jwt.InvalidAudienceError,
+            jwt.InvalidAlgorithmError,
+            jwt.ImmatureSignatureError,
+            jwt.MissingRequiredClaimError,
+        ) as exc:
+            logger.debug(
+                "Token decode failed: cryptographic or format error (%s)",
+                type(exc).__name__,
+            )
+            raise InvalidTokenError("Invalid authentication token.") from exc
+        except Exception as exc:
+            logger.debug(
+                "Token decode encountered unexpected error (%s)",
+                type(exc).__name__,
+            )
+            raise InvalidTokenError("Invalid authentication token.") from exc
+
+        try:
+            payload = JWTPayload.model_validate(raw_payload)
+        except PydanticValidationError as exc:
+            logger.debug(
+                "Token payload validation failed against schema (%s)",
+                type(exc).__name__,
+            )
+            raise InvalidTokenError("Invalid token payload structure.") from exc
+
+        if expected_type is not None and payload.type != expected_type:
+            logger.debug(
+                "Token type mismatch: expected %s but received %s",
+                expected_type.value,
+                payload.type.value,
+            )
+            raise TokenTypeMismatchError(
+                f"Token type mismatch: expected {expected_type.value} token."
+            )
+
+        return payload
+
+
+# Global default instances
 password_hasher = PasswordHasher()
+jwt_service = JWTService()
 
 
+# Convenience password helpers
 def hash_password(password: str) -> str:
     """Convenience function to hash a password with default PasswordHasher."""
     return password_hasher.hash_password(password)
@@ -126,11 +375,55 @@ def needs_rehash(password_hash: str) -> bool:
     return password_hasher.needs_rehash(password_hash)
 
 
+# Convenience JWT helpers
+def create_access_token(
+    subject: str | uuid.UUID,
+    email: str,
+    roles: Sequence[str] | None = None,
+) -> str:
+    """Convenience function to create an access token using default JWTService."""
+    return jwt_service.create_access_token(
+        subject=subject,
+        email=email,
+        roles=roles,
+    )
+
+
+def create_refresh_token(
+    subject: str | uuid.UUID,
+    email: str,
+    roles: Sequence[str] | None = None,
+) -> str:
+    """Convenience function to create a refresh token using default JWTService."""
+    return jwt_service.create_refresh_token(
+        subject=subject,
+        email=email,
+        roles=roles,
+    )
+
+
+def decode_token(
+    token: str,
+    expected_type: TokenType | None = None,
+) -> JWTPayload:
+    """Convenience function to decode and validate a JWT using default JWTService."""
+    return jwt_service.decode_token(token, expected_type=expected_type)
+
+
 __all__ = [
+    # Password security
     "MAX_PASSWORD_BYTES",
     "PasswordHasher",
     "hash_password",
     "needs_rehash",
     "password_hasher",
     "verify_password",
+    # JWT security
+    "JWTPayload",
+    "JWTService",
+    "TokenType",
+    "create_access_token",
+    "create_refresh_token",
+    "decode_token",
+    "jwt_service",
 ]

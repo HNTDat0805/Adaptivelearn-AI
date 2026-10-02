@@ -1,0 +1,106 @@
+"""Pydantic schemas for authentication requests, responses, and user projections."""
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from backend.app.core.security import MAX_PASSWORD_BYTES
+from backend.app.models.auth import User
+
+
+class RegisterRequest(BaseModel):
+    """Payload schema for public learner registration."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    password: str = Field(
+        ...,
+        min_length=8,
+        max_length=MAX_PASSWORD_BYTES,
+        description="Plaintext password meeting minimum 8 characters requirement.",
+    )
+    full_name: str | None = Field(
+        default=None,
+        max_length=255,
+        description="Optional full user display name.",
+    )
+
+
+class LoginRequest(BaseModel):
+    """Payload schema for user authentication."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    password: str = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_PASSWORD_BYTES,
+        description="User password credential.",
+    )
+
+
+class RefreshRequest(BaseModel):
+    """Payload schema for token refresh."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refresh_token: str = Field(
+        ...,
+        min_length=1,
+        description="Cryptographically signed JWT refresh token.",
+    )
+
+
+class UserResponse(BaseModel):
+    """Safe public representation of a User entity without sensitive credentials."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    full_name: str | None
+    is_active: bool
+    is_verified: bool
+    roles: list[str] = Field(default_factory=list)
+    created_at: datetime
+
+    @classmethod
+    def from_entity(cls, user: User) -> "UserResponse":
+        """Construct UserResponse safely from a SQLAlchemy User domain model."""
+        role_names = [role.name for role in user.roles] if user.roles else []
+        return cls(
+            id=user.id,
+            email=user.email,
+            full_name=user.full_name,
+            is_active=user.is_active,
+            is_verified=user.is_verified,
+            roles=role_names,
+            created_at=user.created_at,
+        )
+
+
+class TokenResponse(BaseModel):
+    """Token response emitted upon access token issuance or refresh."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class AuthResponse(BaseModel):
+    """Comprehensive authentication response containing token pair and safe profile."""
+
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserResponse
+
+
+class LogoutResponse(BaseModel):
+    """Standard acknowledgment response for session logout."""
+
+    message: str = "Successfully logged out"

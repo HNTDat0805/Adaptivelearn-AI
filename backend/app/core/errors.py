@@ -144,6 +144,124 @@ class ServiceUnavailableError(AppException):
         )
 
 
+class TokenError(AppException):
+    """Base domain exception for token-related errors."""
+
+    def __init__(
+        self,
+        code: str = "INVALID_TOKEN",
+        message: str = "Invalid token",
+        status_code: int = status.HTTP_401_UNAUTHORIZED,
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status_code,
+            details=details,
+        )
+
+
+class InvalidTokenError(TokenError):
+    """Raised when token signature, structure, issuer, or claims are invalid."""
+
+    def __init__(
+        self,
+        message: str = "Invalid authentication token",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="INVALID_TOKEN",
+            message=message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            details=details,
+        )
+
+
+class TokenExpiredError(TokenError):
+    """Raised when authentication or refresh token expiration has elapsed."""
+
+    def __init__(
+        self,
+        message: str = "Authentication token has expired",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="TOKEN_EXPIRED",
+            message=message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            details=details,
+        )
+
+
+class TokenTypeMismatchError(TokenError):
+    """Raised when token type does not match expected token type."""
+
+    def __init__(
+        self,
+        message: str = "Token type mismatch",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="TOKEN_TYPE_MISMATCH",
+            message=message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            details=details,
+        )
+
+
+class ConflictError(AppException):
+    """Raised when a resource state conflicts, such as unique constraint violations."""
+
+    def __init__(
+        self,
+        message: str = "Resource conflict occurred",
+        code: str = "CONFLICT",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status.HTTP_409_CONFLICT,
+            details=details,
+        )
+
+
+class AuthenticationError(AppException):
+    """Raised when authentication credentials or state are invalid."""
+
+    def __init__(
+        self,
+        message: str = "Invalid authentication credentials",
+        code: str = "UNAUTHORIZED",
+        status_code: int = status.HTTP_401_UNAUTHORIZED,
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status_code,
+            details=details,
+        )
+
+
+class ForbiddenError(AppException):
+    """Raised when an authenticated user lacks required roles or permissions."""
+
+    def __init__(
+        self,
+        message: str = "Insufficient permissions to perform this action",
+        code: str = "FORBIDDEN",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status.HTTP_403_FORBIDDEN,
+            details=details,
+        )
+
+
 def _build_error_response(
     status_code: int,
     code: str,

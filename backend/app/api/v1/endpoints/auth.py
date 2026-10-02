@@ -1,0 +1,251 @@
+"""Authentication HTTP endpoints: registration, login, refresh, logout, and me."""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from backend.app.api.deps import get_current_user, get_jwt_service
+from backend.app.core.config import Settings, get_settings
+from backend.app.core.errors import (
+    AuthenticationError,
+    ConflictError,
+    InvalidTokenError,
+)
+from backend.app.core.security import (
+    JWTService,
+    TokenType,
+    hash_password,
+    needs_rehash,
+    verify_password,
+)
+from backend.app.db.session import get_db_session
+from backend.app.models.auth import Role, SystemRole, User
+from backend.app.schemas.auth import (
+    AuthResponse,
+    LoginRequest,
+    LogoutResponse,
+    RefreshRequest,
+    RegisterRequest,
+    TokenResponse,
+    UserResponse,
+)
+
+router = APIRouter()
+
+
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a new student account",
+)
+async def register(
+    payload: RegisterRequest,
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> UserResponse:
+    """Register a new student user.
+
+    Validates inputs, normalizes email, checks uniqueness, hashes password,
+    assigns STUDENT role, and persists user record.
+    """
+    normalized_email = User.normalize_email(str(payload.email))
+
+    # Check for existing email duplicate
+    stmt = select(User).where(User.email == normalized_email)
+    existing_user = await db.scalar(stmt)
+    if existing_user is not None:
+        raise ConflictError(
+            message="A user with this email address already exists",
+            code="USER_ALREADY_EXISTS",
+        )
+
+    # Securely hash password
+    hashed = hash_password(payload.password)
+
+    # Fetch default STUDENT role
+    role_stmt = select(Role).where(Role.name == SystemRole.STUDENT.value)
+    student_role = await db.scalar(role_stmt)
+    if student_role is None:
+        # Fallback creation if baseline migration has not run in test environment
+        student_role = Role(
+            name=SystemRole.STUDENT.value,
+            description="Learner with standard student permissions",
+        )
+        db.add(student_role)
+        await db.flush()
+
+    new_user = User(
+        email=normalized_email,
+        password_hash=hashed,
+        full_name=payload.full_name,
+        is_active=True,
+        is_verified=False,
+    )
+    new_user.roles.append(student_role)
+    db.add(new_user)
+
+    try:
+        await db.commit()
+        await db.refresh(new_user, ["roles"])
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError(
+            message="A user with this email address already exists",
+            code="USER_ALREADY_EXISTS",
+        ) from exc
+
+    return UserResponse.from_entity(new_user)
+
+
+@router.post(
+    "/login",
+    response_model=AuthResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Authenticate user and issue JWT token pair",
+)
+async def login(
+    payload: LoginRequest,
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    jwt_svc: Annotated[JWTService, Depends(get_jwt_service)],
+) -> AuthResponse:
+    """Authenticate credentials and issue JWT access and refresh token pair."""
+    normalized_email = User.normalize_email(str(payload.email))
+
+    # Query user with eager-loaded roles
+    stmt = (
+        select(User)
+        .options(selectinload(User.roles))
+        .where(User.email == normalized_email)
+    )
+    user = await db.scalar(stmt)
+
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise AuthenticationError(
+            message="Invalid email or password",
+            code="INVALID_CREDENTIALS",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    if not user.is_active:
+        raise AuthenticationError(
+            message="User account is deactivated",
+            code="USER_INACTIVE",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    # Check for Argon2 parameter upgrade
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(payload.password)
+
+    user.last_login_at = datetime.now(UTC)
+    await db.commit()
+
+    role_names = [role.name for role in user.roles]
+    access_token = jwt_svc.create_access_token(
+        subject=user.id,
+        email=user.email,
+        roles=role_names,
+    )
+    refresh_token = jwt_svc.create_refresh_token(
+        subject=user.id,
+        email=user.email,
+        roles=role_names,
+    )
+
+    expires_in_seconds = settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60
+
+    return AuthResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        token_type="bearer",
+        expires_in=expires_in_seconds,
+        user=UserResponse.from_entity(user),
+    )
+
+
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Exchange refresh token for a newly issued access token",
+)
+async def refresh(
+    payload: RefreshRequest,
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    jwt_svc: Annotated[JWTService, Depends(get_jwt_service)],
+) -> TokenResponse:
+    """Validate refresh token and issue a fresh access token."""
+    token_payload = jwt_svc.decode_token(
+        payload.refresh_token,
+        expected_type=TokenType.REFRESH,
+    )
+
+    try:
+        user_uuid = uuid.UUID(token_payload.sub)
+    except (ValueError, TypeError) as exc:
+        raise InvalidTokenError(
+            message="Invalid subject identifier in refresh token",
+        ) from exc
+
+    stmt = select(User).options(selectinload(User.roles)).where(User.id == user_uuid)
+    user = await db.scalar(stmt)
+
+    if user is None:
+        raise AuthenticationError(
+            message="User account not found",
+            code="USER_NOT_FOUND",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    if not user.is_active:
+        raise AuthenticationError(
+            message="User account is deactivated",
+            code="USER_INACTIVE",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    role_names = [role.name for role in user.roles]
+    new_access_token = jwt_svc.create_access_token(
+        subject=user.id,
+        email=user.email,
+        roles=role_names,
+    )
+    expires_in_seconds = settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60
+
+    return TokenResponse(
+        access_token=new_access_token,
+        token_type="bearer",
+        expires_in=expires_in_seconds,
+    )
+
+
+@router.post(
+    "/logout",
+    response_model=LogoutResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Logout user session",
+)
+async def logout() -> LogoutResponse:
+    """Acknowledge logout request cleanly."""
+    return LogoutResponse(message="Successfully logged out")
+
+
+@router.get(
+    "/me",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get authenticated user profile",
+)
+async def get_me(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> UserResponse:
+    """Return the profile and role assignments of the currently authenticated user."""
+    return UserResponse.from_entity(current_user)

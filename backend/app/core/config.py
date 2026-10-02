@@ -79,6 +79,14 @@ class Settings(BaseSettings):
     STORAGE_S3_SECRET_KEY: str | None = None
     STORAGE_S3_REGION: str = "us-east-1"
 
+    # JWT Security Configuration
+    JWT_SECRET_KEY: str | None = None
+    JWT_ALGORITHM: str = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    JWT_ISSUER: str = "adaptivelearn-backend"
+    JWT_AUDIENCE: str = "adaptivelearn-api"
+
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
     @property
@@ -90,6 +98,13 @@ class Settings(BaseSettings):
         if url.startswith("postgresql+psycopg://"):
             return url.replace("postgresql+psycopg://", "postgresql+asyncpg://", 1)
         return url
+
+    @property
+    def jwt_secret_key_resolved(self) -> str:
+        """Resolve effective JWT signing secret key, falling back to SECRET_KEY."""
+        return (
+            self.JWT_SECRET_KEY if self.JWT_SECRET_KEY is not None else self.SECRET_KEY
+        )
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
@@ -106,6 +121,18 @@ class Settings(BaseSettings):
                     "Production requires a strong SECRET_KEY (>= 32 chars)."
                 )
 
+            effective_jwt_key = self.jwt_secret_key_resolved
+            if (
+                "insecure" in effective_jwt_key.lower()
+                or "replace" in effective_jwt_key.lower()
+                or "changethis" in effective_jwt_key.lower()
+                or len(effective_jwt_key) < 32
+            ):
+                raise ValueError(
+                    f"Insecure JWT secret key detected for APP_ENV='{self.APP_ENV}'. "
+                    "Production requires a strong JWT secret key (>= 32 chars)."
+                )
+
             if self.STORAGE_BACKEND == "s3" and not self.STORAGE_S3_BUCKET:
                 raise ValueError(
                     f"STORAGE_S3_BUCKET is required when STORAGE_BACKEND='s3' "
@@ -116,6 +143,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "STORAGE_S3_BUCKET is required when STORAGE_BACKEND is set to 's3'."
             )
+
+        if self.JWT_ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
+            raise ValueError("JWT_ACCESS_TOKEN_EXPIRE_MINUTES must be greater than 0.")
+
+        if self.JWT_REFRESH_TOKEN_EXPIRE_DAYS <= 0:
+            raise ValueError("JWT_REFRESH_TOKEN_EXPIRE_DAYS must be greater than 0.")
 
         return self
 

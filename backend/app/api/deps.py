@@ -1,0 +1,186 @@
+"""FastAPI dependencies for authentication, user resolution, and RBAC authorization."""
+
+import uuid
+from collections.abc import Callable
+from typing import Annotated
+
+from fastapi import Depends, Request, status
+from fastapi.security import HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from backend.app.core.config import Settings, get_settings
+from backend.app.core.errors import (
+    AuthenticationError,
+    ForbiddenError,
+    InvalidTokenError,
+    TokenExpiredError,
+    TokenTypeMismatchError,
+)
+from backend.app.core.security import JWTService, TokenType
+from backend.app.db.session import get_db_session
+from backend.app.models.auth import Role, SystemPermission, SystemRole, User
+
+# Bearer token scheme with auto_error=False for OpenAPI docs
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_jwt_service(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> JWTService:
+    """FastAPI dependency providing JWTService with active settings."""
+    return JWTService(settings=settings)
+
+
+async def get_current_user(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    jwt_svc: Annotated[JWTService, Depends(get_jwt_service)],
+) -> User:
+    """Validate Bearer access token and load active user from database.
+
+    Args:
+        request: Raw incoming HTTP request to inspect headers.
+        db: Scoped database AsyncSession.
+        jwt_svc: Active JWTService configured with application settings.
+
+    Returns:
+        The verified, active User domain model with loaded roles and permissions.
+
+    Raises:
+        AuthenticationError: If header is missing, user not found, or user deactivated.
+        InvalidTokenError: If token signature, structure, or type is invalid.
+        TokenExpiredError: If token expiration has elapsed.
+    """
+    auth_header = request.headers.get("authorization")
+    if not auth_header or not auth_header.strip():
+        raise AuthenticationError(
+            message="Authentication credentials were not provided",
+            code="NOT_AUTHENTICATED",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    parts = auth_header.strip().split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        raise AuthenticationError(
+            message="Invalid authentication scheme; Bearer token required",
+            code="INVALID_SCHEME",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    token_str = parts[1].strip()
+    if not token_str:
+        raise InvalidTokenError(
+            message="Bearer token string cannot be empty",
+        )
+
+    try:
+        payload = jwt_svc.decode_token(
+            token_str,
+            expected_type=TokenType.ACCESS,
+        )
+    except TokenExpiredError:
+        raise
+    except TokenTypeMismatchError as exc:
+        raise InvalidTokenError(
+            message="Invalid token type: access token required",
+        ) from exc
+    except InvalidTokenError:
+        raise
+
+    try:
+        user_uuid = uuid.UUID(payload.sub)
+    except (ValueError, TypeError) as exc:
+        raise InvalidTokenError(
+            message="Invalid subject identifier in authentication token",
+        ) from exc
+
+    # Load user with both roles and their associated permissions eagerly
+    stmt = (
+        select(User)
+        .options(
+            selectinload(User.roles).selectinload(Role.permissions),
+        )
+        .where(User.id == user_uuid)
+    )
+    user = await db.scalar(stmt)
+
+    if user is None:
+        raise AuthenticationError(
+            message="User account associated with this token does not exist",
+            code="USER_NOT_FOUND",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    if not user.is_active:
+        raise AuthenticationError(
+            message="User account is deactivated",
+            code="USER_INACTIVE",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    return user
+
+
+def require_roles(
+    *roles: SystemRole | str,
+) -> Callable[[User], User]:
+    """Factory creating an authorization dependency enforcing required roles.
+
+    Args:
+        roles: One or more roles. User must possess AT LEAST ONE if multiple given.
+
+    Returns:
+        A dependency callable resolving to the authorized User.
+    """
+    allowed_role_names = {
+        role.value if isinstance(role, SystemRole) else str(role) for role in roles
+    }
+
+    def role_dependency(
+        current_user: Annotated[User, Depends(get_current_user)],
+    ) -> User:
+        user_role_names = {role.name for role in current_user.roles}
+        if not allowed_role_names.intersection(user_role_names):
+            raise ForbiddenError(
+                message="User does not possess the required role for this action",
+                code="FORBIDDEN_ROLE",
+            )
+        return current_user
+
+    return role_dependency
+
+
+def require_permissions(
+    *permissions: SystemPermission | str,
+) -> Callable[[User], User]:
+    """Factory creating an authorization dependency enforcing permissions.
+
+    Args:
+        permissions: One or more permissions. User must possess ALL specified.
+
+    Returns:
+        A dependency callable resolving to the authorized User.
+    """
+    required_permission_names = {
+        perm.value if isinstance(perm, SystemPermission) else str(perm)
+        for perm in permissions
+    }
+
+    def permission_dependency(
+        current_user: Annotated[User, Depends(get_current_user)],
+    ) -> User:
+        user_permissions = {
+            permission.name
+            for role in current_user.roles
+            for permission in role.permissions
+        }
+        if not required_permission_names.issubset(user_permissions):
+            raise ForbiddenError(
+                message="User lacks required permissions to perform this action",
+                code="FORBIDDEN_PERMISSION",
+            )
+        return current_user
+
+    return permission_dependency
