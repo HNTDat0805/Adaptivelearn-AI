@@ -1,4 +1,4 @@
-# AdaptiveLearn AI — Engineering Foundation
+# AdaptiveLearn AI — Architecture & Core Infrastructure
 
 An AI-powered Adaptive Online Learning Platform designed to deliver personalized education sequences, intelligent assessments, observational monitoring signals, and real-time educator analytics.
 
@@ -6,7 +6,7 @@ An AI-powered Adaptive Online Learning Platform designed to deliver personalized
 
 ## 1. Architecture Overview
 
-AdaptiveLearn AI is built as a **Modular Monolith** using **Python 3.12+** and **FastAPI**, backed by deterministic dependency management via **`uv`**.
+AdaptiveLearn AI is built as a high-performance **Modular Monolith** using **Python 3.12+** and **FastAPI**, backed by deterministic dependency management via **`uv`**.
 
 ```
 Client (Web SPA / Mobile / External Consumers)
@@ -16,14 +16,20 @@ API / Routing Layer (/api/v1)
    │
    ├── Core Layer (Settings, Logging, Request Correlation, Centralized Error Handling)
    │
+   ├── Database Layer (SQLAlchemy 2.0 Async, PostgreSQL 16, Connection Pooling, Alembic)
+   │
+   ├── Cache Layer (Async Redis 7, Connection Pooling, Graceful Degradation)
+   │
+   ├── Object Storage (StorageService Abstraction: Local Disk & S3-Compatible Storage)
+   │
    ├── Domain Schemas (Pydantic Request & Response Contracts)
    │
    ├── Domain Services Boundary (Business Logic, Adaptive Algorithms, Signal Evaluation)
    │
-   └── Data & Persistence Boundary (Models & Repositories)
+   └── Data & Persistence Boundary (Declarative Models & Repositories)
 ```
 
-The modular monolith structure ensures maximum development speed, strong typing, and unified testing while enabling seamless future extraction of specialized microservices (e.g., Adaptive Model, Computer Vision Monitoring, Real-time Analytics) without rewriting core business logic.
+The modular monolith structure ensures maximum development speed, strong typing, and unified testing while enabling seamless future extraction of specialized workloads (e.g., AI Adaptive Engine, Observational Video Processing, Real-time Teacher Dashboards) without rewriting core domain logic.
 
 ---
 
@@ -34,13 +40,29 @@ Adaptivelearn-AI/
 ├── backend/
 │   ├── app/
 │   │   ├── __init__.py
-│   │   ├── main.py                     # FastAPI application factory & lifespan
+│   │   ├── main.py                     # FastAPI app factory, lifespan & pool management
 │   │   ├── core/                       # Cross-cutting infrastructure
 │   │   │   ├── __init__.py
-│   │   │   ├── config.py               # Centralized typed settings (pydantic-settings)
+│   │   │   ├── config.py               # Typed configuration (Database, Redis, Storage)
 │   │   │   ├── logging.py              # Structured logging with request correlation
-│   │   │   ├── errors.py               # Custom exceptions & global error handlers
-│   │   │   └── middleware.py           # Request ID & timing middleware
+│   │   │   ├── errors.py               # Custom exceptions & standardized error envelope
+│   │   │   └── middleware.py           # Request ID correlation & execution timing
+│   │   ├── db/                         # Database persistence foundation
+│   │   │   ├── __init__.py
+│   │   │   ├── base.py                 # DeclarativeBase, UUIDPrimaryKeyMixin, TimestampMixin
+│   │   │   ├── session.py              # AsyncEngine, async_sessionmaker, health check
+│   │   │   └── migrations/             # Alembic migration environment and versions
+│   │   │       ├── env.py              # Async migration runner
+│   │   │       ├── script.py.mako      # Migration revision template
+│   │   │       └── versions/           # Migration history (0001_initial_baseline.py)
+│   │   ├── infrastructure/             # External service abstractions
+│   │   │   ├── __init__.py
+│   │   │   ├── redis.py                # Redis connection pool & resilient RedisService
+│   │   │   └── storage/                # Pluggable object storage abstraction
+│   │   │       ├── __init__.py         # Storage factory (get_storage_service)
+│   │   │       ├── base.py             # StorageService abstract interface
+│   │   │       ├── local.py            # Local disk storage with traversal protection
+│   │   │       └── s3.py               # S3-compatible storage (AWS S3, MinIO, R2)
 │   │   ├── api/                        # HTTP transport layer
 │   │   │   ├── __init__.py
 │   │   │   └── v1/
@@ -50,7 +72,7 @@ Adaptivelearn-AI/
 │   │   │           ├── __init__.py
 │   │   │           ├── health.py       # /health (liveness) & /ready (readiness)
 │   │   │           └── root.py         # /api/v1 metadata discovery
-│   │   ├── models/                     # Persistence entities boundary
+│   │   ├── models/                     # Persistence domain entities boundary
 │   │   │   └── __init__.py
 │   │   ├── schemas/                    # Pydantic data schemas & response envelopes
 │   │   │   ├── __init__.py
@@ -58,29 +80,35 @@ Adaptivelearn-AI/
 │   │   │   └── health.py               # HealthResponse, ReadyResponse, RootResponse
 │   │   ├── services/                   # Business domain services boundary
 │   │   │   └── __init__.py
-│   │   └── repositories/               # Data access layer boundary
+│   │   └── repositories/               # Data access repository boundary
 │   │       └── __init__.py
-│   └── tests/                          # Automated test suite
+│   └── tests/                          # Automated test suite (Unit & Integration)
 │       ├── __init__.py
 │       ├── conftest.py                 # Pytest fixtures & async test client
-│       ├── test_config.py              # Configuration & security validation tests
-│       ├── test_health.py              # Health & readiness probe tests
+│       ├── test_config.py              # Phase 1 configuration tests
+│       ├── test_config_phase2.py       # Phase 2 Database, Redis, Storage settings tests
+│       ├── test_database.py            # Database session lifecycle & mixin tests
+│       ├── test_redis.py               # Redis CRUD & graceful degradation tests
+│       ├── test_storage.py             # Local storage & S3 storage provider tests
+│       ├── test_readiness_probe.py     # Concurrent /ready probe & subsystem degradation
+│       ├── test_health.py              # Health & readiness probe endpoint tests
 │       ├── test_root.py                # API v1 discovery tests
 │       └── test_errors.py              # Error envelope & correlation ID tests
 ├── docker/
 │   └── Dockerfile                      # Multi-stage production container build
 ├── docs/
 │   └── architecture/
-│       └── ADR.md                      # Architecture Decision Records
+│       └── ADR.md                      # Architecture Decision Records (ADR 1 to 7)
 ├── scripts/
 │   └── validate.sh                     # All-in-one local quality gate script
 ├── .github/
 │   └── workflows/
 │       └── ci.yml                      # GitHub Actions CI quality gate
+├── alembic.ini                         # Alembic database migration configuration
 ├── .dockerignore                       # Container build context exclusions
 ├── .env.example                        # Environment variable configuration template
 ├── .gitignore                          # Git tracking hygiene rules
-├── docker-compose.yml                  # Local development container orchestration
+├── docker-compose.yml                  # Full-stack local multi-service composition
 ├── pyproject.toml                      # Project definition & tool configurations
 ├── uv.lock                             # Exact reproducible dependency lockfile
 └── README.md                           # Documentation & onboarding guide
@@ -92,21 +120,20 @@ Adaptivelearn-AI/
 
 > [!IMPORTANT]
 > **Python dependencies are managed exclusively through `pyproject.toml` and `uv.lock`.**
-> **Do NOT use `pip install` for project dependencies.**
+> **Do NOT use `pip install` or untracked package installations.**
 
 * All runtime and development dependencies must be explicitly declared in `pyproject.toml`.
 * Lockfiles must be maintained and verified using `uv lock --check`.
-* Global Python installations and unmanaged packages are strictly prohibited.
 
 ---
 
 ## 4. Prerequisites
 
-Ensure you have the following installed on your system:
+Ensure you have the following installed:
 
 * **Python**: `3.12` or higher
 * **uv**: Fast Python package installer and resolver (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
-* **Docker & Docker Compose**: (Optional, for containerized execution)
+* **Docker & Docker Compose**: For local containerized infrastructure (PostgreSQL & Redis)
 
 ---
 
@@ -124,20 +151,30 @@ Copy the example environment template:
 cp .env.example .env
 ```
 
-Review `.env` and configure any environment-specific values as needed.
-
 ### 3. Synchronize Dependencies
 Install all project dependencies into the local virtual environment using `uv`:
 ```bash
 uv sync
 ```
 
-### 4. Start the Development Server
+### 4. Start Infrastructure with Docker Compose
+Start PostgreSQL 16 and Redis 7 in the background:
+```bash
+docker compose up -d postgres redis
+```
+
+### 5. Run Database Migrations
+Apply the baseline schema migration using Alembic:
+```bash
+uv run alembic upgrade head
+```
+
+### 6. Start the API Server
 ```bash
 uv run uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-The application will be accessible at:
+The application is now accessible at:
 * **Interactive API Documentation (Swagger)**: [http://localhost:8000/docs](http://localhost:8000/docs)
 * **Alternative API Documentation (ReDoc)**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
 * **Liveness Probe**: [http://localhost:8000/health](http://localhost:8000/health)
@@ -146,9 +183,28 @@ The application will be accessible at:
 
 ---
 
-## 6. Running Quality Checks & Tests
+## 6. Full Containerized Stack
 
-Execute individual checks or run the comprehensive validation script:
+You can also run the complete stack (Backend + PostgreSQL + Redis) using Docker Compose:
+
+```bash
+docker compose up --build -d
+```
+
+Check service status and logs:
+```bash
+docker compose ps
+docker compose logs -f backend
+```
+
+Teardown:
+```bash
+docker compose down
+```
+
+---
+
+## 7. Running Quality Checks & Tests
 
 ### Comprehensive Quality Gate
 ```bash
@@ -176,6 +232,10 @@ Execute individual checks or run the comprehensive validation script:
   ```bash
   uv run mypy backend/app
   ```
+* **Validate database migrations**:
+  ```bash
+  DATABASE_URL="sqlite+aiosqlite:///./test_check.db" uv run alembic upgrade head && rm -f ./test_check.db
+  ```
 * **Run automated test suite**:
   ```bash
   uv run pytest -v
@@ -183,61 +243,63 @@ Execute individual checks or run the comprehensive validation script:
 
 ---
 
-## 7. Docker & Containerization
+## 8. Database Migrations (Alembic)
 
-### Run with Docker Compose
-To build and run the backend locally inside a container:
-```bash
-docker compose up --build
-```
-
-### Build Production Docker Image
-```bash
-docker build -t adaptivelearn-backend -f docker/Dockerfile .
-```
-
----
-
-## 8. CI/CD Pipeline
-
-The repository includes a GitHub Actions workflow (`.github/workflows/ci.yml`) that triggers on every push and pull request to `main`.
-
-The pipeline executes the following quality gates in order:
-1. **Checkout & Environment Setup**: Python 3.12 and `uv`.
-2. **Lockfile Verification**: Validates `uv.lock` matches `pyproject.toml`.
-3. **Dependency Sync**: Frozen deterministic install (`uv sync --frozen`).
-4. **Code Formatting Check**: Ruff format validation.
-5. **Linting Check**: Ruff code analysis.
-6. **Type Checking**: Mypy static analysis.
-7. **Automated Testing**: Pytest asynchronous test suite.
-
----
-
-## 9. Security Baseline & Error Contract
-
-* **No Hardcoded Secrets**: Secrets are loaded exclusively via environment variables using `pydantic-settings`.
-* **Production Validation**: Insecure or default `SECRET_KEY` values are strictly rejected in `staging` and `production` environments.
-* **Standardized Error Envelope**: All API error responses follow a uniform JSON schema without leaking server stack traces:
-  ```json
-  {
-    "error": {
-      "code": "RESOURCE_NOT_FOUND",
-      "message": "Resource not found",
-      "request_id": "8f3b6c2a-9e1d-4f5a-b6c7-d8e9f0a1b2c3",
-      "details": []
-    }
-  }
+* **Apply all pending migrations**:
+  ```bash
+  uv run alembic upgrade head
   ```
-* **Correlation Tracking**: Every request generates or propagates an `X-Request-ID` header, correlated across all application logs for traceability.
+* **Generate a new migration revision**:
+  ```bash
+  uv run alembic revision --autogenerate -m "describe_migration_changes"
+  ```
+* **Revert the last migration**:
+  ```bash
+  uv run alembic downgrade -1
+  ```
 
 ---
 
-## 10. Phase 1 Scope & Non-Goals
+## 9. Observability & Health Probes
 
-Phase 1 establishes the **Engineering Foundation**. The following capabilities are explicitly deferred to subsequent milestones:
-* Authentication & JWT Session Management (Phase 2)
-* Role-Based Access Control & Permissions (Phase 2)
-* Course, Class, and Lesson Management (Phase 3)
-* Assessment Engine & Question Banks (Phase 4)
-* Adaptive Learning Algorithms & Recommendation Models (Phase 5)
-* AI Monitoring Signal Processing (Phase 6)
+### Liveness Probe (`/health`)
+Confirms the application process is running and able to handle HTTP transport.
+* **HTTP 200**: Process healthy.
+
+### Readiness Probe (`/ready`)
+Concurrently executes diagnostic probes against all required subsystems:
+* **Database**: Executes `SELECT 1` with a 3.0s timeout. Failure returns **HTTP 503** (`status="not_ready"`).
+* **Redis**: Executes `PING` with a 3.0s timeout. Failure reports `unavailable` with overall status `degraded` (**HTTP 200**).
+* **Storage**: Verifies filesystem/bucket write accessibility. Failure reports `unavailable` with overall status `degraded` (**HTTP 200**).
+
+Response Schema:
+```json
+{
+  "status": "ready",
+  "version": "0.1.0",
+  "environment": "local",
+  "components": {
+    "application": { "status": "ready", "latency_ms": null, "message": "Application core initialized" },
+    "database": { "status": "ready", "latency_ms": 1.25, "message": null },
+    "redis": { "status": "ready", "latency_ms": 0.82, "message": null },
+    "storage": { "status": "ready", "latency_ms": 0.45, "message": null }
+  }
+}
+```
+
+---
+
+## 10. Roadmap & Phase Status
+
+* [x] **Phase 1 — Project Foundation** (Packaging, Settings, Error Envelopes, Logging, CI)
+* [x] **Phase 2 — Architecture & Core Infrastructure** (SQLAlchemy 2.0, PostgreSQL, Redis, Storage Abstraction, Alembic, Docker Compose)
+* [ ] **Phase 3 — Authentication & RBAC**
+* [ ] **Phase 4 — Course & Learning Management**
+* [ ] **Phase 5 — Assessment System**
+* [ ] **Phase 6 — Student Learning Experience**
+* [ ] **Phase 7 — Learning Analytics**
+* [ ] **Phase 8 — AI Adaptive Learning Engine**
+* [ ] **Phase 9 — AI Monitoring**
+* [ ] **Phase 10 — Teacher Intelligence**
+* [ ] **Phase 11 — Production Hardening**
+* [ ] **Phase 12 — Deployment & Release**

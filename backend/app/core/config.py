@@ -54,17 +54,46 @@ class Settings(BaseSettings):
         "http://localhost:5173",
     ]
 
-    # Infrastructure placeholders for future milestone phases
-    DATABASE_URL: str | None = (
-        "postgresql+psycopg://postgres:postgres@localhost:5432/adaptivelearn"
+    # Database Configuration
+    DATABASE_URL: str = (
+        "postgresql+asyncpg://postgres:postgres@localhost:5432/adaptivelearn"
     )
-    REDIS_URL: str | None = "redis://localhost:6379/0"
+    DATABASE_POOL_SIZE: int = 10
+    DATABASE_MAX_OVERFLOW: int = 20
+    DATABASE_POOL_TIMEOUT: float = 30.0
+    DATABASE_POOL_RECYCLE: int = 1800
+    DATABASE_ECHO: bool = False
+
+    # Redis Configuration
+    REDIS_URL: str = "redis://localhost:6379/0"
+    REDIS_SOCKET_TIMEOUT: float = 5.0
+    REDIS_SOCKET_CONNECT_TIMEOUT: float = 5.0
+    REDIS_MAX_CONNECTIONS: int = 50
+
+    # Object Storage Configuration
+    STORAGE_BACKEND: Literal["local", "s3"] = "local"
+    STORAGE_LOCAL_ROOT: str = "./storage_data"
+    STORAGE_S3_BUCKET: str | None = None
+    STORAGE_S3_ENDPOINT_URL: str | None = None
+    STORAGE_S3_ACCESS_KEY: str | None = None
+    STORAGE_S3_SECRET_KEY: str | None = None
+    STORAGE_S3_REGION: str = "us-east-1"
 
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
+    @property
+    def async_database_url(self) -> str:
+        """Ensure database URL uses async driver scheme (postgresql+asyncpg)."""
+        url = self.DATABASE_URL
+        if url.startswith("postgresql://"):
+            return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        if url.startswith("postgresql+psycopg://"):
+            return url.replace("postgresql+psycopg://", "postgresql+asyncpg://", 1)
+        return url
+
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
-        """Enforce strict security requirements when running in production/staging."""
+        """Enforce strict security requirements for production and staging."""
         if self.APP_ENV in ("production", "staging"):
             if (
                 "insecure" in self.SECRET_KEY.lower()
@@ -76,6 +105,18 @@ class Settings(BaseSettings):
                     f"Insecure SECRET_KEY detected for APP_ENV='{self.APP_ENV}'. "
                     "Production requires a strong SECRET_KEY (>= 32 chars)."
                 )
+
+            if self.STORAGE_BACKEND == "s3" and not self.STORAGE_S3_BUCKET:
+                raise ValueError(
+                    f"STORAGE_S3_BUCKET is required when STORAGE_BACKEND='s3' "
+                    f"in '{self.APP_ENV}'."
+                )
+
+        if self.STORAGE_BACKEND == "s3" and not self.STORAGE_S3_BUCKET:
+            raise ValueError(
+                "STORAGE_S3_BUCKET is required when STORAGE_BACKEND is set to 's3'."
+            )
+
         return self
 
 

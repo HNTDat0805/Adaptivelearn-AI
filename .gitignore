@@ -57,3 +57,9 @@ frontend/.env.*
 # OS Metadata
 .DS_Store
 Thumbs.db
+
+# Database & Storage Data
+*.db
+*.sqlite
+*.sqlite3
+storage_data/

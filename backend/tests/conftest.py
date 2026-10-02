@@ -1,6 +1,7 @@
 """Pytest configuration and shared test fixtures."""
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -11,7 +12,7 @@ from backend.app.main import create_app
 
 
 @pytest.fixture
-def test_settings() -> Settings:
+def test_settings(tmp_path: Path) -> Settings:
     """Fixture providing isolated test settings."""
     return Settings(
         APP_NAME="AdaptiveLearn AI (Test)",
@@ -21,6 +22,10 @@ def test_settings() -> Settings:
         API_PREFIX="/api/v1",
         SECRET_KEY="test-secret-key-used-strictly-for-unit-testing",
         ALLOWED_ORIGINS=["http://localhost:3000"],
+        DATABASE_URL="sqlite+aiosqlite:///:memory:",
+        REDIS_URL="redis://localhost:6379/0",
+        STORAGE_BACKEND="local",
+        STORAGE_LOCAL_ROOT=str(tmp_path),
         LOG_LEVEL="DEBUG",
     )
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# AdaptiveLearn AI - Phase 1 Local Validation Script
+# AdaptiveLearn AI - Phase 2 Quality Gate & Validation Script
 # ==============================================================================
-# Executes all quality gates: lockfile validation, format check, lint, type check, tests.
+# Executes all quality gates: lockfile validation, format check, lint, type check,
+# automated tests, database migration verification, and Docker Compose validation.
 # Returns exit code 0 if all checks pass, non-zero otherwise.
 
 set -euo pipefail
@@ -11,7 +12,7 @@ set -euo pipefail
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 
 echo "================================================================================"
-echo "AdaptiveLearn AI: Executing Phase 1 Quality Gate"
+echo "AdaptiveLearn AI: Executing Phase 2 Quality Gate"
 echo "================================================================================"
 
 echo ""
@@ -35,11 +36,37 @@ uv run mypy backend/app
 echo "    [OK] Type checking passed with 0 issues."
 
 echo ""
-echo "--> 5. Running automated test suite (pytest)..."
+echo "--> 5. Validating database migrations (Alembic)..."
+DATABASE_URL="sqlite+aiosqlite:///./test_validation_migration.db" uv run alembic upgrade head
+rm -f ./test_validation_migration.db
+echo "    [OK] Alembic SQLite database migrations applied cleanly."
+
+# Check if PostgreSQL instance is reachable
+PG_URL="${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@localhost:5433/adaptivelearn}"
+if pg_isready -h localhost -p 5433 > /dev/null 2>&1 || pg_isready -h localhost -p 5432 > /dev/null 2>&1; then
+    echo "    --> Validating against live PostgreSQL instance ($PG_URL)..."
+    DATABASE_URL="$PG_URL" uv run alembic upgrade head
+    DATABASE_URL="$PG_URL" uv run alembic current
+    DATABASE_URL="$PG_URL" uv run alembic check
+    echo "    [OK] Alembic PostgreSQL database migrations verified cleanly."
+fi
+
+echo ""
+echo "--> 6. Validating Docker configuration and build..."
+docker compose config > /dev/null
+echo "    [OK] Docker Compose configuration is valid."
+if command -v docker &> /dev/null; then
+    docker build -f docker/Dockerfile -t adaptivelearn-backend:validate . > /dev/null
+    echo "    [OK] Docker image build verified successfully."
+fi
+
+echo ""
+echo "--> 7. Running automated test suite (pytest)..."
 uv run pytest -v
 echo "    [OK] All automated tests passed."
 
 echo ""
 echo "================================================================================"
-echo "Phase 1 Validation: ALL QUALITY GATES PASSED SUCCESSFULLY!"
+echo "Phase 2 Validation: ALL QUALITY GATES PASSED SUCCESSFULLY!"
 echo "================================================================================"
+

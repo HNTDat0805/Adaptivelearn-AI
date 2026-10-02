@@ -12,6 +12,9 @@ from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import setup_exception_handlers
 from backend.app.core.logging import configure_logging, get_logger
 from backend.app.core.middleware import RequestCorrelationMiddleware
+from backend.app.db.session import close_db_engine, get_async_engine
+from backend.app.infrastructure.redis import close_redis_pool, get_redis_pool
+from backend.app.infrastructure.storage import get_storage_service
 
 logger = get_logger(__name__)
 
@@ -27,8 +30,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings.APP_ENV,
         settings.DEBUG,
     )
+
+    # Eagerly initialize application-level infrastructure singletons
+    get_async_engine(settings)
+    get_redis_pool(settings)
+    get_storage_service(settings)
+
     yield
+
     logger.info("Shutting down %s gracefully", settings.APP_NAME)
+    # Dispose persistent connection pools
+    await close_redis_pool()
+    await close_db_engine()
 
 
 def create_app(custom_settings: Settings | None = None) -> FastAPI:

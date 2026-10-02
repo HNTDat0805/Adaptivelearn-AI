@@ -19,9 +19,10 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-install-project --no-dev
 
-# Copy source code and build project package
+# Copy source code, migrations, and build project package
 COPY backend ./backend
 COPY README.md ./
+COPY alembic.ini ./
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
@@ -34,12 +35,15 @@ WORKDIR /app
 
 # Create non-root system group and user
 RUN groupadd -g 10001 appgroup && \
-    useradd -u 10001 -g appgroup -s /bin/sh -d /app appuser
+    useradd -u 10001 -g appgroup -s /bin/sh -d /app appuser && \
+    mkdir -p /app/storage_data && \
+    chown -R appuser:appgroup /app/storage_data
 
 # Copy virtual environment and project from builder
 COPY --from=builder --chown=appuser:appgroup /app/.venv /app/.venv
 COPY --from=builder --chown=appuser:appgroup /app/backend /app/backend
 COPY --from=builder --chown=appuser:appgroup /app/pyproject.toml /app/pyproject.toml
+COPY --from=builder --chown=appuser:appgroup /app/alembic.ini /app/alembic.ini
 
 # Put virtual environment in PATH
 ENV PATH="/app/.venv/bin:$PATH" \

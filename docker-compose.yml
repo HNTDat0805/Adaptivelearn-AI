@@ -1,16 +1,57 @@
 # ==============================================================================
 # AdaptiveLearn AI - Local Development Docker Compose
 # ==============================================================================
-# NOTE (Phase 1): PostgreSQL and Redis containers are deferred to subsequent
-# milestones when persistence and caching layers are actively integrated.
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: adaptivelearn-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: adaptivelearn
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d adaptivelearn"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - adaptivelearn_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: adaptivelearn-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - adaptivelearn_network
+
   backend:
     build:
       context: .
       dockerfile: docker/Dockerfile
     container_name: adaptivelearn-backend
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     ports:
       - "8000:8000"
     environment:
@@ -23,10 +64,32 @@ services:
       - PORT=8000
       - SECRET_KEY=local-dev-insecure-secret-key-replace-in-production-min32chars
       - ALLOWED_ORIGINS=["http://localhost:3000","http://localhost:5173"]
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/adaptivelearn
+      - REDIS_URL=redis://redis:6379/0
+      - STORAGE_BACKEND=local
+      - STORAGE_LOCAL_ROOT=/app/storage_data
       - LOG_LEVEL=INFO
+    volumes:
+      - storage_data:/app/storage_data
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()"]
       interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 5s
+      start_period: 10s
+    networks:
+      - adaptivelearn_network
+
+volumes:
+  postgres_data:
+    name: adaptivelearn_postgres_data
+  redis_data:
+    name: adaptivelearn_redis_data
+  storage_data:
+    name: adaptivelearn_storage_data
+
+networks:
+  adaptivelearn_network:
+    name: adaptivelearn_network
+    driver: bridge
+

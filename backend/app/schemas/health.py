@@ -33,7 +33,12 @@ class ReadyComponentStatus(BaseModel):
     status: str = Field(
         default="ready",
         description="Subsystem readiness state",
-        examples=["ready", "unhealthy", "not_configured"],
+        examples=["ready", "unhealthy", "unavailable", "not_configured"],
+    )
+    latency_ms: float | None = Field(
+        default=None,
+        description="Diagnostic response latency in milliseconds",
+        examples=[1.25],
     )
     message: str | None = Field(
         default=None,

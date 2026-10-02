@@ -79,6 +79,71 @@ class ConfigurationError(AppException):
         )
 
 
+class DatabaseError(AppException):
+    """Raised when database query or connection operations fail."""
+
+    def __init__(
+        self,
+        message: str = "Database operation failed",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="DATABASE_ERROR",
+            message=message,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            details=details,
+        )
+
+
+class RedisError(AppException):
+    """Raised when critical Redis caching operations fail."""
+
+    def __init__(
+        self,
+        message: str = "Redis cache operation failed",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="REDIS_ERROR",
+            message=message,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            details=details,
+        )
+
+
+class StorageError(AppException):
+    """Raised when object storage upload, download, or delete operations fail."""
+
+    def __init__(
+        self,
+        message: str = "Object storage operation failed",
+        status_code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="STORAGE_ERROR",
+            message=message,
+            status_code=status_code,
+            details=details,
+        )
+
+
+class ServiceUnavailableError(AppException):
+    """Raised when a mandatory backend subsystem or dependency is unreachable."""
+
+    def __init__(
+        self,
+        message: str = "Service temporarily unavailable",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="SERVICE_UNAVAILABLE",
+            message=message,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            details=details,
+        )
+
+
 def _build_error_response(
     status_code: int,
     code: str,

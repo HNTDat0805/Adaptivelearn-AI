@@ -1,5 +1,21 @@
-"""Domain and database persistence models module boundary.
+"""Domain persistence entities module boundary."""
 
-In future milestones, this module will contain normalized entity definitions
-(e.g., User, Course, Assessment, LearningSession) using standard ORM/SQL abstractions.
-"""
+from backend.app.models.auth import (
+    Permission,
+    Role,
+    RolePermission,
+    SystemPermission,
+    SystemRole,
+    User,
+    UserRole,
+)
+
+__all__ = [
+    "User",
+    "Role",
+    "Permission",
+    "UserRole",
+    "RolePermission",
+    "SystemRole",
+    "SystemPermission",
+]
