@@ -1,169 +1,84 @@
-import { zodResolver } from "@hookform/resolvers/zod"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
-import { useForm } from "react-hook-form"
-import { z } from "zod"
+import { useQuery } from "@tanstack/react-query"
 
-import { UsersService, type UserUpdateMe } from "@/client"
-import { Button } from "@/components/ui/button"
+import { AuthService, type UserResponse } from "@/client"
+import { Badge } from "@/components/ui/badge"
 import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form"
-import { Input } from "@/components/ui/input"
-import { LoadingButton } from "@/components/ui/loading-button"
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import useAuth from "@/hooks/useAuth"
-import useCustomToast from "@/hooks/useCustomToast"
-import { cn } from "@/lib/utils"
-import { handleError } from "@/utils"
-
-const formSchema = z.object({
-  full_name: z.string().max(30).optional(),
-  email: z.email({ message: "Invalid email address" }),
-})
-
-type FormData = z.infer<typeof formSchema>
 
 const UserInformation = () => {
-  const queryClient = useQueryClient()
-  const { showSuccessToast, showErrorToast } = useCustomToast()
-  const [editMode, setEditMode] = useState(false)
   const { user: currentUser } = useAuth()
 
-  const form = useForm<FormData>({
-    resolver: zodResolver(formSchema),
-    mode: "onBlur",
-    criteriaMode: "all",
-    defaultValues: {
-      full_name: currentUser?.full_name ?? undefined,
-      email: currentUser?.email,
+  const { data: userDetail } = useQuery<UserResponse | null>({
+    queryKey: ["currentUser"],
+    queryFn: async () => {
+      try {
+        const response = await AuthService.getMeApiV1AuthMeGet()
+        return response.data
+      } catch {
+        return null
+      }
     },
+    initialData: currentUser ?? undefined,
   })
 
-  const toggleEditMode = () => {
-    setEditMode(!editMode)
-  }
+  if (!userDetail) return null
 
-  const mutation = useMutation({
-    mutationFn: (data: UserUpdateMe) =>
-      UsersService.updateUserMe({ body: data }),
-    onSuccess: () => {
-      showSuccessToast("User updated successfully")
-      toggleEditMode()
-    },
-    onError: handleError.bind(showErrorToast),
-    onSettled: () => {
-      queryClient.invalidateQueries()
-    },
-  })
-
-  const onSubmit = (data: FormData) => {
-    const updateData: UserUpdateMe = {}
-
-    // only include fields that have changed
-    if (data.full_name !== currentUser?.full_name) {
-      updateData.full_name = data.full_name
-    }
-    if (data.email !== currentUser?.email) {
-      updateData.email = data.email
-    }
-
-    mutation.mutate(updateData)
-  }
-
-  const onCancel = () => {
-    form.reset()
-    toggleEditMode()
-  }
+  const isAdmin = userDetail.roles?.includes("admin")
+  const isTeacher = userDetail.roles?.includes("teacher")
 
   return (
     <div className="max-w-md">
       <h3 className="text-lg font-semibold py-4">User Information</h3>
-      <Form {...form}>
-        <form
-          onSubmit={form.handleSubmit(onSubmit)}
-          className="flex flex-col gap-4"
-        >
-          <FormField
-            control={form.control}
-            name="full_name"
-            render={({ field }) =>
-              editMode ? (
-                <FormItem>
-                  <FormLabel>Full name</FormLabel>
-                  <FormControl>
-                    <Input type="text" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              ) : (
-                <FormItem>
-                  <FormLabel>Full name</FormLabel>
-                  <p
-                    className={cn(
-                      "py-2 truncate max-w-sm",
-                      !field.value && "text-muted-foreground",
-                    )}
-                  >
-                    {field.value || "N/A"}
-                  </p>
-                </FormItem>
-              )
-            }
-          />
-
-          <FormField
-            control={form.control}
-            name="email"
-            render={({ field }) =>
-              editMode ? (
-                <FormItem>
-                  <FormLabel>Email</FormLabel>
-                  <FormControl>
-                    <Input type="email" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              ) : (
-                <FormItem>
-                  <FormLabel>Email</FormLabel>
-                  <p className="py-2 truncate max-w-sm">{field.value}</p>
-                </FormItem>
-              )
-            }
-          />
-
-          <div className="flex gap-3">
-            {editMode ? (
-              <>
-                <LoadingButton
-                  type="submit"
-                  loading={mutation.isPending}
-                  disabled={!form.formState.isDirty}
-                >
-                  Save
-                </LoadingButton>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onCancel}
-                  disabled={mutation.isPending}
-                >
-                  Cancel
-                </Button>
-              </>
-            ) : (
-              <Button type="button" onClick={toggleEditMode}>
-                Edit
-              </Button>
-            )}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{userDetail.full_name || "No name set"}</CardTitle>
+          <CardDescription>{userDetail.email}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground w-24">Full Name</span>
+            <span className="text-sm font-medium">{userDetail.full_name || "—"}</span>
           </div>
-        </form>
-      </Form>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground w-24">Email</span>
+            <span className="text-sm font-medium">{userDetail.email}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground w-24">Roles</span>
+            <div className="flex gap-1 flex-wrap">
+              {(userDetail.roles ?? []).length > 0 ? (
+                userDetail.roles!.map((role) => (
+                  <Badge
+                    key={role}
+                    variant={
+                      isAdmin ? "destructive" : isTeacher ? "secondary" : "outline"
+                    }
+                  >
+                    {role}
+                  </Badge>
+                ))
+              ) : (
+                <Badge variant="outline">student</Badge>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground w-24">User ID</span>
+            <span className="text-sm font-mono text-muted-foreground truncate max-w-[200px]">
+              {userDetail.id}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+      <p className="text-xs text-muted-foreground mt-3">
+        To update your profile information, please contact your administrator.
+      </p>
     </div>
   )
 }
