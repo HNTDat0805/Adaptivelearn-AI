@@ -1,4 +1,4 @@
-import { Briefcase, Home, Users } from "lucide-react"
+import { BookOpen, History, Home, Users } from "lucide-react"
 
 import { SidebarAppearance } from "@/components/Common/Appearance"
 import { Logo } from "@/components/Common/Logo"
@@ -12,17 +12,23 @@ import useAuth from "@/hooks/useAuth"
 import { type Item, Main } from "./Main"
 import { User } from "./User"
 
-const baseItems: Item[] = [
+const studentItems: Item[] = [
   { icon: Home, title: "Dashboard", path: "/" },
-  { icon: Briefcase, title: "Items", path: "/items" },
+  { icon: BookOpen, title: "My Courses", path: "/courses" },
+  { icon: History, title: "Learning History", path: "/history" },
 ]
 
 export function AppSidebar() {
   const { user: currentUser } = useAuth()
 
-  const items = currentUser?.is_superuser
-    ? [...baseItems, { icon: Users, title: "Admin", path: "/admin" }]
-    : baseItems
+  const isTeacherOrAdmin =
+    currentUser?.roles?.includes("teacher") ||
+    currentUser?.roles?.includes("admin") ||
+    (currentUser as any)?.is_superuser
+
+  const items = isTeacherOrAdmin
+    ? [...studentItems, { icon: Users, title: "Admin", path: "/admin" }]
+    : studentItems
 
   return (
     <Sidebar collapsible="icon">

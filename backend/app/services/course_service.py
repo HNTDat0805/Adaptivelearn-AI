@@ -28,6 +28,7 @@ from backend.app.models.course import (
     Enrollment,
     EnrollmentStatus,
     Lesson,
+    LessonProgress,
     LessonStatus,
     Video,
 )
@@ -46,6 +47,11 @@ from backend.app.schemas.course import (
     PaginationMeta,
     VideoCreate,
     VideoUpdate,
+)
+from backend.app.schemas.student import (
+    CourseProgressResponse,
+    StudentEnrolledCourseItem,
+    StudentLessonHistoryItem,
 )
 
 logger = get_logger(__name__)
@@ -981,3 +987,196 @@ class CourseService:
 
         await self._repo.delete_document(document)
         logger.info("Document deleted: id=%s by user=%s", document_id, current_user.id)
+
+    # ==========================================================================
+    # STUDENT LEARNING EXPERIENCE OPERATIONS
+    # ==========================================================================
+
+    async def list_my_enrollments(
+        self,
+        current_user: User,
+        status_filter: EnrollmentStatus | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Enrollment], PaginationMeta]:
+        """List class enrollments belonging to the authenticated student."""
+        items, total = await self._repo.list_enrollments_by_student(
+            current_user.id,
+            status=status_filter,
+            page=page,
+            page_size=page_size,
+        )
+        pages = (total + page_size - 1) // page_size if total > 0 else 0
+        pagination = PaginationMeta(
+            page=page,
+            page_size=page_size,
+            total=total,
+            pages=pages,
+        )
+        return items, pagination
+
+    async def record_lesson_progress(
+        self,
+        lesson_id: uuid.UUID,
+        current_user: User,
+        is_completed: bool | None = None,
+    ) -> LessonProgress:
+        """Persist or update student lesson progress and completion."""
+        lesson = await self.get_lesson(lesson_id, current_user)
+        progress = await self._repo.record_lesson_progress(
+            student_id=current_user.id,
+            lesson_id=lesson.id,
+            course_id=lesson.course_id,
+            is_completed=is_completed,
+        )
+        logger.info(
+            "Lesson progress recorded: student=%s lesson=%s completed=%s",
+            current_user.id,
+            lesson_id,
+            progress.is_completed,
+        )
+        return progress
+
+    async def get_course_progress(
+        self,
+        course_id: uuid.UUID,
+        current_user: User,
+    ) -> CourseProgressResponse:
+        """Compute aggregated course completion metrics for an enrolled student."""
+        course = await self._repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        # Student authorization check: must be enrolled or educator/admin
+        if not self._is_admin(current_user) and course.creator_id != current_user.id:
+            enrolled = await self._repo.is_student_enrolled_in_course(
+                current_user.id, course.id
+            )
+            if not enrolled:
+                raise ForbiddenError(
+                    "You must be enrolled in this course to view progress",
+                    code="NOT_ENROLLED",
+                )
+
+        (
+            total_lessons,
+            completed_count,
+            progress_records,
+            last_accessed,
+        ) = await self._repo.get_course_progress(current_user.id, course_id)
+
+        pct = (
+            round((completed_count / total_lessons * 100.0), 1)
+            if total_lessons > 0
+            else 0.0
+        )
+        completed_ids = [p.lesson_id for p in progress_records if p.is_completed]
+
+        # Determine next incomplete published lesson
+        published_lessons, _ = await self._repo.list_lessons_by_course(
+            course_id, status=LessonStatus.PUBLISHED.value, page_size=1000
+        )
+        next_lesson_id = None
+        for lsn in published_lessons:
+            if lsn.id not in completed_ids:
+                next_lesson_id = lsn.id
+                break
+
+        return CourseProgressResponse(
+            course_id=course_id,
+            total_lessons=total_lessons,
+            completed_lessons=completed_count,
+            progress_percentage=pct,
+            completed_lesson_ids=completed_ids,
+            last_accessed_lesson_id=last_accessed.lesson_id if last_accessed else None,
+            next_lesson_id=next_lesson_id,
+        )
+
+    async def get_student_learning_history(
+        self,
+        current_user: User,
+        limit: int = 50,
+    ) -> list[StudentLessonHistoryItem]:
+        """Retrieve recent lesson activity and completion history."""
+        progresses = await self._repo.list_student_lesson_history(
+            current_user.id, limit=limit
+        )
+        from backend.app.schemas.student import StudentLessonHistoryItem
+
+        items: list[StudentLessonHistoryItem] = []
+        for p in progresses:
+            if p.lesson and p.course:
+                items.append(
+                    StudentLessonHistoryItem(
+                        lesson_id=p.lesson_id,
+                        lesson_title=p.lesson.title,
+                        course_id=p.course_id,
+                        course_title=p.course.title,
+                        is_completed=p.is_completed,
+                        last_accessed_at=p.last_accessed_at,
+                        completed_at=p.completed_at,
+                    )
+                )
+        return items
+
+    async def get_student_dashboard_courses(
+        self,
+        current_user: User,
+    ) -> list[StudentEnrolledCourseItem]:
+        """Retrieve active enrolled courses with calculated progress metrics."""
+        enrollments, _ = await self._repo.list_enrollments_by_student(
+            current_user.id,
+            status=EnrollmentStatus.ACTIVE.value,
+            page=1,
+            page_size=100,
+        )
+        from backend.app.schemas.student import StudentEnrolledCourseItem
+
+        course_items: list[StudentEnrolledCourseItem] = []
+        for e in enrollments:
+            cls = e.class_
+            if not cls or not cls.course:
+                continue
+            crs = cls.course
+            if crs.status != CourseStatus.PUBLISHED.value:
+                continue
+
+            (
+                total,
+                completed,
+                progresses,
+                last_accessed,
+            ) = await self._repo.get_course_progress(current_user.id, crs.id)
+            pct = round((completed / total * 100.0), 1) if total > 0 else 0.0
+            completed_ids = {p.lesson_id for p in progresses if p.is_completed}
+
+            published_lessons, _ = await self._repo.list_lessons_by_course(
+                crs.id, status=LessonStatus.PUBLISHED.value, page_size=1000
+            )
+            next_lid = None
+            for lsn in published_lessons:
+                if lsn.id not in completed_ids:
+                    next_lid = lsn.id
+                    break
+
+            teacher_name = cls.teacher.full_name if cls.teacher else None
+            course_items.append(
+                StudentEnrolledCourseItem(
+                    course_id=crs.id,
+                    class_id=cls.id,
+                    course_title=crs.title,
+                    course_slug=crs.slug,
+                    course_description=crs.description,
+                    class_name=cls.name,
+                    teacher_name=teacher_name,
+                    enrolled_at=e.enrolled_at,
+                    total_lessons=total,
+                    completed_lessons=completed,
+                    progress_percentage=pct,
+                    last_accessed_lesson_id=last_accessed.lesson_id
+                    if last_accessed
+                    else None,
+                    next_lesson_id=next_lid,
+                )
+            )
+        return course_items

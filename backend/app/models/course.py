@@ -6,6 +6,7 @@ from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
@@ -266,6 +267,12 @@ class Lesson(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         order_by="Document.position",
         lazy="selectin",
     )
+    progress_records: Mapped[list["LessonProgress"]] = relationship(
+        "LessonProgress",
+        back_populates="lesson",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
 
 
 class Video(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -366,5 +373,70 @@ class Document(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     lesson: Mapped["Lesson"] = relationship(
         "Lesson",
         back_populates="documents",
+        lazy="selectin",
+    )
+
+
+class LessonProgress(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Student progress and completion state for an instructional lesson."""
+
+    __tablename__ = "lesson_progress"
+
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    lesson_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("lessons.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("courses.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    is_completed: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    last_accessed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "student_id",
+            "lesson_id",
+            name="uq_student_lesson_progress",
+        ),
+    )
+
+    # Relationships
+    student: Mapped["User"] = relationship(
+        "User",
+        foreign_keys=[student_id],
+        lazy="selectin",
+    )
+    lesson: Mapped["Lesson"] = relationship(
+        "Lesson",
+        back_populates="progress_records",
+        foreign_keys=[lesson_id],
+        lazy="selectin",
+    )
+    course: Mapped["Course"] = relationship(
+        "Course",
+        foreign_keys=[course_id],
         lazy="selectin",
     )

@@ -12,6 +12,7 @@ from backend.app.api.v1.endpoints import (
     lessons,
     questions,
     root,
+    student,
 )
 
 api_v1_router = APIRouter()
@@ -33,3 +34,6 @@ api_v1_router.include_router(
     assessments.router, prefix="/assessments", tags=["assessments"]
 )
 api_v1_router.include_router(assessments.attempts_router, tags=["attempts"])
+
+# Register Student Learning Experience endpoints
+api_v1_router.include_router(student.router, prefix="/student", tags=["student"])

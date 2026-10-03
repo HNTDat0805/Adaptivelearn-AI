@@ -2,11 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 
 import {
-  type Body_login_login_access_token as AccessToken,
-  LoginService,
-  type UserPublic,
-  type UserRegister,
-  UsersService,
+  AuthService,
+  type LoginRequest,
+  type RegisterRequest,
+  type UserResponse,
 } from "@/client"
 import { handleError } from "@/utils"
 import useCustomToast from "./useCustomToast"
@@ -20,27 +19,46 @@ const useAuth = () => {
   const queryClient = useQueryClient()
   const { showErrorToast } = useCustomToast()
 
-  const { data: user } = useQuery<UserPublic | null, Error>({
+  const { data: user, isLoading: isUserLoading } = useQuery<
+    UserResponse | null,
+    Error
+  >({
     queryKey: ["currentUser"],
-    queryFn: async () => (await UsersService.readUserMe()).data,
+    queryFn: async () => {
+      try {
+        const response = await AuthService.getMeApiV1AuthMeGet()
+        return response.data
+      } catch (_err) {
+        localStorage.removeItem("access_token")
+        return null
+      }
+    },
     enabled: isLoggedIn(),
   })
 
   const signUpMutation = useMutation({
-    mutationFn: (data: UserRegister) =>
-      UsersService.registerUser({ body: data }),
+    mutationFn: (data: RegisterRequest) =>
+      AuthService.registerApiV1AuthRegisterPost({ body: data }),
     onSuccess: () => {
       navigate({ to: "/login" })
     },
     onError: handleError.bind(showErrorToast),
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["users"] })
+      queryClient.invalidateQueries({ queryKey: ["currentUser"] })
     },
   })
 
-  const login = async (data: AccessToken) => {
-    const response = await LoginService.loginAccessToken({
-      body: data,
+  const login = async (data: {
+    email?: string
+    username?: string
+    password: string
+  }) => {
+    const email = data.email || data.username || ""
+    const response = await AuthService.loginApiV1AuthLoginPost({
+      body: {
+        email,
+        password: data.password,
+      } as LoginRequest,
     })
     localStorage.setItem("access_token", response.data.access_token)
   }
@@ -48,14 +66,20 @@ const useAuth = () => {
   const loginMutation = useMutation({
     mutationFn: login,
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["currentUser"] })
       navigate({ to: "/" })
     },
     onError: handleError.bind(showErrorToast),
   })
 
   const logout = () => {
-    localStorage.removeItem("access_token")
-    navigate({ to: "/login" })
+    try {
+      AuthService.logoutApiV1AuthLogoutPost().catch(() => {})
+    } finally {
+      localStorage.removeItem("access_token")
+      queryClient.clear()
+      navigate({ to: "/login" })
+    }
   }
 
   return {
@@ -63,6 +87,7 @@ const useAuth = () => {
     loginMutation,
     logout,
     user,
+    isUserLoading,
   }
 }
 

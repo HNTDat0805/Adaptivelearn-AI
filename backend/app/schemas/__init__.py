@@ -7,6 +7,16 @@ from backend.app.schemas.health import (
     ReadyResponse,
     RootResponse,
 )
+from backend.app.schemas.student import (
+    CourseProgressResponse,
+    LessonProgressResponse,
+    LessonProgressUpdate,
+    StudentAssessmentHistoryItem,
+    StudentDashboardResponse,
+    StudentEnrolledCourseItem,
+    StudentLearningHistoryResponse,
+    StudentLessonHistoryItem,
+)
 
 __all__ = [
     "ErrorDetail",
@@ -16,4 +26,12 @@ __all__ = [
     "ReadyComponentStatus",
     "ReadyResponse",
     "RootResponse",
+    "LessonProgressUpdate",
+    "LessonProgressResponse",
+    "CourseProgressResponse",
+    "StudentLessonHistoryItem",
+    "StudentAssessmentHistoryItem",
+    "StudentLearningHistoryResponse",
+    "StudentEnrolledCourseItem",
+    "StudentDashboardResponse",
 ]

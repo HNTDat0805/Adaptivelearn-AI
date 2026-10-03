@@ -378,3 +378,24 @@ class AssessmentRepository:
             )
         )
         return cast(AssessmentResult | None, await self._session.scalar(stmt))
+
+    async def list_student_attempts(
+        self,
+        student_id: uuid.UUID,
+        limit: int = 50,
+    ) -> list[AssessmentAttempt]:
+        """List historical assessment attempts with results for a student."""
+        stmt = (
+            select(AssessmentAttempt)
+            .where(AssessmentAttempt.student_id == student_id)
+            .order_by(AssessmentAttempt.started_at.desc())
+            .limit(limit)
+            .options(
+                selectinload(AssessmentAttempt.assessment).selectinload(
+                    Assessment.course
+                ),
+                selectinload(AssessmentAttempt.result),
+            )
+        )
+        result = await self._session.scalars(stmt)
+        return list(result.all())

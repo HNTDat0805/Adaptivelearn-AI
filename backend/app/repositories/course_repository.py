@@ -1,6 +1,7 @@
 """Data access repository for course and learning content entities."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import cast
 
 from sqlalchemy import func, select
@@ -16,6 +17,7 @@ from backend.app.models.course import (
     Enrollment,
     EnrollmentStatus,
     Lesson,
+    LessonProgress,
     LessonStatus,
     Video,
 )
@@ -271,6 +273,7 @@ class CourseRepository:
         self,
         student_id: uuid.UUID,
         *,
+        status: EnrollmentStatus | str | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[Enrollment], int]:
@@ -280,7 +283,15 @@ class CourseRepository:
             Enrollment.student_id == student_id
         )
 
+        if status is not None:
+            status_val = (
+                status.value if isinstance(status, EnrollmentStatus) else str(status)
+            )
+            query = query.where(Enrollment.status == status_val)
+            count_query = count_query.where(Enrollment.status == status_val)
+
         total = await self._session.scalar(count_query) or 0
+
         query = (
             query.order_by(Enrollment.enrolled_at.desc())
             .offset((page - 1) * page_size)
@@ -503,3 +514,113 @@ class CourseRepository:
         """Delete a Document entity."""
         await self._session.delete(document)
         await self._session.commit()
+
+    # ==========================================================================
+    # LESSON PROGRESS & LEARNING STATE OPERATIONS
+    # ==========================================================================
+
+    async def get_lesson_progress(
+        self, student_id: uuid.UUID, lesson_id: uuid.UUID
+    ) -> LessonProgress | None:
+        """Retrieve progress record for a student on a specific lesson."""
+        stmt = select(LessonProgress).where(
+            LessonProgress.student_id == student_id,
+            LessonProgress.lesson_id == lesson_id,
+        )
+        return cast(LessonProgress | None, await self._session.scalar(stmt))
+
+    async def record_lesson_progress(
+        self,
+        student_id: uuid.UUID,
+        lesson_id: uuid.UUID,
+        course_id: uuid.UUID,
+        is_completed: bool | None = None,
+    ) -> LessonProgress:
+        """Upsert student progress for a lesson. Retries and repeats are safe."""
+        stmt = select(LessonProgress).where(
+            LessonProgress.student_id == student_id,
+            LessonProgress.lesson_id == lesson_id,
+        )
+        progress = await self._session.scalar(stmt)
+        now = datetime.now(UTC)
+
+        if progress is None:
+            completed_flag = bool(is_completed) if is_completed is not None else False
+            progress = LessonProgress(
+                student_id=student_id,
+                lesson_id=lesson_id,
+                course_id=course_id,
+                is_completed=completed_flag,
+                completed_at=now if completed_flag else None,
+                last_accessed_at=now,
+            )
+            self._session.add(progress)
+        else:
+            progress.last_accessed_at = now
+            if is_completed is not None:
+                progress.is_completed = is_completed
+                if is_completed:
+                    if progress.completed_at is None:
+                        progress.completed_at = now
+                else:
+                    progress.completed_at = None
+
+        await self._session.commit()
+        await self._session.refresh(progress)
+        return progress
+
+    async def get_course_progress(
+        self, student_id: uuid.UUID, course_id: uuid.UUID
+    ) -> tuple[int, int, list[LessonProgress], LessonProgress | None]:
+        """Compute student progress state for a course.
+
+        Returns:
+            A tuple of (total_published, completed_count, records, last_accessed).
+        """
+
+        # Fetch all published lessons in position order
+        lessons_stmt = (
+            select(Lesson)
+            .where(
+                Lesson.course_id == course_id,
+                Lesson.status == LessonStatus.PUBLISHED.value,
+            )
+            .order_by(Lesson.position.asc())
+        )
+        lessons_res = await self._session.scalars(lessons_stmt)
+        published_lessons = list(lessons_res.all())
+        total_lessons = len(published_lessons)
+
+        # Get all progress records for student in this course
+        progress_stmt = (
+            select(LessonProgress)
+            .where(
+                LessonProgress.student_id == student_id,
+                LessonProgress.course_id == course_id,
+            )
+            .order_by(LessonProgress.last_accessed_at.desc())
+        )
+        progress_res = await self._session.scalars(progress_stmt)
+        progress_records = list(progress_res.all())
+
+        completed_count = sum(1 for p in progress_records if p.is_completed)
+        last_accessed = progress_records[0] if progress_records else None
+
+        return total_lessons, completed_count, progress_records, last_accessed
+
+    async def list_student_lesson_history(
+        self, student_id: uuid.UUID, limit: int = 50
+    ) -> list[LessonProgress]:
+        """List recently accessed or completed lessons for student history."""
+        stmt = (
+            select(LessonProgress)
+            .where(LessonProgress.student_id == student_id)
+            .order_by(LessonProgress.last_accessed_at.desc())
+            .limit(limit)
+            .options(
+                selectinload(LessonProgress.lesson),
+                selectinload(LessonProgress.course),
+            )
+        )
+        res = await self._session.scalars(stmt)
+        return list(res.all())

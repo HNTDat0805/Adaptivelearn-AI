@@ -375,3 +375,12 @@ class DocumentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     access_url: str | None = None
+
+
+class LessonDetailResponse(LessonResponse):
+    """Detailed Lesson entity including attached instructional content."""
+
+    videos: list[VideoResponse] = Field(default_factory=list)
+    documents: list[DocumentResponse] = Field(default_factory=list)
+    is_completed: bool = False
+    last_accessed_at: datetime | None = None

@@ -1,0 +1,328 @@
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
+import { AlertTriangle, Send } from "lucide-react"
+import { useEffect, useState } from "react"
+
+import {
+  AttemptsService,
+  type StudentQuestionResponse,
+  type SubmitAnswerItem,
+} from "@/client"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Skeleton } from "@/components/ui/skeleton"
+import useCustomToast from "@/hooks/useCustomToast"
+
+export const Route = createFileRoute(
+  "/_layout/assessments/$assessmentId/attempt/$attemptId",
+)({
+  component: AssessmentRunnerPage,
+  head: () => ({
+    meta: [
+      {
+        title: "Active Assessment - AdaptiveLearn AI",
+      },
+    ],
+  }),
+})
+
+function AssessmentRunnerPage() {
+  const { assessmentId, attemptId } = useParams({
+    from: "/_layout/assessments/$assessmentId/attempt/$attemptId",
+  })
+  const navigate = useNavigate()
+  const { showErrorToast } = useCustomToast()
+
+  // State for student answers: question_id -> string[] (selected option ids)
+  const [selectedAnswers, setSelectedAnswers] = useState<
+    Record<string, string[]>
+  >({})
+  const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false)
+
+  // 1. Fetch Attempt & Question Snapshots
+  const {
+    data: attempt,
+    isLoading,
+    isError,
+  } = useQuery({
+    queryKey: ["attempt", attemptId],
+    queryFn: async () => {
+      const res = await AttemptsService.getAttemptApiV1AttemptsAttemptIdGet({
+        path: { attempt_id: attemptId },
+      })
+      return res.data
+    },
+  })
+
+  // If already submitted or graded, redirect straight to result
+  useEffect(() => {
+    if (
+      attempt &&
+      (attempt.status === "SUBMITTED" || attempt.status === "GRADED")
+    ) {
+      navigate({
+        to: "/assessments/$assessmentId/result/$attemptId",
+        params: { assessmentId, attemptId },
+      })
+    }
+  }, [attempt, assessmentId, attemptId, navigate])
+
+  // Submit Attempt Mutation
+  const submitMutation = useMutation({
+    mutationFn: async () => {
+      const questions = attempt?.questions || []
+      const answersPayload: SubmitAnswerItem[] = questions.map((q) => ({
+        question_id: q.id,
+        selected_option_ids: selectedAnswers[q.id] || [],
+      }))
+
+      const res =
+        await AttemptsService.submitAttemptApiV1AttemptsAttemptIdSubmitPost({
+          path: { attempt_id: attemptId },
+          body: { answers: answersPayload },
+        })
+      return res.data
+    },
+    onSuccess: () => {
+      setIsSubmitConfirmOpen(false)
+      navigate({
+        to: "/assessments/$assessmentId/result/$attemptId",
+        params: { assessmentId, attemptId },
+      })
+    },
+    onError: (err: any) => {
+      showErrorToast(
+        err?.response?.data?.detail ||
+          "Submission failed. Please check your answers and try again.",
+      )
+    },
+  })
+
+  const handleSingleSelect = (questionId: string, optionId: string) => {
+    setSelectedAnswers((prev) => ({
+      ...prev,
+      [questionId]: [optionId],
+    }))
+  }
+
+  const handleMultiSelect = (questionId: string, optionId: string) => {
+    setSelectedAnswers((prev) => {
+      const current = prev[questionId] || []
+      const updated = current.includes(optionId)
+        ? current.filter((id) => id !== optionId)
+        : [...current, optionId]
+      return {
+        ...prev,
+        [questionId]: updated,
+      }
+    })
+  }
+
+  if (isLoading) {
+    return (
+      <div className="max-w-3xl mx-auto space-y-6 animate-pulse">
+        <Skeleton className="h-10 w-1/3" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </div>
+    )
+  }
+
+  if (isError || !attempt) {
+    return (
+      <div className="text-center py-16 space-y-4 max-w-md mx-auto">
+        <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
+          <AlertTriangle className="size-8" />
+        </div>
+        <h2 className="text-xl font-bold">Attempt Unavailable</h2>
+        <p className="text-sm text-muted-foreground">
+          This assessment attempt could not be found or has expired.
+        </p>
+        <Button
+          onClick={() =>
+            navigate({
+              to: "/assessments/$assessmentId",
+              params: { assessmentId },
+            })
+          }
+          variant="outline"
+        >
+          Back to Assessment
+        </Button>
+      </div>
+    )
+  }
+
+  const questions: StudentQuestionResponse[] = attempt.questions || []
+  const totalQuestions = questions.length
+  const answeredCount = Object.keys(selectedAnswers).filter(
+    (k) => (selectedAnswers[k] || []).length > 0,
+  ).length
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-8 pb-16">
+      {/* Sticky Active Attempt Header */}
+      <div className="sticky top-16 z-20 rounded-xl border border-border/70 bg-background/90 backdrop-blur-md p-4 shadow-sm flex items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-primary uppercase tracking-wider">
+              Attempt #{attempt.attempt_number}
+            </span>
+            <Badge variant="outline" className="text-[10px]">
+              {attempt.status}
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Progress: {answeredCount} of {totalQuestions} answered
+          </p>
+        </div>
+
+        <Button
+          onClick={() => setIsSubmitConfirmOpen(true)}
+          disabled={submitMutation.isPending}
+          className="gap-2 font-semibold shadow-xs"
+        >
+          <Send className="size-4" />
+          Submit Assessment
+        </Button>
+      </div>
+
+      {/* Questions List */}
+      <div className="space-y-6">
+        {questions.length === 0 ? (
+          <Card className="border-dashed p-8 text-center text-muted-foreground text-sm">
+            No questions attached to this assessment attempt.
+          </Card>
+        ) : (
+          questions.map((q, qIndex) => {
+            const currentSelection = selectedAnswers[q.id] || []
+            const isMultiple = q.question_type === "MULTIPLE_CHOICE"
+
+            return (
+              <Card
+                key={q.id}
+                className="border-border/70 bg-card/60 backdrop-blur-xs shadow-xs"
+              >
+                <CardHeader className="pb-3 border-b border-border/30">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-muted-foreground uppercase">
+                      Question {qIndex + 1}
+                    </span>
+                    <Badge variant="secondary" className="text-[10px]">
+                      {q.points} {q.points === 1 ? "pt" : "pts"}
+                    </Badge>
+                  </div>
+                  <CardTitle className="text-base font-semibold leading-relaxed pt-1">
+                    {q.question_text}
+                  </CardTitle>
+                  <p className="text-[11px] text-muted-foreground">
+                    {isMultiple
+                      ? "Select all that apply:"
+                      : "Select one option:"}
+                  </p>
+                </CardHeader>
+
+                <CardContent className="p-4 space-y-2.5">
+                  {q.options?.map((opt) => {
+                    const isSelected = currentSelection.includes(opt.id)
+
+                    return (
+                      <label
+                        key={opt.id}
+                        htmlFor={`opt-${opt.id}`}
+                        className={`flex items-center gap-3 p-3 rounded-lg border text-sm transition cursor-pointer ${
+                          isSelected
+                            ? "border-primary bg-primary/10 font-medium"
+                            : "border-border/50 bg-secondary/30 hover:bg-secondary/60"
+                        }`}
+                      >
+                        <Checkbox
+                          id={`opt-${opt.id}`}
+                          checked={isSelected}
+                          onCheckedChange={() =>
+                            isMultiple
+                              ? handleMultiSelect(q.id, opt.id)
+                              : handleSingleSelect(q.id, opt.id)
+                          }
+                          className="shrink-0"
+                        />
+                        <span className="flex-1 leading-snug">
+                          {opt.option_text}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </CardContent>
+              </Card>
+            )
+          })
+        )}
+      </div>
+
+      {/* Bottom Submit Action */}
+      <div className="pt-4 flex justify-end">
+        <Button
+          size="lg"
+          onClick={() => setIsSubmitConfirmOpen(true)}
+          disabled={submitMutation.isPending}
+          className="gap-2 font-semibold shadow-sm"
+        >
+          <Send className="size-4" />
+          Finish & Submit Attempt
+        </Button>
+      </div>
+
+      {/* Confirmation Dialog */}
+      <Dialog open={isSubmitConfirmOpen} onOpenChange={setIsSubmitConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Ready to submit your assessment?</DialogTitle>
+            <DialogDescription className="space-y-2 pt-2">
+              <p>
+                You have answered {answeredCount} out of {totalQuestions}{" "}
+                questions.
+              </p>
+              {answeredCount < totalQuestions && (
+                <p className="text-amber-500 font-medium flex items-center gap-1.5">
+                  <AlertTriangle className="size-4 shrink-0" />
+                  Warning: You still have {totalQuestions - answeredCount}{" "}
+                  unanswered questions.
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Once submitted, your answers will be graded and recorded as an
+                evaluation attempt.
+              </p>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => setIsSubmitConfirmOpen(false)}
+            >
+              Continue Working
+            </Button>
+            <Button
+              onClick={() => submitMutation.mutate()}
+              disabled={submitMutation.isPending}
+              className="gap-2"
+            >
+              {submitMutation.isPending ? "Submitting..." : "Confirm & Submit"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+export default AssessmentRunnerPage

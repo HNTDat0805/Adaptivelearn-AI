@@ -5,34 +5,936 @@ export type ClientOptions = {
 };
 
 /**
- * Body_login-login_access_token
+ * AssessmentCreate
+ *
+ * Payload to create an Assessment (Assignment, Quiz, or Exam).
  */
-export type Body_login_login_access_token = {
+export type AssessmentCreate = {
     /**
-     * Grant Type
+     * Course Id
+     *
+     * Parent course curriculum
      */
-    grant_type?: string | null;
+    course_id: string;
     /**
-     * Username
+     * Lesson Id
+     *
+     * Optional lesson tie
      */
-    username: string;
+    lesson_id?: string | null;
     /**
-     * Password
+     * Class Id
+     *
+     * Optional cohort class restriction
      */
-    password: string;
+    class_id?: string | null;
     /**
-     * Scope
+     * Title
+     *
+     * Assessment title
      */
-    scope?: string;
+    title: string;
     /**
-     * Client Id
+     * Description
+     *
+     * Instructions or syllabus
      */
-    client_id?: string | null;
+    description?: string | null;
     /**
-     * Client Secret
+     * Assessment type
      */
-    client_secret?: string | null;
+    assessment_type?: AssessmentType;
+    /**
+     * Time Limit Minutes
+     *
+     * Time duration in minutes
+     */
+    time_limit_minutes?: number | null;
+    /**
+     * Max Attempts
+     *
+     * Allowed attempt limit
+     */
+    max_attempts?: number;
+    /**
+     * Passing Score Percentage
+     *
+     * Passing threshold percentage
+     */
+    passing_score_percentage?: number;
+    /**
+     * Start Time
+     *
+     * Availability window start (UTC)
+     */
+    start_time?: string | null;
+    /**
+     * End Time
+     *
+     * Availability window deadline (UTC)
+     */
+    end_time?: string | null;
 };
+
+/**
+ * AssessmentListResponse
+ *
+ * Paginated list of assessments for educators.
+ */
+export type AssessmentListResponse = {
+    /**
+     * Items
+     */
+    items: Array<AssessmentResponse>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * AssessmentQuestionAdd
+ *
+ * Payload to attach a question from Question Bank to an Assessment.
+ */
+export type AssessmentQuestionAdd = {
+    /**
+     * Question Id
+     *
+     * Question Bank item ID
+     */
+    question_id: string;
+    /**
+     * Position
+     *
+     * Ordering in assessment
+     */
+    position?: number | null;
+    /**
+     * Points
+     *
+     * Override points for this assessment
+     */
+    points?: number | null;
+};
+
+/**
+ * AssessmentQuestionResponse
+ *
+ * Assessment question snapshot configuration.
+ */
+export type AssessmentQuestionResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Assessment Id
+     */
+    assessment_id: string;
+    /**
+     * Question Id
+     */
+    question_id: string;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Points
+     */
+    points: number;
+    /**
+     * Question Type Snapshot
+     */
+    question_type_snapshot: string;
+    /**
+     * Question Text Snapshot
+     */
+    question_text_snapshot: string;
+    /**
+     * Options Snapshot
+     */
+    options_snapshot: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * AssessmentResponse
+ *
+ * Educator view of an Assessment configuration.
+ */
+export type AssessmentResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Lesson Id
+     */
+    lesson_id: string | null;
+    /**
+     * Class Id
+     */
+    class_id: string | null;
+    /**
+     * Creator Id
+     */
+    creator_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    assessment_type: AssessmentType;
+    status: AssessmentStatus;
+    /**
+     * Time Limit Minutes
+     */
+    time_limit_minutes: number | null;
+    /**
+     * Max Attempts
+     */
+    max_attempts: number;
+    /**
+     * Passing Score Percentage
+     */
+    passing_score_percentage: number;
+    /**
+     * Start Time
+     */
+    start_time: string | null;
+    /**
+     * End Time
+     */
+    end_time: string | null;
+    /**
+     * Assessment Questions
+     */
+    assessment_questions?: Array<AssessmentQuestionResponse>;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * AssessmentResultResponse
+ *
+ * Evaluated assessment result and performance summary.
+ */
+export type AssessmentResultResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Assessment Id
+     */
+    assessment_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Total Score
+     */
+    total_score: number;
+    /**
+     * Max Score
+     */
+    max_score: number;
+    /**
+     * Percentage
+     */
+    percentage: number;
+    /**
+     * Passed
+     */
+    passed: boolean;
+    /**
+     * Correct Count
+     */
+    correct_count: number;
+    /**
+     * Incorrect Count
+     */
+    incorrect_count: number;
+    /**
+     * Graded At
+     */
+    graded_at: string;
+};
+
+/**
+ * AssessmentStatus
+ *
+ * Lifecycle states for assessments.
+ */
+export type AssessmentStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED' | 'ARCHIVED';
+
+/**
+ * AssessmentType
+ *
+ * Classification of educational assessments.
+ */
+export type AssessmentType = 'ASSIGNMENT' | 'QUIZ' | 'EXAM';
+
+/**
+ * AssessmentUpdate
+ *
+ * Payload to update an Assessment configuration.
+ */
+export type AssessmentUpdate = {
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    status?: AssessmentStatus | null;
+    /**
+     * Time Limit Minutes
+     */
+    time_limit_minutes?: number | null;
+    /**
+     * Max Attempts
+     */
+    max_attempts?: number | null;
+    /**
+     * Passing Score Percentage
+     */
+    passing_score_percentage?: number | null;
+    /**
+     * Start Time
+     */
+    start_time?: string | null;
+    /**
+     * End Time
+     */
+    end_time?: string | null;
+};
+
+/**
+ * AttemptListResponse
+ *
+ * Paginated list of attempt summaries.
+ */
+export type AttemptListResponse = {
+    /**
+     * Items
+     */
+    items: Array<AttemptResponse>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * AttemptResponse
+ *
+ * Summary of an attempt record.
+ */
+export type AttemptResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Assessment Id
+     */
+    assessment_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Attempt Number
+     */
+    attempt_number: number;
+    status: AttemptStatus;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Submitted At
+     */
+    submitted_at: string | null;
+    /**
+     * Expires At
+     */
+    expires_at: string | null;
+    result?: AssessmentResultResponse | null;
+};
+
+/**
+ * AttemptStartResponse
+ *
+ * Active assessment attempt for a student with sanitized questions.
+ */
+export type AttemptStartResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Assessment Id
+     */
+    assessment_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Attempt Number
+     */
+    attempt_number: number;
+    status: AttemptStatus;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Expires At
+     */
+    expires_at: string | null;
+    /**
+     * Questions
+     */
+    questions: Array<StudentQuestionResponse>;
+};
+
+/**
+ * AttemptStatus
+ *
+ * Execution status states for student assessment attempts.
+ */
+export type AttemptStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'GRADED' | 'EXPIRED';
+
+/**
+ * AttemptSubmitRequest
+ *
+ * Payload to submit completed attempt answers.
+ */
+export type AttemptSubmitRequest = {
+    /**
+     * Answers
+     *
+     * Array of question responses
+     */
+    answers?: Array<SubmitAnswerItem>;
+};
+
+/**
+ * AuthResponse
+ *
+ * Comprehensive authentication response containing token pair and safe profile.
+ */
+export type AuthResponse = {
+    /**
+     * Access Token
+     */
+    access_token: string;
+    /**
+     * Refresh Token
+     */
+    refresh_token: string;
+    /**
+     * Token Type
+     */
+    token_type?: string;
+    /**
+     * Expires In
+     */
+    expires_in: number;
+    user: UserResponse;
+};
+
+/**
+ * Body_upload_document_api_v1_lessons__lesson_id__documents_upload_post
+ */
+export type Body_upload_document_api_v1_lessons__lesson_id__documents_upload_post = {
+    /**
+     * File
+     *
+     * Document binary file (PDF/DOCX/TXT)
+     */
+    file: Blob | File;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+};
+
+/**
+ * ClassCreate
+ *
+ * Request payload to create a new Class cohort.
+ */
+export type ClassCreate = {
+    /**
+     * Name
+     *
+     * Cohort name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Teacher Id
+     *
+     * Assigned educator (defaults to creator if teacher)
+     */
+    teacher_id?: string | null;
+};
+
+/**
+ * ClassListResponse
+ *
+ * Paginated list response of Class entities.
+ */
+export type ClassListResponse = {
+    /**
+     * Items
+     */
+    items: Array<ClassResponse>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * ClassResponse
+ *
+ * Response representation of a Class entity.
+ */
+export type ClassResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Teacher Id
+     */
+    teacher_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    status: ClassStatus;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * ClassStatus
+ *
+ * Lifecycle states for teaching cohort classes.
+ */
+export type ClassStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+
+/**
+ * ClassUpdate
+ *
+ * Request payload to update an existing Class.
+ */
+export type ClassUpdate = {
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Teacher Id
+     */
+    teacher_id?: string | null;
+    status?: ClassStatus | null;
+};
+
+/**
+ * ContentStatus
+ *
+ * Lifecycle states for learning content items (videos, documents).
+ */
+export type ContentStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+
+/**
+ * CourseCreate
+ *
+ * Request payload to create a new instructional course.
+ */
+export type CourseCreate = {
+    /**
+     * Title
+     *
+     * Course title
+     */
+    title: string;
+    /**
+     * Description
+     *
+     * Detailed syllabus
+     */
+    description?: string | null;
+    /**
+     * Slug
+     *
+     * URL-friendly slug (auto-generated if omitted)
+     */
+    slug?: string | null;
+};
+
+/**
+ * CourseListResponse
+ *
+ * Paginated list response of Course entities.
+ */
+export type CourseListResponse = {
+    /**
+     * Items
+     */
+    items: Array<CourseResponse>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * CourseProgressResponse
+ *
+ * Aggregated progress metrics for a student in a course.
+ */
+export type CourseProgressResponse = {
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Total Lessons
+     *
+     * Total published lessons in course
+     */
+    total_lessons: number;
+    /**
+     * Completed Lessons
+     *
+     * Count of completed lessons
+     */
+    completed_lessons: number;
+    /**
+     * Progress Percentage
+     *
+     * Progress percentage
+     */
+    progress_percentage: number;
+    /**
+     * Completed Lesson Ids
+     */
+    completed_lesson_ids?: Array<string>;
+    /**
+     * Last Accessed Lesson Id
+     */
+    last_accessed_lesson_id?: string | null;
+    /**
+     * Next Lesson Id
+     */
+    next_lesson_id?: string | null;
+};
+
+/**
+ * CourseResponse
+ *
+ * Response representation of a Course entity.
+ */
+export type CourseResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    /**
+     * Creator Id
+     */
+    creator_id: string;
+    status: CourseStatus;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * CourseStatus
+ *
+ * Lifecycle states for courses.
+ */
+export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+
+/**
+ * CourseUpdate
+ *
+ * Request payload to update an existing course.
+ */
+export type CourseUpdate = {
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Slug
+     */
+    slug?: string | null;
+    status?: CourseStatus | null;
+};
+
+/**
+ * DocumentCreate
+ *
+ * Request payload to register document metadata for a lesson.
+ */
+export type DocumentCreate = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Storage Path
+     */
+    storage_path: string;
+    /**
+     * File Name
+     */
+    file_name: string;
+    /**
+     * Mime Type
+     */
+    mime_type: string;
+    /**
+     * File Size
+     */
+    file_size: number;
+    /**
+     * Position
+     */
+    position?: number | null;
+};
+
+/**
+ * DocumentResponse
+ *
+ * Response representation of a Document metadata entity.
+ */
+export type DocumentResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Lesson Id
+     */
+    lesson_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    /**
+     * Storage Path
+     */
+    storage_path: string;
+    /**
+     * File Name
+     */
+    file_name: string;
+    /**
+     * Mime Type
+     */
+    mime_type: string;
+    /**
+     * File Size
+     */
+    file_size: number;
+    /**
+     * Position
+     */
+    position: number;
+    status: ContentStatus;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Access Url
+     */
+    access_url?: string | null;
+};
+
+/**
+ * DocumentUpdate
+ *
+ * Request payload to update document metadata.
+ */
+export type DocumentUpdate = {
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Position
+     */
+    position?: number | null;
+    status?: ContentStatus | null;
+};
+
+/**
+ * EnrollmentCreate
+ *
+ * Request payload to enroll a student into a class.
+ */
+export type EnrollmentCreate = {
+    /**
+     * Student Id
+     *
+     * ID of student to enroll (defaults to authenticated student)
+     */
+    student_id?: string | null;
+};
+
+/**
+ * EnrollmentListResponse
+ *
+ * Paginated list response of Enrollment entities.
+ */
+export type EnrollmentListResponse = {
+    /**
+     * Items
+     */
+    items: Array<EnrollmentResponse>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * EnrollmentResponse
+ *
+ * Response representation of an Enrollment entity.
+ */
+export type EnrollmentResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Class Id
+     */
+    class_id: string;
+    status: EnrollmentStatus;
+    /**
+     * Enrolled At
+     */
+    enrolled_at: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Student Name
+     */
+    student_name?: string | null;
+    /**
+     * Student Email
+     */
+    student_email?: string | null;
+};
+
+/**
+ * EnrollmentStatus
+ *
+ * Status states for student class enrollment.
+ */
+export type EnrollmentStatus = 'ACTIVE' | 'DROPPED' | 'COMPLETED';
 
 /**
  * HTTPValidationError
@@ -45,23 +947,37 @@ export type HTTPValidationError = {
 };
 
 /**
- * ItemCreate
+ * HealthResponse
+ *
+ * Liveness probe response.
  */
-export type ItemCreate = {
+export type HealthResponse = {
     /**
-     * Title
+     * Status
+     *
+     * Liveness status indicator
      */
-    title: string;
+    status?: string;
     /**
-     * Description
+     * Version
+     *
+     * Application version
      */
-    description?: string | null;
+    version: string;
+    /**
+     * Environment
+     *
+     * Runtime environment name
+     */
+    environment: string;
 };
 
 /**
- * ItemPublic
+ * LessonCreate
+ *
+ * Request payload to create a new Lesson in a Course.
  */
-export type ItemPublic = {
+export type LessonCreate = {
     /**
      * Title
      */
@@ -70,24 +986,216 @@ export type ItemPublic = {
      * Description
      */
     description?: string | null;
+    /**
+     * Position
+     *
+     * Deterministic position index (appended if omitted)
+     */
+    position?: number | null;
+};
+
+/**
+ * LessonDetailResponse
+ *
+ * Detailed Lesson entity including attached instructional content.
+ */
+export type LessonDetailResponse = {
     /**
      * Id
      */
     id: string;
     /**
-     * Owner Id
+     * Course Id
      */
-    owner_id: string;
+    course_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    /**
+     * Position
+     */
+    position: number;
+    status: LessonStatus;
     /**
      * Created At
      */
-    created_at?: string | null;
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Videos
+     */
+    videos?: Array<VideoResponse>;
+    /**
+     * Documents
+     */
+    documents?: Array<DocumentResponse>;
+    /**
+     * Is Completed
+     */
+    is_completed?: boolean;
+    /**
+     * Last Accessed At
+     */
+    last_accessed_at?: string | null;
 };
 
 /**
- * ItemUpdate
+ * LessonListResponse
+ *
+ * List response of Lesson entities.
  */
-export type ItemUpdate = {
+export type LessonListResponse = {
+    /**
+     * Items
+     */
+    items: Array<LessonResponse>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * LessonProgressResponse
+ *
+ * Student progress record for an instructional lesson.
+ */
+export type LessonProgressResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Lesson Id
+     */
+    lesson_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Is Completed
+     */
+    is_completed: boolean;
+    /**
+     * Completed At
+     */
+    completed_at: string | null;
+    /**
+     * Last Accessed At
+     */
+    last_accessed_at: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * LessonProgressUpdate
+ *
+ * Payload to update student lesson completion status.
+ */
+export type LessonProgressUpdate = {
+    /**
+     * Is Completed
+     *
+     * Lesson completion flag
+     */
+    is_completed: boolean;
+};
+
+/**
+ * LessonReorderItem
+ *
+ * Item for specifying the position of a lesson.
+ */
+export type LessonReorderItem = {
+    /**
+     * Lesson Id
+     */
+    lesson_id: string;
+    /**
+     * Position
+     */
+    position: number;
+};
+
+/**
+ * LessonReorderRequest
+ *
+ * Batch reorder request payload for course lessons.
+ */
+export type LessonReorderRequest = {
+    /**
+     * Orders
+     */
+    orders: Array<LessonReorderItem>;
+};
+
+/**
+ * LessonResponse
+ *
+ * Response representation of a Lesson entity.
+ */
+export type LessonResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    /**
+     * Position
+     */
+    position: number;
+    status: LessonStatus;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * LessonStatus
+ *
+ * Lifecycle states for instructional lessons.
+ */
+export type LessonStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+
+/**
+ * LessonUpdate
+ *
+ * Request payload to update an existing Lesson.
+ */
+export type LessonUpdate = {
     /**
      * Title
      */
@@ -96,72 +1204,922 @@ export type ItemUpdate = {
      * Description
      */
     description?: string | null;
+    /**
+     * Position
+     */
+    position?: number | null;
+    status?: LessonStatus | null;
 };
 
 /**
- * ItemsPublic
+ * LoginRequest
+ *
+ * Payload schema for user authentication.
  */
-export type ItemsPublic = {
-    /**
-     * Data
-     */
-    data: Array<ItemPublic>;
-    /**
-     * Count
-     */
-    count: number;
-};
-
-/**
- * Message
- */
-export type Message = {
-    /**
-     * Message
-     */
-    message: string;
-};
-
-/**
- * NewPassword
- */
-export type NewPassword = {
-    /**
-     * Token
-     */
-    token: string;
-    /**
-     * New Password
-     */
-    new_password: string;
-};
-
-/**
- * PrivateUserCreate
- */
-export type PrivateUserCreate = {
+export type LoginRequest = {
     /**
      * Email
      */
     email: string;
     /**
      * Password
+     *
+     * User password credential.
+     */
+    password: string;
+};
+
+/**
+ * LogoutResponse
+ *
+ * Standard acknowledgment response for session logout.
+ */
+export type LogoutResponse = {
+    /**
+     * Message
+     */
+    message?: string;
+};
+
+/**
+ * PaginationMeta
+ *
+ * Metadata describing query pagination results.
+ */
+export type PaginationMeta = {
+    /**
+     * Page
+     *
+     * Current 1-based page number
+     */
+    page: number;
+    /**
+     * Page Size
+     *
+     * Number of items per page
+     */
+    page_size: number;
+    /**
+     * Total
+     *
+     * Total count of matching items
+     */
+    total: number;
+    /**
+     * Pages
+     *
+     * Total number of pages available
+     */
+    pages: number;
+};
+
+/**
+ * QuestionCreate
+ *
+ * Payload to create a new question in the Question Bank.
+ */
+export type QuestionCreate = {
+    /**
+     * Course Id
+     *
+     * Course curriculum scope
+     */
+    course_id: string;
+    /**
+     * Question Text
+     *
+     * Main question prompt
+     */
+    question_text: string;
+    /**
+     * Question type
+     */
+    question_type?: QuestionType;
+    /**
+     * Difficulty rating
+     */
+    difficulty?: QuestionDifficulty;
+    /**
+     * Explanation
+     *
+     * Pedagogical explanation
+     */
+    explanation?: string | null;
+    /**
+     * Points
+     *
+     * Default points weight
+     */
+    points?: number;
+    /**
+     * Options
+     *
+     * Option choices
+     */
+    options: Array<QuestionOptionCreate>;
+};
+
+/**
+ * QuestionDifficulty
+ *
+ * Cognitive difficulty tier for question taxonomy.
+ */
+export type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
+
+/**
+ * QuestionListResponse
+ *
+ * Paginated list of Question Bank items.
+ */
+export type QuestionListResponse = {
+    /**
+     * Items
+     */
+    items: Array<QuestionResponse>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * QuestionOptionCreate
+ *
+ * Payload to create an option choice within a question.
+ */
+export type QuestionOptionCreate = {
+    /**
+     * Option Text
+     *
+     * Option content text
+     */
+    option_text: string;
+    /**
+     * Position
+     *
+     * Display order sequence
+     */
+    position?: number;
+    /**
+     * Is Correct
+     *
+     * Flag indicating correct answer
+     */
+    is_correct?: boolean;
+};
+
+/**
+ * QuestionOptionResponse
+ *
+ * Educator view of a question option including correctness metadata.
+ */
+export type QuestionOptionResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Question Id
+     */
+    question_id: string;
+    /**
+     * Option Text
+     */
+    option_text: string;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Is Correct
+     */
+    is_correct: boolean;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * QuestionResponse
+ *
+ * Educator view of a Question Bank item.
+ */
+export type QuestionResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Creator Id
+     */
+    creator_id: string;
+    /**
+     * Question Text
+     */
+    question_text: string;
+    question_type: QuestionType;
+    difficulty: QuestionDifficulty;
+    /**
+     * Explanation
+     */
+    explanation: string | null;
+    /**
+     * Points
+     */
+    points: number;
+    status: QuestionStatus;
+    /**
+     * Options
+     */
+    options: Array<QuestionOptionResponse>;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * QuestionStatus
+ *
+ * Lifecycle states for questions in the question bank.
+ */
+export type QuestionStatus = 'ACTIVE' | 'ARCHIVED';
+
+/**
+ * QuestionType
+ *
+ * Supported question types for assessment items.
+ */
+export type QuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE';
+
+/**
+ * QuestionUpdate
+ *
+ * Payload to update question metadata.
+ */
+export type QuestionUpdate = {
+    /**
+     * Question Text
+     */
+    question_text?: string | null;
+    question_type?: QuestionType | null;
+    difficulty?: QuestionDifficulty | null;
+    /**
+     * Explanation
+     */
+    explanation?: string | null;
+    /**
+     * Points
+     */
+    points?: number | null;
+    status?: QuestionStatus | null;
+};
+
+/**
+ * ReadyComponentStatus
+ *
+ * Status of an individual subsystem or dependency.
+ */
+export type ReadyComponentStatus = {
+    /**
+     * Status
+     *
+     * Subsystem readiness state
+     */
+    status?: string;
+    /**
+     * Latency Ms
+     *
+     * Diagnostic response latency in milliseconds
+     */
+    latency_ms?: number | null;
+    /**
+     * Message
+     *
+     * Optional diagnostic status message
+     */
+    message?: string | null;
+};
+
+/**
+ * ReadyResponse
+ *
+ * Readiness probe response.
+ */
+export type ReadyResponse = {
+    /**
+     * Status
+     *
+     * Overall application readiness status
+     */
+    status?: string;
+    /**
+     * Version
+     *
+     * Application version
+     */
+    version: string;
+    /**
+     * Environment
+     *
+     * Runtime environment name
+     */
+    environment: string;
+    /**
+     * Components
+     *
+     * Status breakdown of application components
+     */
+    components?: {
+        [key: string]: ReadyComponentStatus;
+    };
+};
+
+/**
+ * RefreshRequest
+ *
+ * Payload schema for token refresh.
+ */
+export type RefreshRequest = {
+    /**
+     * Refresh Token
+     *
+     * Cryptographically signed JWT refresh token.
+     */
+    refresh_token: string;
+};
+
+/**
+ * RegisterRequest
+ *
+ * Payload schema for public learner registration.
+ */
+export type RegisterRequest = {
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Password
+     *
+     * Plaintext password meeting minimum 8 characters requirement.
      */
     password: string;
     /**
      * Full Name
+     *
+     * Optional full user display name.
      */
-    full_name: string;
-    /**
-     * Is Verified
-     */
-    is_verified?: boolean;
+    full_name?: string | null;
 };
 
 /**
- * Token
+ * RootResponse
+ *
+ * API v1 root information and discovery metadata.
  */
-export type Token = {
+export type RootResponse = {
+    /**
+     * Name
+     *
+     * Application service name
+     */
+    name: string;
+    /**
+     * Version
+     *
+     * API version
+     */
+    version: string;
+    /**
+     * Environment
+     *
+     * Runtime environment
+     */
+    environment: string;
+    /**
+     * Status
+     *
+     * Service operational status
+     */
+    status?: string;
+    /**
+     * Docs Url
+     *
+     * Relative link to interactive API documentation
+     */
+    docs_url?: string | null;
+};
+
+/**
+ * Settings
+ *
+ * Application settings with environment variable support and validation.
+ */
+export type Settings = {
+    /**
+     * App Name
+     */
+    APP_NAME?: string;
+    /**
+     * App Env
+     */
+    APP_ENV?: 'local' | 'development' | 'staging' | 'production' | 'test';
+    /**
+     * App Version
+     */
+    APP_VERSION?: string;
+    /**
+     * Debug
+     */
+    DEBUG?: boolean;
+    /**
+     * Api Prefix
+     */
+    API_PREFIX?: string;
+    /**
+     * Host
+     */
+    HOST?: string;
+    /**
+     * Port
+     */
+    PORT?: number;
+    /**
+     * Secret Key
+     */
+    SECRET_KEY?: string;
+    /**
+     * Allowed Origins
+     */
+    ALLOWED_ORIGINS?: Array<string>;
+    /**
+     * Database Url
+     */
+    DATABASE_URL?: string;
+    /**
+     * Database Pool Size
+     */
+    DATABASE_POOL_SIZE?: number;
+    /**
+     * Database Max Overflow
+     */
+    DATABASE_MAX_OVERFLOW?: number;
+    /**
+     * Database Pool Timeout
+     */
+    DATABASE_POOL_TIMEOUT?: number;
+    /**
+     * Database Pool Recycle
+     */
+    DATABASE_POOL_RECYCLE?: number;
+    /**
+     * Database Echo
+     */
+    DATABASE_ECHO?: boolean;
+    /**
+     * Redis Url
+     */
+    REDIS_URL?: string;
+    /**
+     * Redis Socket Timeout
+     */
+    REDIS_SOCKET_TIMEOUT?: number;
+    /**
+     * Redis Socket Connect Timeout
+     */
+    REDIS_SOCKET_CONNECT_TIMEOUT?: number;
+    /**
+     * Redis Max Connections
+     */
+    REDIS_MAX_CONNECTIONS?: number;
+    /**
+     * Storage Backend
+     */
+    STORAGE_BACKEND?: 'local' | 's3';
+    /**
+     * Storage Local Root
+     */
+    STORAGE_LOCAL_ROOT?: string;
+    /**
+     * Storage S3 Bucket
+     */
+    STORAGE_S3_BUCKET?: string | null;
+    /**
+     * Storage S3 Endpoint Url
+     */
+    STORAGE_S3_ENDPOINT_URL?: string | null;
+    /**
+     * Storage S3 Access Key
+     */
+    STORAGE_S3_ACCESS_KEY?: string | null;
+    /**
+     * Storage S3 Secret Key
+     */
+    STORAGE_S3_SECRET_KEY?: string | null;
+    /**
+     * Storage S3 Region
+     */
+    STORAGE_S3_REGION?: string;
+    /**
+     * Jwt Secret Key
+     */
+    JWT_SECRET_KEY?: string | null;
+    /**
+     * Jwt Algorithm
+     */
+    JWT_ALGORITHM?: string;
+    /**
+     * Jwt Access Token Expire Minutes
+     */
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES?: number;
+    /**
+     * Jwt Refresh Token Expire Days
+     */
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS?: number;
+    /**
+     * Jwt Issuer
+     */
+    JWT_ISSUER?: string;
+    /**
+     * Jwt Audience
+     */
+    JWT_AUDIENCE?: string;
+    /**
+     * Log Level
+     */
+    LOG_LEVEL?: 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
+    /**
+     * Max Document Upload Size Bytes
+     */
+    MAX_DOCUMENT_UPLOAD_SIZE_BYTES?: number;
+    /**
+     * Allowed Document Mime Types
+     */
+    ALLOWED_DOCUMENT_MIME_TYPES?: Array<string>;
+    /**
+     * Allowed Document Extensions
+     */
+    ALLOWED_DOCUMENT_EXTENSIONS?: Array<string>;
+};
+
+/**
+ * StudentAssessmentHistoryItem
+ *
+ * Historical record of an assessment attempt and result.
+ */
+export type StudentAssessmentHistoryItem = {
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Assessment Id
+     */
+    assessment_id: string;
+    /**
+     * Assessment Title
+     */
+    assessment_title: string;
+    /**
+     * Assessment Type
+     */
+    assessment_type: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Attempt Number
+     */
+    attempt_number: number;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Submitted At
+     */
+    submitted_at?: string | null;
+    /**
+     * Total Score
+     */
+    total_score?: number | null;
+    /**
+     * Max Score
+     */
+    max_score?: number | null;
+    /**
+     * Percentage
+     */
+    percentage?: number | null;
+    /**
+     * Passed
+     */
+    passed?: boolean | null;
+};
+
+/**
+ * StudentAssessmentListResponse
+ *
+ * Paginated list of available assessments for students.
+ */
+export type StudentAssessmentListResponse = {
+    /**
+     * Items
+     */
+    items: Array<StudentAssessmentResponse>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * StudentAssessmentResponse
+ *
+ * Public catalog and student view of an available assessment.
+ */
+export type StudentAssessmentResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Lesson Id
+     */
+    lesson_id: string | null;
+    /**
+     * Class Id
+     */
+    class_id: string | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    assessment_type: AssessmentType;
+    status: AssessmentStatus;
+    /**
+     * Time Limit Minutes
+     */
+    time_limit_minutes: number | null;
+    /**
+     * Max Attempts
+     */
+    max_attempts: number;
+    /**
+     * Passing Score Percentage
+     */
+    passing_score_percentage: number;
+    /**
+     * Start Time
+     */
+    start_time: string | null;
+    /**
+     * End Time
+     */
+    end_time: string | null;
+};
+
+/**
+ * StudentDashboardResponse
+ *
+ * Student dashboard overview aggregating courses, recent items, and CTAs.
+ */
+export type StudentDashboardResponse = {
+    /**
+     * Enrolled Courses Count
+     */
+    enrolled_courses_count: number;
+    /**
+     * Completed Lessons Count
+     */
+    completed_lessons_count: number;
+    /**
+     * Completed Assessments Count
+     */
+    completed_assessments_count: number;
+    /**
+     * Courses
+     */
+    courses?: Array<StudentEnrolledCourseItem>;
+    /**
+     * Recent Lessons
+     */
+    recent_lessons?: Array<StudentLessonHistoryItem>;
+    /**
+     * Recent Assessments
+     */
+    recent_assessments?: Array<StudentAssessmentHistoryItem>;
+    continue_learning?: StudentLessonHistoryItem | null;
+};
+
+/**
+ * StudentEnrolledCourseItem
+ *
+ * Enrolled course card with progress and cohort information.
+ */
+export type StudentEnrolledCourseItem = {
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Course Slug
+     */
+    course_slug: string;
+    /**
+     * Course Description
+     */
+    course_description?: string | null;
+    /**
+     * Class Name
+     */
+    class_name: string;
+    /**
+     * Teacher Name
+     */
+    teacher_name?: string | null;
+    /**
+     * Enrolled At
+     */
+    enrolled_at: string;
+    /**
+     * Total Lessons
+     */
+    total_lessons: number;
+    /**
+     * Completed Lessons
+     */
+    completed_lessons: number;
+    /**
+     * Progress Percentage
+     */
+    progress_percentage: number;
+    /**
+     * Last Accessed Lesson Id
+     */
+    last_accessed_lesson_id?: string | null;
+    /**
+     * Next Lesson Id
+     */
+    next_lesson_id?: string | null;
+};
+
+/**
+ * StudentLearningHistoryResponse
+ *
+ * Aggregated learning history containing lessons and assessment attempts.
+ */
+export type StudentLearningHistoryResponse = {
+    /**
+     * Lessons
+     */
+    lessons?: Array<StudentLessonHistoryItem>;
+    /**
+     * Assessments
+     */
+    assessments?: Array<StudentAssessmentHistoryItem>;
+};
+
+/**
+ * StudentLessonHistoryItem
+ *
+ * Historical record of an accessed or completed lesson.
+ */
+export type StudentLessonHistoryItem = {
+    /**
+     * Lesson Id
+     */
+    lesson_id: string;
+    /**
+     * Lesson Title
+     */
+    lesson_title: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Is Completed
+     */
+    is_completed: boolean;
+    /**
+     * Last Accessed At
+     */
+    last_accessed_at: string;
+    /**
+     * Completed At
+     */
+    completed_at?: string | null;
+};
+
+/**
+ * StudentQuestionOptionResponse
+ *
+ * Student view of an option choice (is_correct strictly omitted).
+ */
+export type StudentQuestionOptionResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Option Text
+     */
+    option_text: string;
+    /**
+     * Position
+     */
+    position: number;
+};
+
+/**
+ * StudentQuestionResponse
+ *
+ * Student view of a question (is_correct and explanations strictly omitted).
+ */
+export type StudentQuestionResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Question Text
+     */
+    question_text: string;
+    question_type: QuestionType;
+    /**
+     * Points
+     */
+    points: number;
+    /**
+     * Options
+     */
+    options: Array<StudentQuestionOptionResponse>;
+};
+
+/**
+ * SubmitAnswerItem
+ *
+ * Submitted answer choices for an individual question.
+ */
+export type SubmitAnswerItem = {
+    /**
+     * Question Id
+     *
+     * Target question ID
+     */
+    question_id: string;
+    /**
+     * Selected Option Ids
+     *
+     * One or more selected option choice IDs
+     */
+    selected_option_ids: Array<string>;
+};
+
+/**
+ * TokenResponse
+ *
+ * Token response emitted upon access token issuance or refresh.
+ */
+export type TokenResponse = {
     /**
      * Access Token
      */
@@ -170,148 +2128,46 @@ export type Token = {
      * Token Type
      */
     token_type?: string;
+    /**
+     * Expires In
+     */
+    expires_in: number;
 };
 
 /**
- * UpdatePassword
+ * UserResponse
+ *
+ * Safe public representation of a User entity without sensitive credentials.
  */
-export type UpdatePassword = {
-    /**
-     * Current Password
-     */
-    current_password: string;
-    /**
-     * New Password
-     */
-    new_password: string;
-};
-
-/**
- * UserCreate
- */
-export type UserCreate = {
-    /**
-     * Email
-     */
-    email: string;
-    /**
-     * Is Active
-     */
-    is_active?: boolean;
-    /**
-     * Is Superuser
-     */
-    is_superuser?: boolean;
-    /**
-     * Full Name
-     */
-    full_name?: string | null;
-    /**
-     * Password
-     */
-    password: string;
-};
-
-/**
- * UserPublic
- */
-export type UserPublic = {
-    /**
-     * Email
-     */
-    email: string;
-    /**
-     * Is Active
-     */
-    is_active?: boolean;
-    /**
-     * Is Superuser
-     */
-    is_superuser?: boolean;
-    /**
-     * Full Name
-     */
-    full_name?: string | null;
+export type UserResponse = {
     /**
      * Id
      */
     id: string;
     /**
-     * Created At
-     */
-    created_at?: string | null;
-};
-
-/**
- * UserRegister
- */
-export type UserRegister = {
-    /**
      * Email
      */
     email: string;
     /**
-     * Password
-     */
-    password: string;
-    /**
      * Full Name
      */
-    full_name?: string | null;
-};
-
-/**
- * UserUpdate
- */
-export type UserUpdate = {
-    /**
-     * Email
-     */
-    email?: string | null;
+    full_name: string | null;
     /**
      * Is Active
      */
-    is_active?: boolean | null;
+    is_active: boolean;
     /**
-     * Is Superuser
+     * Is Verified
      */
-    is_superuser?: boolean | null;
+    is_verified: boolean;
     /**
-     * Full Name
+     * Roles
      */
-    full_name?: string | null;
+    roles?: Array<string>;
     /**
-     * Password
+     * Created At
      */
-    password?: string | null;
-};
-
-/**
- * UserUpdateMe
- */
-export type UserUpdateMe = {
-    /**
-     * Full Name
-     */
-    full_name?: string | null;
-    /**
-     * Email
-     */
-    email?: string | null;
-};
-
-/**
- * UsersPublic
- */
-export type UsersPublic = {
-    /**
-     * Data
-     */
-    data: Array<UserPublic>;
-    /**
-     * Count
-     */
-    count: number;
+    created_at: string;
 };
 
 /**
@@ -342,606 +2198,1964 @@ export type ValidationError = {
     };
 };
 
-export type loginLoginAccessTokenData = {
-    body: Body_login_login_access_token;
-    path?: never;
-    query?: never;
-    url: '/api/v1/login/access-token';
-};
-
-export type loginLoginAccessTokenErrors = {
+/**
+ * VideoCreate
+ *
+ * Request payload to register video metadata for a lesson.
+ */
+export type VideoCreate = {
     /**
-     * Validation Error
+     * Title
      */
-    422: HTTPValidationError;
-};
-
-export type loginLoginAccessTokenError = loginLoginAccessTokenErrors[keyof loginLoginAccessTokenErrors];
-
-export type loginLoginAccessTokenResponses = {
+    title: string;
     /**
-     * Successful Response
+     * Description
      */
-    200: Token;
+    description?: string | null;
+    /**
+     * Storage Path
+     */
+    storage_path: string;
+    /**
+     * Duration Seconds
+     */
+    duration_seconds?: number | null;
+    /**
+     * Position
+     */
+    position?: number | null;
 };
 
-export type loginLoginAccessTokenResponse = loginLoginAccessTokenResponses[keyof loginLoginAccessTokenResponses];
+/**
+ * VideoResponse
+ *
+ * Response representation of a Video metadata entity.
+ */
+export type VideoResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Lesson Id
+     */
+    lesson_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    /**
+     * Storage Path
+     */
+    storage_path: string;
+    /**
+     * Duration Seconds
+     */
+    duration_seconds: number | null;
+    /**
+     * Position
+     */
+    position: number;
+    status: ContentStatus;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
 
-export type loginTestTokenData = {
+/**
+ * VideoUpdate
+ *
+ * Request payload to update video metadata.
+ */
+export type VideoUpdate = {
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Storage Path
+     */
+    storage_path?: string | null;
+    /**
+     * Duration Seconds
+     */
+    duration_seconds?: number | null;
+    /**
+     * Position
+     */
+    position?: number | null;
+    status?: ContentStatus | null;
+};
+
+export type getHealthHealthGetData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/v1/login/test-token';
+    url: '/health';
 };
 
-export type loginTestTokenResponses = {
+export type getHealthHealthGetResponses = {
     /**
      * Successful Response
      */
-    200: UserPublic;
+    200: HealthResponse;
 };
 
-export type loginTestTokenResponse = loginTestTokenResponses[keyof loginTestTokenResponses];
+export type getHealthHealthGetResponse = getHealthHealthGetResponses[keyof getHealthHealthGetResponses];
 
-export type loginRecoverPasswordData = {
-    body?: never;
-    path: {
-        /**
-         * Email
-         */
-        email: string;
-    };
-    query?: never;
-    url: '/api/v1/password-recovery/{email}';
-};
-
-export type loginRecoverPasswordErrors = {
+export type getReadyReadyGetData = {
     /**
-     * Validation Error
+     * Settings
      */
-    422: HTTPValidationError;
-};
-
-export type loginRecoverPasswordError = loginRecoverPasswordErrors[keyof loginRecoverPasswordErrors];
-
-export type loginRecoverPasswordResponses = {
-    /**
-     * Successful Response
-     */
-    200: Message;
-};
-
-export type loginRecoverPasswordResponse = loginRecoverPasswordResponses[keyof loginRecoverPasswordResponses];
-
-export type loginResetPasswordData = {
-    body: NewPassword;
+    body?: Settings | null;
     path?: never;
     query?: never;
-    url: '/api/v1/reset-password/';
+    url: '/ready';
 };
 
-export type loginResetPasswordErrors = {
+export type getReadyReadyGetErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
-};
-
-export type loginResetPasswordError = loginResetPasswordErrors[keyof loginResetPasswordErrors];
-
-export type loginResetPasswordResponses = {
     /**
-     * Successful Response
+     * Primary database or critical dependency unavailable
      */
-    200: Message;
+    503: unknown;
 };
 
-export type loginResetPasswordResponse = loginResetPasswordResponses[keyof loginResetPasswordResponses];
+export type getReadyReadyGetError = getReadyReadyGetErrors[keyof getReadyReadyGetErrors];
 
-export type loginRecoverPasswordHtmlContentData = {
+export type getReadyReadyGetResponses = {
+    /**
+     * Application ready or operating in degraded mode
+     */
+    200: ReadyResponse;
+};
+
+export type getReadyReadyGetResponse = getReadyReadyGetResponses[keyof getReadyReadyGetResponses];
+
+export type getApiRootApiV1GetData = {
     body?: never;
-    path: {
-        /**
-         * Email
-         */
-        email: string;
-    };
+    path?: never;
     query?: never;
-    url: '/api/v1/password-recovery-html-content/{email}';
+    url: '/api/v1/';
 };
 
-export type loginRecoverPasswordHtmlContentErrors = {
+export type getApiRootApiV1GetResponses = {
+    /**
+     * Successful Response
+     */
+    200: RootResponse;
+};
+
+export type getApiRootApiV1GetResponse = getApiRootApiV1GetResponses[keyof getApiRootApiV1GetResponses];
+
+export type getHealthApiV1HealthGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/health';
+};
+
+export type getHealthApiV1HealthGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: HealthResponse;
+};
+
+export type getHealthApiV1HealthGetResponse = getHealthApiV1HealthGetResponses[keyof getHealthApiV1HealthGetResponses];
+
+export type getReadyApiV1ReadyGetData = {
+    /**
+     * Settings
+     */
+    body?: Settings | null;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ready';
+};
+
+export type getReadyApiV1ReadyGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+    /**
+     * Primary database or critical dependency unavailable
+     */
+    503: unknown;
+};
+
+export type getReadyApiV1ReadyGetError = getReadyApiV1ReadyGetErrors[keyof getReadyApiV1ReadyGetErrors];
+
+export type getReadyApiV1ReadyGetResponses = {
+    /**
+     * Application ready or operating in degraded mode
+     */
+    200: ReadyResponse;
+};
+
+export type getReadyApiV1ReadyGetResponse = getReadyApiV1ReadyGetResponses[keyof getReadyApiV1ReadyGetResponses];
+
+export type registerApiV1AuthRegisterPostData = {
+    body: RegisterRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/register';
+};
+
+export type registerApiV1AuthRegisterPostErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type loginRecoverPasswordHtmlContentError = loginRecoverPasswordHtmlContentErrors[keyof loginRecoverPasswordHtmlContentErrors];
+export type registerApiV1AuthRegisterPostError = registerApiV1AuthRegisterPostErrors[keyof registerApiV1AuthRegisterPostErrors];
 
-export type loginRecoverPasswordHtmlContentResponses = {
+export type registerApiV1AuthRegisterPostResponses = {
     /**
      * Successful Response
      */
-    200: string;
+    201: UserResponse;
 };
 
-export type loginRecoverPasswordHtmlContentResponse = loginRecoverPasswordHtmlContentResponses[keyof loginRecoverPasswordHtmlContentResponses];
+export type registerApiV1AuthRegisterPostResponse = registerApiV1AuthRegisterPostResponses[keyof registerApiV1AuthRegisterPostResponses];
 
-export type usersReadUsersData = {
+export type loginApiV1AuthLoginPostData = {
+    body: LoginRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/login';
+};
+
+export type loginApiV1AuthLoginPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type loginApiV1AuthLoginPostError = loginApiV1AuthLoginPostErrors[keyof loginApiV1AuthLoginPostErrors];
+
+export type loginApiV1AuthLoginPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AuthResponse;
+};
+
+export type loginApiV1AuthLoginPostResponse = loginApiV1AuthLoginPostResponses[keyof loginApiV1AuthLoginPostResponses];
+
+export type refreshApiV1AuthRefreshPostData = {
+    body: RefreshRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/refresh';
+};
+
+export type refreshApiV1AuthRefreshPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type refreshApiV1AuthRefreshPostError = refreshApiV1AuthRefreshPostErrors[keyof refreshApiV1AuthRefreshPostErrors];
+
+export type refreshApiV1AuthRefreshPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: TokenResponse;
+};
+
+export type refreshApiV1AuthRefreshPostResponse = refreshApiV1AuthRefreshPostResponses[keyof refreshApiV1AuthRefreshPostResponses];
+
+export type logoutApiV1AuthLogoutPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/logout';
+};
+
+export type logoutApiV1AuthLogoutPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: LogoutResponse;
+};
+
+export type logoutApiV1AuthLogoutPostResponse = logoutApiV1AuthLogoutPostResponses[keyof logoutApiV1AuthLogoutPostResponses];
+
+export type getMeApiV1AuthMeGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/me';
+};
+
+export type getMeApiV1AuthMeGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: UserResponse;
+};
+
+export type getMeApiV1AuthMeGetResponse = getMeApiV1AuthMeGetResponses[keyof getMeApiV1AuthMeGetResponses];
+
+export type listCoursesApiV1CoursesGetData = {
     body?: never;
     path?: never;
     query?: {
         /**
-         * Skip
+         * Page
+         *
+         * Page number
          */
-        skip?: number;
+        page?: number;
         /**
-         * Limit
+         * Page Size
+         *
+         * Items per page
          */
-        limit?: number;
+        page_size?: number;
+        /**
+         * Status
+         *
+         * Status filter
+         */
+        status?: CourseStatus | null;
     };
-    url: '/api/v1/users/';
+    url: '/api/v1/courses';
 };
 
-export type usersReadUsersErrors = {
+export type listCoursesApiV1CoursesGetErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type usersReadUsersError = usersReadUsersErrors[keyof usersReadUsersErrors];
+export type listCoursesApiV1CoursesGetError = listCoursesApiV1CoursesGetErrors[keyof listCoursesApiV1CoursesGetErrors];
 
-export type usersReadUsersResponses = {
+export type listCoursesApiV1CoursesGetResponses = {
     /**
      * Successful Response
      */
-    200: UsersPublic;
+    200: CourseListResponse;
 };
 
-export type usersReadUsersResponse = usersReadUsersResponses[keyof usersReadUsersResponses];
+export type listCoursesApiV1CoursesGetResponse = listCoursesApiV1CoursesGetResponses[keyof listCoursesApiV1CoursesGetResponses];
 
-export type usersCreateUserData = {
-    body: UserCreate;
+export type createCourseApiV1CoursesPostData = {
+    body: CourseCreate;
     path?: never;
     query?: never;
-    url: '/api/v1/users/';
+    url: '/api/v1/courses';
 };
 
-export type usersCreateUserErrors = {
+export type createCourseApiV1CoursesPostErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type usersCreateUserError = usersCreateUserErrors[keyof usersCreateUserErrors];
+export type createCourseApiV1CoursesPostError = createCourseApiV1CoursesPostErrors[keyof createCourseApiV1CoursesPostErrors];
 
-export type usersCreateUserResponses = {
+export type createCourseApiV1CoursesPostResponses = {
     /**
      * Successful Response
      */
-    200: UserPublic;
+    201: CourseResponse;
 };
 
-export type usersCreateUserResponse = usersCreateUserResponses[keyof usersCreateUserResponses];
+export type createCourseApiV1CoursesPostResponse = createCourseApiV1CoursesPostResponses[keyof createCourseApiV1CoursesPostResponses];
 
-export type usersDeleteUserMeData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/users/me';
-};
-
-export type usersDeleteUserMeResponses = {
-    /**
-     * Successful Response
-     */
-    200: Message;
-};
-
-export type usersDeleteUserMeResponse = usersDeleteUserMeResponses[keyof usersDeleteUserMeResponses];
-
-export type usersReadUserMeData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/v1/users/me';
-};
-
-export type usersReadUserMeResponses = {
-    /**
-     * Successful Response
-     */
-    200: UserPublic;
-};
-
-export type usersReadUserMeResponse = usersReadUserMeResponses[keyof usersReadUserMeResponses];
-
-export type usersUpdateUserMeData = {
-    body: UserUpdateMe;
-    path?: never;
-    query?: never;
-    url: '/api/v1/users/me';
-};
-
-export type usersUpdateUserMeErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type usersUpdateUserMeError = usersUpdateUserMeErrors[keyof usersUpdateUserMeErrors];
-
-export type usersUpdateUserMeResponses = {
-    /**
-     * Successful Response
-     */
-    200: UserPublic;
-};
-
-export type usersUpdateUserMeResponse = usersUpdateUserMeResponses[keyof usersUpdateUserMeResponses];
-
-export type usersUpdatePasswordMeData = {
-    body: UpdatePassword;
-    path?: never;
-    query?: never;
-    url: '/api/v1/users/me/password';
-};
-
-export type usersUpdatePasswordMeErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type usersUpdatePasswordMeError = usersUpdatePasswordMeErrors[keyof usersUpdatePasswordMeErrors];
-
-export type usersUpdatePasswordMeResponses = {
-    /**
-     * Successful Response
-     */
-    200: Message;
-};
-
-export type usersUpdatePasswordMeResponse = usersUpdatePasswordMeResponses[keyof usersUpdatePasswordMeResponses];
-
-export type usersRegisterUserData = {
-    body: UserRegister;
-    path?: never;
-    query?: never;
-    url: '/api/v1/users/signup';
-};
-
-export type usersRegisterUserErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type usersRegisterUserError = usersRegisterUserErrors[keyof usersRegisterUserErrors];
-
-export type usersRegisterUserResponses = {
-    /**
-     * Successful Response
-     */
-    200: UserPublic;
-};
-
-export type usersRegisterUserResponse = usersRegisterUserResponses[keyof usersRegisterUserResponses];
-
-export type usersDeleteUserData = {
+export type deleteCourseApiV1CoursesCourseIdDeleteData = {
     body?: never;
     path: {
         /**
-         * User Id
+         * Course Id
          */
-        user_id: string;
+        course_id: string;
     };
     query?: never;
-    url: '/api/v1/users/{user_id}';
+    url: '/api/v1/courses/{course_id}';
 };
 
-export type usersDeleteUserErrors = {
+export type deleteCourseApiV1CoursesCourseIdDeleteErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type usersDeleteUserError = usersDeleteUserErrors[keyof usersDeleteUserErrors];
+export type deleteCourseApiV1CoursesCourseIdDeleteError = deleteCourseApiV1CoursesCourseIdDeleteErrors[keyof deleteCourseApiV1CoursesCourseIdDeleteErrors];
 
-export type usersDeleteUserResponses = {
+export type deleteCourseApiV1CoursesCourseIdDeleteResponses = {
     /**
      * Successful Response
      */
-    200: Message;
+    204: void;
 };
 
-export type usersDeleteUserResponse = usersDeleteUserResponses[keyof usersDeleteUserResponses];
+export type deleteCourseApiV1CoursesCourseIdDeleteResponse = deleteCourseApiV1CoursesCourseIdDeleteResponses[keyof deleteCourseApiV1CoursesCourseIdDeleteResponses];
 
-export type usersReadUserByIdData = {
+export type getCourseApiV1CoursesCourseIdGetData = {
     body?: never;
     path: {
         /**
-         * User Id
+         * Course Id
          */
-        user_id: string;
+        course_id: string;
     };
     query?: never;
-    url: '/api/v1/users/{user_id}';
+    url: '/api/v1/courses/{course_id}';
 };
 
-export type usersReadUserByIdErrors = {
+export type getCourseApiV1CoursesCourseIdGetErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type usersReadUserByIdError = usersReadUserByIdErrors[keyof usersReadUserByIdErrors];
+export type getCourseApiV1CoursesCourseIdGetError = getCourseApiV1CoursesCourseIdGetErrors[keyof getCourseApiV1CoursesCourseIdGetErrors];
 
-export type usersReadUserByIdResponses = {
+export type getCourseApiV1CoursesCourseIdGetResponses = {
     /**
      * Successful Response
      */
-    200: UserPublic;
+    200: CourseResponse;
 };
 
-export type usersReadUserByIdResponse = usersReadUserByIdResponses[keyof usersReadUserByIdResponses];
+export type getCourseApiV1CoursesCourseIdGetResponse = getCourseApiV1CoursesCourseIdGetResponses[keyof getCourseApiV1CoursesCourseIdGetResponses];
 
-export type usersUpdateUserData = {
-    body: UserUpdate;
+export type updateCourseApiV1CoursesCourseIdPatchData = {
+    body: CourseUpdate;
     path: {
         /**
-         * User Id
+         * Course Id
          */
-        user_id: string;
+        course_id: string;
     };
     query?: never;
-    url: '/api/v1/users/{user_id}';
+    url: '/api/v1/courses/{course_id}';
 };
 
-export type usersUpdateUserErrors = {
+export type updateCourseApiV1CoursesCourseIdPatchErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type usersUpdateUserError = usersUpdateUserErrors[keyof usersUpdateUserErrors];
+export type updateCourseApiV1CoursesCourseIdPatchError = updateCourseApiV1CoursesCourseIdPatchErrors[keyof updateCourseApiV1CoursesCourseIdPatchErrors];
 
-export type usersUpdateUserResponses = {
+export type updateCourseApiV1CoursesCourseIdPatchResponses = {
     /**
      * Successful Response
      */
-    200: UserPublic;
+    200: CourseResponse;
 };
 
-export type usersUpdateUserResponse = usersUpdateUserResponses[keyof usersUpdateUserResponses];
+export type updateCourseApiV1CoursesCourseIdPatchResponse = updateCourseApiV1CoursesCourseIdPatchResponses[keyof updateCourseApiV1CoursesCourseIdPatchResponses];
 
-export type utilsTestEmailData = {
+export type listCourseClassesApiV1CoursesCourseIdClassesGetData = {
+    body?: never;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/courses/{course_id}/classes';
+};
+
+export type listCourseClassesApiV1CoursesCourseIdClassesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listCourseClassesApiV1CoursesCourseIdClassesGetError = listCourseClassesApiV1CoursesCourseIdClassesGetErrors[keyof listCourseClassesApiV1CoursesCourseIdClassesGetErrors];
+
+export type listCourseClassesApiV1CoursesCourseIdClassesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassListResponse;
+};
+
+export type listCourseClassesApiV1CoursesCourseIdClassesGetResponse = listCourseClassesApiV1CoursesCourseIdClassesGetResponses[keyof listCourseClassesApiV1CoursesCourseIdClassesGetResponses];
+
+export type createClassApiV1CoursesCourseIdClassesPostData = {
+    body: ClassCreate;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/api/v1/courses/{course_id}/classes';
+};
+
+export type createClassApiV1CoursesCourseIdClassesPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type createClassApiV1CoursesCourseIdClassesPostError = createClassApiV1CoursesCourseIdClassesPostErrors[keyof createClassApiV1CoursesCourseIdClassesPostErrors];
+
+export type createClassApiV1CoursesCourseIdClassesPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ClassResponse;
+};
+
+export type createClassApiV1CoursesCourseIdClassesPostResponse = createClassApiV1CoursesCourseIdClassesPostResponses[keyof createClassApiV1CoursesCourseIdClassesPostResponses];
+
+export type listCourseLessonsApiV1CoursesCourseIdLessonsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/api/v1/courses/{course_id}/lessons';
+};
+
+export type listCourseLessonsApiV1CoursesCourseIdLessonsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listCourseLessonsApiV1CoursesCourseIdLessonsGetError = listCourseLessonsApiV1CoursesCourseIdLessonsGetErrors[keyof listCourseLessonsApiV1CoursesCourseIdLessonsGetErrors];
+
+export type listCourseLessonsApiV1CoursesCourseIdLessonsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: LessonListResponse;
+};
+
+export type listCourseLessonsApiV1CoursesCourseIdLessonsGetResponse = listCourseLessonsApiV1CoursesCourseIdLessonsGetResponses[keyof listCourseLessonsApiV1CoursesCourseIdLessonsGetResponses];
+
+export type createLessonApiV1CoursesCourseIdLessonsPostData = {
+    body: LessonCreate;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/api/v1/courses/{course_id}/lessons';
+};
+
+export type createLessonApiV1CoursesCourseIdLessonsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type createLessonApiV1CoursesCourseIdLessonsPostError = createLessonApiV1CoursesCourseIdLessonsPostErrors[keyof createLessonApiV1CoursesCourseIdLessonsPostErrors];
+
+export type createLessonApiV1CoursesCourseIdLessonsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: LessonResponse;
+};
+
+export type createLessonApiV1CoursesCourseIdLessonsPostResponse = createLessonApiV1CoursesCourseIdLessonsPostResponses[keyof createLessonApiV1CoursesCourseIdLessonsPostResponses];
+
+export type reorderLessonsApiV1CoursesCourseIdLessonsReorderPostData = {
+    body: LessonReorderRequest;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/api/v1/courses/{course_id}/lessons/reorder';
+};
+
+export type reorderLessonsApiV1CoursesCourseIdLessonsReorderPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type reorderLessonsApiV1CoursesCourseIdLessonsReorderPostError = reorderLessonsApiV1CoursesCourseIdLessonsReorderPostErrors[keyof reorderLessonsApiV1CoursesCourseIdLessonsReorderPostErrors];
+
+export type reorderLessonsApiV1CoursesCourseIdLessonsReorderPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: LessonListResponse;
+};
+
+export type reorderLessonsApiV1CoursesCourseIdLessonsReorderPostResponse = reorderLessonsApiV1CoursesCourseIdLessonsReorderPostResponses[keyof reorderLessonsApiV1CoursesCourseIdLessonsReorderPostResponses];
+
+export type getCourseProgressApiV1CoursesCourseIdProgressGetData = {
+    body?: never;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/api/v1/courses/{course_id}/progress';
+};
+
+export type getCourseProgressApiV1CoursesCourseIdProgressGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getCourseProgressApiV1CoursesCourseIdProgressGetError = getCourseProgressApiV1CoursesCourseIdProgressGetErrors[keyof getCourseProgressApiV1CoursesCourseIdProgressGetErrors];
+
+export type getCourseProgressApiV1CoursesCourseIdProgressGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: CourseProgressResponse;
+};
+
+export type getCourseProgressApiV1CoursesCourseIdProgressGetResponse = getCourseProgressApiV1CoursesCourseIdProgressGetResponses[keyof getCourseProgressApiV1CoursesCourseIdProgressGetResponses];
+
+export type deleteClassApiV1ClassesClassIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classes/{class_id}';
+};
+
+export type deleteClassApiV1ClassesClassIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type deleteClassApiV1ClassesClassIdDeleteError = deleteClassApiV1ClassesClassIdDeleteErrors[keyof deleteClassApiV1ClassesClassIdDeleteErrors];
+
+export type deleteClassApiV1ClassesClassIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type deleteClassApiV1ClassesClassIdDeleteResponse = deleteClassApiV1ClassesClassIdDeleteResponses[keyof deleteClassApiV1ClassesClassIdDeleteResponses];
+
+export type getClassApiV1ClassesClassIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classes/{class_id}';
+};
+
+export type getClassApiV1ClassesClassIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getClassApiV1ClassesClassIdGetError = getClassApiV1ClassesClassIdGetErrors[keyof getClassApiV1ClassesClassIdGetErrors];
+
+export type getClassApiV1ClassesClassIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassResponse;
+};
+
+export type getClassApiV1ClassesClassIdGetResponse = getClassApiV1ClassesClassIdGetResponses[keyof getClassApiV1ClassesClassIdGetResponses];
+
+export type updateClassApiV1ClassesClassIdPatchData = {
+    body: ClassUpdate;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classes/{class_id}';
+};
+
+export type updateClassApiV1ClassesClassIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateClassApiV1ClassesClassIdPatchError = updateClassApiV1ClassesClassIdPatchErrors[keyof updateClassApiV1ClassesClassIdPatchErrors];
+
+export type updateClassApiV1ClassesClassIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassResponse;
+};
+
+export type updateClassApiV1ClassesClassIdPatchResponse = updateClassApiV1ClassesClassIdPatchResponses[keyof updateClassApiV1ClassesClassIdPatchResponses];
+
+export type listMyEnrollmentsApiV1ClassesEnrollmentsMeGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Status
+         */
+        status?: EnrollmentStatus | null;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/classes/enrollments/me';
+};
+
+export type listMyEnrollmentsApiV1ClassesEnrollmentsMeGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listMyEnrollmentsApiV1ClassesEnrollmentsMeGetError = listMyEnrollmentsApiV1ClassesEnrollmentsMeGetErrors[keyof listMyEnrollmentsApiV1ClassesEnrollmentsMeGetErrors];
+
+export type listMyEnrollmentsApiV1ClassesEnrollmentsMeGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: EnrollmentListResponse;
+};
+
+export type listMyEnrollmentsApiV1ClassesEnrollmentsMeGetResponse = listMyEnrollmentsApiV1ClassesEnrollmentsMeGetResponses[keyof listMyEnrollmentsApiV1ClassesEnrollmentsMeGetResponses];
+
+export type listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: {
+        /**
+         * Status
+         */
+        status?: EnrollmentStatus | null;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/classes/{class_id}/enrollments';
+};
+
+export type listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetError = listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetErrors[keyof listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetErrors];
+
+export type listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: EnrollmentListResponse;
+};
+
+export type listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetResponse = listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetResponses[keyof listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetResponses];
+
+export type enrollStudentApiV1ClassesClassIdEnrollmentsPostData = {
+    body: EnrollmentCreate;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classes/{class_id}/enrollments';
+};
+
+export type enrollStudentApiV1ClassesClassIdEnrollmentsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type enrollStudentApiV1ClassesClassIdEnrollmentsPostError = enrollStudentApiV1ClassesClassIdEnrollmentsPostErrors[keyof enrollStudentApiV1ClassesClassIdEnrollmentsPostErrors];
+
+export type enrollStudentApiV1ClassesClassIdEnrollmentsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: EnrollmentResponse;
+};
+
+export type enrollStudentApiV1ClassesClassIdEnrollmentsPostResponse = enrollStudentApiV1ClassesClassIdEnrollmentsPostResponses[keyof enrollStudentApiV1ClassesClassIdEnrollmentsPostResponses];
+
+export type unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+        /**
+         * Student Id
+         */
+        student_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classes/{class_id}/enrollments/{student_id}';
+};
+
+export type unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteError = unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteErrors[keyof unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteErrors];
+
+export type unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteResponse = unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteResponses[keyof unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteResponses];
+
+export type deleteLessonApiV1LessonsLessonIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Lesson Id
+         */
+        lesson_id: string;
+    };
+    query?: never;
+    url: '/api/v1/lessons/{lesson_id}';
+};
+
+export type deleteLessonApiV1LessonsLessonIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type deleteLessonApiV1LessonsLessonIdDeleteError = deleteLessonApiV1LessonsLessonIdDeleteErrors[keyof deleteLessonApiV1LessonsLessonIdDeleteErrors];
+
+export type deleteLessonApiV1LessonsLessonIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type deleteLessonApiV1LessonsLessonIdDeleteResponse = deleteLessonApiV1LessonsLessonIdDeleteResponses[keyof deleteLessonApiV1LessonsLessonIdDeleteResponses];
+
+export type getLessonApiV1LessonsLessonIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Lesson Id
+         */
+        lesson_id: string;
+    };
+    query?: never;
+    url: '/api/v1/lessons/{lesson_id}';
+};
+
+export type getLessonApiV1LessonsLessonIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getLessonApiV1LessonsLessonIdGetError = getLessonApiV1LessonsLessonIdGetErrors[keyof getLessonApiV1LessonsLessonIdGetErrors];
+
+export type getLessonApiV1LessonsLessonIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: LessonDetailResponse;
+};
+
+export type getLessonApiV1LessonsLessonIdGetResponse = getLessonApiV1LessonsLessonIdGetResponses[keyof getLessonApiV1LessonsLessonIdGetResponses];
+
+export type updateLessonApiV1LessonsLessonIdPatchData = {
+    body: LessonUpdate;
+    path: {
+        /**
+         * Lesson Id
+         */
+        lesson_id: string;
+    };
+    query?: never;
+    url: '/api/v1/lessons/{lesson_id}';
+};
+
+export type updateLessonApiV1LessonsLessonIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateLessonApiV1LessonsLessonIdPatchError = updateLessonApiV1LessonsLessonIdPatchErrors[keyof updateLessonApiV1LessonsLessonIdPatchErrors];
+
+export type updateLessonApiV1LessonsLessonIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: LessonResponse;
+};
+
+export type updateLessonApiV1LessonsLessonIdPatchResponse = updateLessonApiV1LessonsLessonIdPatchResponses[keyof updateLessonApiV1LessonsLessonIdPatchResponses];
+
+export type updateLessonProgressApiV1LessonsLessonIdProgressPostData = {
+    body: LessonProgressUpdate;
+    path: {
+        /**
+         * Lesson Id
+         */
+        lesson_id: string;
+    };
+    query?: never;
+    url: '/api/v1/lessons/{lesson_id}/progress';
+};
+
+export type updateLessonProgressApiV1LessonsLessonIdProgressPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateLessonProgressApiV1LessonsLessonIdProgressPostError = updateLessonProgressApiV1LessonsLessonIdProgressPostErrors[keyof updateLessonProgressApiV1LessonsLessonIdProgressPostErrors];
+
+export type updateLessonProgressApiV1LessonsLessonIdProgressPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: LessonProgressResponse;
+};
+
+export type updateLessonProgressApiV1LessonsLessonIdProgressPostResponse = updateLessonProgressApiV1LessonsLessonIdProgressPostResponses[keyof updateLessonProgressApiV1LessonsLessonIdProgressPostResponses];
+
+export type createVideoApiV1LessonsLessonIdVideosPostData = {
+    body: VideoCreate;
+    path: {
+        /**
+         * Lesson Id
+         */
+        lesson_id: string;
+    };
+    query?: never;
+    url: '/api/v1/lessons/{lesson_id}/videos';
+};
+
+export type createVideoApiV1LessonsLessonIdVideosPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type createVideoApiV1LessonsLessonIdVideosPostError = createVideoApiV1LessonsLessonIdVideosPostErrors[keyof createVideoApiV1LessonsLessonIdVideosPostErrors];
+
+export type createVideoApiV1LessonsLessonIdVideosPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: VideoResponse;
+};
+
+export type createVideoApiV1LessonsLessonIdVideosPostResponse = createVideoApiV1LessonsLessonIdVideosPostResponses[keyof createVideoApiV1LessonsLessonIdVideosPostResponses];
+
+export type registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostData = {
+    body: DocumentCreate;
+    path: {
+        /**
+         * Lesson Id
+         */
+        lesson_id: string;
+    };
+    query?: never;
+    url: '/api/v1/lessons/{lesson_id}/documents';
+};
+
+export type registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostError = registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostErrors[keyof registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostErrors];
+
+export type registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: DocumentResponse;
+};
+
+export type registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostResponse = registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostResponses[keyof registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostResponses];
+
+export type uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostData = {
+    body: Body_upload_document_api_v1_lessons__lesson_id__documents_upload_post;
+    path: {
+        /**
+         * Lesson Id
+         */
+        lesson_id: string;
+    };
+    query?: never;
+    url: '/api/v1/lessons/{lesson_id}/documents/upload';
+};
+
+export type uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostError = uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostErrors[keyof uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostErrors];
+
+export type uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: DocumentResponse;
+};
+
+export type uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponse = uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponses[keyof uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponses];
+
+export type deleteVideoApiV1VideosVideoIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Video Id
+         */
+        video_id: string;
+    };
+    query?: never;
+    url: '/api/v1/videos/{video_id}';
+};
+
+export type deleteVideoApiV1VideosVideoIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type deleteVideoApiV1VideosVideoIdDeleteError = deleteVideoApiV1VideosVideoIdDeleteErrors[keyof deleteVideoApiV1VideosVideoIdDeleteErrors];
+
+export type deleteVideoApiV1VideosVideoIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type deleteVideoApiV1VideosVideoIdDeleteResponse = deleteVideoApiV1VideosVideoIdDeleteResponses[keyof deleteVideoApiV1VideosVideoIdDeleteResponses];
+
+export type getVideoApiV1VideosVideoIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Video Id
+         */
+        video_id: string;
+    };
+    query?: never;
+    url: '/api/v1/videos/{video_id}';
+};
+
+export type getVideoApiV1VideosVideoIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getVideoApiV1VideosVideoIdGetError = getVideoApiV1VideosVideoIdGetErrors[keyof getVideoApiV1VideosVideoIdGetErrors];
+
+export type getVideoApiV1VideosVideoIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: VideoResponse;
+};
+
+export type getVideoApiV1VideosVideoIdGetResponse = getVideoApiV1VideosVideoIdGetResponses[keyof getVideoApiV1VideosVideoIdGetResponses];
+
+export type updateVideoApiV1VideosVideoIdPatchData = {
+    body: VideoUpdate;
+    path: {
+        /**
+         * Video Id
+         */
+        video_id: string;
+    };
+    query?: never;
+    url: '/api/v1/videos/{video_id}';
+};
+
+export type updateVideoApiV1VideosVideoIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateVideoApiV1VideosVideoIdPatchError = updateVideoApiV1VideosVideoIdPatchErrors[keyof updateVideoApiV1VideosVideoIdPatchErrors];
+
+export type updateVideoApiV1VideosVideoIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: VideoResponse;
+};
+
+export type updateVideoApiV1VideosVideoIdPatchResponse = updateVideoApiV1VideosVideoIdPatchResponses[keyof updateVideoApiV1VideosVideoIdPatchResponses];
+
+export type deleteDocumentApiV1DocumentsDocumentIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Document Id
+         */
+        document_id: string;
+    };
+    query?: never;
+    url: '/api/v1/documents/{document_id}';
+};
+
+export type deleteDocumentApiV1DocumentsDocumentIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type deleteDocumentApiV1DocumentsDocumentIdDeleteError = deleteDocumentApiV1DocumentsDocumentIdDeleteErrors[keyof deleteDocumentApiV1DocumentsDocumentIdDeleteErrors];
+
+export type deleteDocumentApiV1DocumentsDocumentIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type deleteDocumentApiV1DocumentsDocumentIdDeleteResponse = deleteDocumentApiV1DocumentsDocumentIdDeleteResponses[keyof deleteDocumentApiV1DocumentsDocumentIdDeleteResponses];
+
+export type getDocumentApiV1DocumentsDocumentIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Document Id
+         */
+        document_id: string;
+    };
+    query?: never;
+    url: '/api/v1/documents/{document_id}';
+};
+
+export type getDocumentApiV1DocumentsDocumentIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getDocumentApiV1DocumentsDocumentIdGetError = getDocumentApiV1DocumentsDocumentIdGetErrors[keyof getDocumentApiV1DocumentsDocumentIdGetErrors];
+
+export type getDocumentApiV1DocumentsDocumentIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: DocumentResponse;
+};
+
+export type getDocumentApiV1DocumentsDocumentIdGetResponse = getDocumentApiV1DocumentsDocumentIdGetResponses[keyof getDocumentApiV1DocumentsDocumentIdGetResponses];
+
+export type updateDocumentApiV1DocumentsDocumentIdPatchData = {
+    body: DocumentUpdate;
+    path: {
+        /**
+         * Document Id
+         */
+        document_id: string;
+    };
+    query?: never;
+    url: '/api/v1/documents/{document_id}';
+};
+
+export type updateDocumentApiV1DocumentsDocumentIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateDocumentApiV1DocumentsDocumentIdPatchError = updateDocumentApiV1DocumentsDocumentIdPatchErrors[keyof updateDocumentApiV1DocumentsDocumentIdPatchErrors];
+
+export type updateDocumentApiV1DocumentsDocumentIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: DocumentResponse;
+};
+
+export type updateDocumentApiV1DocumentsDocumentIdPatchResponse = updateDocumentApiV1DocumentsDocumentIdPatchResponses[keyof updateDocumentApiV1DocumentsDocumentIdPatchResponses];
+
+export type listCourseQuestionsApiV1QuestionsGetData = {
     body?: never;
     path?: never;
     query: {
         /**
-         * Email To
+         * Course Id
          */
-        email_to: string;
+        course_id: string;
+        /**
+         * Difficulty
+         */
+        difficulty?: QuestionDifficulty | null;
+        /**
+         * Question Type
+         */
+        question_type?: QuestionType | null;
+        /**
+         * Status
+         */
+        status?: QuestionStatus | null;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
     };
-    url: '/api/v1/utils/test-email/';
+    url: '/api/v1/questions';
 };
 
-export type utilsTestEmailErrors = {
+export type listCourseQuestionsApiV1QuestionsGetErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type utilsTestEmailError = utilsTestEmailErrors[keyof utilsTestEmailErrors];
+export type listCourseQuestionsApiV1QuestionsGetError = listCourseQuestionsApiV1QuestionsGetErrors[keyof listCourseQuestionsApiV1QuestionsGetErrors];
 
-export type utilsTestEmailResponses = {
+export type listCourseQuestionsApiV1QuestionsGetResponses = {
     /**
      * Successful Response
      */
-    201: Message;
+    200: QuestionListResponse;
 };
 
-export type utilsTestEmailResponse = utilsTestEmailResponses[keyof utilsTestEmailResponses];
+export type listCourseQuestionsApiV1QuestionsGetResponse = listCourseQuestionsApiV1QuestionsGetResponses[keyof listCourseQuestionsApiV1QuestionsGetResponses];
 
-export type utilsHealthCheckData = {
-    body?: never;
+export type createQuestionApiV1QuestionsPostData = {
+    body: QuestionCreate;
     path?: never;
     query?: never;
-    url: '/api/v1/utils/health-check/';
+    url: '/api/v1/questions';
 };
 
-export type utilsHealthCheckResponses = {
+export type createQuestionApiV1QuestionsPostErrors = {
     /**
-     * Response Utils-Health Check
-     *
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type createQuestionApiV1QuestionsPostError = createQuestionApiV1QuestionsPostErrors[keyof createQuestionApiV1QuestionsPostErrors];
+
+export type createQuestionApiV1QuestionsPostResponses = {
+    /**
      * Successful Response
      */
-    200: boolean;
+    201: QuestionResponse;
 };
 
-export type utilsHealthCheckResponse = utilsHealthCheckResponses[keyof utilsHealthCheckResponses];
+export type createQuestionApiV1QuestionsPostResponse = createQuestionApiV1QuestionsPostResponses[keyof createQuestionApiV1QuestionsPostResponses];
 
-export type itemsReadItemsData = {
+export type listCourseQuestionsApiV1QuestionsCourseCourseIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: {
+        /**
+         * Difficulty
+         */
+        difficulty?: QuestionDifficulty | null;
+        /**
+         * Question Type
+         */
+        question_type?: QuestionType | null;
+        /**
+         * Status
+         */
+        status?: QuestionStatus | null;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/questions/course/{course_id}';
+};
+
+export type listCourseQuestionsApiV1QuestionsCourseCourseIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listCourseQuestionsApiV1QuestionsCourseCourseIdGetError = listCourseQuestionsApiV1QuestionsCourseCourseIdGetErrors[keyof listCourseQuestionsApiV1QuestionsCourseCourseIdGetErrors];
+
+export type listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: QuestionListResponse;
+};
+
+export type listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponse = listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponses[keyof listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponses];
+
+export type deleteQuestionApiV1QuestionsQuestionIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Question Id
+         */
+        question_id: string;
+    };
+    query?: never;
+    url: '/api/v1/questions/{question_id}';
+};
+
+export type deleteQuestionApiV1QuestionsQuestionIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type deleteQuestionApiV1QuestionsQuestionIdDeleteError = deleteQuestionApiV1QuestionsQuestionIdDeleteErrors[keyof deleteQuestionApiV1QuestionsQuestionIdDeleteErrors];
+
+export type deleteQuestionApiV1QuestionsQuestionIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type deleteQuestionApiV1QuestionsQuestionIdDeleteResponse = deleteQuestionApiV1QuestionsQuestionIdDeleteResponses[keyof deleteQuestionApiV1QuestionsQuestionIdDeleteResponses];
+
+export type getQuestionApiV1QuestionsQuestionIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Question Id
+         */
+        question_id: string;
+    };
+    query?: never;
+    url: '/api/v1/questions/{question_id}';
+};
+
+export type getQuestionApiV1QuestionsQuestionIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getQuestionApiV1QuestionsQuestionIdGetError = getQuestionApiV1QuestionsQuestionIdGetErrors[keyof getQuestionApiV1QuestionsQuestionIdGetErrors];
+
+export type getQuestionApiV1QuestionsQuestionIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: QuestionResponse;
+};
+
+export type getQuestionApiV1QuestionsQuestionIdGetResponse = getQuestionApiV1QuestionsQuestionIdGetResponses[keyof getQuestionApiV1QuestionsQuestionIdGetResponses];
+
+export type updateQuestionApiV1QuestionsQuestionIdPatchData = {
+    body: QuestionUpdate;
+    path: {
+        /**
+         * Question Id
+         */
+        question_id: string;
+    };
+    query?: never;
+    url: '/api/v1/questions/{question_id}';
+};
+
+export type updateQuestionApiV1QuestionsQuestionIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateQuestionApiV1QuestionsQuestionIdPatchError = updateQuestionApiV1QuestionsQuestionIdPatchErrors[keyof updateQuestionApiV1QuestionsQuestionIdPatchErrors];
+
+export type updateQuestionApiV1QuestionsQuestionIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: QuestionResponse;
+};
+
+export type updateQuestionApiV1QuestionsQuestionIdPatchResponse = updateQuestionApiV1QuestionsQuestionIdPatchResponses[keyof updateQuestionApiV1QuestionsQuestionIdPatchResponses];
+
+export type listAssessmentsApiV1AssessmentsGetData = {
     body?: never;
     path?: never;
     query?: {
         /**
-         * Skip
+         * Course Id
          */
-        skip?: number;
+        course_id?: string | null;
+        /**
+         * Class Id
+         */
+        class_id?: string | null;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/assessments';
+};
+
+export type listAssessmentsApiV1AssessmentsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listAssessmentsApiV1AssessmentsGetError = listAssessmentsApiV1AssessmentsGetErrors[keyof listAssessmentsApiV1AssessmentsGetErrors];
+
+export type listAssessmentsApiV1AssessmentsGetResponses = {
+    /**
+     * Response List Assessments Api V1 Assessments Get
+     *
+     * Successful Response
+     */
+    200: StudentAssessmentListResponse | AssessmentListResponse;
+};
+
+export type listAssessmentsApiV1AssessmentsGetResponse = listAssessmentsApiV1AssessmentsGetResponses[keyof listAssessmentsApiV1AssessmentsGetResponses];
+
+export type createAssessmentApiV1AssessmentsPostData = {
+    body: AssessmentCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/assessments';
+};
+
+export type createAssessmentApiV1AssessmentsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type createAssessmentApiV1AssessmentsPostError = createAssessmentApiV1AssessmentsPostErrors[keyof createAssessmentApiV1AssessmentsPostErrors];
+
+export type createAssessmentApiV1AssessmentsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: AssessmentResponse;
+};
+
+export type createAssessmentApiV1AssessmentsPostResponse = createAssessmentApiV1AssessmentsPostResponses[keyof createAssessmentApiV1AssessmentsPostResponses];
+
+export type deleteAssessmentApiV1AssessmentsAssessmentIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Assessment Id
+         */
+        assessment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/assessments/{assessment_id}';
+};
+
+export type deleteAssessmentApiV1AssessmentsAssessmentIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type deleteAssessmentApiV1AssessmentsAssessmentIdDeleteError = deleteAssessmentApiV1AssessmentsAssessmentIdDeleteErrors[keyof deleteAssessmentApiV1AssessmentsAssessmentIdDeleteErrors];
+
+export type deleteAssessmentApiV1AssessmentsAssessmentIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type deleteAssessmentApiV1AssessmentsAssessmentIdDeleteResponse = deleteAssessmentApiV1AssessmentsAssessmentIdDeleteResponses[keyof deleteAssessmentApiV1AssessmentsAssessmentIdDeleteResponses];
+
+export type getAssessmentApiV1AssessmentsAssessmentIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Assessment Id
+         */
+        assessment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/assessments/{assessment_id}';
+};
+
+export type getAssessmentApiV1AssessmentsAssessmentIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getAssessmentApiV1AssessmentsAssessmentIdGetError = getAssessmentApiV1AssessmentsAssessmentIdGetErrors[keyof getAssessmentApiV1AssessmentsAssessmentIdGetErrors];
+
+export type getAssessmentApiV1AssessmentsAssessmentIdGetResponses = {
+    /**
+     * Response Get Assessment Api V1 Assessments  Assessment Id  Get
+     *
+     * Successful Response
+     */
+    200: AssessmentResponse | StudentAssessmentResponse;
+};
+
+export type getAssessmentApiV1AssessmentsAssessmentIdGetResponse = getAssessmentApiV1AssessmentsAssessmentIdGetResponses[keyof getAssessmentApiV1AssessmentsAssessmentIdGetResponses];
+
+export type updateAssessmentApiV1AssessmentsAssessmentIdPatchData = {
+    body: AssessmentUpdate;
+    path: {
+        /**
+         * Assessment Id
+         */
+        assessment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/assessments/{assessment_id}';
+};
+
+export type updateAssessmentApiV1AssessmentsAssessmentIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateAssessmentApiV1AssessmentsAssessmentIdPatchError = updateAssessmentApiV1AssessmentsAssessmentIdPatchErrors[keyof updateAssessmentApiV1AssessmentsAssessmentIdPatchErrors];
+
+export type updateAssessmentApiV1AssessmentsAssessmentIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: AssessmentResponse;
+};
+
+export type updateAssessmentApiV1AssessmentsAssessmentIdPatchResponse = updateAssessmentApiV1AssessmentsAssessmentIdPatchResponses[keyof updateAssessmentApiV1AssessmentsAssessmentIdPatchResponses];
+
+export type addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostData = {
+    body: AssessmentQuestionAdd;
+    path: {
+        /**
+         * Assessment Id
+         */
+        assessment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/assessments/{assessment_id}/questions';
+};
+
+export type addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostError = addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostErrors[keyof addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostErrors];
+
+export type addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: AssessmentQuestionResponse;
+};
+
+export type addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostResponse = addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostResponses[keyof addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostResponses];
+
+export type removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Assessment Id
+         */
+        assessment_id: string;
+        /**
+         * Question Id
+         */
+        question_id: string;
+    };
+    query?: never;
+    url: '/api/v1/assessments/{assessment_id}/questions/{question_id}';
+};
+
+export type removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteError = removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteErrors[keyof removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteErrors];
+
+export type removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteResponse = removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteResponses[keyof removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteResponses];
+
+export type listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Assessment Id
+         */
+        assessment_id: string;
+    };
+    query?: {
+        /**
+         * Student Id
+         */
+        student_id?: string | null;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/assessments/{assessment_id}/attempts';
+};
+
+export type listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetError = listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetErrors[keyof listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetErrors];
+
+export type listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AttemptListResponse;
+};
+
+export type listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetResponse = listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetResponses[keyof listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetResponses];
+
+export type startAttemptApiV1AssessmentsAssessmentIdAttemptsPostData = {
+    body?: never;
+    path: {
+        /**
+         * Assessment Id
+         */
+        assessment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/assessments/{assessment_id}/attempts';
+};
+
+export type startAttemptApiV1AssessmentsAssessmentIdAttemptsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type startAttemptApiV1AssessmentsAssessmentIdAttemptsPostError = startAttemptApiV1AssessmentsAssessmentIdAttemptsPostErrors[keyof startAttemptApiV1AssessmentsAssessmentIdAttemptsPostErrors];
+
+export type startAttemptApiV1AssessmentsAssessmentIdAttemptsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: AttemptStartResponse;
+};
+
+export type startAttemptApiV1AssessmentsAssessmentIdAttemptsPostResponse = startAttemptApiV1AssessmentsAssessmentIdAttemptsPostResponses[keyof startAttemptApiV1AssessmentsAssessmentIdAttemptsPostResponses];
+
+export type getAttemptApiV1AttemptsAttemptIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Attempt Id
+         */
+        attempt_id: string;
+    };
+    query?: never;
+    url: '/api/v1/attempts/{attempt_id}';
+};
+
+export type getAttemptApiV1AttemptsAttemptIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getAttemptApiV1AttemptsAttemptIdGetError = getAttemptApiV1AttemptsAttemptIdGetErrors[keyof getAttemptApiV1AttemptsAttemptIdGetErrors];
+
+export type getAttemptApiV1AttemptsAttemptIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AttemptStartResponse;
+};
+
+export type getAttemptApiV1AttemptsAttemptIdGetResponse = getAttemptApiV1AttemptsAttemptIdGetResponses[keyof getAttemptApiV1AttemptsAttemptIdGetResponses];
+
+export type submitAttemptApiV1AttemptsAttemptIdSubmitPostData = {
+    body: AttemptSubmitRequest;
+    path: {
+        /**
+         * Attempt Id
+         */
+        attempt_id: string;
+    };
+    query?: never;
+    url: '/api/v1/attempts/{attempt_id}/submit';
+};
+
+export type submitAttemptApiV1AttemptsAttemptIdSubmitPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type submitAttemptApiV1AttemptsAttemptIdSubmitPostError = submitAttemptApiV1AttemptsAttemptIdSubmitPostErrors[keyof submitAttemptApiV1AttemptsAttemptIdSubmitPostErrors];
+
+export type submitAttemptApiV1AttemptsAttemptIdSubmitPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AssessmentResultResponse;
+};
+
+export type submitAttemptApiV1AttemptsAttemptIdSubmitPostResponse = submitAttemptApiV1AttemptsAttemptIdSubmitPostResponses[keyof submitAttemptApiV1AttemptsAttemptIdSubmitPostResponses];
+
+export type getAssessmentResultApiV1AttemptsAttemptIdResultGetData = {
+    body?: never;
+    path: {
+        /**
+         * Attempt Id
+         */
+        attempt_id: string;
+    };
+    query?: never;
+    url: '/api/v1/attempts/{attempt_id}/result';
+};
+
+export type getAssessmentResultApiV1AttemptsAttemptIdResultGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getAssessmentResultApiV1AttemptsAttemptIdResultGetError = getAssessmentResultApiV1AttemptsAttemptIdResultGetErrors[keyof getAssessmentResultApiV1AttemptsAttemptIdResultGetErrors];
+
+export type getAssessmentResultApiV1AttemptsAttemptIdResultGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AssessmentResultResponse;
+};
+
+export type getAssessmentResultApiV1AttemptsAttemptIdResultGetResponse = getAssessmentResultApiV1AttemptsAttemptIdResultGetResponses[keyof getAssessmentResultApiV1AttemptsAttemptIdResultGetResponses];
+
+export type getStudentDashboardApiV1StudentDashboardGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/student/dashboard';
+};
+
+export type getStudentDashboardApiV1StudentDashboardGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: StudentDashboardResponse;
+};
+
+export type getStudentDashboardApiV1StudentDashboardGetResponse = getStudentDashboardApiV1StudentDashboardGetResponses[keyof getStudentDashboardApiV1StudentDashboardGetResponses];
+
+export type listStudentCoursesApiV1StudentCoursesGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/student/courses';
+};
+
+export type listStudentCoursesApiV1StudentCoursesGetResponses = {
+    /**
+     * Response List Student Courses Api V1 Student Courses Get
+     *
+     * Successful Response
+     */
+    200: Array<StudentEnrolledCourseItem>;
+};
+
+export type listStudentCoursesApiV1StudentCoursesGetResponse = listStudentCoursesApiV1StudentCoursesGetResponses[keyof listStudentCoursesApiV1StudentCoursesGetResponses];
+
+export type getStudentHistoryApiV1StudentHistoryGetData = {
+    body?: never;
+    path?: never;
+    query?: {
         /**
          * Limit
          */
         limit?: number;
     };
-    url: '/api/v1/items/';
+    url: '/api/v1/student/history';
 };
 
-export type itemsReadItemsErrors = {
+export type getStudentHistoryApiV1StudentHistoryGetErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type itemsReadItemsError = itemsReadItemsErrors[keyof itemsReadItemsErrors];
+export type getStudentHistoryApiV1StudentHistoryGetError = getStudentHistoryApiV1StudentHistoryGetErrors[keyof getStudentHistoryApiV1StudentHistoryGetErrors];
 
-export type itemsReadItemsResponses = {
+export type getStudentHistoryApiV1StudentHistoryGetResponses = {
     /**
      * Successful Response
      */
-    200: ItemsPublic;
+    200: StudentLearningHistoryResponse;
 };
 
-export type itemsReadItemsResponse = itemsReadItemsResponses[keyof itemsReadItemsResponses];
-
-export type itemsCreateItemData = {
-    body: ItemCreate;
-    path?: never;
-    query?: never;
-    url: '/api/v1/items/';
-};
-
-export type itemsCreateItemErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type itemsCreateItemError = itemsCreateItemErrors[keyof itemsCreateItemErrors];
-
-export type itemsCreateItemResponses = {
-    /**
-     * Successful Response
-     */
-    200: ItemPublic;
-};
-
-export type itemsCreateItemResponse = itemsCreateItemResponses[keyof itemsCreateItemResponses];
-
-export type itemsDeleteItemData = {
-    body?: never;
-    path: {
-        /**
-         * Id
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/items/{id}';
-};
-
-export type itemsDeleteItemErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type itemsDeleteItemError = itemsDeleteItemErrors[keyof itemsDeleteItemErrors];
-
-export type itemsDeleteItemResponses = {
-    /**
-     * Successful Response
-     */
-    200: Message;
-};
-
-export type itemsDeleteItemResponse = itemsDeleteItemResponses[keyof itemsDeleteItemResponses];
-
-export type itemsReadItemData = {
-    body?: never;
-    path: {
-        /**
-         * Id
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/items/{id}';
-};
-
-export type itemsReadItemErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type itemsReadItemError = itemsReadItemErrors[keyof itemsReadItemErrors];
-
-export type itemsReadItemResponses = {
-    /**
-     * Successful Response
-     */
-    200: ItemPublic;
-};
-
-export type itemsReadItemResponse = itemsReadItemResponses[keyof itemsReadItemResponses];
-
-export type itemsUpdateItemData = {
-    body: ItemUpdate;
-    path: {
-        /**
-         * Id
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/items/{id}';
-};
-
-export type itemsUpdateItemErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type itemsUpdateItemError = itemsUpdateItemErrors[keyof itemsUpdateItemErrors];
-
-export type itemsUpdateItemResponses = {
-    /**
-     * Successful Response
-     */
-    200: ItemPublic;
-};
-
-export type itemsUpdateItemResponse = itemsUpdateItemResponses[keyof itemsUpdateItemResponses];
-
-export type privateCreateUserData = {
-    body: PrivateUserCreate;
-    path?: never;
-    query?: never;
-    url: '/api/v1/private/users/';
-};
-
-export type privateCreateUserErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type privateCreateUserError = privateCreateUserErrors[keyof privateCreateUserErrors];
-
-export type privateCreateUserResponses = {
-    /**
-     * Successful Response
-     */
-    200: UserPublic;
-};
-
-export type privateCreateUserResponse = privateCreateUserResponses[keyof privateCreateUserResponses];
+export type getStudentHistoryApiV1StudentHistoryGetResponse = getStudentHistoryApiV1StudentHistoryGetResponses[keyof getStudentHistoryApiV1StudentHistoryGetResponses];

@@ -1,0 +1,102 @@
+"""API endpoints for Student Learning Experience: Dashboard, Courses, and History."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, status
+
+from backend.app.api.deps import (
+    get_assessment_service,
+    get_course_service,
+    get_current_user,
+)
+from backend.app.models.auth import User
+from backend.app.schemas.student import (
+    StudentDashboardResponse,
+    StudentEnrolledCourseItem,
+    StudentLearningHistoryResponse,
+)
+from backend.app.services.assessment_service import AssessmentService
+from backend.app.services.course_service import CourseService
+
+router = APIRouter()
+
+
+@router.get(
+    "/dashboard",
+    response_model=StudentDashboardResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get personalized student dashboard",
+)
+async def get_student_dashboard(
+    current_user: Annotated[User, Depends(get_current_user)],
+    course_service: Annotated[CourseService, Depends(get_course_service)],
+    assessment_service: Annotated[AssessmentService, Depends(get_assessment_service)],
+) -> StudentDashboardResponse:
+    """Retrieve aggregated learning dashboard metrics, courses, and recent activity."""
+    # 1. Fetch enrolled courses with progress
+    courses = await course_service.get_student_dashboard_courses(current_user)
+
+    # 2. Fetch recent lesson activity
+    recent_lessons = await course_service.get_student_learning_history(
+        current_user, limit=5
+    )
+
+    # 3. Fetch recent assessment results
+    recent_assessments = await assessment_service.get_student_assessment_history(
+        current_user, limit=5
+    )
+
+    # 4. Compute completed counts
+    completed_lessons_count = sum(c.completed_lessons for c in courses)
+    completed_assessments_count = sum(
+        1 for a in recent_assessments if a.status == "GRADED"
+    )
+
+    # 5. Determine continue learning item
+    continue_learning = recent_lessons[0] if recent_lessons else None
+
+    return StudentDashboardResponse(
+        enrolled_courses_count=len(courses),
+        completed_lessons_count=completed_lessons_count,
+        completed_assessments_count=completed_assessments_count,
+        courses=courses,
+        recent_lessons=recent_lessons,
+        recent_assessments=recent_assessments,
+        continue_learning=continue_learning,
+    )
+
+
+@router.get(
+    "/courses",
+    response_model=list[StudentEnrolledCourseItem],
+    status_code=status.HTTP_200_OK,
+    summary="List enrolled courses with learning progress",
+)
+async def list_student_courses(
+    current_user: Annotated[User, Depends(get_current_user)],
+    course_service: Annotated[CourseService, Depends(get_course_service)],
+) -> list[StudentEnrolledCourseItem]:
+    """Retrieve student's enrolled courses with progress percentages."""
+    return await course_service.get_student_dashboard_courses(current_user)
+
+
+@router.get(
+    "/history",
+    response_model=StudentLearningHistoryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get comprehensive student learning history",
+)
+async def get_student_history(
+    current_user: Annotated[User, Depends(get_current_user)],
+    course_service: Annotated[CourseService, Depends(get_course_service)],
+    assessment_service: Annotated[AssessmentService, Depends(get_assessment_service)],
+    limit: int = Query(default=50, ge=1, le=100),
+) -> StudentLearningHistoryResponse:
+    """Retrieve chronological history of accessed lessons and submitted assessments."""
+    lessons = await course_service.get_student_learning_history(
+        current_user, limit=limit
+    )
+    assessments = await assessment_service.get_student_assessment_history(
+        current_user, limit=limit
+    )
+    return StudentLearningHistoryResponse(lessons=lessons, assessments=assessments)

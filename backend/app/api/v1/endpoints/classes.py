@@ -78,6 +78,33 @@ async def delete_class(
 # ==============================================================================
 
 
+@router.get(
+    "/enrollments/me",
+    response_model=EnrollmentListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List authenticated student enrollments",
+)
+async def list_my_enrollments(
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+    status: EnrollmentStatus | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> EnrollmentListResponse:
+    """List class enrollments for the authenticated student."""
+    items, pagination = await service.list_my_enrollments(
+        current_user, status_filter=status, page=page, page_size=page_size
+    )
+    result = []
+    for e in items:
+        resp = EnrollmentResponse.model_validate(e)
+        if e.student:
+            resp.student_name = e.student.full_name
+            resp.student_email = e.student.email
+        result.append(resp)
+    return EnrollmentListResponse(items=result, pagination=pagination)
+
+
 @router.post(
     "/{class_id}/enrollments",
     response_model=EnrollmentResponse,

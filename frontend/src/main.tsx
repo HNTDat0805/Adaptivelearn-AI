@@ -19,6 +19,15 @@ client.setConfig({
   auth: () => localStorage.getItem("access_token") || "",
 })
 
+client.instance.interceptors.request.use((config) => {
+  const token = localStorage.getItem("access_token")
+  if (token) {
+    config.headers = config.headers || {}
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
 const handleApiError = (error: Error) => {
   if (
     error instanceof AxiosError &&

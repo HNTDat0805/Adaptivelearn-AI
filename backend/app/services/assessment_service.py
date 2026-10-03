@@ -838,3 +838,43 @@ class AssessmentService:
             )
 
         return result
+
+    async def get_student_assessment_history(
+        self,
+        current_user: User,
+        limit: int = 50,
+    ) -> list[Any]:
+        """Fetch historical assessment submissions and evaluated results."""
+        attempts = await self._repo.list_student_attempts(current_user.id, limit=limit)
+        from backend.app.schemas.student import StudentAssessmentHistoryItem
+
+        items: list[StudentAssessmentHistoryItem] = []
+        for att in attempts:
+            assessment = att.assessment
+            course_title = (
+                assessment.course.title
+                if assessment and assessment.course
+                else "Course"
+            )
+            course_id = assessment.course_id if assessment else uuid.UUID(int=0)
+            res = att.result
+            att_type = assessment.assessment_type if assessment else "QUIZ"
+            items.append(
+                StudentAssessmentHistoryItem(
+                    attempt_id=att.id,
+                    assessment_id=att.assessment_id,
+                    assessment_title=assessment.title if assessment else "Assessment",
+                    assessment_type=att_type,
+                    course_id=course_id,
+                    course_title=course_title,
+                    attempt_number=att.attempt_number,
+                    status=att.status,
+                    started_at=att.started_at,
+                    submitted_at=att.submitted_at,
+                    total_score=res.total_score if res else None,
+                    max_score=res.max_score if res else None,
+                    percentage=res.percentage if res else None,
+                    passed=res.passed if res else None,
+                )
+            )
+        return items

@@ -32,6 +32,7 @@ from backend.app.models.course import (
     Enrollment,
     EnrollmentStatus,
     Lesson,
+    LessonProgress,
     LessonStatus,
     Video,
 )
@@ -53,6 +54,7 @@ __all__ = [
     "Enrollment",
     "EnrollmentStatus",
     "Lesson",
+    "LessonProgress",
     "LessonStatus",
     "Video",
     "Document",

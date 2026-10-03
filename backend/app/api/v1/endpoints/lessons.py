@@ -14,10 +14,15 @@ from backend.app.models.auth import SystemRole, User
 from backend.app.schemas.course import (
     DocumentCreate,
     DocumentResponse,
+    LessonDetailResponse,
     LessonResponse,
     LessonUpdate,
     VideoCreate,
     VideoResponse,
+)
+from backend.app.schemas.student import (
+    LessonProgressResponse,
+    LessonProgressUpdate,
 )
 from backend.app.services.course_service import CourseService
 
@@ -26,7 +31,7 @@ router = APIRouter()
 
 @router.get(
     "/{lesson_id}",
-    response_model=LessonResponse,
+    response_model=LessonDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Get lesson details by ID",
 )
@@ -34,10 +39,42 @@ async def get_lesson(
     lesson_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     service: Annotated[CourseService, Depends(get_course_service)],
-) -> LessonResponse:
-    """Retrieve instructional lesson details."""
+) -> LessonDetailResponse:
+    """Retrieve instructional lesson details including attached media."""
     lesson = await service.get_lesson(lesson_id, current_user)
-    return LessonResponse.model_validate(lesson)
+    resp = LessonDetailResponse.model_validate(lesson)
+    is_student = any(r.name == SystemRole.STUDENT.value for r in current_user.roles)
+    if is_student:
+        progress = await service.record_lesson_progress(lesson_id, current_user)
+        resp.is_completed = progress.is_completed
+        resp.last_accessed_at = progress.last_accessed_at
+    else:
+        existing_progress = await service._repo.get_lesson_progress(
+            current_user.id, lesson_id
+        )
+        if existing_progress:
+            resp.is_completed = existing_progress.is_completed
+            resp.last_accessed_at = existing_progress.last_accessed_at
+    return resp
+
+
+@router.post(
+    "/{lesson_id}/progress",
+    response_model=LessonProgressResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Record or toggle lesson progress",
+)
+async def update_lesson_progress(
+    lesson_id: uuid.UUID,
+    payload: LessonProgressUpdate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> LessonProgressResponse:
+    """Record student lesson completion state."""
+    progress = await service.record_lesson_progress(
+        lesson_id, current_user, is_completed=payload.is_completed
+    )
+    return LessonProgressResponse.model_validate(progress)
 
 
 @router.patch(

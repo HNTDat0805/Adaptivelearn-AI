@@ -16,8 +16,15 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
 import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
+import { Route as LayoutCoursesRouteImport } from './routes/_layout/courses'
+import { Route as LayoutHistoryRouteImport } from './routes/_layout/history'
 import { Route as LayoutItemsRouteImport } from './routes/_layout/items'
 import { Route as LayoutSettingsRouteImport } from './routes/_layout/settings'
+import { Route as LayoutAssessmentsAssessmentIdRouteImport } from './routes/_layout/assessments.$assessmentId'
+import { Route as LayoutCoursesCourseIdRouteImport } from './routes/_layout/courses.$courseId'
+import { Route as LayoutAssessmentsAssessmentIdAttemptAttemptIdRouteImport } from './routes/_layout/assessments.$assessmentId.attempt.$attemptId'
+import { Route as LayoutAssessmentsAssessmentIdResultAttemptIdRouteImport } from './routes/_layout/assessments.$assessmentId.result.$attemptId'
+import { Route as LayoutCoursesCourseIdLessonsLessonIdRouteImport } from './routes/_layout/courses.$courseId.lessons.$lessonId'
 
 const LayoutRoute = LayoutRouteImport.update({
   id: '/_layout',
@@ -53,6 +60,16 @@ const LayoutAdminRoute = LayoutAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutCoursesRoute = LayoutCoursesRouteImport.update({
+  id: '/courses',
+  path: '/courses',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutHistoryRoute = LayoutHistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutItemsRoute = LayoutItemsRouteImport.update({
   id: '/items',
   path: '/items',
@@ -63,6 +80,35 @@ const LayoutSettingsRoute = LayoutSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutAssessmentsAssessmentIdRoute =
+  LayoutAssessmentsAssessmentIdRouteImport.update({
+    id: '/assessments/$assessmentId',
+    path: '/assessments/$assessmentId',
+    getParentRoute: () => LayoutRoute,
+  } as any)
+const LayoutCoursesCourseIdRoute = LayoutCoursesCourseIdRouteImport.update({
+  id: '/$courseId',
+  path: '/$courseId',
+  getParentRoute: () => LayoutCoursesRoute,
+} as any)
+const LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute =
+  LayoutAssessmentsAssessmentIdAttemptAttemptIdRouteImport.update({
+    id: '/attempt/$attemptId',
+    path: '/attempt/$attemptId',
+    getParentRoute: () => LayoutAssessmentsAssessmentIdRoute,
+  } as any)
+const LayoutAssessmentsAssessmentIdResultAttemptIdRoute =
+  LayoutAssessmentsAssessmentIdResultAttemptIdRouteImport.update({
+    id: '/result/$attemptId',
+    path: '/result/$attemptId',
+    getParentRoute: () => LayoutAssessmentsAssessmentIdRoute,
+  } as any)
+const LayoutCoursesCourseIdLessonsLessonIdRoute =
+  LayoutCoursesCourseIdLessonsLessonIdRouteImport.update({
+    id: '/lessons/$lessonId',
+    path: '/lessons/$lessonId',
+    getParentRoute: () => LayoutCoursesCourseIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof LayoutIndexRoute
@@ -71,8 +117,15 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/admin': typeof LayoutAdminRoute
+  '/courses': typeof LayoutCoursesRouteWithChildren
+  '/history': typeof LayoutHistoryRoute
   '/items': typeof LayoutItemsRoute
   '/settings': typeof LayoutSettingsRoute
+  '/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
+  '/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
+  '/assessments/$assessmentId/attempt/$attemptId': typeof LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute
+  '/assessments/$assessmentId/result/$attemptId': typeof LayoutAssessmentsAssessmentIdResultAttemptIdRoute
+  '/courses/$courseId/lessons/$lessonId': typeof LayoutCoursesCourseIdLessonsLessonIdRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -80,9 +133,16 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/admin': typeof LayoutAdminRoute
+  '/courses': typeof LayoutCoursesRouteWithChildren
+  '/history': typeof LayoutHistoryRoute
   '/items': typeof LayoutItemsRoute
   '/settings': typeof LayoutSettingsRoute
   '/': typeof LayoutIndexRoute
+  '/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
+  '/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
+  '/assessments/$assessmentId/attempt/$attemptId': typeof LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute
+  '/assessments/$assessmentId/result/$attemptId': typeof LayoutAssessmentsAssessmentIdResultAttemptIdRoute
+  '/courses/$courseId/lessons/$lessonId': typeof LayoutCoursesCourseIdLessonsLessonIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -92,9 +152,16 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/_layout/admin': typeof LayoutAdminRoute
+  '/_layout/courses': typeof LayoutCoursesRouteWithChildren
+  '/_layout/history': typeof LayoutHistoryRoute
   '/_layout/items': typeof LayoutItemsRoute
   '/_layout/settings': typeof LayoutSettingsRoute
   '/_layout/': typeof LayoutIndexRoute
+  '/_layout/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
+  '/_layout/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
+  '/_layout/assessments/$assessmentId/attempt/$attemptId': typeof LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute
+  '/_layout/assessments/$assessmentId/result/$attemptId': typeof LayoutAssessmentsAssessmentIdResultAttemptIdRoute
+  '/_layout/courses/$courseId/lessons/$lessonId': typeof LayoutCoursesCourseIdLessonsLessonIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -105,8 +172,15 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/admin'
+    | '/courses'
+    | '/history'
     | '/items'
     | '/settings'
+    | '/assessments/$assessmentId'
+    | '/courses/$courseId'
+    | '/assessments/$assessmentId/attempt/$attemptId'
+    | '/assessments/$assessmentId/result/$attemptId'
+    | '/courses/$courseId/lessons/$lessonId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -114,9 +188,16 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/admin'
+    | '/courses'
+    | '/history'
     | '/items'
     | '/settings'
     | '/'
+    | '/assessments/$assessmentId'
+    | '/courses/$courseId'
+    | '/assessments/$assessmentId/attempt/$attemptId'
+    | '/assessments/$assessmentId/result/$attemptId'
+    | '/courses/$courseId/lessons/$lessonId'
   id:
     | '__root__'
     | '/_layout'
@@ -125,9 +206,16 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/_layout/admin'
+    | '/_layout/courses'
+    | '/_layout/history'
     | '/_layout/items'
     | '/_layout/settings'
     | '/_layout/'
+    | '/_layout/assessments/$assessmentId'
+    | '/_layout/courses/$courseId'
+    | '/_layout/assessments/$assessmentId/attempt/$attemptId'
+    | '/_layout/assessments/$assessmentId/result/$attemptId'
+    | '/_layout/courses/$courseId/lessons/$lessonId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -189,6 +277,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutAdminRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/courses': {
+      id: '/_layout/courses'
+      path: '/courses'
+      fullPath: '/courses'
+      preLoaderRoute: typeof LayoutCoursesRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/history': {
+      id: '/_layout/history'
+      path: '/history'
+      fullPath: '/history'
+      preLoaderRoute: typeof LayoutHistoryRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/items': {
       id: '/_layout/items'
       path: '/items'
@@ -203,21 +305,107 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutSettingsRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/assessments/$assessmentId': {
+      id: '/_layout/assessments/$assessmentId'
+      path: '/assessments/$assessmentId'
+      fullPath: '/assessments/$assessmentId'
+      preLoaderRoute: typeof LayoutAssessmentsAssessmentIdRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/courses/$courseId': {
+      id: '/_layout/courses/$courseId'
+      path: '/$courseId'
+      fullPath: '/courses/$courseId'
+      preLoaderRoute: typeof LayoutCoursesCourseIdRouteImport
+      parentRoute: typeof LayoutCoursesRoute
+    }
+    '/_layout/assessments/$assessmentId/attempt/$attemptId': {
+      id: '/_layout/assessments/$assessmentId/attempt/$attemptId'
+      path: '/attempt/$attemptId'
+      fullPath: '/assessments/$assessmentId/attempt/$attemptId'
+      preLoaderRoute: typeof LayoutAssessmentsAssessmentIdAttemptAttemptIdRouteImport
+      parentRoute: typeof LayoutAssessmentsAssessmentIdRoute
+    }
+    '/_layout/assessments/$assessmentId/result/$attemptId': {
+      id: '/_layout/assessments/$assessmentId/result/$attemptId'
+      path: '/result/$attemptId'
+      fullPath: '/assessments/$assessmentId/result/$attemptId'
+      preLoaderRoute: typeof LayoutAssessmentsAssessmentIdResultAttemptIdRouteImport
+      parentRoute: typeof LayoutAssessmentsAssessmentIdRoute
+    }
+    '/_layout/courses/$courseId/lessons/$lessonId': {
+      id: '/_layout/courses/$courseId/lessons/$lessonId'
+      path: '/lessons/$lessonId'
+      fullPath: '/courses/$courseId/lessons/$lessonId'
+      preLoaderRoute: typeof LayoutCoursesCourseIdLessonsLessonIdRouteImport
+      parentRoute: typeof LayoutCoursesCourseIdRoute
+    }
   }
 }
 
+interface LayoutCoursesCourseIdRouteChildren {
+  LayoutCoursesCourseIdLessonsLessonIdRoute: typeof LayoutCoursesCourseIdLessonsLessonIdRoute
+}
+
+const LayoutCoursesCourseIdRouteChildren: LayoutCoursesCourseIdRouteChildren = {
+  LayoutCoursesCourseIdLessonsLessonIdRoute:
+    LayoutCoursesCourseIdLessonsLessonIdRoute,
+}
+
+const LayoutCoursesCourseIdRouteWithChildren =
+  LayoutCoursesCourseIdRoute._addFileChildren(
+    LayoutCoursesCourseIdRouteChildren,
+  )
+
+interface LayoutCoursesRouteChildren {
+  LayoutCoursesCourseIdRoute: typeof LayoutCoursesCourseIdRouteWithChildren
+}
+
+const LayoutCoursesRouteChildren: LayoutCoursesRouteChildren = {
+  LayoutCoursesCourseIdRoute: LayoutCoursesCourseIdRouteWithChildren,
+}
+
+const LayoutCoursesRouteWithChildren = LayoutCoursesRoute._addFileChildren(
+  LayoutCoursesRouteChildren,
+)
+
+interface LayoutAssessmentsAssessmentIdRouteChildren {
+  LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute: typeof LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute
+  LayoutAssessmentsAssessmentIdResultAttemptIdRoute: typeof LayoutAssessmentsAssessmentIdResultAttemptIdRoute
+}
+
+const LayoutAssessmentsAssessmentIdRouteChildren: LayoutAssessmentsAssessmentIdRouteChildren =
+  {
+    LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute:
+      LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute,
+    LayoutAssessmentsAssessmentIdResultAttemptIdRoute:
+      LayoutAssessmentsAssessmentIdResultAttemptIdRoute,
+  }
+
+const LayoutAssessmentsAssessmentIdRouteWithChildren =
+  LayoutAssessmentsAssessmentIdRoute._addFileChildren(
+    LayoutAssessmentsAssessmentIdRouteChildren,
+  )
+
 interface LayoutRouteChildren {
   LayoutAdminRoute: typeof LayoutAdminRoute
+  LayoutCoursesRoute: typeof LayoutCoursesRouteWithChildren
+  LayoutHistoryRoute: typeof LayoutHistoryRoute
   LayoutItemsRoute: typeof LayoutItemsRoute
   LayoutSettingsRoute: typeof LayoutSettingsRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
+  LayoutAssessmentsAssessmentIdRoute: typeof LayoutAssessmentsAssessmentIdRouteWithChildren
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutAdminRoute: LayoutAdminRoute,
+  LayoutCoursesRoute: LayoutCoursesRouteWithChildren,
+  LayoutHistoryRoute: LayoutHistoryRoute,
   LayoutItemsRoute: LayoutItemsRoute,
   LayoutSettingsRoute: LayoutSettingsRoute,
   LayoutIndexRoute: LayoutIndexRoute,
+  LayoutAssessmentsAssessmentIdRoute:
+    LayoutAssessmentsAssessmentIdRouteWithChildren,
 }
 
 const LayoutRouteWithChildren =

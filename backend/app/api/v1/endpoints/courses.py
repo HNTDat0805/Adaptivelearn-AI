@@ -26,6 +26,7 @@ from backend.app.schemas.course import (
     LessonResponse,
     PaginationMeta,
 )
+from backend.app.schemas.student import CourseProgressResponse
 from backend.app.services.course_service import CourseService
 
 router = APIRouter()
@@ -229,3 +230,18 @@ async def reorder_lessons(
             page=1, page_size=len(updated) or 1, total=len(updated), pages=1
         ),
     )
+
+
+@router.get(
+    "/{course_id}/progress",
+    response_model=CourseProgressResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get course learning progress for student",
+)
+async def get_course_progress(
+    course_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> CourseProgressResponse:
+    """Retrieve completion metrics for a course."""
+    return await service.get_course_progress(course_id, current_user)

@@ -43,6 +43,7 @@ nosetests.xml
 # Node & Frontend (if applicable)
 node_modules/
 frontend/dist/
+backend/app/frontend/
 frontend/.env
 frontend/.env.*
 !frontend/.env.example
