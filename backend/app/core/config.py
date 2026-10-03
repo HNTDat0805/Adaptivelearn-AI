@@ -87,6 +87,15 @@ class Settings(BaseSettings):
     JWT_ISSUER: str = "adaptivelearn-backend"
     JWT_AUDIENCE: str = "adaptivelearn-api"
 
+    # Initial Administrator Account (from .env, never hardcoded in code)
+    FIRST_SUPERUSER: str | None = None
+    FIRST_SUPERUSER_PASSWORD: str | None = None
+
+    @property
+    def has_first_superuser(self) -> bool:
+        """Check whether initial superuser credentials are configured."""
+        return bool(self.FIRST_SUPERUSER and self.FIRST_SUPERUSER_PASSWORD)
+
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
     # Course & Learning Content Upload Configuration

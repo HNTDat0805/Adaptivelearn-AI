@@ -112,3 +112,24 @@ def test_production_rejects_insecure_jwt_secret_key() -> None:
             SECRET_KEY=strong_secret,
             JWT_SECRET_KEY="insecure-jwt-key",
         )
+
+
+def test_first_superuser_configuration_and_property() -> None:
+    """Verify that FIRST_SUPERUSER defaults to None and detects presence correctly."""
+    default_settings = Settings(
+        APP_ENV="local",
+        FIRST_SUPERUSER=None,
+        FIRST_SUPERUSER_PASSWORD=None,
+    )
+    assert default_settings.FIRST_SUPERUSER is None
+    assert default_settings.FIRST_SUPERUSER_PASSWORD is None
+    assert default_settings.has_first_superuser is False
+
+    custom_settings = Settings(
+        APP_ENV="local",
+        FIRST_SUPERUSER="admin@test.com",
+        FIRST_SUPERUSER_PASSWORD="CustomPassword123!",
+    )
+    assert custom_settings.FIRST_SUPERUSER == "admin@test.com"
+    assert custom_settings.FIRST_SUPERUSER_PASSWORD == "CustomPassword123!"
+    assert custom_settings.has_first_superuser is True
