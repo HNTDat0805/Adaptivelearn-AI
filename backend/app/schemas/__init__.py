@@ -1,5 +1,21 @@
 """Pydantic schemas and response contracts."""
 
+from backend.app.schemas.analytics import (
+    AccuracyAnalytics,
+    AssessmentAccuracyItem,
+    AssessmentResponseTimeItem,
+    CourseEngagementItem,
+    CourseMasteryItem,
+    DailyActivityItem,
+    EngagementAnalytics,
+    MasteryAnalytics,
+    ResponseTimeAnalytics,
+    ScoreAnalytics,
+    ScoreTrendItem,
+    StudentAnalyticsOverviewResponse,
+    StudentCourseAnalyticsResponse,
+    TimeRangeFilter,
+)
 from backend.app.schemas.common import ErrorDetail, ErrorEnvelope, ErrorResponse
 from backend.app.schemas.health import (
     HealthResponse,
@@ -34,4 +50,18 @@ __all__ = [
     "StudentLearningHistoryResponse",
     "StudentEnrolledCourseItem",
     "StudentDashboardResponse",
+    "TimeRangeFilter",
+    "ScoreTrendItem",
+    "ScoreAnalytics",
+    "AssessmentAccuracyItem",
+    "AccuracyAnalytics",
+    "AssessmentResponseTimeItem",
+    "ResponseTimeAnalytics",
+    "CourseMasteryItem",
+    "MasteryAnalytics",
+    "DailyActivityItem",
+    "CourseEngagementItem",
+    "EngagementAnalytics",
+    "StudentAnalyticsOverviewResponse",
+    "StudentCourseAnalyticsResponse",
 ]

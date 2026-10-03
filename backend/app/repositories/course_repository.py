@@ -557,6 +557,7 @@ class CourseRepository:
             self._session.add(progress)
         else:
             progress.last_accessed_at = now
+            progress.course_id = course_id
             if is_completed is not None:
                 progress.is_completed = is_completed
                 if is_completed:

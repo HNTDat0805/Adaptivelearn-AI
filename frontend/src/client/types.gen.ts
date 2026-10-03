@@ -5,6 +5,88 @@ export type ClientOptions = {
 };
 
 /**
+ * AccuracyAnalytics
+ *
+ * Aggregated question response accuracy statistics.
+ */
+export type AccuracyAnalytics = {
+    /**
+     * Overall Accuracy
+     *
+     * Overall percentage of correct questions, or null if none
+     */
+    overall_accuracy?: number | null;
+    /**
+     * Total Questions Evaluated
+     *
+     * Total questions graded across all attempts
+     */
+    total_questions_evaluated: number;
+    /**
+     * Total Correct Answers
+     *
+     * Total correct questions submitted
+     */
+    total_correct_answers: number;
+    /**
+     * Total Incorrect Answers
+     *
+     * Total incorrect questions submitted
+     */
+    total_incorrect_answers: number;
+    /**
+     * Accuracy By Assessment
+     *
+     * Per-assessment accuracy breakdown
+     */
+    accuracy_by_assessment?: Array<AssessmentAccuracyItem>;
+};
+
+/**
+ * AssessmentAccuracyItem
+ *
+ * Itemized question-level accuracy record for an assessment attempt.
+ */
+export type AssessmentAccuracyItem = {
+    /**
+     * Assessment Id
+     *
+     * Assessment identifier
+     */
+    assessment_id: string;
+    /**
+     * Assessment Title
+     *
+     * Assessment title
+     */
+    assessment_title: string;
+    /**
+     * Correct Count
+     *
+     * Number of correct questions
+     */
+    correct_count: number;
+    /**
+     * Incorrect Count
+     *
+     * Number of incorrect questions
+     */
+    incorrect_count: number;
+    /**
+     * Accuracy Percentage
+     *
+     * Percentage of questions answered correctly (0 - 100)
+     */
+    accuracy_percentage?: number | null;
+    /**
+     * Graded At
+     *
+     * Timestamp of evaluation
+     */
+    graded_at: string;
+};
+
+/**
  * AssessmentCreate
  *
  * Payload to create an Assessment (Assignment, Quiz, or Exam).
@@ -233,6 +315,44 @@ export type AssessmentResponse = {
      * Updated At
      */
     updated_at: string;
+};
+
+/**
+ * AssessmentResponseTimeItem
+ *
+ * Response duration record for a submitted assessment attempt.
+ */
+export type AssessmentResponseTimeItem = {
+    /**
+     * Assessment Id
+     *
+     * Assessment identifier
+     */
+    assessment_id: string;
+    /**
+     * Assessment Title
+     *
+     * Assessment title
+     */
+    assessment_title: string;
+    /**
+     * Duration Seconds
+     *
+     * Elapsed attempt duration in seconds
+     */
+    duration_seconds: number;
+    /**
+     * Time Limit Minutes
+     *
+     * Allowed time limit in minutes if configured
+     */
+    time_limit_minutes?: number | null;
+    /**
+     * Submitted At
+     *
+     * Timestamp of attempt submission
+     */
+    submitted_at: string;
 };
 
 /**
@@ -628,6 +748,44 @@ export type CourseCreate = {
 };
 
 /**
+ * CourseEngagementItem
+ *
+ * Course-specific interaction and completion progress.
+ */
+export type CourseEngagementItem = {
+    /**
+     * Course Id
+     *
+     * Course identifier
+     */
+    course_id: string;
+    /**
+     * Course Title
+     *
+     * Course title
+     */
+    course_title: string;
+    /**
+     * Lessons Completed
+     *
+     * Count of lessons completed in this course
+     */
+    lessons_completed: number;
+    /**
+     * Total Lessons
+     *
+     * Total published lessons in this course
+     */
+    total_lessons: number;
+    /**
+     * Last Activity At
+     *
+     * Timestamp of most recent interaction in this course
+     */
+    last_activity_at?: string | null;
+};
+
+/**
  * CourseListResponse
  *
  * Paginated list response of Course entities.
@@ -638,6 +796,74 @@ export type CourseListResponse = {
      */
     items: Array<CourseResponse>;
     pagination: PaginationMeta;
+};
+
+/**
+ * CourseMasteryItem
+ *
+ * Course-level learning mastery progress and proficiency indicator.
+ */
+export type CourseMasteryItem = {
+    /**
+     * Course Id
+     *
+     * Course identifier
+     */
+    course_id: string;
+    /**
+     * Course Title
+     *
+     * Course title
+     */
+    course_title: string;
+    /**
+     * Total Lessons
+     *
+     * Total published lessons in course syllabus
+     */
+    total_lessons: number;
+    /**
+     * Completed Lessons
+     *
+     * Count of lessons completed by student
+     */
+    completed_lessons: number;
+    /**
+     * Lesson Completion Rate
+     *
+     * Percentage of lessons completed (0 - 100)
+     */
+    lesson_completion_rate: number;
+    /**
+     * Total Assessments
+     *
+     * Total published assessments in course
+     */
+    total_assessments: number;
+    /**
+     * Passed Assessments
+     *
+     * Count of distinct assessments passed by student
+     */
+    passed_assessments: number;
+    /**
+     * Assessment Pass Rate
+     *
+     * Percentage of assessments passed, or null if none
+     */
+    assessment_pass_rate?: number | null;
+    /**
+     * Mastery Percentage
+     *
+     * Mastery percentage based on curriculum and evaluations
+     */
+    mastery_percentage: number;
+    /**
+     * Mastery Level
+     *
+     * Proficiency stage: NOT_STARTED, BEGINNER, etc.
+     */
+    mastery_level: string;
 };
 
 /**
@@ -745,6 +971,38 @@ export type CourseUpdate = {
      */
     slug?: string | null;
     status?: CourseStatus | null;
+};
+
+/**
+ * DailyActivityItem
+ *
+ * Daily learning activity interaction summary.
+ */
+export type DailyActivityItem = {
+    /**
+     * Date
+     *
+     * Calendar date in YYYY-MM-DD format (UTC)
+     */
+    date: string;
+    /**
+     * Lessons Accessed
+     *
+     * Number of lesson accesses on this date
+     */
+    lessons_accessed: number;
+    /**
+     * Assessments Attempted
+     *
+     * Number of assessment attempts on this date
+     */
+    assessments_attempted: number;
+    /**
+     * Total Interactions
+     *
+     * Total combined learning interactions on this date
+     */
+    total_interactions: number;
 };
 
 /**
@@ -859,6 +1117,62 @@ export type DocumentUpdate = {
      */
     position?: number | null;
     status?: ContentStatus | null;
+};
+
+/**
+ * EngagementAnalytics
+ *
+ * Learning engagement, activity frequency, and streak signals.
+ */
+export type EngagementAnalytics = {
+    /**
+     * Total Lessons Completed
+     *
+     * Total distinct lessons marked completed by student
+     */
+    total_lessons_completed: number;
+    /**
+     * Total Lessons Accessed
+     *
+     * Total distinct lessons accessed by student
+     */
+    total_lessons_accessed: number;
+    /**
+     * Total Assessment Attempts
+     *
+     * Total assessment attempts started by student
+     */
+    total_assessment_attempts: number;
+    /**
+     * Active Learning Days Count
+     *
+     * Count of distinct calendar days with learning activity
+     */
+    active_learning_days_count: number;
+    /**
+     * Current Streak Days
+     *
+     * Consecutive calendar days of learning activity
+     */
+    current_streak_days: number;
+    /**
+     * Recent Activity Count 7D
+     *
+     * Total learning interactions within the past 7 days
+     */
+    recent_activity_count_7d: number;
+    /**
+     * Recent Activity Count 30D
+     *
+     * Total learning interactions within the past 30 days
+     */
+    recent_activity_count_30d: number;
+    /**
+     * Daily Activity Trend
+     *
+     * Daily activity interactions across the requested window
+     */
+    daily_activity_trend?: Array<DailyActivityItem>;
 };
 
 /**
@@ -1242,6 +1556,38 @@ export type LogoutResponse = {
 };
 
 /**
+ * MasteryAnalytics
+ *
+ * Curriculum mastery and competency progression.
+ */
+export type MasteryAnalytics = {
+    /**
+     * Average Mastery Percentage
+     *
+     * Mean mastery percentage across all enrolled courses
+     */
+    average_mastery_percentage?: number | null;
+    /**
+     * Courses Mastered Count
+     *
+     * Count of courses reaching MASTERED level (>= 90%)
+     */
+    courses_mastered_count: number;
+    /**
+     * Courses In Progress Count
+     *
+     * Count of courses actively in progress (1% - 89%)
+     */
+    courses_in_progress_count: number;
+    /**
+     * Course Breakdown
+     *
+     * Course-by-course mastery breakdown
+     */
+    course_breakdown?: Array<CourseMasteryItem>;
+};
+
+/**
  * PaginationMeta
  *
  * Metadata describing query pagination results.
@@ -1584,6 +1930,44 @@ export type RegisterRequest = {
 };
 
 /**
+ * ResponseTimeAnalytics
+ *
+ * Assessment completion duration and speed statistics.
+ */
+export type ResponseTimeAnalytics = {
+    /**
+     * Average Response Time Seconds
+     *
+     * Mean elapsed attempt duration in seconds
+     */
+    average_response_time_seconds?: number | null;
+    /**
+     * Median Response Time Seconds
+     *
+     * Median elapsed attempt duration in seconds
+     */
+    median_response_time_seconds?: number | null;
+    /**
+     * Fastest Response Time Seconds
+     *
+     * Fastest completed attempt duration in seconds
+     */
+    fastest_response_time_seconds?: number | null;
+    /**
+     * Slowest Response Time Seconds
+     *
+     * Slowest completed attempt duration in seconds
+     */
+    slowest_response_time_seconds?: number | null;
+    /**
+     * Response Time By Assessment
+     *
+     * Itemized attempt durations ordered chronologically
+     */
+    response_time_by_assessment?: Array<AssessmentResponseTimeItem>;
+};
+
+/**
  * RootResponse
  *
  * API v1 root information and discovery metadata.
@@ -1619,6 +2003,100 @@ export type RootResponse = {
      * Relative link to interactive API documentation
      */
     docs_url?: string | null;
+};
+
+/**
+ * ScoreAnalytics
+ *
+ * Aggregated assessment evaluation performance metrics.
+ */
+export type ScoreAnalytics = {
+    /**
+     * Average Score
+     *
+     * Mean score percentage across graded assessments
+     */
+    average_score?: number | null;
+    /**
+     * Total Assessments Taken
+     *
+     * Total count of completed assessment attempts
+     */
+    total_assessments_taken: number;
+    /**
+     * Assessments Passed
+     *
+     * Count of passed assessment attempts
+     */
+    assessments_passed: number;
+    /**
+     * Pass Rate
+     *
+     * Percentage of assessments passed, or null if none
+     */
+    pass_rate?: number | null;
+    /**
+     * Highest Score
+     *
+     * Maximum score percentage achieved
+     */
+    highest_score?: number | null;
+    /**
+     * Lowest Score
+     *
+     * Minimum score percentage achieved
+     */
+    lowest_score?: number | null;
+    /**
+     * Score Trend
+     *
+     * Chronological score evaluation progression
+     */
+    score_trend?: Array<ScoreTrendItem>;
+};
+
+/**
+ * ScoreTrendItem
+ *
+ * Chronological assessment score evaluation item.
+ */
+export type ScoreTrendItem = {
+    /**
+     * Assessment Id
+     *
+     * Target assessment ID
+     */
+    assessment_id: string;
+    /**
+     * Assessment Title
+     *
+     * Title of the evaluated assessment
+     */
+    assessment_title: string;
+    /**
+     * Course Id
+     *
+     * Course ID associated with assessment
+     */
+    course_id?: string | null;
+    /**
+     * Score Percentage
+     *
+     * Percentage score achieved (0 - 100)
+     */
+    score_percentage: number;
+    /**
+     * Passed
+     *
+     * Whether attempt met passing threshold
+     */
+    passed: boolean;
+    /**
+     * Graded At
+     *
+     * Timestamp when evaluation was finalized
+     */
+    graded_at: string;
 };
 
 /**
@@ -1774,6 +2252,52 @@ export type Settings = {
 };
 
 /**
+ * StudentAnalyticsOverviewResponse
+ *
+ * Student learning analytics overview across all 5 core dimensions.
+ */
+export type StudentAnalyticsOverviewResponse = {
+    /**
+     * Student Id
+     *
+     * Authenticated student identifier
+     */
+    student_id: string;
+    /**
+     * Time Range
+     *
+     * Applied time window filter (all, 7d, 30d, 90d)
+     */
+    time_range: string;
+    /**
+     * Has Data
+     *
+     * Whether the student has recorded any learning activity
+     */
+    has_data: boolean;
+    /**
+     * Evaluation and grading score performance
+     */
+    score: ScoreAnalytics;
+    /**
+     * Question response accuracy metrics
+     */
+    accuracy: AccuracyAnalytics;
+    /**
+     * Assessment completion speed and duration statistics
+     */
+    response_time: ResponseTimeAnalytics;
+    /**
+     * Curriculum mastery and proficiency levels
+     */
+    mastery: MasteryAnalytics;
+    /**
+     * Learning activity, active days, and streak engagement
+     */
+    engagement: EngagementAnalytics;
+};
+
+/**
  * StudentAssessmentHistoryItem
  *
  * Historical record of an assessment attempt and result.
@@ -1902,6 +2426,58 @@ export type StudentAssessmentResponse = {
      * End Time
      */
     end_time: string | null;
+};
+
+/**
+ * StudentCourseAnalyticsResponse
+ *
+ * Course-scoped learning analytics for an enrolled student.
+ */
+export type StudentCourseAnalyticsResponse = {
+    /**
+     * Course Id
+     *
+     * Target course identifier
+     */
+    course_id: string;
+    /**
+     * Course Title
+     *
+     * Target course title
+     */
+    course_title: string;
+    /**
+     * Time Range
+     *
+     * Applied time window filter (all, 7d, 30d, 90d)
+     */
+    time_range: string;
+    /**
+     * Has Data
+     *
+     * Whether student has recorded activity in this course
+     */
+    has_data: boolean;
+    /**
+     * Evaluation score performance in this course
+     */
+    score: ScoreAnalytics;
+    /**
+     * Question response accuracy in this course
+     */
+    accuracy: AccuracyAnalytics;
+    /**
+     * Assessment completion speed in this course
+     */
+    response_time: ResponseTimeAnalytics;
+    /**
+     * Mastery and completion progression for this course
+     */
+    mastery: CourseMasteryItem;
+    /**
+     * Engagement details for this course
+     */
+    engagement: CourseEngagementItem;
 };
 
 /**
@@ -4159,3 +4735,72 @@ export type getStudentHistoryApiV1StudentHistoryGetResponses = {
 };
 
 export type getStudentHistoryApiV1StudentHistoryGetResponse = getStudentHistoryApiV1StudentHistoryGetResponses[keyof getStudentHistoryApiV1StudentHistoryGetResponses];
+
+export type getStudentAnalyticsApiV1StudentAnalyticsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Time Range
+         *
+         * Analytics time window filter (all, 7d, 30d, 90d)
+         */
+        time_range?: string;
+    };
+    url: '/api/v1/student/analytics';
+};
+
+export type getStudentAnalyticsApiV1StudentAnalyticsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getStudentAnalyticsApiV1StudentAnalyticsGetError = getStudentAnalyticsApiV1StudentAnalyticsGetErrors[keyof getStudentAnalyticsApiV1StudentAnalyticsGetErrors];
+
+export type getStudentAnalyticsApiV1StudentAnalyticsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: StudentAnalyticsOverviewResponse;
+};
+
+export type getStudentAnalyticsApiV1StudentAnalyticsGetResponse = getStudentAnalyticsApiV1StudentAnalyticsGetResponses[keyof getStudentAnalyticsApiV1StudentAnalyticsGetResponses];
+
+export type getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: {
+        /**
+         * Time Range
+         *
+         * Analytics time window filter (all, 7d, 30d, 90d)
+         */
+        time_range?: string;
+    };
+    url: '/api/v1/student/courses/{course_id}/analytics';
+};
+
+export type getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetError = getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetErrors[keyof getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetErrors];
+
+export type getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: StudentCourseAnalyticsResponse;
+};
+
+export type getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponse = getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponses[keyof getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponses];

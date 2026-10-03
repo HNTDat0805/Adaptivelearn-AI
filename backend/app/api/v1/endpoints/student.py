@@ -1,20 +1,26 @@
-"""API endpoints for Student Learning Experience: Dashboard, Courses, and History."""
-
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
 from backend.app.api.deps import (
+    get_analytics_service,
     get_assessment_service,
     get_course_service,
     get_current_user,
 )
 from backend.app.models.auth import User
+from backend.app.schemas.analytics import (
+    StudentAnalyticsOverviewResponse,
+    StudentCourseAnalyticsResponse,
+    TimeRangeFilter,
+)
 from backend.app.schemas.student import (
     StudentDashboardResponse,
     StudentEnrolledCourseItem,
     StudentLearningHistoryResponse,
 )
+from backend.app.services.analytics_service import AnalyticsService
 from backend.app.services.assessment_service import AssessmentService
 from backend.app.services.course_service import CourseService
 
@@ -100,3 +106,44 @@ async def get_student_history(
         current_user, limit=limit
     )
     return StudentLearningHistoryResponse(lessons=lessons, assessments=assessments)
+
+
+@router.get(
+    "/analytics",
+    response_model=StudentAnalyticsOverviewResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get aggregated student learning analytics",
+)
+async def get_student_analytics(
+    current_user: Annotated[User, Depends(get_current_user)],
+    analytics_service: Annotated[AnalyticsService, Depends(get_analytics_service)],
+    time_range: str = Query(
+        default=TimeRangeFilter.ALL.value,
+        description="Analytics time window filter (all, 7d, 30d, 90d)",
+    ),
+) -> StudentAnalyticsOverviewResponse:
+    """Retrieve student learning analytics across all core dimensions."""
+    return await analytics_service.get_student_overview_analytics(
+        current_user=current_user, time_range=time_range
+    )
+
+
+@router.get(
+    "/courses/{course_id}/analytics",
+    response_model=StudentCourseAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get course-specific student learning analytics",
+)
+async def get_student_course_analytics(
+    course_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    analytics_service: Annotated[AnalyticsService, Depends(get_analytics_service)],
+    time_range: str = Query(
+        default=TimeRangeFilter.ALL.value,
+        description="Analytics time window filter (all, 7d, 30d, 90d)",
+    ),
+) -> StudentCourseAnalyticsResponse:
+    """Retrieve course-scoped learning analytics for an enrolled course."""
+    return await analytics_service.get_student_course_analytics(
+        course_id=course_id, current_user=current_user, time_range=time_range
+    )

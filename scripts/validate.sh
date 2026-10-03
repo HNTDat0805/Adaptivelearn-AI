@@ -42,8 +42,12 @@ rm -f ./test_validation_migration.db
 echo "    [OK] Alembic SQLite database migrations applied cleanly."
 
 # Check if PostgreSQL instance is reachable
-PG_URL="${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@localhost:5433/adaptivelearn}"
-if pg_isready -h localhost -p 5433 > /dev/null 2>&1 || pg_isready -h localhost -p 5432 > /dev/null 2>&1; then
+PG_PORT=5433
+if pg_isready -h localhost -p 5432 > /dev/null 2>&1; then
+    PG_PORT=5432
+fi
+PG_URL="${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@localhost:${PG_PORT}/adaptivelearn}"
+if pg_isready -h localhost -p "$PG_PORT" > /dev/null 2>&1; then
     echo "    --> Validating against live PostgreSQL instance ($PG_URL)..."
     DATABASE_URL="$PG_URL" uv run alembic upgrade head
     DATABASE_URL="$PG_URL" uv run alembic current
