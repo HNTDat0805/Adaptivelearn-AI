@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from backend.app.api.v1.endpoints import (
+    adaptive,
     assessments,
     auth,
     classes,
@@ -37,3 +38,6 @@ api_v1_router.include_router(assessments.attempts_router, tags=["attempts"])
 
 # Register Student Learning Experience endpoints
 api_v1_router.include_router(student.router, prefix="/student", tags=["student"])
+
+# Register Adaptive Learning Engine endpoints
+api_v1_router.include_router(adaptive.router, prefix="/adaptive", tags=["adaptive"])

@@ -43,6 +43,106 @@ export type AccuracyAnalytics = {
 };
 
 /**
+ * AdaptiveDecision
+ *
+ * Complete structured adaptive decision for one student.
+ */
+export type AdaptiveDecision = {
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Generated At
+     */
+    generated_at: string;
+    /**
+     * Engine Version
+     */
+    engine_version?: string;
+    status: AdaptiveLearningStatus;
+    /**
+     * Has Data
+     */
+    has_data: boolean;
+    mastery_summary: MasterySummary;
+    /**
+     * Topics
+     */
+    topics: Array<TopicMastery>;
+    /**
+     * Weak Topics
+     */
+    weak_topics: Array<TopicMastery>;
+    pacing: PacingRecommendation;
+    /**
+     * Remediation Plans
+     */
+    remediation_plans: Array<RemediationPlan>;
+    /**
+     * Recommendations
+     */
+    recommendations: Array<LearningRecommendation>;
+    /**
+     * Content Gaps
+     */
+    content_gaps?: Array<ContentGap>;
+};
+
+/**
+ * AdaptiveEvaluateRequest
+ *
+ * Optional scope for an adaptive re-evaluation trigger.
+ *
+ * Unknown fields are rejected so clients cannot inject mastery or difficulty.
+ */
+export type AdaptiveEvaluateRequest = {
+    /**
+     * Course Id
+     *
+     * Restrict evaluation to a single enrolled course
+     */
+    course_id?: string | null;
+};
+
+/**
+ * AdaptiveLearningStatus
+ *
+ * Overall learning status summarising the adaptive evaluation.
+ */
+export type AdaptiveLearningStatus = 'NO_DATA' | 'NEEDS_SUPPORT' | 'IN_PROGRESS' | 'ON_TRACK' | 'ADVANCING';
+
+/**
+ * AdaptiveRecommendationsResponse
+ *
+ * Recommendation-focused view of the adaptive decision.
+ */
+export type AdaptiveRecommendationsResponse = {
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Generated At
+     */
+    generated_at: string;
+    /**
+     * Engine Version
+     */
+    engine_version?: string;
+    status: AdaptiveLearningStatus;
+    pacing: PacingRecommendation;
+    /**
+     * Recommendations
+     */
+    recommendations: Array<LearningRecommendation>;
+    /**
+     * Remediation Plans
+     */
+    remediation_plans: Array<RemediationPlan>;
+};
+
+/**
  * AssessmentAccuracyItem
  *
  * Itemized question-level accuracy record for an assessment attempt.
@@ -715,6 +815,34 @@ export type ClassUpdate = {
 };
 
 /**
+ * ContentGap
+ *
+ * Missing content metadata that limits how actionable guidance can be.
+ */
+export type ContentGap = {
+    /**
+     * Topic Id
+     */
+    topic_id: string;
+    /**
+     * Topic Title
+     */
+    topic_title: string;
+    gap_type: ContentGapType;
+    /**
+     * Message
+     */
+    message: string;
+};
+
+/**
+ * ContentGapType
+ *
+ * Content metadata gaps that prevent a fully actionable recommendation.
+ */
+export type ContentGapType = 'NO_PRACTICE_ASSESSMENT';
+
+/**
  * ContentStatus
  *
  * Lifecycle states for learning content items (videos, documents).
@@ -1287,6 +1415,64 @@ export type HealthResponse = {
 };
 
 /**
+ * LearningRecommendation
+ *
+ * Explainable next-step recommendation grounded in learner data.
+ */
+export type LearningRecommendation = {
+    recommendation_type: RecommendationType;
+    target_type: TargetType;
+    /**
+     * Target Id
+     */
+    target_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Topic Id
+     */
+    topic_id?: string | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Reason
+     */
+    reason: string;
+    /**
+     * Reason Codes
+     */
+    reason_codes: Array<ReasonCode>;
+    /**
+     * Priority
+     *
+     * 1 is the highest priority
+     */
+    priority: number;
+    /**
+     * Confidence
+     */
+    confidence: number;
+    /**
+     * Suggested Difficulty
+     */
+    suggested_difficulty?: string | null;
+    /**
+     * Generated At
+     */
+    generated_at: string;
+    /**
+     * Context
+     */
+    context?: {
+        [key: string]: number | number | string | null;
+    };
+};
+
+/**
  * LessonCreate
  *
  * Request payload to create a new Lesson in a Course.
@@ -1588,6 +1774,91 @@ export type MasteryAnalytics = {
 };
 
 /**
+ * MasteryLevel
+ *
+ * Qualitative mastery bands derived from the numeric mastery score.
+ */
+export type MasteryLevel = 'NOT_ASSESSED' | 'INSUFFICIENT_DATA' | 'STRUGGLING' | 'DEVELOPING' | 'PROFICIENT' | 'MASTERED';
+
+/**
+ * MasterySummary
+ *
+ * Aggregate view over per-topic mastery.
+ */
+export type MasterySummary = {
+    /**
+     * Average Mastery
+     */
+    average_mastery?: number | null;
+    /**
+     * Assessed Topics
+     */
+    assessed_topics: number;
+    /**
+     * Total Topics
+     */
+    total_topics: number;
+    /**
+     * Weak Topic Ids
+     */
+    weak_topic_ids?: Array<string>;
+    /**
+     * Strong Topic Ids
+     */
+    strong_topic_ids?: Array<string>;
+};
+
+/**
+ * PacingLevel
+ *
+ * Suggested learning pace; the UI/application layer decides how to apply it.
+ */
+export type PacingLevel = 'SLOWER' | 'NORMAL' | 'FASTER';
+
+/**
+ * PacingRecommendation
+ *
+ * Structured pacing suggestion derived from performance and speed signals.
+ */
+export type PacingRecommendation = {
+    level: PacingLevel;
+    /**
+     * Has Sufficient Data
+     */
+    has_sufficient_data: boolean;
+    /**
+     * Confidence
+     */
+    confidence: number;
+    /**
+     * Reason
+     */
+    reason: string;
+    /**
+     * Reason Codes
+     */
+    reason_codes?: Array<ReasonCode>;
+    /**
+     * Mean Mastery
+     */
+    mean_mastery?: number | null;
+    /**
+     * Recent Accuracy
+     */
+    recent_accuracy?: number | null;
+    /**
+     * Completion Rate
+     */
+    completion_rate?: number | null;
+    /**
+     * Average Time Ratio
+     *
+     * Mean attempt duration divided by the assessment time limit
+     */
+    average_time_ratio?: number | null;
+};
+
+/**
  * PaginationMeta
  *
  * Metadata describing query pagination results.
@@ -1618,6 +1889,13 @@ export type PaginationMeta = {
      */
     pages: number;
 };
+
+/**
+ * PerformanceTrend
+ *
+ * Direction of recent performance relative to earlier performance.
+ */
+export type PerformanceTrend = 'IMPROVING' | 'STABLE' | 'DECLINING' | 'UNKNOWN';
 
 /**
  * QuestionCreate
@@ -1892,6 +2170,20 @@ export type ReadyResponse = {
 };
 
 /**
+ * ReasonCode
+ *
+ * Machine-readable explanation codes attached to adaptive decisions.
+ */
+export type ReasonCode = 'NOT_STARTED' | 'NEXT_IN_SEQUENCE' | 'LESSON_COMPLETED_UNASSESSED' | 'INSUFFICIENT_EVIDENCE' | 'LOW_MASTERY' | 'DEVELOPING_MASTERY' | 'HIGH_MASTERY' | 'REPEATED_INCORRECT' | 'REPEATED_FAILURE' | 'PREREQUISITE_WEAKNESS' | 'PREREQUISITE_INCOMPLETE' | 'RECENT_IMPROVEMENT' | 'RECENT_DECLINE' | 'SLOW_RESPONSE' | 'FAST_RESPONSE';
+
+/**
+ * RecommendationType
+ *
+ * Kinds of next-step learning recommendations.
+ */
+export type RecommendationType = 'LESSON' | 'REVIEW' | 'PRACTICE' | 'ASSESSMENT' | 'REMEDIATION';
+
+/**
  * RefreshRequest
  *
  * Payload schema for token refresh.
@@ -1927,6 +2219,71 @@ export type RegisterRequest = {
      * Optional full user display name.
      */
     full_name?: string | null;
+};
+
+/**
+ * RemediationAction
+ *
+ * Actionable remediation step types.
+ */
+export type RemediationAction = 'REVIEW_PREREQUISITE' | 'REVIEW_LESSON' | 'TARGETED_PRACTICE';
+
+/**
+ * RemediationPlan
+ *
+ * Remediation plan for a weak topic.
+ */
+export type RemediationPlan = {
+    /**
+     * Topic Id
+     */
+    topic_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Topic Title
+     */
+    topic_title: string;
+    /**
+     * Triggers
+     */
+    triggers: Array<ReasonCode>;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Steps
+     */
+    steps: Array<RemediationStep>;
+};
+
+/**
+ * RemediationStep
+ *
+ * One concrete, actionable remediation step.
+ */
+export type RemediationStep = {
+    action: RemediationAction;
+    target_type: TargetType;
+    /**
+     * Target Id
+     */
+    target_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Suggested Difficulty
+     */
+    suggested_difficulty?: string | null;
 };
 
 /**
@@ -2233,6 +2590,14 @@ export type Settings = {
      * Jwt Audience
      */
     JWT_AUDIENCE?: string;
+    /**
+     * First Superuser
+     */
+    FIRST_SUPERUSER?: string | null;
+    /**
+     * First Superuser Password
+     */
+    FIRST_SUPERUSER_PASSWORD?: string | null;
     /**
      * Log Level
      */
@@ -2691,6 +3056,13 @@ export type SubmitAnswerItem = {
 };
 
 /**
+ * TargetType
+ *
+ * Kinds of content a recommendation or remediation step points to.
+ */
+export type TargetType = 'LESSON' | 'ASSESSMENT';
+
+/**
  * TokenResponse
  *
  * Token response emitted upon access token issuance or refresh.
@@ -2708,6 +3080,152 @@ export type TokenResponse = {
      * Expires In
      */
     expires_in: number;
+};
+
+/**
+ * TopicAdaptiveStatus
+ *
+ * Adaptive status for a single topic, including remediation and guidance.
+ */
+export type TopicAdaptiveStatus = {
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Generated At
+     */
+    generated_at: string;
+    topic: TopicMastery;
+    remediation_plan?: RemediationPlan | null;
+    /**
+     * Recommendations
+     */
+    recommendations: Array<LearningRecommendation>;
+};
+
+/**
+ * TopicMastery
+ *
+ * Computed mastery, difficulty adaptation and evidence for one topic (lesson).
+ */
+export type TopicMastery = {
+    /**
+     * Topic Id
+     *
+     * Topic identifier (the lesson ID)
+     */
+    topic_id: string;
+    /**
+     * Course Id
+     *
+     * Owning course ID
+     */
+    course_id: string;
+    /**
+     * Topic Title
+     *
+     * Lesson title used as topic name
+     */
+    topic_title: string;
+    /**
+     * Position
+     *
+     * Lesson order within the course
+     */
+    position: number;
+    /**
+     * Prerequisite Topic Id
+     *
+     * Preceding lesson treated as the prerequisite, if any
+     */
+    prerequisite_topic_id?: string | null;
+    /**
+     * Mastery Score
+     *
+     * Evidence-weighted mastery in [0, 1]; null when not assessed
+     */
+    mastery_score?: number | null;
+    /**
+     * Qualitative mastery band
+     */
+    mastery_level: MasteryLevel;
+    /**
+     * Confidence
+     *
+     * Reliability of the mastery estimate
+     */
+    confidence: number;
+    /**
+     * Evidence Count
+     *
+     * Graded answers used
+     */
+    evidence_count: number;
+    /**
+     * Correct Count
+     *
+     * Correct graded answers used
+     */
+    correct_count: number;
+    /**
+     * Raw Accuracy
+     *
+     * Unweighted correct/answered ratio, or null if no answers
+     */
+    raw_accuracy?: number | null;
+    /**
+     * Recent Accuracy
+     *
+     * Accuracy over the most recent answers, or null
+     */
+    recent_accuracy?: number | null;
+    /**
+     * Recent performance direction
+     */
+    trend: PerformanceTrend;
+    /**
+     * Consecutive Incorrect
+     *
+     * Incorrect answers in a row, most recent first
+     */
+    consecutive_incorrect: number;
+    /**
+     * Failed Attempts
+     *
+     * Graded assessment attempts not passed for this topic
+     */
+    failed_attempts: number;
+    /**
+     * Is Lesson Completed
+     *
+     * Whether the lesson is done
+     */
+    is_lesson_completed: boolean;
+    /**
+     * Recommended Difficulty
+     *
+     * Next question difficulty (EASY, MEDIUM or HARD)
+     */
+    recommended_difficulty: string;
+    /**
+     * Difficulty Reasons
+     *
+     * Why this difficulty was chosen
+     */
+    difficulty_reasons?: Array<ReasonCode>;
+    /**
+     * Last Assessed At
+     *
+     * Timestamp of the most recent graded evidence
+     */
+    last_assessed_at?: string | null;
+    /**
+     * Source
+     *
+     * Authoritative data source used for the estimate
+     */
+    source?: string;
 };
 
 /**
@@ -4804,3 +5322,233 @@ export type getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResp
 };
 
 export type getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponse = getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponses[keyof getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponses];
+
+export type getMyAdaptiveStateApiV1AdaptiveMeStateGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Course Id
+         *
+         * Restrict the evaluation to a single course
+         */
+        course_id?: string | null;
+    };
+    url: '/api/v1/adaptive/me/state';
+};
+
+export type getMyAdaptiveStateApiV1AdaptiveMeStateGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getMyAdaptiveStateApiV1AdaptiveMeStateGetError = getMyAdaptiveStateApiV1AdaptiveMeStateGetErrors[keyof getMyAdaptiveStateApiV1AdaptiveMeStateGetErrors];
+
+export type getMyAdaptiveStateApiV1AdaptiveMeStateGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdaptiveDecision;
+};
+
+export type getMyAdaptiveStateApiV1AdaptiveMeStateGetResponse = getMyAdaptiveStateApiV1AdaptiveMeStateGetResponses[keyof getMyAdaptiveStateApiV1AdaptiveMeStateGetResponses];
+
+export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Course Id
+         *
+         * Restrict the evaluation to a single course
+         */
+        course_id?: string | null;
+    };
+    url: '/api/v1/adaptive/me/recommendations';
+};
+
+export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetError = getMyRecommendationsApiV1AdaptiveMeRecommendationsGetErrors[keyof getMyRecommendationsApiV1AdaptiveMeRecommendationsGetErrors];
+
+export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdaptiveRecommendationsResponse;
+};
+
+export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponse = getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponses[keyof getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponses];
+
+export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Topic Id
+         */
+        topic_id: string;
+    };
+    query?: never;
+    url: '/api/v1/adaptive/me/topics/{topic_id}';
+};
+
+export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetError = getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetErrors[keyof getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetErrors];
+
+export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: TopicAdaptiveStatus;
+};
+
+export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponse = getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponses[keyof getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponses];
+
+export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostData = {
+    /**
+     * Payload
+     */
+    body?: AdaptiveEvaluateRequest | null;
+    path?: never;
+    query?: never;
+    url: '/api/v1/adaptive/me/evaluate';
+};
+
+export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostError = evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostErrors[keyof evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostErrors];
+
+export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdaptiveDecision;
+};
+
+export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponse = evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponses[keyof evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponses];
+
+export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetData = {
+    body?: never;
+    path: {
+        /**
+         * Student Id
+         */
+        student_id: string;
+    };
+    query?: {
+        /**
+         * Course Id
+         *
+         * Restrict the evaluation to a single course
+         */
+        course_id?: string | null;
+    };
+    url: '/api/v1/adaptive/students/{student_id}/state';
+};
+
+export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetError = getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetErrors[keyof getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetErrors];
+
+export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdaptiveDecision;
+};
+
+export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponse = getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponses[keyof getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponses];
+
+export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Student Id
+         */
+        student_id: string;
+    };
+    query?: {
+        /**
+         * Course Id
+         *
+         * Restrict the evaluation to a single course
+         */
+        course_id?: string | null;
+    };
+    url: '/api/v1/adaptive/students/{student_id}/recommendations';
+};
+
+export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetError = getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetErrors[keyof getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetErrors];
+
+export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdaptiveRecommendationsResponse;
+};
+
+export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponse = getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponses[keyof getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponses];
+
+export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Student Id
+         */
+        student_id: string;
+        /**
+         * Topic Id
+         */
+        topic_id: string;
+    };
+    query?: never;
+    url: '/api/v1/adaptive/students/{student_id}/topics/{topic_id}';
+};
+
+export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetError = getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetErrors[keyof getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetErrors];
+
+export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: TopicAdaptiveStatus;
+};
+
+export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponse = getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponses[keyof getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponses];

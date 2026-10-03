@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 
 import { StudentService } from "@/client"
+import { AdaptiveGuidance } from "@/components/Adaptive/AdaptiveGuidance"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -248,6 +249,9 @@ function StudentDashboard() {
           </CardFooter>
         </Card>
       )}
+
+      {/* AI Adaptive Guidance Section */}
+      <AdaptiveGuidance />
 
       {/* Main Grid: Enrolled Courses & Learning History Activity */}
       <div className="grid gap-8 lg:grid-cols-3">
