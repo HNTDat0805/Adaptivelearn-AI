@@ -1,5 +1,15 @@
-"""Data persistence and repository layer module boundary.
+"""Data persistence and repository layer module boundary."""
 
-In future milestones, this module will encapsulate data access patterns,
-queries, and storage abstractions for database and cache operations.
-"""
+from backend.app.repositories.adaptive_repository import AdaptiveRepository
+from backend.app.repositories.analytics_repository import AnalyticsRepository
+from backend.app.repositories.assessment_repository import AssessmentRepository
+from backend.app.repositories.course_repository import CourseRepository
+from backend.app.repositories.monitoring_repository import MonitoringRepository
+
+__all__ = [
+    "AdaptiveRepository",
+    "AnalyticsRepository",
+    "AssessmentRepository",
+    "CourseRepository",
+    "MonitoringRepository",
+]

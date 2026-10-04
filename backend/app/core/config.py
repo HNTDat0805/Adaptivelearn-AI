@@ -112,6 +112,15 @@ class Settings(BaseSettings):
         default_factory=lambda: [".pdf", ".docx", ".doc", ".txt"]
     )
 
+    # Phase 9: AI Observational Monitoring Configuration
+    MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS: float = 10.0
+    MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS: float = 15.0
+    MONITORING_TELEMETRY_THROTTLE_SECONDS: float = 2.0
+    MONITORING_CONFIDENCE_THRESHOLD: float = 0.5
+    MONITORING_RETENTION_DAYS: int = 90
+    MONITORING_MAX_SIGNALS_PER_BATCH: int = 100
+    MONITORING_STREAM_HEARTBEAT_TIMEOUT_SECONDS: float = 30.0
+
     @property
     def async_database_url(self) -> str:
         """Ensure database URL uses async driver scheme (postgresql+asyncpg)."""
@@ -172,6 +181,30 @@ class Settings(BaseSettings):
 
         if self.JWT_REFRESH_TOKEN_EXPIRE_DAYS <= 0:
             raise ValueError("JWT_REFRESH_TOKEN_EXPIRE_DAYS must be greater than 0.")
+
+        if self.MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS <= 0:
+            raise ValueError(
+                "MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS must be greater than 0."
+            )
+
+        if self.MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS <= 0:
+            raise ValueError(
+                "MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS "
+                "must be greater than 0."
+            )
+
+        if not (0.0 <= self.MONITORING_CONFIDENCE_THRESHOLD <= 1.0):
+            raise ValueError(
+                "MONITORING_CONFIDENCE_THRESHOLD must be between 0.0 and 1.0."
+            )
+
+        if self.MONITORING_TELEMETRY_THROTTLE_SECONDS <= 0:
+            raise ValueError(
+                "MONITORING_TELEMETRY_THROTTLE_SECONDS must be greater than 0."
+            )
+
+        if self.MONITORING_RETENTION_DAYS <= 0:
+            raise ValueError("MONITORING_RETENTION_DAYS must be greater than 0.")
 
         return self
 

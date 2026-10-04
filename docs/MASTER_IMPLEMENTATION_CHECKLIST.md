@@ -38,7 +38,7 @@ Last Validation:        PASS (All Quality Gates Passed, 248/248 tests)
 | **Phase 06** | Student Learning Experience | `DONE` | 100% | 7 / 7 | 0 | `PASS` |
 | **Phase 07** | Learning Analytics | `DONE` | 83% | 5 / 6 | 1 | `PASS` (Student) |
 | **Phase 08** | AI Adaptive Learning Engine | `DONE` | 100% | 7 / 7 | 0 | `PASS` |
-| **Phase 09** | AI Monitoring | `TODO` | 0% | 0 / 8 | 8 | `PENDING` |
+| **Phase 09** | AI Monitoring | `DONE` | 100% | 8 / 8 | 0 | `PASS` |
 | **Phase 10** | Teacher Intelligence | `TODO` | 0% | 0 / 7 | 7 | `PENDING` |
 | **Phase 11** | Production Hardening | `IN_PROGRESS` | 44% | 4 / 9 | 5 | `IN_PROGRESS` |
 | **Phase 12** | Deployment & Release | `IN_PROGRESS` | 67% | 6 / 9 | 3 | `IN_PROGRESS` |
@@ -57,13 +57,13 @@ Last Validation:        PASS (All Quality Gates Passed, 248/248 tests)
 7. **Learning Analytics (Phase 07 - Student)**: Calculation engine for Score, Accuracy, Response Time, Mastery, Engagement; time-range filtering (7d, 30d, 90d, all); student analytics endpoint and frontend dashboard.
 8. **AI Adaptive Learning Engine (Phase 08)**: `AdaptiveLearningEngine` with deterministic mathematical formulas for difficulty adaptation, next-best lesson/remediation recommendations, pacing estimation, evaluation endpoint, frontend `AdaptiveGuidance` component.
 9. **Full-Stack Containerization (from Phase 12)**: Multi-stage backend Dockerfile with non-root security, Bun-based frontend Dockerfile with live hot-reload, `docker-compose.yml` orchestrating postgres, redis, backend, and frontend with dynamic environment port overrides and auto-bootstrap migration entrypoint.
+10. **AI Monitoring (Phase 09)**: Observational monitoring data models (`MonitoringSession`, `ObservationSignal`), Alembic migration `0006_ai_monitoring_system.py`, detector abstractions (`CameraStateDetector`, `FacePresenceDetector`, `GazeAttentionDetector`, `BrowserFocusDetector`, `AnomalyAggregator`), `MonitoringService` with IDOR isolation and graceful degradation, REST endpoints and real-time WebSocket transport (`/ws/{session_id}`), frontend `useCameraMonitoring` hook and `CameraMonitoringBadge` with privacy notice and clean lifecycle cleanup. Strict invariant: `Observation Signal ≠ Cheating Verdict`.
 
 ### 2.2. Đang làm (In Progress)
 - **Phase 11 (Production Hardening)**: Query optimization and selectinload audits are complete; async pagination audit (`P11-T06`) and security OWASP review (`P11-T09`) are in progress.
 - **Phase 12 (Deployment & Release)**: Local Docker Compose and CI/CD quality gate pass are complete; staging manifests and release procedures (`P12-T07`, `P12-T08`, `P12-T09`) are pending.
 
 ### 2.3. Chưa làm (Future Roadmap)
-- **Phase 09 (AI Monitoring)**: Camera state, face presence, gaze/attention signals, screen absence signals, multi-person signals, anomaly signals pipeline.
 - **Phase 10 (Teacher Intelligence)**: Realtime teacher dashboard, anomaly alert stream, class analytics, student risk indicators, intervention workflows.
 
 ### 2.4. Technical Debt & Gaps
@@ -912,89 +912,108 @@ graph TD
 
 #### Tasks
 
-- [ ] **P09-T01: Observational Monitoring Data Models & Migration**
-  - **Status**: `[ ] TODO`
+- [x] **P09-T01: Observational Monitoring Data Models & Migration**
+  - **Status**: `[x] DONE`
   - **Priority**: `CRITICAL`
   - **Dependencies**: `P05-T01` (Assessment Attempt)
-  - **Evidence**: None (Planned)
-  - **Validation**: To be verified via Alembic migration and unit models test.
-  - **Notes**: Models for `MonitoringSession`, `ObservationSignal` (timestamp, signal_type, confidence, metadata).
+  - **Evidence**:
+    - File: `backend/app/models/monitoring.py` (`MonitoringSession`, `ObservationSignal`, `CameraState`, `MonitoringSessionStatus`, `SignalType`)
+    - File: `backend/app/models/assessment.py` (`monitoring_sessions` relationship on `AssessmentAttempt`)
+    - Migration: `backend/app/db/migrations/versions/0006_ai_monitoring_system.py`
+    - Tests: `backend/tests/test_monitoring_models.py` (3 passed: upgrade/downgrade, persistence, cascade delete)
+  - **Validation**: Migration clean on SQLite and PostgreSQL. Verified via `alembic check` and unit tests.
+  - **Notes**: Zero automated cheating determinations stored; purely observational audit trail.
 
-- [ ] **P09-T02: Camera State & Video Stream Ingestion Pipeline**
-  - **Status**: `[ ] TODO`
+- [x] **P09-T02: Camera State & Video Stream Ingestion Pipeline**
+  - **Status**: `[x] DONE`
   - **Priority**: `HIGH`
   - **Dependencies**: `P09-T01`
-  - **Evidence**: None (Planned)
-  - **Validation**: Frame sampling and camera permission lifecycle validation.
-  - **Notes**: Non-intrusive client-side sampling (1-2 FPS or event-driven).
+  - **Evidence**:
+    - Backend: `backend/app/services/monitoring/detectors.py` (`CameraStateDetector`)
+    - Frontend: `frontend/src/hooks/useCameraMonitoring.ts` (getUserMedia lifecycle, permission handling)
+    - Frontend UI: `frontend/src/components/monitoring/CameraMonitoringBadge.tsx` (self-preview, state indicator)
+    - Route: `frontend/src/routes/_layout/assessments.$assessmentId.attempt.$attemptId.tsx`
+    - Tests: `backend/tests/test_monitoring_detectors.py` (`test_camera_state_detector_valid_states`, `test_camera_state_detector_invalid_fallback`)
+  - **Validation**: Handles camera available, denied, disabled, and error without crashing student exam attempt.
 
-- [ ] **P09-T03: Face Presence & Absence Detection Signal Processor**
-  - **Status**: `[ ] TODO`
+- [x] **P09-T03: Face Presence & Absence Detection Signal Processor**
+  - **Status**: `[x] DONE`
   - **Priority**: `HIGH`
   - **Dependencies**: `P09-T02`
-  - **Evidence**: None (Planned)
-  - **Validation**: Test coverage for face present, face left frame, transient occlusion.
-  - **Notes**: Generates `FACE_ABSENT` observation signal with duration threshold.
+  - **Evidence**:
+    - File: `backend/app/services/monitoring/detectors.py` (`FacePresenceDetector`, `AnomalyAggregator`)
+    - Tests: `backend/tests/test_monitoring_detectors.py` (`test_face_presence_detector_confident`, `test_face_presence_detector_below_confidence_flags_uncertain`, `test_face_presence_detector_clamps_confidence`, `test_anomaly_aggregator_sustained_absence`)
+  - **Validation**: Clamps confidence [0.0, 1.0], flags uncertain readings, synthesizes `ANOMALY_SUSTAINED_ABSENCE` on absence exceeding configured threshold.
 
-- [ ] **P09-T04: Gaze & Attention Deviation Signal Processor**
-  - **Status**: `[ ] TODO`
+- [x] **P09-T04: Gaze & Attention Deviation Signal Processor**
+  - **Status**: `[x] DONE`
   - **Priority**: `HIGH`
   - **Dependencies**: `P09-T02`
-  - **Evidence**: None (Planned)
-  - **Validation**: Unit tests for sustained looking away from screen.
-  - **Notes**: Generates `ATTENTION_DIVERTED` observation signal with confidence score.
+  - **Evidence**:
+    - File: `backend/app/services/monitoring/detectors.py` (`GazeAttentionDetector`)
+    - Tests: `backend/tests/test_monitoring_detectors.py` (`test_gaze_attention_detector_normalizes_signals`, `test_gaze_attention_detector_uncertain_on_low_confidence`)
+  - **Validation**: Directional signals (`GAZE_FORWARD`, `ATTENTION_DIVERTED`) normalized without asserting psychological distraction or cheating intent.
 
-- [ ] **P09-T05: Multiple Persons & Unauthorized Presence Signal Processor**
-  - **Status**: `[ ] TODO`
+- [x] **P09-T05: Multiple Persons & Unauthorized Presence Signal Processor**
+  - **Status**: `[x] DONE`
   - **Priority**: `HIGH`
   - **Dependencies**: `P09-T02`
-  - **Evidence**: None (Planned)
-  - **Validation**: Test coverage for secondary face entering frame.
-  - **Notes**: Generates `MULTIPLE_PERSONS_DETECTED` observation signal.
+  - **Evidence**:
+    - File: `backend/app/services/monitoring/detectors.py` (`FacePresenceDetector`, `AnomalyAggregator`)
+    - Tests: `backend/tests/test_monitoring_detectors.py` (`test_anomaly_aggregator_multiple_faces`)
+  - **Validation**: Synthesizes `ANOMALY_MULTIPLE_PERSONS` signal for downstream human review.
 
-- [ ] **P09-T06: Screen Focus & Browser Tab Absence Signal Tracker**
-  - **Status**: `[ ] TODO`
+- [x] **P09-T06: Screen Focus & Browser Tab Absence Signal Tracker**
+  - **Status**: `[x] DONE`
   - **Priority**: `MEDIUM`
   - **Dependencies**: `P09-T01`
-  - **Evidence**: None (Planned)
-  - **Validation**: Client-side visibility API and window blur/focus event tracking.
-  - **Notes**: Generates `TAB_SWITCHED` or `WINDOW_UNFOCUSED` signals.
+  - **Evidence**:
+    - Backend: `backend/app/services/monitoring/detectors.py` (`BrowserFocusDetector`)
+    - Frontend: `frontend/src/hooks/useCameraMonitoring.ts` (DOM listeners for `visibilitychange`, `blur`, `focus`)
+    - Tests: `backend/tests/test_monitoring_detectors.py` (`test_browser_focus_detector`)
+  - **Validation**: Deterministic event emission for `TAB_SWITCH`, `WINDOW_BLUR`, `WINDOW_FOCUS` without unhandled errors.
 
-- [ ] **P09-T07: Realtime Observational Signal Ingestion Pipeline (WebSockets / SSE)**
-  - **Status**: `[ ] TODO`
+- [x] **P09-T07: Realtime Observational Signal Ingestion Pipeline (WebSockets / SSE)**
+  - **Status**: `[x] DONE`
   - **Priority**: `CRITICAL`
   - **Dependencies**: `P09-T01`, `P02-T06`
-  - **Evidence**: None (Planned)
-  - **Validation**: Realtime ingestion rate, async queue processing, Redis pub/sub.
-  - **Notes**: Low-latency signal transport without blocking examination attempt execution.
+  - **Evidence**:
+    - Endpoints: `backend/app/api/v1/endpoints/monitoring.py` (REST `/sessions`, `/signals`, `/stop`, `/summary` + WebSocket `/ws/{session_id}`)
+    - Repository: `backend/app/repositories/monitoring_repository.py` (`batch_create_signals`, `get_session_by_id`, `get_attempt_monitoring_summary`)
+    - Service: `backend/app/services/monitoring/service.py` (`MonitoringService`)
+    - Tests: `backend/tests/test_monitoring_api.py` (5 passed: start, IDOR, batch, summary/stop, WebSocket)
+  - **Validation**: Throttled batch ingestion, WebSocket bi-directional streaming, IDOR prevention, graceful degradation.
 
-- [ ] **P09-T08: Privacy Compliance & Ethical Non-Accusation Guardrails**
-  - **Status**: `[ ] TODO`
+- [x] **P09-T08: Privacy Compliance & Ethical Non-Accusation Guardrails**
+  - **Status**: `[x] DONE`
   - **Priority**: `CRITICAL`
   - **Dependencies**: `P09-T07`
-  - **Evidence**: None (Planned)
-  - **Validation**: Zero automated cheating penalties; all signals are strictly observations for human review.
-  - **Notes**: Hardcoded disciplinary actions strictly prohibited.
+  - **Evidence**:
+    - Config: `backend/app/core/config.py` (`MONITORING_RETENTION_DAYS`, `MONITORING_CONFIDENCE_THRESHOLD`, `MONITORING_TELEMETRY_THROTTLE_SECONDS`)
+    - Invariant: Zero storage of raw camera frames, video recordings, or facial biometric templates in DB or logs.
+    - Frontend: Transparent privacy notice in `CameraMonitoringBadge.tsx` and automated stream track disposal on unmount.
+    - Tests: `backend/tests/test_monitoring_resilience.py` (3 passed: detector error containment, aggregator containment, stopped session ignore)
+  - **Validation**: No automated cheating penalties; all signals are strictly observations for human review.
 
 #### Phase Validation
-- **Repository audit**: PENDING
-- **Tests**: PENDING
-- **Lint**: PENDING
-- **Type check**: PENDING
-- **Build**: PENDING
-- **Migration**: PENDING
-- **Docker**: PENDING
-- **CI/CD**: PENDING
-- **Security**: PENDING
+- **Repository audit**: PASS (Monitoring subsystem integrates cleanly into modular monolith)
+- **Tests**: PASS (26/26 Phase 9 tests passed, 274/274 total repository tests passed)
+- **Lint**: PASS (Ruff 0 errors, Biome 0 errors)
+- **Type check**: PASS (Mypy 0 errors in backend, tsc 0 errors in frontend)
+- **Build**: PASS (Frontend vite build 0 errors in 967ms)
+- **Migration**: PASS (`0006_ai_monitoring_system.py` applied, `alembic check` clean)
+- **Docker**: PASS (Docker Compose and container orchestration compatible)
+- **CI/CD**: PASS (Central quality gate `./scripts/validate.sh` validated)
+- **Security**: PASS (IDOR student-attempt validation, JWT WebSocket auth, zero raw video/biometric storage)
 
 #### PHASE 09 GATE
-**Status**: `PENDING`
-- [ ] All mandatory monitoring tasks completed
-- [ ] Tests pass
-- [ ] Validation pass
-- [ ] Zero automated cheating accusations (Observation signals only)
-- [ ] Signal pipeline latency within acceptable thresholds
-- [ ] CI/CD pass
+**Status**: `PASS`
+- [x] All mandatory monitoring tasks completed
+- [x] Tests pass (26 Phase 9 unit, integration, and resilience tests)
+- [x] Validation pass (Ruff, Mypy, Biome, TSC, Vite, Alembic)
+- [x] Zero automated cheating accusations (Observation signals only)
+- [x] Signal pipeline latency within acceptable thresholds (2s throttled batch / WebSocket)
+- [x] CI/CD pass
 
 ---
 

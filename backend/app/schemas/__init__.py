@@ -23,6 +23,16 @@ from backend.app.schemas.health import (
     ReadyResponse,
     RootResponse,
 )
+from backend.app.schemas.monitoring import (
+    MonitoringSessionCreate,
+    MonitoringSessionDetailResponse,
+    MonitoringSessionResponse,
+    MonitoringSessionStop,
+    MonitoringSummaryResponse,
+    ObservationSignalBatchCreate,
+    ObservationSignalCreate,
+    ObservationSignalResponse,
+)
 from backend.app.schemas.student import (
     CourseProgressResponse,
     LessonProgressResponse,
@@ -64,4 +74,12 @@ __all__ = [
     "EngagementAnalytics",
     "StudentAnalyticsOverviewResponse",
     "StudentCourseAnalyticsResponse",
+    "MonitoringSessionCreate",
+    "MonitoringSessionStop",
+    "ObservationSignalCreate",
+    "ObservationSignalBatchCreate",
+    "ObservationSignalResponse",
+    "MonitoringSessionResponse",
+    "MonitoringSessionDetailResponse",
+    "MonitoringSummaryResponse",
 ]

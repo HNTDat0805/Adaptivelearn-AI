@@ -11,6 +11,7 @@ from backend.app.api.v1.endpoints import (
     courses,
     health,
     lessons,
+    monitoring,
     questions,
     root,
     student,
@@ -41,3 +42,8 @@ api_v1_router.include_router(student.router, prefix="/student", tags=["student"]
 
 # Register Adaptive Learning Engine endpoints
 api_v1_router.include_router(adaptive.router, prefix="/adaptive", tags=["adaptive"])
+
+# Register Phase 9 AI Observational Monitoring endpoints
+api_v1_router.include_router(
+    monitoring.router, prefix="/monitoring", tags=["monitoring"]
+)

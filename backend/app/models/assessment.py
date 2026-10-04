@@ -7,7 +7,7 @@ Assessment Attempts, Attempt Answers, and Assessment Results.
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     Boolean,
@@ -27,6 +27,9 @@ from sqlalchemy.types import JSON
 from backend.app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from backend.app.models.auth import User
 from backend.app.models.course import Class, Course, Lesson
+
+if TYPE_CHECKING:
+    from backend.app.models.monitoring import MonitoringSession
 
 # Platform JSON type: JSONB on PostgreSQL, standard JSON on SQLite
 JSONType = JSON().with_variant(JSONB, "postgresql")
@@ -434,6 +437,12 @@ class AssessmentAttempt(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         "AssessmentResult",
         back_populates="attempt",
         uselist=False,
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    monitoring_sessions: Mapped[list["MonitoringSession"]] = relationship(
+        "MonitoringSession",
+        back_populates="attempt",
         cascade="all, delete-orphan",
         lazy="selectin",
     )

@@ -8,6 +8,7 @@ import {
   type StudentQuestionResponse,
   type SubmitAnswerItem,
 } from "@/client"
+import { CameraMonitoringBadge } from "@/components/monitoring/CameraMonitoringBadge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -21,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useCameraMonitoring } from "@/hooks/useCameraMonitoring"
 import useCustomToast from "@/hooks/useCustomToast"
 
 export const Route = createFileRoute(
@@ -64,6 +66,20 @@ function AssessmentRunnerPage() {
     },
   })
 
+  // Camera & Sensor Observational Monitoring
+  const {
+    cameraState,
+    isStreaming,
+    videoRef,
+    signalsCount,
+    lastAnomaly,
+    errorMessage: cameraErrorMessage,
+    stopMonitoring,
+  } = useCameraMonitoring({
+    attemptId: attempt?.id,
+    enabled: attempt?.status === "IN_PROGRESS",
+  })
+
   // If already submitted or graded, redirect straight to result
   useEffect(() => {
     if (
@@ -80,6 +96,7 @@ function AssessmentRunnerPage() {
   // Submit Attempt Mutation
   const submitMutation = useMutation({
     mutationFn: async () => {
+      await stopMonitoring()
       const questions = attempt?.questions || []
       const answersPayload: SubmitAnswerItem[] = questions.map((q) => ({
         question_id: q.id,
@@ -196,6 +213,16 @@ function AssessmentRunnerPage() {
           Submit Assessment
         </Button>
       </div>
+
+      {/* Integrity & Observational Telemetry Camera Status */}
+      <CameraMonitoringBadge
+        cameraState={cameraState}
+        isStreaming={isStreaming}
+        videoRef={videoRef}
+        signalsCount={signalsCount}
+        lastAnomaly={lastAnomaly}
+        errorMessage={cameraErrorMessage}
+      />
 
       {/* Questions List */}
       <div className="space-y-6">

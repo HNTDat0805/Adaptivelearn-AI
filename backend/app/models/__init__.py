@@ -36,6 +36,13 @@ from backend.app.models.course import (
     LessonStatus,
     Video,
 )
+from backend.app.models.monitoring import (
+    CameraState,
+    MonitoringSession,
+    MonitoringSessionStatus,
+    ObservationSignal,
+    SignalType,
+)
 
 __all__ = [
     # Auth & RBAC
@@ -73,4 +80,10 @@ __all__ = [
     "AttemptStatus",
     "AttemptAnswer",
     "AssessmentResult",
+    # AI Observational Monitoring
+    "MonitoringSession",
+    "ObservationSignal",
+    "MonitoringSessionStatus",
+    "CameraState",
+    "SignalType",
 ]
