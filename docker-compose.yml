@@ -8,15 +8,15 @@ services:
     container_name: adaptivelearn-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: adaptivelearn
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-adaptivelearn}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d adaptivelearn"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-adaptivelearn}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -53,22 +53,15 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8000}:8000"
+    env_file:
+      - .env
     environment:
-      - APP_NAME=AdaptiveLearn AI (Docker)
-      - APP_ENV=local
-      - APP_VERSION=0.1.0
-      - DEBUG=true
-      - API_PREFIX=/api/v1
       - HOST=0.0.0.0
       - PORT=8000
-      - SECRET_KEY=local-dev-insecure-secret-key-replace-in-production-min32chars
-      - ALLOWED_ORIGINS=["http://localhost:3000","http://localhost:5173"]
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/adaptivelearn
-      - REDIS_URL=redis://redis:6379/0
-      - STORAGE_BACKEND=local
+      - DATABASE_URL=${DOCKER_DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-adaptivelearn}}
+      - REDIS_URL=${DOCKER_REDIS_URL:-redis://redis:6379/0}
       - STORAGE_LOCAL_ROOT=/app/storage_data
-      - LOG_LEVEL=INFO
     volumes:
       - storage_data:/app/storage_data
     healthcheck:
@@ -77,6 +70,26 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+    networks:
+      - adaptivelearn_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: adaptivelearn-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    environment:
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:${BACKEND_PORT:-8000}}
+      - VITE_PORT=5173
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
     networks:
       - adaptivelearn_network
 
@@ -92,4 +105,5 @@ networks:
   adaptivelearn_network:
     name: adaptivelearn_network
     driver: bridge
+
 

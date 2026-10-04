@@ -44,6 +44,8 @@ COPY --from=builder --chown=appuser:appgroup /app/.venv /app/.venv
 COPY --from=builder --chown=appuser:appgroup /app/backend /app/backend
 COPY --from=builder --chown=appuser:appgroup /app/pyproject.toml /app/pyproject.toml
 COPY --from=builder --chown=appuser:appgroup /app/alembic.ini /app/alembic.ini
+COPY --chown=appuser:appgroup docker/entrypoint.sh /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh
 
 # Put virtual environment in PATH
 ENV PATH="/app/.venv/bin:$PATH" \
@@ -58,6 +60,8 @@ EXPOSE 8000
 # Health check probe
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()" || exit 1
+
+ENTRYPOINT ["/app/entrypoint.sh"]
 
 # Production server entrypoint
 CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--no-access-log"]

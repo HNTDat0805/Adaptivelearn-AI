@@ -15,6 +15,13 @@ export default defineConfig({
       "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
+  server: {
+    host: "0.0.0.0",
+    port: Number(process.env.VITE_PORT || process.env.FRONTEND_PORT) || 5173,
+    watch: {
+      usePolling: true,
+    },
+  },
   plugins: [
     tanstackRouter({
       target: "react",
