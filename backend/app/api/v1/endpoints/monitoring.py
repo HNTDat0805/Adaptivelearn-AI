@@ -195,16 +195,35 @@ async def monitoring_websocket_stream(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # 2. Accept connection
-    await websocket.accept()
     monitoring_service = MonitoringService(session=db, settings=settings)
+
+    # 2. Authorize session ownership and active state BEFORE accepting connection
+    try:
+        await monitoring_service.validate_session_ownership(
+            session_id=session_id,
+            student_id=student.id,
+        )
+    except Exception as e:
+        logger.warning(
+            "websocket_rejected_session_unauthorized",
+            extra={
+                "session_id": str(session_id),
+                "student_id": str(student.id),
+                "error": str(e),
+            },
+        )
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    # 3. Accept connection only after full authentication and authorization
+    await websocket.accept()
 
     logger.info(
         "monitoring_ws_connected",
         extra={"session_id": str(session_id), "student_id": str(student.id)},
     )
 
-    # 3. Message loop
+    # 4. Message loop
     try:
         while True:
             data = await websocket.receive_text()

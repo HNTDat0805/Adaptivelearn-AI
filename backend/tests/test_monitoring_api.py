@@ -1,11 +1,13 @@
 """Integration and security tests for Phase 9 AI Observational Monitoring API."""
 
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import status
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import (
@@ -369,9 +371,10 @@ async def test_session_detail_summary_and_stop(
 def test_websocket_realtime_stream(
     monitoring_test_env: dict[str, Any],
 ) -> None:
-    """Test realtime WebSocket telemetry streaming transport."""
+    """Test realtime WebSocket telemetry streaming transport & handshake security."""
     app = monitoring_test_env["app"]
     token1 = monitoring_test_env["token_student1"]
+    token2 = monitoring_test_env["token_student2"]
     attempt1_id = str(monitoring_test_env["attempt1_id"])
 
     client = TestClient(app)
@@ -386,11 +389,30 @@ def test_websocket_realtime_stream(
     session_id = res.json()["id"]
 
     # 2. Connect without token -> policy violation close
-    with pytest.raises(WebSocketDisconnect):
+    with pytest.raises(WebSocketDisconnect) as exc_info:
         with client.websocket_connect(f"/api/v1/monitoring/ws/{session_id}"):
             pass
+    assert exc_info.value.code == status.WS_1008_POLICY_VIOLATION
 
-    # 3. Connect with valid token
+    # 3. Connect with another student's token (Student 2 on Student 1's session)
+    # Must be rejected BEFORE accept
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect(
+            f"/api/v1/monitoring/ws/{session_id}?token={token2}"
+        ):
+            pass
+    assert exc_info.value.code == status.WS_1008_POLICY_VIOLATION
+
+    # 4. Connect with nonexistent session ID
+    random_session_id = str(uuid.uuid4())
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect(
+            f"/api/v1/monitoring/ws/{random_session_id}?token={token1}"
+        ):
+            pass
+    assert exc_info.value.code == status.WS_1008_POLICY_VIOLATION
+
+    # 5. Connect with valid token on student's own active session -> succeeds
     with client.websocket_connect(
         f"/api/v1/monitoring/ws/{session_id}?token={token1}"
     ) as ws:
@@ -398,9 +420,9 @@ def test_websocket_realtime_stream(
         packet = {
             "signals": [
                 {
-                    "signal_type": SignalType.FACE_PRESENT.value,
-                    "signal_value": "detected",
-                    "confidence": 0.92,
+                    "signal_type": SignalType.CAMERA_STATE_CHANGED.value,
+                    "signal_value": "camera_stream_started",
+                    "confidence": 1.0,
                 }
             ]
         }
@@ -408,3 +430,19 @@ def test_websocket_realtime_stream(
         resp = ws.receive_json()
         assert resp["status"] == "acknowledged"
         assert resp["ingested_count"] == 1
+
+    # 6. Stop session via REST
+    stop_res = client.post(
+        f"/api/v1/monitoring/sessions/{session_id}/stop",
+        json={"reason": "attempt_submitted"},
+        headers={"Authorization": f"Bearer {token1}"},
+    )
+    assert stop_res.status_code == 200
+
+    # 7. Connect to stopped session -> rejected with policy violation
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect(
+            f"/api/v1/monitoring/ws/{session_id}?token={token1}"
+        ):
+            pass
+    assert exc_info.value.code == status.WS_1008_POLICY_VIOLATION

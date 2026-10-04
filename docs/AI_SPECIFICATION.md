@@ -109,16 +109,62 @@ graph TD
     style HumanDecision fill:#f96,stroke:#333,stroke-width:2px;
 ```
 
-### 4.1. Signal Taxonomy
-1. `CAMERA_STATE_CHANGED`: Physical webcam toggle, permission revocation, or stream disruption.
-2. `FACE_ABSENT`: Student face not detected in viewport for sustained duration ($> 10\text{s}$).
-3. `ATTENTION_DIVERTED`: Sustained facial pose orientation deviated from viewport ($> 15\text{s}$).
-4. `MULTIPLE_PERSONS_DETECTED`: Secondary face visible in the camera frame.
-5. `WINDOW_BLUR_OR_TAB_SWITCH`: Browser Page Visibility API triggers indicating loss of exam window focus.
+### 4.1. Monitoring Architecture Boundaries & Invariant Taxonomy
 
-### 4.2. Invariant Rules for Monitoring Signals
-- **Signals are Telemetry, Not Evidence of Fraud**: A `FACE_ABSENT` event may occur due to technical camera glitches, dropped frames, poor lighting, or dropping a pencil.
+The Phase 9 monitoring architecture is structured into six discrete tiers to ensure strict separation between client-side optical sensing and backend telemetry aggregation:
+
+```mermaid
+graph TD
+    subgraph Client["Tier 1 & 2: Client Sensing Boundary"]
+        Hardware["Webcam & DOM Events"] --> Telemetry["1. Client Telemetry (State, Blur, Focus)"]
+        Hardware -.-> OpticalInference["2. Client-Side Optical Inference (Deferred)"]
+    end
+
+    subgraph Transport["Tier 6: Secure Realtime Transport"]
+        Telemetry --> IngestAPI["REST / WebSocket Transport (Pre-Handshake Auth)"]
+        OpticalInference -.-> IngestAPI
+    end
+
+    subgraph Backend["Tiers 3, 4 & 5: Backend Signal Processing & Audit Trail"]
+        IngestAPI --> Normalizer["3. Signal Normalization (Face, Gaze, Focus, Camera Detectors)"]
+        Normalizer --> Aggregator["4. Anomaly Aggregation (Sustained Absence, Dropout)"]
+        Aggregator --> Persistence["5. Observation Persistence (PostgreSQL Audit Log)"]
+    end
+
+    style OpticalInference stroke-dasharray: 5 5;
+```
+
+> [!IMPORTANT]
+> **Architectural Boundary Note**:
+> The backend monitoring service does **not** itself constitute a computer-vision inference engine unless an actual model and inference runtime are present. The backend provides signal normalization, confidence bounding, anomaly aggregation, and secure audit persistence for signals originating from the client sensing boundary.
+
+#### Capability Implementation Status
+- **Implemented**:
+  - Client telemetry (webcam lifecycle: `camera_available`, `camera_stream_started`, `camera_stream_stopped`, `camera_unavailable`, `camera_permission_denied`; browser focus: `TAB_SWITCH`, `WINDOW_BLUR`, `WINDOW_FOCUS`).
+  - Pre-handshake WebSocket authorization (`WS_1008_POLICY_VIOLATION` before `websocket.accept()`).
+  - Backend detector normalization pipeline (`CameraStateDetector`, `BrowserFocusDetector`, confidence bounding).
+  - Anomaly aggregator for cross-signal patterns (`ANOMALY_SUSTAINED_ABSENCE`, `ANOMALY_CAMERA_DROPOUT`, `ANOMALY_MULTIPLE_PERSONS`).
+  - Relational schema, migrations, and audit persistence (`MonitoringSession`, `ObservationSignal`).
+- **Supported**:
+  - Telemetry contracts and schemas for optical signals (`FACE_PRESENT`, `FACE_ABSENT`, `MULTIPLE_FACES`, `FACE_DETECTION_UNCERTAIN`, `GAZE_FORWARD`, `ATTENTION_DIVERTED`, `ATTENTION_UNCERTAIN`).
+- **Abstraction**:
+  - Backend detector base interfaces (`BaseMonitoringDetector`, `FacePresenceDetector`, `GazeAttentionDetector`) that normalize external confidence ratings and classify low-confidence readings into `*_UNCERTAIN` signals.
+- **Deferred (Pending Dependency/Model Approval)**:
+  - On-device client-side optical inference runtime (e.g. MediaPipe / WebAssembly / ONNX). Camera stream activity alone is strictly recorded as hardware state (`CAMERA_STATE_CHANGED`) and must never be conflated with face detection inference (`FACE_PRESENT`).
+
+### 4.2. Signal Taxonomy
+1. `CAMERA_STATE_CHANGED`: Physical webcam toggle, permission revocation, or stream lifecycle events (`camera_stream_started`, `camera_stream_stopped`, `camera_unavailable`, `camera_permission_denied`, `camera_error`).
+2. `FACE_ABSENT`: Student face absent in viewport for sustained duration ($> 10\text{s}$) when optical inference is active.
+3. `ATTENTION_DIVERTED`: Sustained facial pose orientation deviated from viewport ($> 15\text{s}$) when optical inference is active.
+4. `MULTIPLE_FACES`: Secondary face visible in the viewport when optical inference is active.
+5. `WINDOW_BLUR` / `WINDOW_FOCUS` / `TAB_SWITCH`: Browser Page Visibility API and window focus listeners indicating loss of exam window focus.
+6. `ANOMALY_*`: Aggregated anomaly signals synthesized strictly for human educator review.
+
+### 4.3. Invariant Rules for Monitoring Signals
+- **Observation Signal $\neq$ Cheating Verdict**: A `FACE_ABSENT` or `TAB_SWITCH` event may occur due to technical camera glitches, dropped frames, poor lighting, or dropping a pencil.
+- **No Fake AI Invariant**: Camera stream activity (`stream.active`) denotes hardware sensor lifecycle only; it is technically forbidden to synthesize `FACE_PRESENT` or gaze estimations from stream activity or browser focus.
 - **Zero Automated Actions**: The system is technically forbidden from automatically disqualifying an exam, submitting answers, or docking points based on monitoring telemetry.
+- **Privacy Guarantee**: Zero storage of raw camera frames, video recordings, or facial biometric templates. Only non-biometric observational telemetry signals are ingested and persisted.
 - **Teacher As Sole Authority**: Only authorized teachers and school administrators may review session telemetry logs and initiate human inquiry.
 
 ---

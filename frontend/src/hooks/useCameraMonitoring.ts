@@ -66,17 +66,8 @@ export function useCameraMonitoring({
     const pendingSignals = [...signalBufferRef.current]
     signalBufferRef.current = []
 
-    // If stream is actively running and no explicit signals were buffered, add presence heartbeat
-    if (streamRef.current?.active && pendingSignals.length === 0) {
-      pendingSignals.push({
-        signal_type: "FACE_PRESENT",
-        signal_value: "stream_active",
-        confidence: 0.95,
-        timestamp: new Date().toISOString(),
-        source: "client_camera_heartbeat",
-      })
-    }
-
+    // Observational signals are event-driven (e.g. camera state changes, tab switches, window blur).
+    // Note: No optical face inference is synthesized from camera stream activity.
     if (pendingSignals.length === 0) return
 
     try {
@@ -185,6 +176,14 @@ export function useCameraMonitoring({
         if (isSubscribed && sessionRes.data?.id) {
           setSessionId(sessionRes.data.id)
           sessionIdRef.current = sessionRes.data.id
+
+          // Queue explicit initial camera state observation signal
+          queueSignal({
+            signal_type: "CAMERA_STATE_CHANGED",
+            signal_value: resolvedCameraState,
+            confidence: 1.0,
+            source: "client_camera_sensor",
+          })
         }
       } catch (err: unknown) {
         // Graceful degradation: log session init failure, allow assessment to proceed
@@ -265,9 +264,21 @@ export function useCameraMonitoring({
       setIsStreaming(false)
       setCameraState("camera_stream_stopped")
 
-      // Terminate backend session cleanly
+      // Terminate backend session cleanly and emit camera stream stop
       const endingSessionId = sessionIdRef.current
       if (endingSessionId) {
+        client.instance
+          .post(`/api/v1/monitoring/sessions/${endingSessionId}/signals`, {
+            signals: [
+              {
+                signal_type: "CAMERA_STATE_CHANGED",
+                signal_value: "camera_stream_stopped",
+                confidence: 1.0,
+                source: "client_camera_sensor",
+              },
+            ],
+          })
+          .catch(() => {})
         client.instance
           .post(`/api/v1/monitoring/sessions/${endingSessionId}/stop`, {
             reason: "attempt_unmounted",
@@ -299,6 +310,19 @@ export function useCameraMonitoring({
 
     if (sessionIdRef.current) {
       try {
+        await client.instance.post(
+          `/api/v1/monitoring/sessions/${sessionIdRef.current}/signals`,
+          {
+            signals: [
+              {
+                signal_type: "CAMERA_STATE_CHANGED",
+                signal_value: "camera_stream_stopped",
+                confidence: 1.0,
+                source: "client_camera_sensor",
+              },
+            ],
+          },
+        )
         await client.instance.post(
           `/api/v1/monitoring/sessions/${sessionIdRef.current}/stop`,
           {

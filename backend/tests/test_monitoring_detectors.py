@@ -241,3 +241,43 @@ def test_anomaly_aggregator_camera_dropout(mock_settings: Settings) -> None:
     anomalies = aggregator.evaluate_batch(signals)
     assert len(anomalies) == 1
     assert anomalies[0].signal_type == SignalType.ANOMALY_CAMERA_DROPOUT.value
+
+
+# ==============================================================================
+# REMEDIATION INVARIANT TESTS (P09-F02: NO FAKE AI / TELEMETRY DECOUPLING)
+# ==============================================================================
+
+
+def test_camera_stream_active_does_not_infer_face_presence(
+    mock_settings: Settings,
+) -> None:
+    """Remediation Invariant: Camera stream activity must NOT synthesize FACE_PRESENT.
+
+    Camera telemetry represents hardware sensor lifecycle only. Optical inference
+    requires an actual model and must never be conflated with stream state.
+    """
+    camera_detector = CameraStateDetector(mock_settings)
+    face_detector = FacePresenceDetector(mock_settings)
+    gaze_detector = GazeAttentionDetector(mock_settings)
+
+    stream_signal = ObservationSignalCreate(
+        signal_type=SignalType.CAMERA_STATE_CHANGED.value,
+        signal_value=CameraState.CAMERA_STREAM_STARTED.value,
+        confidence=1.0,
+    )
+
+    # 1. Camera detector processes hardware lifecycle only
+    res = camera_detector.process_signal(stream_signal)
+    assert res is not None
+    assert res.signal_type == SignalType.CAMERA_STATE_CHANGED.value
+    assert res.signal_value == CameraState.CAMERA_STREAM_STARTED.value
+    assert res.signal_type != SignalType.FACE_PRESENT.value
+
+    # 2. Face and Gaze detectors do not support or process camera state telemetry
+    assert not face_detector.is_supported(SignalType.CAMERA_STATE_CHANGED.value)
+    assert not gaze_detector.is_supported(SignalType.CAMERA_STATE_CHANGED.value)
+
+    # 3. Running through face/gaze detectors preserves signal without mutation
+    face_res = face_detector.process_signal(stream_signal)
+    assert face_res.signal_type == SignalType.CAMERA_STATE_CHANGED.value
+    assert face_res.signal_type != SignalType.FACE_PRESENT.value

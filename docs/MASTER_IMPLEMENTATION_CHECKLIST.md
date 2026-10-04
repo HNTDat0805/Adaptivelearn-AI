@@ -937,22 +937,23 @@ graph TD
   - **Validation**: Handles camera available, denied, disabled, and error without crashing student exam attempt.
 
 - [x] **P09-T03: Face Presence & Absence Detection Signal Processor**
-  - **Status**: `[x] DONE`
+  - **Status**: `[x] DONE (Architecture & Normalization Pipeline)`
   - **Priority**: `HIGH`
   - **Dependencies**: `P09-T02`
   - **Evidence**:
     - File: `backend/app/services/monitoring/detectors.py` (`FacePresenceDetector`, `AnomalyAggregator`)
-    - Tests: `backend/tests/test_monitoring_detectors.py` (`test_face_presence_detector_confident`, `test_face_presence_detector_below_confidence_flags_uncertain`, `test_face_presence_detector_clamps_confidence`, `test_anomaly_aggregator_sustained_absence`)
+    - Tests: `backend/tests/test_monitoring_detectors.py` (`test_face_presence_detector_confident`, `test_face_presence_detector_below_confidence_flags_uncertain`, `test_face_presence_detector_clamps_confidence`, `test_anomaly_aggregator_sustained_absence`, `test_camera_stream_active_does_not_infer_face_presence`)
   - **Validation**: Clamps confidence [0.0, 1.0], flags uncertain readings, synthesizes `ANOMALY_SUSTAINED_ABSENCE` on absence exceeding configured threshold.
+  - **Remediation Note (P09-F02)**: Architecture boundary and telemetry normalization implemented; optical inference runtime is pending dependency/model approval (no unauthorized dependencies). Removed synthetic client heartbeat (`stream_active -> FACE_PRESENT`); camera stream activity strictly emits `CAMERA_STATE_CHANGED`.
 
 - [x] **P09-T04: Gaze & Attention Deviation Signal Processor**
-  - **Status**: `[x] DONE`
+  - **Status**: `[x] DONE (Architecture & Normalization Pipeline)`
   - **Priority**: `HIGH`
   - **Dependencies**: `P09-T02`
   - **Evidence**:
     - File: `backend/app/services/monitoring/detectors.py` (`GazeAttentionDetector`)
     - Tests: `backend/tests/test_monitoring_detectors.py` (`test_gaze_attention_detector_normalizes_signals`, `test_gaze_attention_detector_uncertain_on_low_confidence`)
-  - **Validation**: Directional signals (`GAZE_FORWARD`, `ATTENTION_DIVERTED`) normalized without asserting psychological distraction or cheating intent.
+  - **Validation**: Directional signals (`GAZE_FORWARD`, `ATTENTION_DIVERTED`) normalized without asserting psychological distraction or cheating intent. Optical gaze estimation runtime is pending dependency/model approval.
 
 - [x] **P09-T05: Multiple Persons & Unauthorized Presence Signal Processor**
   - **Status**: `[x] DONE`
@@ -980,9 +981,10 @@ graph TD
   - **Evidence**:
     - Endpoints: `backend/app/api/v1/endpoints/monitoring.py` (REST `/sessions`, `/signals`, `/stop`, `/summary` + WebSocket `/ws/{session_id}`)
     - Repository: `backend/app/repositories/monitoring_repository.py` (`batch_create_signals`, `get_session_by_id`, `get_attempt_monitoring_summary`)
-    - Service: `backend/app/services/monitoring/service.py` (`MonitoringService`)
-    - Tests: `backend/tests/test_monitoring_api.py` (5 passed: start, IDOR, batch, summary/stop, WebSocket)
+    - Service: `backend/app/services/monitoring/service.py` (`MonitoringService.validate_session_ownership`)
+    - Tests: `backend/tests/test_monitoring_api.py` (5 passed: start, IDOR, batch, summary/stop, WebSocket pre-handshake authorization)
   - **Validation**: Throttled batch ingestion, WebSocket bi-directional streaming, IDOR prevention, graceful degradation.
+  - **Remediation Note (P09-F01)**: Hardened WebSocket authorization to validate session existence, student ownership, and active status BEFORE `websocket.accept()`. Unauthorized or foreign student connections are rejected with `WS_1008_POLICY_VIOLATION`.
 
 - [x] **P09-T08: Privacy Compliance & Ethical Non-Accusation Guardrails**
   - **Status**: `[x] DONE`
@@ -997,22 +999,23 @@ graph TD
 
 #### Phase Validation
 - **Repository audit**: PASS (Monitoring subsystem integrates cleanly into modular monolith)
-- **Tests**: PASS (26/26 Phase 9 tests passed, 274/274 total repository tests passed)
+- **Tests**: PASS (27/27 Phase 9 tests passed, 275/275 total repository tests passed)
 - **Lint**: PASS (Ruff 0 errors, Biome 0 errors)
 - **Type check**: PASS (Mypy 0 errors in backend, tsc 0 errors in frontend)
-- **Build**: PASS (Frontend vite build 0 errors in 967ms)
+- **Build**: PASS (Frontend vite build 0 errors)
 - **Migration**: PASS (`0006_ai_monitoring_system.py` applied, `alembic check` clean)
 - **Docker**: PASS (Docker Compose and container orchestration compatible)
 - **CI/CD**: PASS (Central quality gate `./scripts/validate.sh` validated)
-- **Security**: PASS (IDOR student-attempt validation, JWT WebSocket auth, zero raw video/biometric storage)
+- **Security**: PASS (Pre-handshake WebSocket authorization, IDOR student-attempt validation, zero raw video/biometric storage)
 
 #### PHASE 09 GATE
-**Status**: `PASS`
+**Status**: `PASS (REMEDIATED)`
 - [x] All mandatory monitoring tasks completed
-- [x] Tests pass (26 Phase 9 unit, integration, and resilience tests)
+- [x] Tests pass (27 Phase 9 unit, integration, and resilience tests)
 - [x] Validation pass (Ruff, Mypy, Biome, TSC, Vite, Alembic)
 - [x] Zero automated cheating accusations (Observation signals only)
 - [x] Signal pipeline latency within acceptable thresholds (2s throttled batch / WebSocket)
+- [x] Audit findings remediated (P09-F01, P09-F02, P09-F03)
 - [x] CI/CD pass
 
 ---

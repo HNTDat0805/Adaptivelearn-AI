@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
+    ConflictError,
     ForbiddenError,
     NotFoundError,
     ValidationError,
@@ -179,6 +180,31 @@ class MonitoringService:
         )
 
         return updated
+
+    async def validate_session_ownership(
+        self,
+        session_id: uuid.UUID,
+        student_id: uuid.UUID,
+    ) -> MonitoringSession:
+        """Validate session existence, ownership, and active state for streaming."""
+        mon_session = await self._repo.get_session_by_id(session_id)
+        if not mon_session:
+            raise NotFoundError(message=f"Monitoring session {session_id} not found.")
+
+        if mon_session.student_id != student_id:
+            raise ForbiddenError(
+                message="You do not have permission to access this monitoring session."
+            )
+
+        if mon_session.status != MonitoringSessionStatus.ACTIVE.value:
+            raise ConflictError(
+                message=(
+                    f"Monitoring session {session_id} is not active "
+                    f"(status: {mon_session.status})."
+                )
+            )
+
+        return mon_session
 
     # ==========================================================================
     # SIGNAL TELEMETRY INGESTION
