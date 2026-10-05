@@ -43,6 +43,14 @@ from backend.app.models.monitoring import (
     ObservationSignal,
     SignalType,
 )
+from backend.app.models.teacher import (
+    AlertSeverity,
+    AlertStatus,
+    AlertType,
+    InterventionType,
+    TeacherAlert,
+    TeacherIntervention,
+)
 
 __all__ = [
     # Auth & RBAC
@@ -86,4 +94,11 @@ __all__ = [
     "MonitoringSessionStatus",
     "CameraState",
     "SignalType",
+    # Teacher Intelligence
+    "TeacherAlert",
+    "TeacherIntervention",
+    "AlertStatus",
+    "AlertSeverity",
+    "AlertType",
+    "InterventionType",
 ]

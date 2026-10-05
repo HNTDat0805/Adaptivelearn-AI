@@ -1,4 +1,11 @@
-import { BarChart3, BookOpen, History, Home, Users } from "lucide-react"
+import {
+  BarChart3,
+  BookOpen,
+  GraduationCap,
+  History,
+  Home,
+  Users,
+} from "lucide-react"
 
 import { SidebarAppearance } from "@/components/Common/Appearance"
 import { Logo } from "@/components/Common/Logo"
@@ -28,7 +35,11 @@ export function AppSidebar() {
     (currentUser as any)?.is_superuser
 
   const items = isTeacherOrAdmin
-    ? [...studentItems, { icon: Users, title: "Admin", path: "/admin" }]
+    ? [
+        ...studentItems,
+        { icon: GraduationCap, title: "Teacher Hub", path: "/teacher" },
+        { icon: Users, title: "Admin", path: "/admin" },
+      ]
     : studentItems
 
   return (

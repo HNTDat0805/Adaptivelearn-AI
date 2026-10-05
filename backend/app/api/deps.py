@@ -27,6 +27,7 @@ from backend.app.services.analytics_service import AnalyticsService
 from backend.app.services.assessment_service import AssessmentService
 from backend.app.services.course_service import CourseService
 from backend.app.services.monitoring.service import MonitoringService
+from backend.app.services.teacher_service import TeacherService
 
 # Bearer token scheme with auto_error=False for OpenAPI docs
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -228,3 +229,11 @@ def get_monitoring_service(
 ) -> MonitoringService:
     """FastAPI dependency providing MonitoringService with DB and settings."""
     return MonitoringService(session=db, settings=settings)
+
+
+def get_teacher_service(
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> TeacherService:
+    """FastAPI dependency providing TeacherService with session and settings."""
+    return TeacherService(session=db, settings=settings)

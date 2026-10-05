@@ -1,0 +1,332 @@
+/**
+ * Teacher Intelligence frontend API client.
+ * Provides typed methods for class summaries, student status rosters,
+ * class analytics, live exam telemetry, alert management, and interventions.
+ */
+
+import { client } from "./client.gen"
+
+export interface TeacherClassItem {
+  id: string
+  name: string
+  course_id: string
+  course_title: string
+  status: string
+  student_count: number
+}
+
+export interface TeacherDashboardSummary {
+  class_id: string
+  class_name: string
+  course_id: string
+  course_title: string
+  total_students: number
+  active_students: number
+  currently_learning_students: number
+  inactive_students: number
+  students_requiring_attention: number
+  average_progress_percent: number
+  average_assessment_score: number
+  average_accuracy_percent: number
+  active_alerts_count: number
+  critical_alerts_count: number
+  mastery_distribution: Record<string, number>
+}
+
+export interface StudentStatusItem {
+  student_id: string
+  student_name: string
+  student_email: string
+  learning_status: "LEARNING" | "IDLE" | "INACTIVE"
+  progress_percent: number
+  completed_lessons_count: number
+  total_lessons_count: number
+  average_score: number | null
+  accuracy_percent: number | null
+  last_activity_at: string | null
+  difficulty_tier: string
+  monitoring_signal_summary: string | null
+  active_alerts_count: number
+  has_critical_alert: boolean
+}
+
+export interface StudentStatusListResponse {
+  items: StudentStatusItem[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+}
+
+export interface TeacherAlertItem {
+  id: string
+  class_id: string
+  student_id: string
+  student_name: string | null
+  student_email: string | null
+  alert_type: string
+  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL"
+  status: "ACTIVE" | "ACKNOWLEDGED" | "RESOLVED"
+  title: string
+  message: string
+  signal_data: Record<string, any> | null
+  acknowledged_at: string | null
+  acknowledged_by: string | null
+  resolved_at: string | null
+  resolved_by: string | null
+  resolution_notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface TeacherAlertsListResponse {
+  items: TeacherAlertItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface TeacherInterventionItem {
+  id: string
+  teacher_id: string
+  teacher_name: string | null
+  student_id: string
+  student_name: string | null
+  class_id: string
+  alert_id: string | null
+  intervention_type: string
+  notes: string
+  action_taken: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface LiveSessionMonitoringItem {
+  attempt_id: string
+  session_id: string
+  student_id: string
+  student_name: string
+  assessment_id: string
+  assessment_title: string
+  status: string
+  camera_state: string
+  started_at: string
+  recent_anomalies_count: number
+  latest_signal_type: string | null
+  attention_status: "NORMAL" | "REVIEW_SUGGESTED"
+}
+
+export interface ClassAnalyticsResponse {
+  class_id: string
+  course_id: string
+  performance: {
+    average_score: number | null
+    average_accuracy: number | null
+    total_attempts: number
+    pass_rate: number | null
+    score_distribution: Record<string, number>
+  }
+  mastery: {
+    average_mastery: number
+    strong_topics: Array<{
+      topic_id: string
+      title: string
+      average_mastery: number
+      struggling_students_count: number
+    }>
+    weak_topics: Array<{
+      topic_id: string
+      title: string
+      average_mastery: number
+      struggling_students_count: number
+    }>
+    all_topics: Array<{
+      topic_id: string
+      title: string
+      average_mastery: number
+      struggling_students_count: number
+    }>
+    students_below_threshold: number
+  }
+  engagement: {
+    active_learning_days_avg: number
+    lesson_completion_rate: number
+    average_response_time_seconds: number | null
+    inactivity_distribution: Record<string, number>
+  }
+  progression: {
+    progress_distribution: Record<string, number>
+    struggling_students: Array<{
+      student_id: string
+      name: string
+      progress_percent: number
+    }>
+    advanced_students: Array<{
+      student_id: string
+      name: string
+      progress_percent: number
+    }>
+  }
+}
+
+export interface TeacherStudentDetailResponse {
+  student_id: string
+  student_name: string
+  student_email: string
+  class_id: string
+  class_name: string
+  course_id: string
+  course_title: string
+  progress_percent: number
+  completed_lessons: number
+  total_lessons: number
+  average_score: number | null
+  accuracy_percent: number | null
+  current_difficulty_tier: string
+  learning_status: string
+  last_activity_at: string | null
+  adaptive_pacing_state: string
+  weak_topics: string[]
+  strong_topics: string[]
+  attempts: Array<{
+    attempt_id: string
+    assessment_id: string
+    assessment_title: string
+    score: number
+    max_score: number
+    percentage: number
+    passed: boolean
+    submitted_at: string | null
+  }>
+  monitoring_sessions: Array<{
+    session_id: string
+    attempt_id: string
+    status: string
+    camera_state: string
+    started_at: string | null
+    ended_at: string | null
+    total_signals: number
+    anomalies_detected: string[]
+  }>
+  active_alerts: TeacherAlertItem[]
+  interventions: TeacherInterventionItem[]
+}
+
+export const TeacherService = {
+  async getClasses(): Promise<TeacherClassItem[]> {
+    const res = await client.instance.get("/api/v1/teacher/classes")
+    return res.data
+  },
+
+  async getClassDashboard(classId: string): Promise<TeacherDashboardSummary> {
+    const res = await client.instance.get(`/api/v1/teacher/classes/${classId}/dashboard`)
+    return res.data
+  },
+
+  async getClassStudents(
+    classId: string,
+    page = 1,
+    pageSize = 20,
+    search?: string
+  ): Promise<StudentStatusListResponse> {
+    const params: Record<string, any> = { page, page_size: pageSize }
+    if (search) params.search = search
+    const res = await client.instance.get(`/api/v1/teacher/classes/${classId}/students`, {
+      params,
+    })
+    return res.data
+  },
+
+  async getStudentDetail(
+    classId: string,
+    studentId: string
+  ): Promise<TeacherStudentDetailResponse> {
+    const res = await client.instance.get(
+      `/api/v1/teacher/classes/${classId}/students/${studentId}`
+    )
+    return res.data
+  },
+
+  async getClassAnalytics(classId: string): Promise<ClassAnalyticsResponse> {
+    const res = await client.instance.get(`/api/v1/teacher/classes/${classId}/analytics`)
+    return res.data
+  },
+
+  async getLiveMonitoring(classId: string): Promise<LiveSessionMonitoringItem[]> {
+    const res = await client.instance.get(`/api/v1/teacher/classes/${classId}/live`)
+    return res.data
+  },
+
+  async getAlerts(
+    classId?: string,
+    status?: string,
+    severity?: string,
+    page = 1,
+    pageSize = 20
+  ): Promise<TeacherAlertsListResponse> {
+    const params: Record<string, any> = { page, page_size: pageSize }
+    if (classId) params.class_id = classId
+    if (status) params.status = status
+    if (severity) params.severity = severity
+    const res = await client.instance.get("/api/v1/teacher/alerts", { params })
+    return res.data
+  },
+
+  async evaluateAlerts(classId: string): Promise<TeacherAlertItem[]> {
+    const res = await client.instance.post(
+      `/api/v1/teacher/classes/${classId}/alerts/evaluate`
+    )
+    return res.data
+  },
+
+  async acknowledgeAlert(alertId: string, notes?: string): Promise<TeacherAlertItem> {
+    const res = await client.instance.post(
+      `/api/v1/teacher/alerts/${alertId}/acknowledge`,
+      notes ? { notes } : {}
+    )
+    return res.data
+  },
+
+  async resolveAlert(alertId: string, resolutionNotes?: string): Promise<TeacherAlertItem> {
+    const res = await client.instance.post(
+      `/api/v1/teacher/alerts/${alertId}/resolve`,
+      { resolution_notes: resolutionNotes || "Resolved by teacher" }
+    )
+    return res.data
+  },
+
+  async createIntervention(payload: {
+    student_id: string
+    class_id: string
+    intervention_type: string
+    notes: string
+    alert_id?: string | null
+    action_taken?: string | null
+  }): Promise<TeacherInterventionItem> {
+    const res = await client.instance.post("/api/v1/teacher/interventions", payload)
+    return res.data
+  },
+
+  async getInterventions(
+    classId: string,
+    studentId?: string
+  ): Promise<TeacherInterventionItem[]> {
+    const params: Record<string, any> = {}
+    if (studentId) params.student_id = studentId
+    const res = await client.instance.get(
+      `/api/v1/teacher/classes/${classId}/interventions`,
+      { params }
+    )
+    return res.data
+  },
+
+  getWebSocketUrl(classId: string): string {
+    const baseUrl =
+      import.meta.env.VITE_API_URL ||
+      (typeof window !== "undefined" ? window.location.origin : "http://localhost:8000")
+    const wsBase = baseUrl.replace(/^http/, "ws")
+    const token =
+      typeof localStorage !== "undefined" ? localStorage.getItem("access_token") : ""
+    return `${wsBase}/api/v1/teacher/ws/classes/${classId}?token=${encodeURIComponent(token || "")}`
+  },
+}

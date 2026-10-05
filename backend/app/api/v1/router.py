@@ -15,6 +15,7 @@ from backend.app.api.v1.endpoints import (
     questions,
     root,
     student,
+    teacher,
 )
 
 api_v1_router = APIRouter()
@@ -47,3 +48,6 @@ api_v1_router.include_router(adaptive.router, prefix="/adaptive", tags=["adaptiv
 api_v1_router.include_router(
     monitoring.router, prefix="/monitoring", tags=["monitoring"]
 )
+
+# Register Phase 10 Teacher Intelligence endpoints
+api_v1_router.include_router(teacher.router, prefix="/teacher", tags=["teacher"])

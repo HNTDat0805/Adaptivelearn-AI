@@ -21,6 +21,7 @@ import { Route as LayoutCoursesRouteImport } from './routes/_layout/courses'
 import { Route as LayoutHistoryRouteImport } from './routes/_layout/history'
 import { Route as LayoutItemsRouteImport } from './routes/_layout/items'
 import { Route as LayoutSettingsRouteImport } from './routes/_layout/settings'
+import { Route as LayoutTeacherRouteImport } from './routes/_layout/teacher'
 import { Route as LayoutAssessmentsAssessmentIdRouteImport } from './routes/_layout/assessments.$assessmentId'
 import { Route as LayoutCoursesCourseIdRouteImport } from './routes/_layout/courses.$courseId'
 import { Route as LayoutAssessmentsAssessmentIdAttemptAttemptIdRouteImport } from './routes/_layout/assessments.$assessmentId.attempt.$attemptId'
@@ -86,6 +87,11 @@ const LayoutSettingsRoute = LayoutSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutTeacherRoute = LayoutTeacherRouteImport.update({
+  id: '/teacher',
+  path: '/teacher',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutAssessmentsAssessmentIdRoute =
   LayoutAssessmentsAssessmentIdRouteImport.update({
     id: '/assessments/$assessmentId',
@@ -128,6 +134,7 @@ export interface FileRoutesByFullPath {
   '/history': typeof LayoutHistoryRoute
   '/items': typeof LayoutItemsRoute
   '/settings': typeof LayoutSettingsRoute
+  '/teacher': typeof LayoutTeacherRoute
   '/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
   '/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
   '/assessments/$assessmentId/attempt/$attemptId': typeof LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute
@@ -145,6 +152,7 @@ export interface FileRoutesByTo {
   '/history': typeof LayoutHistoryRoute
   '/items': typeof LayoutItemsRoute
   '/settings': typeof LayoutSettingsRoute
+  '/teacher': typeof LayoutTeacherRoute
   '/': typeof LayoutIndexRoute
   '/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
   '/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
@@ -165,6 +173,7 @@ export interface FileRoutesById {
   '/_layout/history': typeof LayoutHistoryRoute
   '/_layout/items': typeof LayoutItemsRoute
   '/_layout/settings': typeof LayoutSettingsRoute
+  '/_layout/teacher': typeof LayoutTeacherRoute
   '/_layout/': typeof LayoutIndexRoute
   '/_layout/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
   '/_layout/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
@@ -186,6 +195,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/items'
     | '/settings'
+    | '/teacher'
     | '/assessments/$assessmentId'
     | '/courses/$courseId'
     | '/assessments/$assessmentId/attempt/$attemptId'
@@ -203,6 +213,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/items'
     | '/settings'
+    | '/teacher'
     | '/'
     | '/assessments/$assessmentId'
     | '/courses/$courseId'
@@ -222,6 +233,7 @@ export interface FileRouteTypes {
     | '/_layout/history'
     | '/_layout/items'
     | '/_layout/settings'
+    | '/_layout/teacher'
     | '/_layout/'
     | '/_layout/assessments/$assessmentId'
     | '/_layout/courses/$courseId'
@@ -324,6 +336,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutSettingsRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/teacher': {
+      id: '/_layout/teacher'
+      path: '/teacher'
+      fullPath: '/teacher'
+      preLoaderRoute: typeof LayoutTeacherRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/assessments/$assessmentId': {
       id: '/_layout/assessments/$assessmentId'
       path: '/assessments/$assessmentId'
@@ -413,6 +432,7 @@ interface LayoutRouteChildren {
   LayoutHistoryRoute: typeof LayoutHistoryRoute
   LayoutItemsRoute: typeof LayoutItemsRoute
   LayoutSettingsRoute: typeof LayoutSettingsRoute
+  LayoutTeacherRoute: typeof LayoutTeacherRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
   LayoutAssessmentsAssessmentIdRoute: typeof LayoutAssessmentsAssessmentIdRouteWithChildren
 }
@@ -424,6 +444,7 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutHistoryRoute: LayoutHistoryRoute,
   LayoutItemsRoute: LayoutItemsRoute,
   LayoutSettingsRoute: LayoutSettingsRoute,
+  LayoutTeacherRoute: LayoutTeacherRoute,
   LayoutIndexRoute: LayoutIndexRoute,
   LayoutAssessmentsAssessmentIdRoute:
     LayoutAssessmentsAssessmentIdRouteWithChildren,
