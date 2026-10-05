@@ -11,7 +11,11 @@ from backend.app.api.v1.router import api_v1_router
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import setup_exception_handlers
 from backend.app.core.logging import configure_logging, get_logger
-from backend.app.core.middleware import RequestCorrelationMiddleware
+from backend.app.core.middleware import (
+    RequestCorrelationMiddleware,
+    RequestSizeLimitMiddleware,
+    SecurityHeadersMiddleware,
+)
 from backend.app.db.session import close_db_engine, get_async_engine
 from backend.app.infrastructure.redis import close_redis_pool, get_redis_pool
 from backend.app.infrastructure.storage import get_storage_service
@@ -65,8 +69,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     if custom_settings is not None:
         application.dependency_overrides[get_settings] = lambda: custom_settings
 
-    # 1. Register Request Correlation & Timing Middleware
-    application.add_middleware(RequestCorrelationMiddleware)
+    # 1. Register Request Size Limiting (blocks oversized non-upload payloads)
+    application.add_middleware(RequestSizeLimitMiddleware)
 
     # 2. Register Cross-Origin Resource Sharing (CORS)
     application.add_middleware(
@@ -77,6 +81,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Request-ID", "X-Process-Time"],
     )
+
+    # 3. Register HTTP Security Headers
+    application.add_middleware(SecurityHeadersMiddleware)
+
+    # 4. Register Request Correlation & Timing Middleware (outermost)
+    application.add_middleware(RequestCorrelationMiddleware)
 
     # 3. Setup Centralized Exception Handlers
     setup_exception_handlers(application)

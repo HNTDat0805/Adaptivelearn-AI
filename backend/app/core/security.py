@@ -410,8 +410,17 @@ def decode_token(
     return jwt_service.decode_token(token, expected_type=expected_type)
 
 
+# Fixed Argon2id dummy hash for constant-time comparison on nonexistent user logins,
+# mitigating timing-based user account enumeration attacks.
+DUMMY_PASSWORD_HASH: Final[str] = (
+    "$argon2id$v=19$m=65536,t=3,p=4$cgw93qCbpHEiCv026ZAhLg"
+    "$cHY9uebwyWa2fyYw6QQXYVexmvjGrUj/tIgqln5zVrk"
+)
+
+
 __all__ = [
     # Password security
+    "DUMMY_PASSWORD_HASH",
     "MAX_PASSWORD_BYTES",
     "PasswordHasher",
     "hash_password",

@@ -20,10 +20,16 @@ The platform exposes two distinct operational probes:
   - Database healthy + Redis down: Returns `200 OK` (`{"status": "degraded", ...}`). The platform operates in degraded mode (ADR-6).
   - Database unreachable: Returns `503 Service Unavailable` (`{"status": "unhealthy", ...}`). Incoming traffic is halted.
 
-### 1.2. Structured Logging & Request Correlation
+### 1.2. Structured Logging, Request Correlation & Redaction
 - All log records pass through a structured filter binding `request_id` (`req:<uuid>`).
 - Client requests pass through `RequestCorrelationMiddleware`, which assigns or validates `X-Request-ID` and measures processing latency via `X-Process-Time`.
+- **Slow Request Tracing**: Any request exceeding `SLOW_REQUEST_THRESHOLD_SECONDS` (default: 1.0s) triggers an operational `WARNING` log with the duration and path to immediately flag latency regressions.
+- **Sensitive Data Masking**: All standard console and file log outputs pass through `SensitiveDataFilter`, which redacts passwords, Bearer tokens, authorization headers, and JWT strings with `[REDACTED]` and `[REDACTED_JWT]`.
 - Internal stack traces are shielded from clients and logged internally with full context for operational triage.
+
+### 1.3. Production Security & Payload Envelopes
+- **Security Headers Middleware**: Injects `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 0`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=(), geolocation=()`, and HSTS headers.
+- **Request Size Limiting**: Enforces `MAX_REQUEST_BODY_SIZE_BYTES` (default 10MB) across standard endpoints with HTTP 413 `PAYLOAD_TOO_LARGE` envelopes, while exempting dedicated document upload streaming routes.
 
 ---
 
@@ -131,3 +137,21 @@ Alert / Failure Detected
         ↓
 5. If Database corrupt: initiate verified restore procedure from snapshot
 ```
+
+---
+
+## 6. DATA RETENTION & PRIVACY GOVERNANCE
+
+AdaptiveLearn AI enforces explicit data retention windows governed via environment configuration:
+
+| Data Domain | Configuration Setting | Default Retention | Operational Description |
+| :--- | :--- | :--- | :--- |
+| **Exam Monitoring & Telemetry** | `MONITORING_RETENTION_DAYS` | 90 days | Attention, gaze, and webcam absence telemetry signals. Archived / purged after retention window. |
+| **Learning Analytics** | `DATA_RETENTION_ANALYTICS_DAYS` | 180 days | High-volume granular student interaction and activity logs. |
+| **Student Profiles & Records** | `DATA_RETENTION_STUDENT_DATA_DAYS` | 365 days | Academic records, grades, and enrollments. |
+| **Security Audit Logs** | `DATA_RETENTION_AUDIT_LOGS_DAYS` | 730 days (2 yrs) | Authentication events, RBAC modifications, and security-relevant administrative actions. |
+
+> [!IMPORTANT]
+> **Ethical AI & Signal Integrity**:
+> Monitoring telemetry signals (`FACE_ABSENT`, `GAZE_AWAY`, `AUDIO_ANOMALY`) are purely observational inputs intended for teacher review and intervention. The platform **never generates automatic cheating verdicts**.
+

@@ -95,3 +95,39 @@ AdaptiveLearn AI adheres strictly to the **Data Minimization Principle**: we col
 - **Clear Notice**: Students are explicitly notified before entering an assessment that requires observational telemetry.
 - **No Automated Sanctions**: Monitoring telemetry serves purely as human review markers; algorithms are technically prohibited from altering grades or concluding fraud.
 - **Audit Logging**: Every access to student monitoring logs by teachers or administrators generates an immutable entry in the audit log.
+
+---
+
+## 5. PRODUCTION HARDENING & DEFENSE IN DEPTH (PHASE 11)
+
+### 5.1. Account Enumeration Timing Defenses
+- Login endpoints enforce uniform execution duration for nonexistent accounts by calculating `verify_password` against a precomputed fixed Argon2id dummy hash (`DUMMY_PASSWORD_HASH`).
+- Identical `401 Unauthorized` responses with code `INVALID_CREDENTIALS` are returned regardless of whether the email exists or the password was incorrect.
+
+### 5.2. HTTP Security Headers
+- `X-Content-Type-Options: nosniff` strictly prevents browser MIME-type sniffing.
+- `X-Frame-Options: DENY` blocks framing and clickjacking attacks.
+- `X-XSS-Protection: 0` disables legacy buggy browser filters in favor of modern Content-Security-Policy.
+- `Referrer-Policy: strict-origin-when-cross-origin` preserves user privacy on outbound links.
+- `Permissions-Policy: camera=(self), microphone=(), geolocation=()` restricts hardware access strictly to same-origin cameras for proctoring.
+- `Strict-Transport-Security: max-age=31536000; includeSubDomains` enforced in staging/production or HTTPS requests.
+- `Content-Security-Policy`: Restricts resource sources to `'self'` and authorized assets.
+
+### 5.3. Request Size Bounding & DoS Mitigation
+- `RequestSizeLimitMiddleware` intercepts requests exceeding `MAX_REQUEST_BODY_SIZE_BYTES` (default: 10 MB) with `HTTP 413 Payload Too Large`.
+- Multi-part streaming document uploads are isolated and bounded by `MAX_DOCUMENT_UPLOAD_SIZE_BYTES` (default: 50 MB) processed chunk-by-chunk without full memory buffering.
+
+### 5.4. File Upload Sanitization
+- Rejects filenames containing control characters or embedded null bytes (`\x00`).
+- Rejects path traversal patterns (`..`, `/`, `\`).
+- Prohibits executable double extensions (`.exe`, `.bat`, `.cmd`, `.sh`, `.bin`, `.py`, `.js`, `.html`, `.php`, `.vbs`, etc.).
+- Normalizes and sanitizes filename stems to alphanumeric characters, dashes, and underscores.
+
+### 5.5. Log Sanitization & Sensitive Data Redaction
+- `SensitiveDataFilter` automatically scans all log messages and arguments via compiled regex patterns.
+- Automatically redacts passwords, tokens, API keys, and JWT string signatures (`[REDACTED]`, `[REDACTED_JWT]`) before output to stdout.
+
+### 5.6. AI Failure Isolation & Graceful Fallback
+- Adaptive learning engine computations are isolated with deterministic error containment.
+- Calculation exceptions or timeouts activate `_build_fallback_decision`, providing the student with safe sequential curriculum pacing without raising unhandled 500 errors.
+

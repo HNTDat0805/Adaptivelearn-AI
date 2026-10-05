@@ -18,6 +18,7 @@ from backend.app.core.errors import (
     InvalidTokenError,
 )
 from backend.app.core.security import (
+    DUMMY_PASSWORD_HASH,
     JWTService,
     TokenType,
     hash_password,
@@ -126,7 +127,16 @@ async def login(
     )
     user = await db.scalar(stmt)
 
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if user is None:
+        # Constant-time check to mitigate timing-based account enumeration
+        verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        raise AuthenticationError(
+            message="Invalid email or password",
+            code="INVALID_CREDENTIALS",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    if not verify_password(payload.password, user.password_hash):
         raise AuthenticationError(
             message="Invalid email or password",
             code="INVALID_CREDENTIALS",

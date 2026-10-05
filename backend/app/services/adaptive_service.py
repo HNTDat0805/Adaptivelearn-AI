@@ -2,6 +2,7 @@
 
 import time
 import uuid
+from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -116,13 +117,23 @@ class AdaptiveService:
             )
             raise DatabaseError(message="Adaptive evaluation data unavailable") from exc
 
-        decision = self._engine.decide(
-            student_id=student_id,
-            topics=topics,
-            assessments=assessments,
-            answers=answers,
-            attempts=attempts,
-        )
+        try:
+            decision = self._engine.decide(
+                student_id=student_id,
+                topics=topics,
+                assessments=assessments,
+                answers=answers,
+                attempts=attempts,
+            )
+        except Exception as exc:
+            logger.warning(
+                "adaptive.evaluation.engine_failure student_id=%s error=%s. "
+                "Activating graceful fallback.",
+                student_id,
+                str(exc),
+            )
+            decision = self._build_fallback_decision(student_id, topics)
+
         logger.info(
             "adaptive.evaluation.completed student_id=%s topics=%d "
             "recommendations=%d remediation_plans=%d latency_ms=%.1f",
@@ -133,6 +144,85 @@ class AdaptiveService:
             (time.perf_counter() - started) * 1000,
         )
         return decision
+
+    def _build_fallback_decision(
+        self,
+        student_id: uuid.UUID,
+        topics: list[Any],
+    ) -> AdaptiveDecision:
+        """Construct safe fallback decision during evaluation failure."""
+        from datetime import UTC, datetime
+
+        from backend.app.schemas.adaptive import (
+            AdaptiveDecision,
+            AdaptiveLearningStatus,
+            LearningRecommendation,
+            MasterySummary,
+            PacingLevel,
+            PacingRecommendation,
+            ReasonCode,
+            RecommendationType,
+            TargetType,
+        )
+
+        now = datetime.now(UTC)
+        recommendations: list[LearningRecommendation] = []
+        if topics:
+            first_topic = topics[0]
+            recommendations.append(
+                LearningRecommendation(
+                    recommendation_type=RecommendationType.LESSON,
+                    target_type=TargetType.LESSON,
+                    target_id=first_topic.id,
+                    course_id=first_topic.course_id,
+                    topic_id=first_topic.id,
+                    title=first_topic.title,
+                    reason=(
+                        "Standard sequential lesson recommendation active "
+                        "while adaptive engine recovers."
+                    ),
+                    reason_codes=[ReasonCode.NEXT_IN_SEQUENCE],
+                    priority=1,
+                    confidence=0.5,
+                    suggested_difficulty=None,
+                    generated_at=now,
+                    context={},
+                )
+            )
+
+        status = (
+            AdaptiveLearningStatus.IN_PROGRESS
+            if topics
+            else AdaptiveLearningStatus.NO_DATA
+        )
+
+        return AdaptiveDecision(
+            student_id=student_id,
+            generated_at=now,
+            engine_version="adaptive-fallback-v1",
+            status=status,
+            has_data=bool(topics),
+            mastery_summary=MasterySummary(
+                average_mastery=None,
+                assessed_topics=0,
+                total_topics=len(topics),
+                weak_topic_ids=[],
+                strong_topic_ids=[],
+            ),
+            topics=[],
+            weak_topics=[],
+            pacing=PacingRecommendation(
+                level=PacingLevel.NORMAL,
+                has_sufficient_data=False,
+                confidence=0.5,
+                reason="Standard curriculum pacing maintained (fallback mode).",
+                reason_codes=[],
+                average_time_ratio=None,
+            ),
+            remediation_plans=[],
+            recommendations=recommendations,
+            content_gaps=[],
+        )
 
     async def get_state(
         self,

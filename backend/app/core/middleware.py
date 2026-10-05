@@ -1,4 +1,4 @@
-"""Request correlation and timing middleware."""
+"""Request correlation, security headers, and request size limit middlewares."""
 
 import re
 import time
@@ -8,9 +8,10 @@ from typing import ClassVar
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 
 from backend.app.core.logging import get_logger, request_id_ctx
+from backend.app.schemas.common import ErrorEnvelope, ErrorResponse
 
 logger = get_logger(__name__)
 
@@ -19,7 +20,7 @@ REQUEST_ID_REGEX = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 
 class RequestCorrelationMiddleware(BaseHTTPMiddleware):
-    """Middleware to manage request IDs and processing metrics."""
+    """Middleware to manage request IDs, timing metrics, and slow-request alerts."""
 
     HEADER_NAME: ClassVar[str] = "X-Request-ID"
     PROCESS_TIME_HEADER: ClassVar[str] = "X-Process-Time"
@@ -45,6 +46,123 @@ class RequestCorrelationMiddleware(BaseHTTPMiddleware):
 
             response.headers[self.HEADER_NAME] = request_id
             response.headers[self.PROCESS_TIME_HEADER] = f"{process_time:.6f}"
+
+            settings = getattr(request.app.state, "settings", None)
+            slow_threshold = (
+                settings.SLOW_REQUEST_THRESHOLD_SECONDS if settings is not None else 1.0
+            )
+            if process_time > slow_threshold:
+                logger.warning(
+                    "slow_request method=%s path=%s duration=%.4fs req_id=%s",
+                    request.method,
+                    request.url.path,
+                    process_time,
+                    request_id,
+                )
+
             return response
         finally:
             request_id_ctx.reset(token)
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Middleware enforcing baseline HTTP security headers on all responses."""
+
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        settings = getattr(request.app.state, "settings", None)
+        if settings is not None and not settings.ENABLE_SECURITY_HEADERS:
+            return response
+
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-XSS-Protection"] = "0"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = (
+            "camera=(self), microphone=(), geolocation=()"
+        )
+
+        # Apply HSTS in production/staging or over HTTPS
+        is_secure = (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto") == "https"
+            or (settings is not None and settings.APP_ENV in ("production", "staging"))
+        )
+        if is_secure:
+            hsts_age = (
+                settings.HSTS_MAX_AGE_SECONDS if settings is not None else 31536000
+            )
+            response.headers["Strict-Transport-Security"] = (
+                f"max-age={hsts_age}; includeSubDomains"
+            )
+
+        # Content Security Policy
+        if settings is not None and settings.CONTENT_SECURITY_POLICY:
+            response.headers["Content-Security-Policy"] = (
+                settings.CONTENT_SECURITY_POLICY
+            )
+        else:
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; "
+                "img-src 'self' data: https:; "
+                "script-src 'self'; "
+                "style-src 'self' 'unsafe-inline'; "
+                "font-src 'self' data:; "
+                "connect-src 'self' ws: wss:; "
+                "frame-ancestors 'none'; "
+                "object-src 'none'"
+            )
+
+        return response
+
+
+class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
+    """Middleware rejecting oversized request bodies to prevent DoS."""
+
+    # Paths exempt from standard JSON limit because they handle streaming uploads
+    EXEMPT_PATH_PREFIXES: ClassVar[tuple[str, ...]] = ("/api/v1/lessons/",)
+
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        settings = getattr(request.app.state, "settings", None)
+        max_bytes = (
+            settings.MAX_REQUEST_BODY_SIZE_BYTES
+            if settings is not None
+            else 10 * 1024 * 1024
+        )
+
+        path = request.url.path
+        is_exempt = any(
+            path.startswith(prefix) and path.endswith("/documents/upload")
+            for prefix in self.EXEMPT_PATH_PREFIXES
+        )
+
+        if not is_exempt:
+            content_length_header = request.headers.get("content-length")
+            if content_length_header is not None:
+                try:
+                    content_length = int(content_length_header)
+                    if content_length > max_bytes:
+                        req_id = request_id_ctx.get()
+                        envelope = ErrorEnvelope(
+                            code="PAYLOAD_TOO_LARGE",
+                            message=(
+                                f"Request payload size ({content_length} bytes) "
+                                f"exceeds maximum permitted limit of {max_bytes} bytes."
+                            ),
+                            request_id=req_id,
+                            details=[],
+                        )
+                        return JSONResponse(
+                            status_code=413,
+                            content=ErrorResponse(error=envelope).model_dump(
+                                mode="json"
+                            ),
+                        )
+                except ValueError:
+                    pass
+
+        return await call_next(request)

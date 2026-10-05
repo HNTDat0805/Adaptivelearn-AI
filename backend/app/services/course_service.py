@@ -779,12 +779,40 @@ class CourseService:
         file_size: int,
     ) -> str:
         """Verify upload security: MIME, extension, size, path traversal."""
-        # 1. Path traversal & filename safety
+        # 1. Reject control characters and null bytes
+        if any(ord(c) < 32 for c in filename):
+            raise ValidationError("Invalid characters detected in filename.")
+
+        # 2. Path traversal & filename safety
         safe_name = Path(filename).name.strip()
         if not safe_name or ".." in filename or "/" in filename or "\\" in filename:
             raise ValidationError("Invalid or unsafe filename detected.")
 
-        # 2. Extension validation
+        # 3. Block dangerous executable substrings or secondary extensions
+        dangerous_extensions = {
+            ".exe",
+            ".bat",
+            ".cmd",
+            ".sh",
+            ".bin",
+            ".py",
+            ".js",
+            ".html",
+            ".htm",
+            ".php",
+            ".vbs",
+            ".msi",
+            ".dll",
+            ".com",
+        }
+        all_suffixes = {s.lower() for s in Path(safe_name).suffixes}
+        if dangerous_extensions.intersection(all_suffixes):
+            raise ValidationError(
+                "File extension is not permitted: "
+                "Dangerous executable file extension detected."
+            )
+
+        # 4. Primary extension validation
         ext = Path(safe_name).suffix.lower()
         if ext not in self._settings.ALLOWED_DOCUMENT_EXTENSIONS:
             raise ValidationError(
@@ -792,19 +820,26 @@ class CourseService:
                 f"{', '.join(self._settings.ALLOWED_DOCUMENT_EXTENSIONS)}"
             )
 
-        # 3. MIME validation
+        # 5. Sanitize stem to strictly alphanumeric characters, dashes, and underscores
+        stem = Path(safe_name).stem
+        clean_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", stem)
+        if not clean_stem:
+            clean_stem = "document"
+        sanitized_name = f"{clean_stem}{ext}"
+
+        # 6. MIME validation
         clean_content_type = content_type.lower().split(";")[0].strip()
         if clean_content_type not in self._settings.ALLOWED_DOCUMENT_MIME_TYPES:
             raise ValidationError(f"MIME type '{clean_content_type}' is not supported.")
 
-        # 4. File size check
+        # 7. File size check
         if file_size > self._settings.MAX_DOCUMENT_UPLOAD_SIZE_BYTES:
             max_mb = self._settings.MAX_DOCUMENT_UPLOAD_SIZE_BYTES // (1024 * 1024)
             raise ValidationError(
                 f"File size exceeds maximum permitted limit of {max_mb} MB."
             )
 
-        return safe_name
+        return sanitized_name
 
     async def upload_document(
         self,

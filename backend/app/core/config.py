@@ -121,6 +121,30 @@ class Settings(BaseSettings):
     MONITORING_MAX_SIGNALS_PER_BATCH: int = 100
     MONITORING_STREAM_HEARTBEAT_TIMEOUT_SECONDS: float = 30.0
 
+    # Phase 10: Teacher Intelligence Configuration
+    TEACHER_ALERT_DEDUP_WINDOW_MINUTES: int = 30
+    TEACHER_INACTIVITY_THRESHOLD_DAYS: int = 7
+    TEACHER_LEARNING_ACTIVE_HOURS: int = 24
+    TEACHER_STRUGGLE_SCORE_THRESHOLD: float = 50.0
+    TEACHER_HIGH_STRUGGLE_SCORE_THRESHOLD: float = 35.0
+    TEACHER_MASTERY_ADVANCED_THRESHOLD: float = 85.0
+    TEACHER_MASTERY_INTERMEDIATE_THRESHOLD: float = 60.0
+    TEACHER_MONITORING_ANOMALY_THRESHOLD: int = 3
+    TEACHER_PROGRESSION_STRUGGLING_THRESHOLD: float = 40.0
+    TEACHER_PROGRESSION_ADVANCED_THRESHOLD: float = 85.0
+    TEACHER_DEFAULT_PAGE_SIZE: int = 20
+    TEACHER_MAX_PAGE_SIZE: int = 100
+
+    # Phase 11: Production Hardening Configuration
+    MAX_REQUEST_BODY_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB limit
+    SLOW_REQUEST_THRESHOLD_SECONDS: float = 1.0  # Log warning if request > 1s
+    ENABLE_SECURITY_HEADERS: bool = True
+    CONTENT_SECURITY_POLICY: str | None = None
+    HSTS_MAX_AGE_SECONDS: int = 31536000  # 1 year HSTS
+    DATA_RETENTION_STUDENT_DATA_DAYS: int = 365
+    DATA_RETENTION_ANALYTICS_DAYS: int = 180
+    DATA_RETENTION_AUDIT_LOGS_DAYS: int = 730
+
     @property
     def async_database_url(self) -> str:
         """Ensure database URL uses async driver scheme (postgresql+asyncpg)."""
@@ -205,6 +229,63 @@ class Settings(BaseSettings):
 
         if self.MONITORING_RETENTION_DAYS <= 0:
             raise ValueError("MONITORING_RETENTION_DAYS must be greater than 0.")
+
+        if self.TEACHER_ALERT_DEDUP_WINDOW_MINUTES <= 0:
+            raise ValueError(
+                "TEACHER_ALERT_DEDUP_WINDOW_MINUTES must be greater than 0."
+            )
+
+        if self.TEACHER_INACTIVITY_THRESHOLD_DAYS <= 0:
+            raise ValueError(
+                "TEACHER_INACTIVITY_THRESHOLD_DAYS must be greater than 0."
+            )
+
+        if self.TEACHER_LEARNING_ACTIVE_HOURS <= 0:
+            raise ValueError("TEACHER_LEARNING_ACTIVE_HOURS must be greater than 0.")
+
+        if not (0.0 <= self.TEACHER_STRUGGLE_SCORE_THRESHOLD <= 100.0):
+            raise ValueError(
+                "TEACHER_STRUGGLE_SCORE_THRESHOLD must be between 0.0 and 100.0."
+            )
+
+        if not (0.0 <= self.TEACHER_HIGH_STRUGGLE_SCORE_THRESHOLD <= 100.0):
+            raise ValueError(
+                "TEACHER_HIGH_STRUGGLE_SCORE_THRESHOLD must be between 0.0 and 100.0."
+            )
+
+        if not (0.0 <= self.TEACHER_MASTERY_ADVANCED_THRESHOLD <= 100.0):
+            raise ValueError(
+                "TEACHER_MASTERY_ADVANCED_THRESHOLD must be between 0.0 and 100.0."
+            )
+
+        if not (0.0 <= self.TEACHER_MASTERY_INTERMEDIATE_THRESHOLD <= 100.0):
+            raise ValueError(
+                "TEACHER_MASTERY_INTERMEDIATE_THRESHOLD must be between 0.0 and 100.0."
+            )
+
+        if self.TEACHER_MONITORING_ANOMALY_THRESHOLD <= 0:
+            raise ValueError(
+                "TEACHER_MONITORING_ANOMALY_THRESHOLD must be greater than 0."
+            )
+
+        if self.TEACHER_DEFAULT_PAGE_SIZE <= 0 or self.TEACHER_MAX_PAGE_SIZE <= 0:
+            raise ValueError("TEACHER page sizes must be greater than 0.")
+
+        if self.MAX_REQUEST_BODY_SIZE_BYTES <= 0:
+            raise ValueError("MAX_REQUEST_BODY_SIZE_BYTES must be greater than 0.")
+
+        if self.SLOW_REQUEST_THRESHOLD_SECONDS <= 0:
+            raise ValueError("SLOW_REQUEST_THRESHOLD_SECONDS must be greater than 0.")
+
+        if self.HSTS_MAX_AGE_SECONDS <= 0:
+            raise ValueError("HSTS_MAX_AGE_SECONDS must be greater than 0.")
+
+        if (
+            self.DATA_RETENTION_STUDENT_DATA_DAYS <= 0
+            or self.DATA_RETENTION_ANALYTICS_DAYS <= 0
+            or self.DATA_RETENTION_AUDIT_LOGS_DAYS <= 0
+        ):
+            raise ValueError("Data retention periods must be greater than 0.")
 
         return self
 
