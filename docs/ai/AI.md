@@ -3,7 +3,7 @@
 > **Document Type**: AI Algorithmic Specification, Ethics & Failure Resilience Contract  
 > **Status**: Living Architectural Contract  
 > **Repository**: `HNTDat0805/Adaptivelearn-AI`  
-> **Implementation Reference**: `backend/app/services/adaptive_engine.py`  
+> **Implementation Reference**: `backend/app/services/adaptive_engine.py`, `backend/app/services/monitoring/`  
 
 ---
 
@@ -21,7 +21,7 @@ AdaptiveLearn AI treats artificial intelligence as an **augmentation layer**, no
 
 ---
 
-## 2. SECTION A: LEARNING ANALYTICS SPECIFICATION
+## 2. LEARNING ANALYTICS SPECIFICATION
 
 ### 2.1. Telemetry Ingestion Inputs
 The analytics subsystem continuously ingests empirical student interaction telemetry:
@@ -43,21 +43,48 @@ The analytics subsystem continuously ingests empirical student interaction telem
 
 ---
 
-## 3. SECTION B: ADAPTIVE LEARNING ENGINE SPECIFICATION
+## 3. ADAPTIVE LEARNING ENGINE SPECIFICATION
 
-The Adaptive Learning Engine operates in a closed-loop feedback cycle:
+The Adaptive Learning Engine operates in a closed-loop feedback cycle governed by strict pipeline separation:
+
+```text
+Raw Learning Events (Quiz answers, timestamps, lesson completion)
+       ↓
+Learning Analytics (Accuracy, latency, attempt frequency)
+       ↓
+Mastery Estimation (Weighted moving average per topic)
+       ↓
+Adaptive Decision (Deterministic difficulty boundary evaluation)
+       ↓
+Recommendation Formulation (Explainable next-best action)
+```
 
 ```mermaid
 graph LR
-    Input["1. Student Action & Telemetry"] --> Features["2. Feature Extraction & Metric Aggregation"]
-    Features --> Decision["3. Deterministic Rule Evaluation"]
-    Decision --> Recommendation["4. Recommendation Formulation"]
-    Recommendation --> Output["5. UI Guidance Delivery"]
-    Output --> Action["6. Student Acts on Guidance"]
+    Input["1. Student Action & Telemetry"] --> Analytics["2. Learning Analytics & Feature Aggregation"]
+    Analytics --> Mastery["3. Mastery Estimation Vector"]
+    Mastery --> Decision["4. Deterministic Rule Evaluation"]
+    Decision --> Recommendation["5. Recommendation Formulation"]
+    Recommendation --> Output["6. UI Guidance Delivery"]
+    Output --> Action["7. Student Acts on Guidance"]
     Action --> Input
 ```
 
-### 3.1. Difficulty Calibration Rules
+### 3.1. Algorithmic Pipeline & Feature Contracts
+1. **Raw Telemetry Inputs**:
+   - `attempt_answers`: Selected options, response duration ($s$), question ID.
+   - `assessment_results`: Final score, accuracy %, passed boolean.
+   - `lesson_progress`: Completion flag, progress percentage, completion timestamp.
+2. **Mastery Estimation Formula**:
+   - Cumulative historical proficiency per topic on a $0.0 \dots 1.0$ scale.
+   - Topics with mastery $< 0.60$ trigger prerequisite remediation flags.
+3. **Model / Rule Classification**:
+   - **Current (`Implemented`)**: Deterministic, rule-governed mathematical evaluation. Fully auditable, explainable, and reproducible without stochastic variance.
+   - **Future Modeling (`Candidate / Future Option — TBD`)**: Bayesian Knowledge Tracing (BKT) or Item Response Theory (IRT) algorithms may be introduced only upon formal evaluation and approval. No unverified statistical models are deployed.
+4. **Fallback Mechanism**:
+   - If the adaptive engine encounters an exception or missing state, it logs a structured warning with `request_id` and falls back gracefully to standard sequential course syllabus order. Learning is never blocked.
+
+### 3.2. Difficulty Calibration Rules
 Difficulty calibration is evaluated dynamically using multi-factor performance boundaries:
 - **Beginner Difficulty**:
   - Condition: Accuracy $< 60\%$ on recent attempts OR average response latency $> 1.5\times$ target baseline.
@@ -69,14 +96,14 @@ Difficulty calibration is evaluated dynamically using multi-factor performance b
   - Condition: Accuracy $> 85\%$ with rapid, confident latency ($< 0.8\times$ baseline).
   - Action: Recommends advanced challenge problems and accelerated lesson modules.
 
-### 3.2. Pacing Estimation
+### 3.3. Pacing Estimation
 Pacing is categorized into three discrete states:
 - `accelerated`: High lesson completion velocity with sustained accuracy $\ge 85\%$.
 - `normal`: Steady completion rates meeting standard course timelines.
 - `supported`: Irregular completion intervals or repeated assessment attempts requiring additional teacher scaffolding.
 
-### 3.3. Explainable Recommendation Structure
-Recommendations must **NEVER** be delivered as bare ungrounded IDs. Every recommendation payload must adhere to the schema:
+### 3.4. Explainable Recommendation Schema
+Recommendations must **never** be delivered as bare ungrounded IDs. Every recommendation payload adheres to the schema:
 ```json
 {
   "item_id": "819d2bc4-3d3a-4721-97a6-133d84963663",
@@ -93,7 +120,7 @@ Recommendations must **NEVER** be delivered as bare ungrounded IDs. Every recomm
 
 ---
 
-## 4. SECTION C: AI OBSERVATIONAL MONITORING SPECIFICATION (`Planned`)
+## 4. AI OBSERVATIONAL MONITORING SPECIFICATION (`Implemented`)
 
 > [!CRITICAL]
 > **Strict Three-Tier Separation**:
@@ -109,25 +136,24 @@ graph TD
     style HumanDecision fill:#f96,stroke:#333,stroke-width:2px;
 ```
 
-### 4.1. Monitoring Architecture Boundaries & Invariant Taxonomy
-
-The Phase 9 monitoring architecture is structured into six discrete tiers to ensure strict separation between client-side optical sensing and backend telemetry aggregation:
+### 4.1. Monitoring Architecture Boundaries
+The monitoring architecture is structured into discrete tiers to maintain separation between client-side optical sensing and backend telemetry aggregation:
 
 ```mermaid
 graph TD
-    subgraph Client["Tier 1 & 2: Client Sensing Boundary"]
+    subgraph Client["Client Sensing Boundary"]
         Hardware["Webcam & DOM Events"] --> Telemetry["1. Client Telemetry (State, Blur, Focus)"]
-        Hardware -.-> OpticalInference["2. Client-Side Optical Inference (Deferred)"]
+        Hardware -.-> OpticalInference["2. Client Optical Inference (Deferred)"]
     end
 
-    subgraph Transport["Tier 6: Secure Realtime Transport"]
+    subgraph Transport["Secure Realtime Transport"]
         Telemetry --> IngestAPI["REST / WebSocket Transport (Pre-Handshake Auth)"]
         OpticalInference -.-> IngestAPI
     end
 
-    subgraph Backend["Tiers 3, 4 & 5: Backend Signal Processing & Audit Trail"]
-        IngestAPI --> Normalizer["3. Signal Normalization (Face, Gaze, Focus, Camera Detectors)"]
-        Normalizer --> Aggregator["4. Anomaly Aggregation (Sustained Absence, Dropout)"]
+    subgraph Backend["Backend Signal Processing & Audit Trail"]
+        IngestAPI --> Normalizer["3. Signal Normalization (Detectors)"]
+        Normalizer --> Aggregator["4. Anomaly Aggregation (Absence, Dropout)"]
         Aggregator --> Persistence["5. Observation Persistence (PostgreSQL Audit Log)"]
     end
 
@@ -136,7 +162,7 @@ graph TD
 
 > [!IMPORTANT]
 > **Architectural Boundary Note**:
-> The backend monitoring service does **not** itself constitute a computer-vision inference engine unless an actual model and inference runtime are present. The backend provides signal normalization, confidence bounding, anomaly aggregation, and secure audit persistence for signals originating from the client sensing boundary.
+> The backend monitoring service does **not** itself constitute a computer-vision inference engine. The backend provides signal normalization, confidence bounding, anomaly aggregation, and secure audit persistence for signals originating from the client sensing boundary.
 
 #### Capability Implementation Status
 - **Implemented**:
@@ -150,7 +176,7 @@ graph TD
 - **Abstraction**:
   - Backend detector base interfaces (`BaseMonitoringDetector`, `FacePresenceDetector`, `GazeAttentionDetector`) that normalize external confidence ratings and classify low-confidence readings into `*_UNCERTAIN` signals.
 - **Deferred (Pending Dependency/Model Approval)**:
-  - On-device client-side optical inference runtime (e.g. MediaPipe / WebAssembly / ONNX). Camera stream activity alone is strictly recorded as hardware state (`CAMERA_STATE_CHANGED`) and must never be conflated with face detection inference (`FACE_PRESENT`).
+  - On-device client-side optical inference runtime. Camera stream activity alone is strictly recorded as hardware state (`CAMERA_STATE_CHANGED`) and must never be conflated with face detection inference (`FACE_PRESENT`).
 
 ### 4.2. Signal Taxonomy
 1. `CAMERA_STATE_CHANGED`: Physical webcam toggle, permission revocation, or stream lifecycle events (`camera_stream_started`, `camera_stream_stopped`, `camera_unavailable`, `camera_permission_denied`, `camera_error`).
@@ -161,7 +187,7 @@ graph TD
 6. `ANOMALY_*`: Aggregated anomaly signals synthesized strictly for human educator review.
 
 ### 4.3. Invariant Rules for Monitoring Signals
-- **Observation Signal $\neq$ Cheating Verdict**: A `FACE_ABSENT` or `TAB_SWITCH` event may occur due to technical camera glitches, dropped frames, poor lighting, or dropping a pencil.
+- **Observation Signal $\neq$ Cheating Verdict**: A `FACE_ABSENT` or `TAB_SWITCH` event may occur due to technical camera glitches, dropped frames, poor lighting, or dropping a pencil. The system **never** accuses or penalizes students automatically.
 - **No Fake AI Invariant**: Camera stream activity (`stream.active`) denotes hardware sensor lifecycle only; it is technically forbidden to synthesize `FACE_PRESENT` or gaze estimations from stream activity or browser focus.
 - **Zero Automated Actions**: The system is technically forbidden from automatically disqualifying an exam, submitting answers, or docking points based on monitoring telemetry.
 - **Privacy Guarantee**: Zero storage of raw camera frames, video recordings, or facial biometric templates. Only non-biometric observational telemetry signals are ingested and persisted.
@@ -169,9 +195,9 @@ graph TD
 
 ---
 
-## 5. SECTION D: AI FAULT TOLERANCE & GRACEFUL DEGRADATION
+## 5. AI FAULT TOLERANCE & GRACEFUL DEGRADATION
 
-AI services must operate as resilient augmentations. Under no circumstances should an AI failure impede student learning or assessment submission.
+AI services operate as resilient augmentations. Under no circumstances should an AI failure impede student learning or assessment submission.
 
 | Failure Mode | Impact on AI Engine | System Fallback Behavior |
 | :--- | :--- | :--- |

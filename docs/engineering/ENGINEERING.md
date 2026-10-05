@@ -18,19 +18,19 @@ Any implementation, pull request, or commit that violates this contract is consi
 ## 2. DEPENDENCY MANAGEMENT POLICY
 
 > [!CRITICAL]
-> **Zero Tolerance for Untracked Dependencies**: The project uses Python 3.12 and manages all dependencies exclusively through `uv`, `pyproject.toml`, and `uv.lock` (ADR-1).
+> **Zero Tolerance for Untracked Dependencies**: The project uses Python 3.12 and manages all backend dependencies exclusively through `uv`, `pyproject.toml`, and `uv.lock` (ADR-1).
 
-### 2.1. Strict Invariants
+### 2.1. Backend Dependency Rules
 1. **Source of Truth**:
    - `pyproject.toml` is the sole declarative source of project metadata and dependencies.
    - `uv.lock` is the exact, reproducible, deterministic lockfile.
-2. **Prohibited Commands**:
+2. **Strictly Prohibited Commands**:
    - **NEVER** run `pip install ...`
    - **NEVER** run `uv pip install ...`
-   - **NEVER** install packages directly into the global system or developer environment.
+   - **NEVER** install packages directly into the global system or developer environment without declaring them.
    - **NEVER** edit `uv.lock` manually with a text editor.
 3. **Adding or Updating Dependencies**:
-   - Every new library must have explicit architectural justification.
+   - Every new library requires explicit architectural justification and approval.
    - Add packages using `uv add <package>` (or `uv add --dev <package>`), which automatically updates `pyproject.toml` and regenerates `uv.lock`.
    - Before committing, verify lockfile synchronization with:
      ```bash
@@ -40,9 +40,11 @@ Any implementation, pull request, or commit that violates this contract is consi
      ```bash
      uv sync --frozen
      ```
-4. **Frontend Dependency Management**:
-   - Managed via Bun using `frontend/package.json` and `frontend/bun.lock`.
-   - Never use npm/yarn if it causes dual lockfile divergence.
+
+### 2.2. Frontend Dependency Rules
+- Frontend dependencies are managed via **Bun** using `frontend/package.json` and `frontend/bun.lock`.
+- Never use npm or yarn if it causes lockfile divergence.
+- Install packages using `bun add <package>` or `bun install`.
 
 ---
 
@@ -53,8 +55,8 @@ Any implementation, pull request, or commit that violates this contract is consi
 
 ### 3.1. Prohibited Items
 - **Credentials & Keys**: Plaintext passwords, Argon2 hashes, JWT secret keys, API tokens, S3 access/secret keys.
-- **Port Numbers**: Hardcoding host ports (e.g. `5432:5432` or `8000:8000`). Always use environment variables with fallback defaults (e.g. `"${POSTGRES_PORT:-5432}:5432"`).
-- **Service Endpoints**: Hardcoding `http://localhost:8000` inside containers. Always use Docker network service names (e.g. `http://backend:8000`) or environment variables (`VITE_API_URL`).
+- **Port Numbers**: Hardcoding host ports (e.g., `5432:5432` or `8000:8000`). Always use environment variables with fallback defaults (e.g., `"${POSTGRES_PORT:-5432}:5432"`).
+- **Service Endpoints**: Hardcoding `http://localhost:8000` inside containers. Always use Docker network service names (e.g., `http://backend:8000`) or environment variables (`VITE_API_URL`).
 - **Storage Roots**: Hardcoding local filesystem paths outside `/app/storage_data` or `./storage_data`.
 - **Business Policies**: Hardcoding assessment passing scores or difficulty thresholds in controller logic instead of domain services or database configurations.
 
@@ -67,7 +69,7 @@ Any implementation, pull request, or commit that violates this contract is consi
 
 ## 4. CI/CD QUALITY GATES & VALIDATION RULES
 
-Every contribution must be capable of passing the full automated quality gate before being considered complete.
+Every contribution must pass the full automated quality gate before being considered complete.
 
 ### 4.1. Mandatory Quality Gate Stages
 The baseline validation script (`scripts/validate.sh`) and GitHub Actions workflow (`.github/workflows/ci.yml`) enforce:
@@ -108,7 +110,7 @@ Tests are first-class engineering deliverables. Code without tests is technicall
    - Controllers handle HTTP and Pydantic validation.
    - Services handle business algorithms and policies.
    - Repositories handle database persistence queries.
-3. **Eager Loading Enforcement**: All relational queries involving related entities (e.g. Course with Lessons, Assessment with Questions) must utilize SQLAlchemy 2.0 `selectinload` to prevent N+1 query performance degradation.
+3. **Eager Loading Enforcement**: All relational queries involving related entities (e.g., Course with Lessons, Assessment with Questions) must utilize SQLAlchemy 2.0 `selectinload` to prevent N+1 query performance degradation.
 4. **Structured Logging**: Log messages must use structured parameters with correlation context (`req:<request_id>`). Never print raw text to stdout using `print()`.
 5. **Exception Shielding**: Internal stack traces must never leak to API clients. All unhandled exceptions must be caught by centralized exception handlers and converted into standardized JSON error envelopes.
 
@@ -120,15 +122,16 @@ AI coding agents (Antigravity) operating in this repository must obey the follow
 
 ```text
 [RULES FOR AI CODING ASSISTANTS]
-1. DO NOT create new phases outside the authorized 12-phase roadmap.
-2. DO NOT invent arbitrary architectural layers or switch to microservices.
-3. DO NOT install Python packages via pip or pipenv.
-4. DO NOT modify pyproject.toml or uv.lock without explicit user approval.
-5. DO NOT alter the core database engine (PostgreSQL + SQLAlchemy 2.0).
-6. DO NOT commit secrets, private keys, or .env files.
-7. DO NOT mark a task as DONE without verifying reproducible test/build evidence.
-8. DO NOT alter business requirements to make failing tests pass.
-9. DO NOT create automated cheating conviction logic in monitoring tasks.
-10. IF a prompt or instruction conflicts with this contract:
+1. Inspect before modifying: Read relevant existing code, schemas, and tests first.
+2. DO NOT create new phases outside the authorized 12-phase roadmap.
+3. DO NOT invent arbitrary architectural layers or switch to microservices.
+4. DO NOT install Python packages via pip, pipenv, or untracked installers.
+5. DO NOT modify pyproject.toml or uv.lock without explicit user approval.
+6. DO NOT alter the core database engine (PostgreSQL + SQLAlchemy 2.0).
+7. DO NOT commit secrets, private keys, or .env files.
+8. DO NOT mark a task as DONE without verifying reproducible test/build evidence.
+9. DO NOT alter business requirements or disable tests to make failing tests pass.
+10. DO NOT create automated cheating conviction logic in monitoring tasks.
+11. IF a prompt or instruction conflicts with this contract:
     STOP IMMEDIATELY, REPORT THE CONFLICT, AND AWAIT CLARIFICATION.
 ```

@@ -96,9 +96,15 @@ Adaptivelearn-AI/
 │       └── test_errors.py              # Error envelope & correlation ID tests
 ├── docker/
 │   └── Dockerfile                      # Multi-stage production container build
-├── docs/
-│   └── architecture/
-│       └── ADR.md                      # Architecture Decision Records (ADR 1 to 7)
+├── docs/                               # Project documentation & architectural standards
+│   ├── README.md                       # Central documentation entry point & index
+│   ├── architecture/                   # ARCHITECTURE.md (Architecture, DB schemas, APIs, ADRs)
+│   ├── engineering/                    # ENGINEERING.md (Developer contracts & CI/CD)
+│   ├── product/                        # PRODUCT.md (Product specification & requirements)
+│   ├── ai/                             # AI.md (Adaptive learning, monitoring & ethics)
+│   ├── security/                       # SECURITY.md (Auth, RBAC, IDOR & privacy guardrails)
+│   ├── deployment/                     # DEPLOYMENT.md (Docker Compose & deployment runbook)
+│   └── operations/                     # OPERATIONS.md (Reliability, backups & observability)
 ├── scripts/
 │   └── validate.sh                     # All-in-one local quality gate script
 ├── .github/

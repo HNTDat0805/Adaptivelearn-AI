@@ -3,15 +3,15 @@
 > **Document Type**: Authoritative Security & Privacy Governance Standard  
 > **Status**: Living Architectural Standard  
 > **Repository**: `HNTDat0805/Adaptivelearn-AI`  
-> **Reference**: [docs/architecture/ADR.md](file:///home/tandat/Desktop/Project/Adaptivelearn-AI/docs/architecture/ADR.md) (ADR-3)  
+> **Reference**: [ARCHITECTURE.md](../architecture/ARCHITECTURE.md) (ADR-3)  
 
 ---
 
 ## 1. AUTHENTICATION SECURITY BASELINE
 
 ### 1.1. Password Security (Argon2id)
-- **Algorithm**: Argon2id via `pwdlib` / `passlib` with cryptographic salt uniqueness.
-- **Parameters**: High-entropy memory and time cost settings resistant to GPU/ASIC brute-force cracking.
+- **Algorithm**: Argon2id via `pwdlib` / `passlib` with cryptographically secure random salts.
+- **Parameters**: High-entropy memory and time cost parameters resistant to GPU/ASIC brute-force cracking.
 - **Invariants**: Plaintext passwords are never logged, never cached in memory, and never persisted in database storage. Automatic rehash detection upgrades legacy hashes upon successful login.
 
 ### 1.2. JWT Lifecycle & Signature Enforcement
@@ -20,7 +20,7 @@
   - `sub`: Unique UUID v4 user identifier.
   - `exp`: Explicit expiration timestamp (Default: 30 minutes for Access Tokens, 7 days for Refresh Tokens).
   - `iat`: Issued-at timestamp preventing pre-dated tokens.
-  - `jti`: Cryptographically random UUID v4 token identifier used for revocation.
+  - `jti`: Cryptographically random UUID v4 token identifier used for revocation tracking.
   - `iss`: Issuer verification (`adaptivelearn-backend`).
   - `aud`: Audience verification (`adaptivelearn-api`).
 - **Token Blacklisting**: Logout and security invalidations register the token's `jti` in a fast Redis blacklist with TTL matching the remaining token lifetime.
@@ -63,7 +63,7 @@ The platform enforces multi-layered authorization: Role-Based Access Control (RB
 - `.env` is permanently excluded via `.gitignore`.
 - `.env.example` provides an audited template with non-sensitive placeholder values.
 - In production (`APP_ENV=production`), `pydantic-settings` executes strict startup validators that immediately crash the server if:
-  - `SECRET_KEY` is shorter than 32 characters or contains strings like `insecure`, `replace`, or `secret`.
+  - `SECRET_KEY` is shorter than 32 characters or contains insecure words (`insecure`, `replace`, `secret`).
   - `JWT_SECRET_KEY` uses insecure default keys.
   - S3 storage is enabled without a valid bucket name.
 
@@ -94,4 +94,4 @@ AdaptiveLearn AI adheres strictly to the **Data Minimization Principle**: we col
 ### 4.2. Monitoring Telemetry Ethical Guardrails
 - **Clear Notice**: Students are explicitly notified before entering an assessment that requires observational telemetry.
 - **No Automated Sanctions**: Monitoring telemetry serves purely as human review markers; algorithms are technically prohibited from altering grades or concluding fraud.
-- **Audit Logging**: Every access to student monitoring logs by teachers or administrators generates an immutable entry in `AuditLog`.
+- **Audit Logging**: Every access to student monitoring logs by teachers or administrators generates an immutable entry in the audit log.

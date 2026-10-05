@@ -50,16 +50,16 @@ REPORT
 Before writing a single line of code or modifying any file:
 
 1. **Inspect Core Documentation**:
-   - `docs/MASTER_IMPLEMENTATION_CHECKLIST.md` (Central single source of truth for all 12 phases)
-   - `docs/architecture/ADR.md` (Architecture Decision Records 1 through 7)
+   - `docs/README.md` (Central documentation index and source of truth directory)
+   - `docs/architecture/ARCHITECTURE.md` (System Architecture & ADRs 1 through 7)
    - `README.md` (Local onboarding, dependencies, environment, full container stack)
 
 2. **Inspect Domain Documentation based on Task Type**:
-   - **Architecture & Layering**: `docs/architecture/ADR.md` (ADR-2 Modular Monolith)
-   - **Configuration & Secrets**: `docs/architecture/ADR.md` (ADR-3 Typed Settings), `.env.example`
-   - **Database & Migrations**: `docs/architecture/ADR.md` (ADR-5 SQLAlchemy 2.0 & Alembic), `backend/app/db/`
-   - **Caching & Ephemeral State**: `docs/architecture/ADR.md` (ADR-6 Resilient Redis)
-   - **Storage & Assets**: `docs/architecture/ADR.md` (ADR-7 Pluggable Storage), `backend/app/infrastructure/storage/`
+   - **Architecture & Layering**: `docs/architecture/ARCHITECTURE.md` (ADR-2 Modular Monolith)
+   - **Configuration & Secrets**: `docs/architecture/ARCHITECTURE.md` (ADR-3 Typed Settings), `docs/security/SECURITY.md`, `.env.example`
+   - **Database & Migrations**: `docs/architecture/ARCHITECTURE.md` (ADR-5 SQLAlchemy 2.0 & Alembic), `backend/app/db/`
+   - **Caching & Ephemeral State**: `docs/architecture/ARCHITECTURE.md` (ADR-6 Resilient Redis), `docs/operations/OPERATIONS.md`
+   - **Storage & Assets**: `docs/architecture/ARCHITECTURE.md` (ADR-7 Pluggable Storage), `backend/app/infrastructure/storage/`
    - **Containerization & Deployment**: `docker/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`, `docker/entrypoint.sh`
    - **CI/CD Quality Gates**: `.github/workflows/ci.yml`, `scripts/validate.sh`
    - **AI Adaptive Learning**: `backend/app/services/adaptive_engine.py`, Phase 08 specification
@@ -78,8 +78,8 @@ Every implementation task must be tied directly to an authoritative task in the 
 ### Source of Truth Priority
 ```text
 1. Explicit task specification provided by user / prompt
-2. Project documentation in docs/ (specifically docs/MASTER_IMPLEMENTATION_CHECKLIST.md)
-3. Existing architecture and code contracts (ADR.md, FastAPI models/schemas)
+2. Project documentation in docs/ (specifically docs/README.md)
+3. Existing architecture and code contracts (docs/architecture/ARCHITECTURE.md, FastAPI models/schemas)
 4. Automated tests (Pytest, Playwright)
 5. Repository configuration (pyproject.toml, docker-compose.yml)
 6. General engineering knowledge
@@ -95,7 +95,7 @@ DO NOT SILENTLY CHOOSE ONE.
 3. Stop and request clarification if the conflict prevents deterministic implementation.
 
 ### Task Not Found Rule
-If the agent cannot locate an authoritative task definition matching the request in `docs/MASTER_IMPLEMENTATION_CHECKLIST.md`:
+If the agent cannot locate an authoritative task definition matching the request in `docs/`:
 ```text
 STOP IMMEDIATELY
 ```
@@ -141,7 +141,7 @@ Phase 12 — Deployment & Release
 
 ## 5. CHECKLIST STATE MACHINE & MODIFICATION RULES
 
-Tasks in `docs/MASTER_IMPLEMENTATION_CHECKLIST.md` follow a strict state machine:
+Tasks in the project roadmap follow a strict state machine:
 
 - `[ ] TODO` — Not started
 - `[~] IN_PROGRESS` — Currently under active execution
@@ -189,7 +189,7 @@ Before marking ANY task as `[x] DONE`, the agent must verify the following check
 ```
 
 > [!CAUTION]
-> **Checklist update is part of the task.** If the code is written and tests pass, but `docs/MASTER_IMPLEMENTATION_CHECKLIST.md` has not been updated, the task is **INCOMPLETE**.
+> **Task validation is part of the task.** If the code is written and tests pass, but documentation has not been verified, the task is **INCOMPLETE**.
 
 ---
 
@@ -302,12 +302,12 @@ Status:
 COMPLETED / BLOCKED / IN PROGRESS
 
 Documentation read:
-- docs/MASTER_IMPLEMENTATION_CHECKLIST.md
-- docs/architecture/ADR.md
+- docs/README.md
+- docs/architecture/ARCHITECTURE.md
 - <other relevant docs>
 
 Checklist:
-- docs/MASTER_IMPLEMENTATION_CHECKLIST.md
+- docs/README.md
 
 Checklist status:
 [x] <Task ID> marked DONE
@@ -324,7 +324,7 @@ Validation:
 - CI / Validation script: PASS / FAIL / N/A
 
 Documentation updated:
-- docs/MASTER_IMPLEMENTATION_CHECKLIST.md
+- docs/README.md
 - <other docs if behavior changed>
 
 Files changed:

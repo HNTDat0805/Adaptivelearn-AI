@@ -1,9 +1,9 @@
-# AdaptiveLearn AI — Deployment & Operations Runbook
+# AdaptiveLearn AI — Deployment Specification & Runbook
 
-> **Document Type**: Operational Infrastructure & Deployment Runbook  
+> **Document Type**: Authoritative Deployment Specification & Runbook  
 > **Status**: Living Operational Standard  
 > **Repository**: `HNTDat0805/Adaptivelearn-AI`  
-> **Reference**: [docs/architecture/ADR.md](file:///home/tandat/Desktop/Project/Adaptivelearn-AI/docs/architecture/ADR.md)  
+> **Runtime Stack**: Python 3.12, FastAPI, Uvicorn, Bun, PostgreSQL 16, Redis 7, Docker  
 
 ---
 
@@ -13,27 +13,27 @@
 - **Python**: Version `3.12+`
 - **uv**: Fast Python package manager (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
 - **Bun**: Fast JavaScript runtime & package manager for frontend (`curl -fsSL https://bun.sh/install | bash`)
-- **Docker & Docker Compose**: For containerized database, cache, and full-stack runtime.
+- **Docker & Docker Compose**: For containerized database, cache, and full-stack orchestration.
 
-### 1.2. Rapid Local Setup (Host-Native Development)
+### 1.2. Host-Native Quickstart
 ```bash
 # 1. Clone repository
 git clone https://github.com/HNTDat0805/Adaptivelearn-AI.git
 cd Adaptivelearn-AI
 
-# 2. Setup environment variables
+# 2. Setup environment variables from template
 cp .env.example .env
 
 # 3. Synchronize Python virtual environment
 uv sync
 
-# 4. Start local infrastructure services in background
+# 4. Start backing database and cache in background
 docker compose up -d postgres redis
 
 # 5. Apply database migrations
 uv run alembic upgrade head
 
-# 6. Seed initial superuser (admin@gmail.com / 12345678)
+# 6. Seed initial superuser (credentials defined by FIRST_SUPERUSER in .env)
 uv run python -m backend.app.initial_data
 
 # 7. Start backend API server
@@ -47,9 +47,9 @@ bun run dev
 
 ---
 
-## 2. DOCKER & CONTAINERIZED ORCHESTRATION
+## 2. CONTAINERIZED ORCHESTRATION (DOCKER COMPOSE)
 
-AdaptiveLearn AI provides a complete multi-container development and production orchestration stack via [docker-compose.yml](file:///home/tandat/Desktop/Project/Adaptivelearn-AI/docker-compose.yml).
+AdaptiveLearn AI provides a complete multi-container development and production orchestration stack via [docker-compose.yml](../../docker-compose.yml).
 
 ### 2.1. Container Architecture & Topology
 
@@ -99,14 +99,14 @@ graph TD
 | **`frontend`** | `frontend/Dockerfile` (`oven/bun:1-alpine`) | `VITE_API_URL`, `VITE_PORT=5173` | `./frontend:/app`, `/app/node_modules` | HTTP probe on `/` (30s interval) |
 
 ### 2.3. Container Bootstrapping & Automated Migrations
-The backend container runs through [docker/entrypoint.sh](file:///home/tandat/Desktop/Project/Adaptivelearn-AI/docker/entrypoint.sh):
+The backend container executes via [docker/entrypoint.sh](../../docker/entrypoint.sh):
 1. Waits for PostgreSQL to become healthy (`condition: service_healthy`).
 2. Automatically executes `alembic upgrade head`.
 3. Automatically executes `python -m backend.app.initial_data` to ensure initial superuser exists.
 4. Starts Uvicorn ASGI workers under non-root system user `appuser:10001`.
 
 ### 2.4. Zero-Collision Host Port Overrides
-If host ports 5432, 8000, or 5173 are already bound on the host machine (e.g. by a local PostgreSQL installation):
+If host ports 5432, 8000, or 5173 are already bound on the host machine by external services:
 - **Never uninstall or kill host services**.
 - Simply modify `.env`:
   ```dotenv
@@ -114,49 +114,45 @@ If host ports 5432, 8000, or 5173 are already bound on the host machine (e.g. by
   BACKEND_PORT=8001
   FRONTEND_PORT=5174
   ```
-- Re-run `docker compose up -d`. Internal container communication remains completely unaffected.
+- Re-run `docker compose up -d`. Internal container communication remains unaffected.
 
 ---
 
-## 3. RELIABILITY & FAULT TOLERANCE STANDARDS
+## 3. DEPLOYMENT RULES & INVARIANTS
 
-### 3.1. Health Probes
-- **Liveness (`/health`)**: Returns `200 OK` if the Python event loop and ASGI server are responsive. Used by Docker/Kubernetes for restart decisions.
-- **Readiness (`/ready`)**: Verifies both database and cache pools:
-  - Database healthy + Redis healthy -> `200 OK` (`status: "ready"`)
-  - Database healthy + Redis down -> `200 OK` (`status: "degraded"` - Cache graceful degradation)
-  - Database down -> `503 Service Unavailable` (`status: "unhealthy"`)
+### 3.1. Ephemeral Containers & Persistent Volumes
+- Application and infrastructure containers are stateless and completely replaceable.
+- Durable state must reside exclusively in named Docker volumes (`postgres_data`, `redis_data`, `storage_data`).
+- Containers must communicate using internal Docker network service names (`postgres:5432`, `redis:6379`, `backend:8000`), never host `localhost` or hardcoded IPs.
 
-### 3.2. Graceful Degradation
-- If Redis fails, user sessions, authentication, and database queries continue to function seamlessly; cache operations log structured warnings and return safe fallback defaults (ADR-6).
-- If external AI services time out, students can still take assessments and proceed through the syllabus sequentially.
+### 3.2. Secret Hygiene in Deployment
+- `.env` must never be built into Docker images or committed to version control.
+- Production deployments require strong secrets (`SECRET_KEY` $\ge 32$ chars, high-entropy `JWT_SECRET_KEY`).
+- `.dockerignore` excludes `.env`, `__pycache__`, `.git`, `.venv`, and temporary test artifacts from image build contexts.
 
 ---
 
-## 4. DATABASE OPERATIONS: BACKUP & RECOVERY
+## 4. DEPLOYMENT VERIFICATION & ROLLBACK
 
-### 4.1. Backup Procedure (Snapshot Automation)
+### 4.1. Verification Checks
+After container deployment, verify readiness:
 ```bash
-# Automated logical backup of PostgreSQL container
-docker compose exec -T postgres pg_dump -U postgres -d adaptivelearn -F c -b -v -f /tmp/backup_$(date +%Y%m%d_%H%M%S).dump
-docker compose cp postgres:/tmp/backup_*.dump ./backups/
+# 1. Verify container process status
+docker compose ps
+
+# 2. Check application liveness probe (200 OK)
+curl -f http://localhost:${BACKEND_PORT:-8000}/health
+
+# 3. Check application readiness probe (PostgreSQL + Redis healthy)
+curl -f http://localhost:${BACKEND_PORT:-8000}/ready
 ```
 
-### 4.2. Restore Verification Procedure
-```bash
-# Verify restore on isolated database target
-docker compose exec -T postgres createdb -U postgres adaptivelearn_test_restore
-docker compose exec -T postgres pg_restore -U postgres -d adaptivelearn_test_restore /tmp/backup_name.dump
-```
-
----
-
-## 5. PERFORMANCE & CAPACITY GUIDELINES
-
-> [!NOTE]
-> **Measure Before Guessing**: The platform is optimized for realistic educational workloads (schools, universities, learning centers) rather than hypothetical hyperscale.
-
-1. **Avoid N+1 Queries**: Always use `selectinload` for related collections in repositories.
-2. **Asynchronous I/O**: All database transactions and Redis lookups use non-blocking async drivers (`asyncpg`, `redis.asyncio`).
-3. **Storage Offload**: Binary video files and documents are streamed directly through dedicated storage providers or presigned URLs, never loaded into database memory buffers.
-4. **Benchmarking Standards**: Concurrency benchmarking should simulate 200–1000 simultaneous active students using tools like Locust or k6 before introducing premature architectural complexity.
+### 4.2. Rollback Procedure
+If a deployment fails health checks:
+1. Revert container image tag to the last known stable release in `docker-compose.yml`.
+2. If database migrations were applied and require rollback:
+   ```bash
+   docker compose exec backend alembic downgrade <target_revision>
+   ```
+3. Restart containers with `docker compose up -d`.
+4. Re-run verification probes (`/health` and `/ready`).
