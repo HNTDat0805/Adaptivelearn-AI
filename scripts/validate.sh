@@ -57,11 +57,21 @@ fi
 
 echo ""
 echo "--> 6. Validating Docker configuration and build..."
-docker compose config > /dev/null
-echo "    [OK] Docker Compose configuration is valid."
+docker compose -f docker-compose.yml config > /dev/null
+DEPLOY_ENV=staging \
+RELEASE_TAG=val-test \
+IMAGE_REGISTRY=ghcr.io/val \
+SECRET_KEY=validation-secret-key-at-least-32-chars-long \
+POSTGRES_PASSWORD=val-password \
+REDIS_PASSWORD=val-password \
+docker compose -f deploy/docker-compose.release.yml config > /dev/null
+echo "    [OK] Docker Compose configurations (dev and release) are valid."
+
 if command -v docker &> /dev/null; then
     docker build -f docker/Dockerfile -t adaptivelearn-backend:validate . > /dev/null
-    echo "    [OK] Docker image build verified successfully."
+    echo "    [OK] Backend Docker image build verified successfully."
+    docker build -f docker/gateway.Dockerfile -t adaptivelearn-gateway:validate . > /dev/null
+    echo "    [OK] Gateway Docker image build verified successfully."
 fi
 
 echo ""

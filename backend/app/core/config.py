@@ -25,7 +25,22 @@ def _parse_allowed_origins(v: object) -> list[str]:
     return ["http://localhost:3000", "http://localhost:5173"]
 
 
-AllowedOriginsType = Annotated[list[str], BeforeValidator(_parse_allowed_origins)]
+AllowedOriginsType = Annotated[list[str] | str, BeforeValidator(_parse_allowed_origins)]
+
+# Markers that identify template/example values which must never be used as
+# real secrets in staging or production (e.g. values copied from .env examples).
+_PLACEHOLDER_MARKERS = ("insecure", "replace", "changethis", "change_me", "changeme")
+
+
+def _is_placeholder(value: str) -> bool:
+    """Return True when value looks like a template placeholder, not a real secret."""
+    lowered = value.lower()
+    return any(marker in lowered for marker in _PLACEHOLDER_MARKERS)
+
+
+def _is_weak_secret(value: str) -> bool:
+    """Return True when a signing secret is a placeholder or shorter than 32 chars."""
+    return _is_placeholder(value) or len(value) < 32
 
 
 class Settings(BaseSettings):
@@ -166,24 +181,14 @@ class Settings(BaseSettings):
     def validate_production_security(self) -> "Settings":
         """Enforce strict security requirements for production and staging."""
         if self.APP_ENV in ("production", "staging"):
-            if (
-                "insecure" in self.SECRET_KEY.lower()
-                or "replace" in self.SECRET_KEY.lower()
-                or "changethis" in self.SECRET_KEY.lower()
-                or len(self.SECRET_KEY) < 32
-            ):
+            if _is_weak_secret(self.SECRET_KEY):
                 raise ValueError(
                     f"Insecure SECRET_KEY detected for APP_ENV='{self.APP_ENV}'. "
                     "Production requires a strong SECRET_KEY (>= 32 chars)."
                 )
 
             effective_jwt_key = self.jwt_secret_key_resolved
-            if (
-                "insecure" in effective_jwt_key.lower()
-                or "replace" in effective_jwt_key.lower()
-                or "changethis" in effective_jwt_key.lower()
-                or len(effective_jwt_key) < 32
-            ):
+            if _is_weak_secret(effective_jwt_key):
                 raise ValueError(
                     f"Insecure JWT secret key detected for APP_ENV='{self.APP_ENV}'. "
                     "Production requires a strong JWT secret key (>= 32 chars)."
@@ -193,6 +198,27 @@ class Settings(BaseSettings):
                 raise ValueError(
                     f"STORAGE_S3_BUCKET is required when STORAGE_BACKEND='s3' "
                     f"in '{self.APP_ENV}'."
+                )
+
+            if self.DEBUG:
+                raise ValueError(f"DEBUG must be false when APP_ENV='{self.APP_ENV}'.")
+
+            # Fail fast instead of silently falling back to local-development
+            # defaults (localhost database/cache, localhost CORS origins).
+            for required in ("DATABASE_URL", "REDIS_URL", "ALLOWED_ORIGINS"):
+                if required not in self.model_fields_set:
+                    raise ValueError(
+                        f"{required} must be explicitly configured when "
+                        f"APP_ENV='{self.APP_ENV}' (no development default is used)."
+                    )
+
+            if self.FIRST_SUPERUSER_PASSWORD is not None and (
+                _is_placeholder(self.FIRST_SUPERUSER_PASSWORD)
+                or len(self.FIRST_SUPERUSER_PASSWORD) < 12
+            ):
+                raise ValueError(
+                    "FIRST_SUPERUSER_PASSWORD must be a non-placeholder value of "
+                    f"at least 12 characters when APP_ENV='{self.APP_ENV}'."
                 )
 
         if self.STORAGE_BACKEND == "s3" and not self.STORAGE_S3_BUCKET:

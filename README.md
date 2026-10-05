@@ -295,17 +295,55 @@ Response Schema:
 
 ---
 
-## 10. Roadmap & Phase Status
+## 10. Production & Staging Release Orchestration (`deploy/`)
+
+AdaptiveLearn AI includes an immutable, production-hardened release stack (`deploy/docker-compose.release.yml`) driven by automated operational scripts:
+
+* **Deploy Release to Staging or Production**:
+  ```bash
+  # Staging
+  ./deploy/deploy.sh staging v0.1.0 [--build]
+
+  # Production
+  ./deploy/deploy.sh production v0.1.0
+  ```
+* **Post-Deployment Smoke Verification**:
+  ```bash
+  ./deploy/smoke-test.sh http://localhost:80
+  ```
+* **Disaster Recovery Backup**:
+  ```bash
+  ./deploy/backup.sh production
+  ```
+* **Non-Destructive Backup Restore Verification**:
+  ```bash
+  ./deploy/restore.sh staging backups/production_backup_<TIMESTAMP>.dump --verify-only
+  ```
+* **Automated Rollback to Previous Release**:
+  ```bash
+  ./deploy/rollback.sh production
+  ```
+* **Day-2 Operations (with persistent volume safeguards)**:
+  ```bash
+  ./deploy/compose.sh production ps
+  ./deploy/compose.sh production logs -f backend
+  ```
+
+For detailed specifications, network boundaries, and runbooks, refer to [DEPLOYMENT.md](docs/deployment/DEPLOYMENT.md).
+
+---
+
+## 11. Roadmap & Phase Status
 
 * [x] **Phase 1 — Project Foundation** (Packaging, Settings, Error Envelopes, Logging, CI)
 * [x] **Phase 2 — Architecture & Core Infrastructure** (SQLAlchemy 2.0, PostgreSQL, Redis, Storage Abstraction, Alembic, Docker Compose)
-* [ ] **Phase 3 — Authentication & RBAC**
-* [ ] **Phase 4 — Course & Learning Management**
-* [ ] **Phase 5 — Assessment System**
-* [ ] **Phase 6 — Student Learning Experience**
-* [ ] **Phase 7 — Learning Analytics**
-* [ ] **Phase 8 — AI Adaptive Learning Engine**
-* [ ] **Phase 9 — AI Monitoring**
-* [ ] **Phase 10 — Teacher Intelligence**
-* [ ] **Phase 11 — Production Hardening**
-* [ ] **Phase 12 — Deployment & Release**
+* [x] **Phase 3 — Authentication & RBAC** (Argon2id, HS256 JWT, Token Blacklist, Role Permissions)
+* [x] **Phase 4 — Course & Learning Management** (Courses, Classes, Modules, Lessons, Documents, Video Streaming)
+* [x] **Phase 5 — Assessment System** (Quizzes, Question Banks, Auto-Grading, Attempt Tracking)
+* [x] **Phase 6 — Student Learning Experience** (Adaptive Recommendations, Learning Progress, Study Sessions)
+* [x] **Phase 7 — Learning Analytics** (Mastery Calibration, Engagement Heatmaps, Trend Telemetry)
+* [x] **Phase 8 — AI Adaptive Learning Engine** (BKT/IRT Knowledge Estimation, Sequencing, Content Difficulty)
+* [x] **Phase 9 — AI Monitoring** (Observational Signals, Focus Tracking, Ethical Integrity Evidence)
+* [x] **Phase 10 — Teacher Intelligence** (Real-Time Educator Dashboard, Actionable Interventions, Cohort Telemetry)
+* [x] **Phase 11 — Production Hardening** (Fail-Safe Configuration, Security Headers, Rate Limiting, Audit Retention)
+* [x] **Phase 12 — Deployment & Release** (Dual-Stack Docker Compose, Gateway Caddy, Staging/Production Isolation, Zero-Hardcoding, Backup/Restore, Rollback, Automated Smoke Probes, CI/CD)

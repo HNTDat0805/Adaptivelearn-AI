@@ -1,11 +1,30 @@
+# ==============================================================================
+# Shared Docker build-context exclusions (backend + gateway builds, repo root)
+# ==============================================================================
+# Dockerfiles use explicit COPY paths (allowlist). This file additionally
+# guarantees that secrets, history and local artifacts can never enter the
+# build context, even if a COPY path is widened later.
+
 # Git and VCS
 .git/
 .gitignore
+.github/
+.agents/
+
+# Secrets and local configuration (never build into images)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+deploy/env/*
+!deploy/env/*.example
+deploy/state/
 
 # Python artifacts and virtualenvs
 .venv/
 venv/
-__pycache__/
+**/__pycache__/
 *.pyc
 *.pyo
 *.pyd
@@ -15,21 +34,29 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Local configuration and secrets
-.env
-.env.*
-!.env.example
+# Local frontend artifacts. The gateway image builds the SPA from source;
+# a host-built bundle in backend/app/frontend must never leak into an image.
+**/node_modules/
+frontend/dist/
+backend/app/frontend/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
 
-# IDE & Editor artifacts
+# Local runtime data, backups and logs
+storage_data/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.log
+
+# IDE & editor artifacts
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# Documentation and temporary scripts
+# Documentation (not needed in images)
 docs/
-scripts/
-
-# Frontend (if built separately)
-frontend/
-node_modules/

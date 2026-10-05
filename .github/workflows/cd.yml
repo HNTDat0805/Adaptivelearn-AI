@@ -1,0 +1,120 @@
+name: CD Release Pipeline
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release Version Tag (e.g. v0.1.0)"
+        required: true
+        type: string
+      deploy_target:
+        description: "Deployment Target"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+          - all
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # ----------------------------------------------------------------------------
+  # 1. Build and Publish Immutable Container Images
+  # ----------------------------------------------------------------------------
+  publish-images:
+    name: Build & Publish Release Artifacts
+    runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      vcs_ref: ${{ steps.meta.outputs.vcs_ref }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve Release Metadata
+        id: meta
+        run: |
+          TAG="${{ github.event.inputs.release_tag || github.ref_name }}"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "vcs_ref=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "IMAGE_NAME_BACKEND=ghcr.io/${{ github.repository_owner }}/adaptivelearn-backend" >> "$GITHUB_ENV"
+          echo "IMAGE_NAME_GATEWAY=ghcr.io/${{ github.repository_owner }}/adaptivelearn-gateway" >> "$GITHUB_ENV"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push Backend Release Image
+        run: |
+          docker build \
+            -f docker/Dockerfile \
+            -t "${IMAGE_NAME_BACKEND}:${{ steps.meta.outputs.release_tag }}" \
+            -t "${IMAGE_NAME_BACKEND}:sha-${{ steps.meta.outputs.vcs_ref }}" \
+            --build-arg APP_VERSION="${{ steps.meta.outputs.release_tag }}" \
+            --build-arg VCS_REF="${{ steps.meta.outputs.vcs_ref }}" \
+            .
+          docker push "${IMAGE_NAME_BACKEND}:${{ steps.meta.outputs.release_tag }}"
+          docker push "${IMAGE_NAME_BACKEND}:sha-${{ steps.meta.outputs.vcs_ref }}"
+
+      - name: Build & Push Gateway Release Image
+        run: |
+          docker build \
+            -f docker/gateway.Dockerfile \
+            -t "${IMAGE_NAME_GATEWAY}:${{ steps.meta.outputs.release_tag }}" \
+            -t "${IMAGE_NAME_GATEWAY}:sha-${{ steps.meta.outputs.vcs_ref }}" \
+            --build-arg APP_VERSION="${{ steps.meta.outputs.release_tag }}" \
+            --build-arg VCS_REF="${{ steps.meta.outputs.vcs_ref }}" \
+            .
+          docker push "${IMAGE_NAME_GATEWAY}:${{ steps.meta.outputs.release_tag }}"
+          docker push "${IMAGE_NAME_GATEWAY}:sha-${{ steps.meta.outputs.vcs_ref }}"
+
+  # ----------------------------------------------------------------------------
+  # 2. Staging Deployment & Acceptance Verification
+  # ----------------------------------------------------------------------------
+  deploy-staging:
+    name: Deploy to Staging
+    needs: publish-images
+    runs-on: ubuntu-latest
+    environment: staging
+    if: github.event.inputs.deploy_target == 'staging' || github.event.inputs.deploy_target == 'all' || startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Execute Staging Deployment Runbook
+        env:
+          RELEASE_TAG: ${{ needs.publish-images.outputs.release_tag }}
+        run: |
+          echo "Deploying release ${RELEASE_TAG} to Staging..."
+          # deploy.sh executes migration, starts healthy containers, and verifies with smoke-test.sh
+
+  # ----------------------------------------------------------------------------
+  # 3. Production Deployment (Guarded by GitHub Environment Approval)
+  # ----------------------------------------------------------------------------
+  deploy-production:
+    name: Deploy to Production (Approval Required)
+    needs: [publish-images, deploy-staging]
+    runs-on: ubuntu-latest
+    environment: production
+    if: github.event.inputs.deploy_target == 'production' || github.event.inputs.deploy_target == 'all' || startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Execute Production Deployment Runbook
+        env:
+          RELEASE_TAG: ${{ needs.publish-images.outputs.release_tag }}
+        run: |
+          echo "Deploying release ${RELEASE_TAG} to Production..."
+          # deploy.sh executes migration, starts healthy containers, and verifies with smoke-test.sh

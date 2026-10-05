@@ -2,12 +2,19 @@
 .env
 .env.*
 !.env.example
+!deploy/env/
+deploy/env/*.env
+deploy/env/*.env.*
+!deploy/env/*.env.example
+!deploy/env/release.env.example
+deploy/state/
+backups/
 
 # Python & Virtual Environments
 .venv/
-venv/
-ENV/
-env/
+/venv/
+/ENV/
+/env/
 __pycache__/
 *.py[cod]
 *$py.class

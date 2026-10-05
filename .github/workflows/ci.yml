@@ -70,6 +70,20 @@ jobs:
       - name: Execute test suite (Pytest)
         run: uv run pytest -v
 
-      - name: Verify Docker build
+      - name: Verify Backend Docker build
         run: docker build -f docker/Dockerfile -t adaptivelearn-backend:ci .
+
+      - name: Verify Gateway Docker build
+        run: docker build -f docker/gateway.Dockerfile -t adaptivelearn-gateway:ci .
+
+      - name: Validate Docker Compose configurations
+        run: |
+          docker compose -f docker-compose.yml config > /dev/null
+          DEPLOY_ENV=staging \
+          RELEASE_TAG=ci-test \
+          IMAGE_REGISTRY=ghcr.io/adaptivelearn \
+          SECRET_KEY=ci-secret-key-at-least-32-characters-long \
+          POSTGRES_PASSWORD=ci-postgres-password \
+          REDIS_PASSWORD=ci-redis-password \
+          docker compose -f deploy/docker-compose.release.yml config > /dev/null
 

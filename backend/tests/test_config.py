@@ -64,8 +64,13 @@ def test_production_accepts_strong_secret_key() -> None:
     """Verify that production environment accepts a secure high-entropy SECRET_KEY."""
     strong_key = "f8a7e3c9b1d54a2e8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a"
     settings = Settings(
+        _env_file=None,
         APP_ENV="production",
+        DEBUG=False,
         SECRET_KEY=strong_key,
+        DATABASE_URL="postgresql+asyncpg://app:s3cret@postgres:5432/adaptivelearn",
+        REDIS_URL="redis://redis:6379/0",
+        ALLOWED_ORIGINS=["https://learn.example.org"],
     )
     assert settings.SECRET_KEY == strong_key
     assert settings.APP_ENV == "production"

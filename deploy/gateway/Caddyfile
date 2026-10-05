@@ -1,0 +1,89 @@
+# ==============================================================================
+# AdaptiveLearn AI - Gateway (reverse proxy + static SPA) — Caddy
+# ==============================================================================
+# Topology:   Internet -> gateway -> backend:8000 (API)  |  /srv (built SPA)
+#
+# Environment variables (injected by deploy/docker-compose.release.yml):
+#   GATEWAY_SITE_ADDRESS    Default ":80" => plain HTTP on port 80 (use only
+#                           behind a TLS-terminating load balancer, or locally).
+#                           Set to a public hostname (e.g. learn.example.org) to
+#                           enable AUTOMATIC HTTPS (Let's Encrypt, HTTP->HTTPS
+#                           redirect, certificate renewal). Setting it to
+#                           "localhost" serves HTTPS with Caddy's local CA, which
+#                           is how HTTPS is exercised in local verification.
+#   GATEWAY_MAX_BODY_SIZE   Hard request-body ceiling at the edge (default 64MB;
+#                           must be >= MAX_DOCUMENT_UPLOAD_SIZE_BYTES).
+#
+# The backend remains the source of truth for application security headers,
+# HSTS and request-size rules on API responses; this file only adds edge
+# protections and serves the static bundle.
+# ==============================================================================
+
+{
+	# Admin API stays on its default loopback address *inside* the container and is
+	# never published; the container healthcheck uses it.
+	servers {
+		timeouts {
+			read_header 10s
+			idle 120s
+		}
+	}
+}
+
+{$GATEWAY_SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	request_body {
+		max_size {$GATEWAY_MAX_BODY_SIZE:64MB}
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Structured access log. The teacher WebSocket authenticates with a `token`
+	# query parameter, so it is redacted before anything is written.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					replace token REDACTED
+				}
+			}
+		}
+	}
+
+	# API + operational probes -> backend (internal service name, never an IP).
+	# WebSocket upgrades are proxied transparently.
+	@backend path /api/* /health /ready
+	handle @backend {
+		reverse_proxy backend:8000 {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+			}
+		}
+	}
+
+	# Content-hashed build assets: long-lived cache, and a missing file is a real
+	# 404 (never the HTML shell served under a script/style URL).
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Everything else is the single-page application (client-side routing).
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

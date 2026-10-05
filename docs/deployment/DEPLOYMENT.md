@@ -1,158 +1,210 @@
-# AdaptiveLearn AI — Deployment Specification & Runbook
+# AdaptiveLearn AI — Deployment Specification & Release Runbook
 
-> **Document Type**: Authoritative Deployment Specification & Runbook  
+> **Document Type**: Authoritative Deployment Specification & Release Runbook  
 > **Status**: Living Operational Standard  
 > **Repository**: `HNTDat0805/Adaptivelearn-AI`  
-> **Runtime Stack**: Python 3.12, FastAPI, Uvicorn, Bun, PostgreSQL 16, Redis 7, Docker  
+> **Runtime Stack**: Python 3.12, FastAPI, Uvicorn, Bun, Caddy 2.10, PostgreSQL 16, Redis 7, Docker & Docker Compose  
 
 ---
 
-## 1. LOCAL DEVELOPMENT RUNBOOK
+## 1. ARCHITECTURE & RELEASE TOPOLOGY
 
-### 1.1. Prerequisites
-- **Python**: Version `3.12+`
-- **uv**: Fast Python package manager (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
-- **Bun**: Fast JavaScript runtime & package manager for frontend (`curl -fsSL https://bun.sh/install | bash`)
-- **Docker & Docker Compose**: For containerized database, cache, and full-stack orchestration.
-
-### 1.2. Host-Native Quickstart
-```bash
-# 1. Clone repository
-git clone https://github.com/HNTDat0805/Adaptivelearn-AI.git
-cd Adaptivelearn-AI
-
-# 2. Setup environment variables from template
-cp .env.example .env
-
-# 3. Synchronize Python virtual environment
-uv sync
-
-# 4. Start backing database and cache in background
-docker compose up -d postgres redis
-
-# 5. Apply database migrations
-uv run alembic upgrade head
-
-# 6. Seed initial superuser (credentials defined by FIRST_SUPERUSER in .env)
-uv run python -m backend.app.initial_data
-
-# 7. Start backend API server
-uv run uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
-
-# 8. Start frontend development server (in another terminal)
-cd frontend
-bun install
-bun run dev
-```
-
----
-
-## 2. CONTAINERIZED ORCHESTRATION (DOCKER COMPOSE)
-
-AdaptiveLearn AI provides a complete multi-container development and production orchestration stack via [docker-compose.yml](../../docker-compose.yml).
-
-### 2.1. Container Architecture & Topology
+AdaptiveLearn AI operates two explicit orchestration topologies:
+1. **Local Development Stack** (`docker-compose.yml`): Optimized for iterative development, hot reloading, exposed database/cache ports for local debugging, and host-mounted source trees.
+2. **Release Stack — Staging & Production** (`deploy/docker-compose.release.yml`): Optimized for security, immutability, zero-trust network boundaries, read-only container filesystems, and automated release validation.
 
 ```mermaid
 graph TD
-    subgraph Host Network
-        Port5173["${FRONTEND_PORT:-5173}"]
-        Port8000["${BACKEND_PORT:-8000}"]
-        Port5432["${POSTGRES_PORT:-5432}"]
-        Port6379["${REDIS_PORT:-6379}"]
+    Internet([Public Internet / Clients]) -->|HTTPS :443 / HTTP :80| Gateway[Gateway: Caddy 2.10-alpine]
+    
+    subgraph Edge Network [Bridge: edge]
+        Gateway -->|Reverse Proxy /api/*, /health, /ready| Backend[Backend API: FastAPI / Uvicorn]
+        Gateway -->|Direct Static Serving /srv| SPA[Frontend SPA Assets]
     end
 
-    subgraph Docker Bridge Network: adaptivelearn_network
-        FrontendCont["adaptivelearn-frontend (Bun 1-alpine + Vite)"]
-        BackendCont["adaptivelearn-backend (Python 3.12 + non-root appuser)"]
-        PostgresCont["adaptivelearn-postgres (Postgres 16-alpine)"]
-        RedisCont["adaptivelearn-redis (Redis 7-alpine)"]
+    subgraph Internal Network [Bridge: internal - Isolated / No Outbound]
+        Backend -->|postgresql+asyncpg:5432| Postgres[(PostgreSQL 16-alpine)]
+        Backend -->|redis:6379| Redis[(Redis 7-alpine)]
+        Migrate[One-Shot Migrate: alembic upgrade head] -.->|Runs Before Backend Startup| Postgres
     end
 
-    subgraph Persistent Docker Volumes
-        VolPostgres[("adaptivelearn_postgres_data")]
-        VolRedis[("adaptivelearn_redis_data")]
-        VolStorage[("adaptivelearn_storage_data")]
+    subgraph Persistent Named Volumes
+        Postgres --- VolPG[(postgres_data)]
+        Redis --- VolRedis[(redis_data)]
+        Backend --- VolStorage[(storage_data)]
+        Gateway --- VolCaddyData[(caddy_data - ACME Certs)]
+        Gateway --- VolCaddyCfg[(caddy_config)]
     end
-
-    Port5173 --> FrontendCont
-    Port8000 --> BackendCont
-    Port5432 --> PostgresCont
-    Port6379 --> RedisCont
-
-    FrontendCont -->|VITE_API_URL| BackendCont
-    BackendCont -->|postgres:5432| PostgresCont
-    BackendCont -->|redis:6379| RedisCont
-
-    PostgresCont --> VolPostgres
-    RedisCont --> VolRedis
-    BackendCont --> VolStorage
 ```
 
-### 2.2. Service Specifications
-
-| Service | Image / Build Context | Key Environment Settings | Volume Mounts | Health Check |
-| :--- | :--- | :--- | :--- | :--- |
-| **`postgres`** | `postgres:16-alpine` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `postgres_data:/var/lib/postgresql/data` | `pg_isready -U postgres -d adaptivelearn` (10s interval) |
-| **`redis`** | `redis:7-alpine` | Default Redis config | `redis_data:/data` | `redis-cli ping` (10s interval) |
-| **`backend`** | `docker/Dockerfile` (Multi-stage) | `env_file: .env`, `HOST=0.0.0.0`, `PORT=8000` | `storage_data:/app/storage_data` | HTTP probe on `/health` (15s interval) |
-| **`frontend`** | `frontend/Dockerfile` (`oven/bun:1-alpine`) | `VITE_API_URL`, `VITE_PORT=5173` | `./frontend:/app`, `/app/node_modules` | HTTP probe on `/` (30s interval) |
-
-### 2.3. Container Bootstrapping & Automated Migrations
-The backend container executes via [docker/entrypoint.sh](../../docker/entrypoint.sh):
-1. Waits for PostgreSQL to become healthy (`condition: service_healthy`).
-2. Automatically executes `alembic upgrade head`.
-3. Automatically executes `python -m backend.app.initial_data` to ensure initial superuser exists.
-4. Starts Uvicorn ASGI workers under non-root system user `appuser:10001`.
-
-### 2.4. Zero-Collision Host Port Overrides
-If host ports 5432, 8000, or 5173 are already bound on the host machine by external services:
-- **Never uninstall or kill host services**.
-- Simply modify `.env`:
-  ```dotenv
-  POSTGRES_PORT=5433
-  BACKEND_PORT=8001
-  FRONTEND_PORT=5174
-  ```
-- Re-run `docker compose up -d`. Internal container communication remains unaffected.
+### 1.1. Core Invariants
+* **Edge vs. Internal Network Isolation**: The PostgreSQL database and Redis cache live on a Docker bridge network marked `internal: true`. They have no host port bindings, cannot be reached from the public Internet, and cannot initiate outbound traffic. Only the `gateway` publishes host ports (:80, :443).
+* **One-Shot Release Migrations**: Database schema migrations (`alembic upgrade head`) and baseline data seeding run in an isolated, dedicated `migrate` container. Migration execution is completely decoupled from backend replicas to eliminate concurrent migration race conditions. The backend service will not boot unless the `migrate` service completes with exit code 0 (`condition: service_completed_successfully`).
+* **Immutable Artifacts**: Images are tagged by release version (`vX.Y.Z`) and Git commit SHA. The `latest` tag is prohibited in staging and production. Base images pin cryptographic sha256 digests.
+* **Defense in Depth**: Container root filesystems are mounted `read_only: true` with temporary write access restricted to memory tmpfs (`/tmp`). Linux capabilities are dropped (`cap_drop: ALL`). Processes execute as non-root `appuser` (UID 10001).
 
 ---
 
-## 3. DEPLOYMENT RULES & INVARIANTS
+## 2. ENVIRONMENT CONFIGURATION & SECURITY CONTRACT
 
-### 3.1. Ephemeral Containers & Persistent Volumes
-- Application and infrastructure containers are stateless and completely replaceable.
-- Durable state must reside exclusively in named Docker volumes (`postgres_data`, `redis_data`, `storage_data`).
-- Containers must communicate using internal Docker network service names (`postgres:5432`, `redis:6379`, `backend:8000`), never host `localhost` or hardcoded IPs.
+### 2.1. Environment Separation
+Configuration is managed per environment via dedicated environment files:
+* Staging: `deploy/env/staging.env`
+* Production: `deploy/env/production.env`
+* Template: `deploy/env/release.env.example`
 
-### 3.2. Secret Hygiene in Deployment
-- `.env` must never be built into Docker images or committed to version control.
-- Production deployments require strong secrets (`SECRET_KEY` $\ge 32$ chars, high-entropy `JWT_SECRET_KEY`).
-- `.dockerignore` excludes `.env`, `__pycache__`, `.git`, `.venv`, and temporary test artifacts from image build contexts.
+### 2.2. Production Security Validation Rules
+When `APP_ENV` is set to `staging` or `production`, the backend `Settings` configuration engine (`backend/app/core/config.py`) enforces strict validation at process boot:
+1. **Secret Entropy**: `SECRET_KEY` and `JWT_SECRET_KEY` must each be at least 32 characters long. Any presence of placeholder markers (`insecure`, `replace`, `changethis`, `change_me`, `changeme`) triggers an immediate fatal startup error.
+2. **Debug Disabled**: `DEBUG=true` is rejected immediately.
+3. **Explicit Infrastructure URLs**: `DATABASE_URL`, `REDIS_URL`, and `ALLOWED_ORIGINS` must be explicitly configured. Silently falling back to localhost developer defaults is blocked.
+4. **Superuser Password Strength**: `FIRST_SUPERUSER_PASSWORD` must be a high-entropy string of at least 12 characters and must not contain template placeholders.
+5. **Storage Configuration**: When `STORAGE_BACKEND="s3"`, `STORAGE_S3_BUCKET` is strictly required.
 
 ---
 
-## 4. DEPLOYMENT VERIFICATION & ROLLBACK
+## 3. CLEAN-MACHINE DEPLOYMENT RUNBOOK
 
-### 4.1. Verification Checks
-After container deployment, verify readiness:
+Follow this procedure to deploy AdaptiveLearn AI onto a clean Linux host (Ubuntu 22.04 / Debian 12 / RHEL 9):
+
+### 3.1. Host Prerequisites
+* Docker Engine 24.0+ & Docker Compose v2.20+
+* Bash, `curl`, `tar`, `gzip`
+* Inbound ports `80` (HTTP) and `443` (HTTPS) open in firewall.
+
+### 3.2. Step-by-Step Installation
+
 ```bash
-# 1. Verify container process status
-docker compose ps
+# 1. Clone repository
+git clone https://github.com/HNTDat0805/Adaptivelearn-AI.git /opt/adaptivelearn
+cd /opt/adaptivelearn
 
-# 2. Check application liveness probe (200 OK)
-curl -f http://localhost:${BACKEND_PORT:-8000}/health
+# 2. Prepare environment configuration
+cp deploy/env/release.env.example deploy/env/production.env
+chmod 600 deploy/env/production.env
 
-# 3. Check application readiness probe (PostgreSQL + Redis healthy)
-curl -f http://localhost:${BACKEND_PORT:-8000}/ready
+# 3. Configure production credentials in deploy/env/production.env:
+#    - POSTGRES_PASSWORD
+#    - REDIS_PASSWORD
+#    - SECRET_KEY (generate via: openssl rand -hex 32)
+#    - JWT_SECRET_KEY (generate via: openssl rand -hex 32)
+#    - FIRST_SUPERUSER & FIRST_SUPERUSER_PASSWORD
+#    - GATEWAY_SITE_ADDRESS (e.g. learn.yourdomain.com for automatic Let's Encrypt TLS)
+#    - ALLOWED_ORIGINS (e.g. https://learn.yourdomain.com)
+
+# 4. Deploy release
+./deploy/deploy.sh production v0.1.0
+
+# 5. Verify deployment status
+./deploy/compose.sh production ps
 ```
 
-### 4.2. Rollback Procedure
-If a deployment fails health checks:
-1. Revert container image tag to the last known stable release in `docker-compose.yml`.
-2. If database migrations were applied and require rollback:
+---
+
+## 4. OPERATIONAL AUTOMATION SCRIPTS
+
+All release operations are driven through deterministic scripts located in `deploy/`:
+
+| Script | Purpose | Usage Example |
+| :--- | :--- | :--- |
+| `deploy/deploy.sh` | Orchestrates zero-downtime release, migration, and smoke verification | `./deploy/deploy.sh staging v0.1.0 [--build]` |
+| `deploy/smoke-test.sh` | Comprehensive post-deploy verification probe | `./deploy/smoke-test.sh http://localhost:80` |
+| `deploy/rollback.sh` | Reverts containers to previous release tag, with optional schema downgrade | `./deploy/rollback.sh production [v0.0.9]` |
+| `deploy/backup.sh` | Logical PostgreSQL snapshot & media archive with metadata | `./deploy/backup.sh production` |
+| `deploy/restore.sh` | Restores backup into production or tests dump integrity non-destructively | `./deploy/restore.sh staging backups/file.dump --verify-only` |
+| `deploy/compose.sh` | Day-2 operations wrapper with volume deletion protection | `./deploy/compose.sh production logs -f backend` |
+
+---
+
+## 5. HEALTH CHECKS & PROBING
+
+The platform exposes two operational HTTP probes:
+
+### 5.1. Liveness Probe (`GET /health`)
+* Used by container runtimes to detect deadlocked or hung processes.
+* Returns HTTP 200 with JSON payload:
+  ```json
+  {
+    "status": "healthy",
+    "version": "v0.1.0",
+    "environment": "production"
+  }
+  ```
+
+### 5.2. Readiness Probe (`GET /ready`)
+* Used by the Gateway, load balancers, and deploy scripts to gate live user traffic.
+* Verifies connectivity and query execution across PostgreSQL and Redis.
+* Returns HTTP 200 when ready:
+  ```json
+  {
+    "status": "ready",
+    "version": "v0.1.0",
+    "environment": "production",
+    "components": {
+      "application": { "status": "ready", "latency_ms": null },
+      "database": { "status": "ready", "latency_ms": 1.2 },
+      "redis": { "status": "ready", "latency_ms": 0.8 },
+      "storage": { "status": "ready", "latency_ms": 0.4 }
+    }
+  }
+  ```
+
+---
+
+## 6. BACKUP & RESTORE PROCEDURES
+
+> **Operational Principle**: Replication is not backup. Backups must be tested regularly by verified restoration.
+
+### 6.1. Creating a Snapshot
+```bash
+./deploy/backup.sh production
+```
+Artifacts created in `backups/`:
+1. `production_backup_<TIMESTAMP>.dump`: Custom compressed PostgreSQL pg_dump snapshot.
+2. `production_backup_<TIMESTAMP>_media.tar.gz`: Archive of learning documents and video uploads.
+3. `production_backup_<TIMESTAMP>_metadata.json`: Release version, database name, and table counts.
+
+### 6.2. Non-Destructive Integrity Verification
+Before trusting any backup, verify its integrity against an isolated temporary test database without altering production state:
+```bash
+./deploy/restore.sh production backups/production_backup_20261005_120000Z.dump --verify-only
+```
+
+### 6.3. Disaster Recovery Restoration
+```bash
+./deploy/restore.sh production backups/production_backup_20261005_120000Z.dump
+```
+
+---
+
+## 7. ROLLBACK STRATEGY
+
+When a deployment fails post-deploy smoke tests or reveals critical production regressions:
+
+1. **Automated Rollback to Previous Release**:
    ```bash
-   docker compose exec backend alembic downgrade <target_revision>
+   ./deploy/rollback.sh production
    ```
-3. Restart containers with `docker compose up -d`.
-4. Re-run verification probes (`/health` and `/ready`).
+   This reads `deploy/state/production_previous_release.txt`, re-deploys the previous container tag, and verifies health.
+
+2. **Rollback with Database Schema Downgrade**:
+   If the new release introduced an incompatible database migration:
+   ```bash
+   ./deploy/rollback.sh production v0.1.0 --downgrade 0006_ai_monitoring_system
+   ```
+
+---
+
+## 8. CI/CD WORKFLOWS
+
+* **Continuous Integration (`.github/workflows/ci.yml`)**:
+  - Validates formatting, ruff lint, mypy type checks.
+  - Executes complete 321-test pytest suite.
+  - Validates Alembic migration paths.
+  - Verifies Docker Compose release syntax (`docker compose config`).
+  - Verifies Docker builds for both Backend and Gateway.
+* **Continuous Delivery (`.github/workflows/cd.yml`)**:
+  - Triggers on version tag pushes (`v*.*.*`).
+  - Builds and publishes immutable OCI images to GitHub Container Registry (`ghcr.io`).
+  - Automated deployment to staging environment with smoke verification.
+  - Gated manual approval before production deployment.
