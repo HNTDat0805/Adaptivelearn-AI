@@ -1,5 +1,8 @@
+import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import 'dotenv/config'
+import dotenv from 'dotenv';
+
+dotenv.config({ path: path.resolve(import.meta.dirname, '../.env') });
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:5173'
 

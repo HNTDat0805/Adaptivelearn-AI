@@ -16,18 +16,16 @@ export async function waitForEmailHtml({
   const deadline = Date.now() + timeout
 
   while (Date.now() < deadline) {
-    const response = await request.get(
-      `${process.env.MAILPIT_HOST}/api/v1/search`,
-      {
-        params: { query, limit: 1 },
-      },
-    )
+    const mailpitHost = process.env.MAILPIT_HOST || "http://localhost:8025"
+    const response = await request.get(`${mailpitHost}/api/v1/search`, {
+      params: { query, limit: 1 },
+    })
     const { messages }: { messages: EmailSummary[] } = await response.json()
     const email = messages[0]
 
     if (email) {
       const htmlResponse = await request.get(
-        `${process.env.MAILPIT_HOST}/view/${email.ID}.html`,
+        `${mailpitHost}/view/${email.ID}.html`,
       )
 
       if (!htmlResponse.ok()) {

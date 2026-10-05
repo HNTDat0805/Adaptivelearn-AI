@@ -71,7 +71,7 @@ Regenerate the client whenever backend changes affect the OpenAPI schema.
 
 ## Using a Remote API
 
-By default, the built frontend uses the same origin as the FastAPI app. If you want to use a remote API while running the Vite development server, you can set the environment variable `VITE_API_URL` to the URL of the remote API. For example, you can set it in the `frontend/.env` file:
+By default, the built frontend uses the same origin as the FastAPI app. If you want to use a remote API while running the Vite development server, you can set the environment variable `VITE_API_URL` to the URL of the remote API. For example, you can set it in the root `.env` file:
 
 ```env
 VITE_API_URL=https://my-domain.example.com

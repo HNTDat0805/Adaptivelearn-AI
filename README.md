@@ -51,7 +51,6 @@ Rather than treating every learner identically, AdaptiveLearn AI analyzes learni
 - [Operational Automation & Runbooks](#operational-automation--runbooks)
 - [CI/CD Pipelines](#cicd-pipelines)
 - [AI Ethics, Observational Signals & Privacy](#ai-ethics-observational-signals--privacy)
-- [Roadmap & Project Status](#roadmap--project-status)
 - [Documentation Map](#documentation-map)
 - [Security](#security)
 - [Contributing](#contributing)
@@ -449,25 +448,6 @@ AdaptiveLearn AI is designed around strict ethical guardrails regarding artifici
 3. **Transparent Educator Review**: Teachers receive signal timelines (e.g. face absence duration, gaze diversion patterns) solely as contextual evidence to determine whether human intervention is warranted.
 
 For detailed privacy standards, review [docs/ai/AI.md](docs/ai/AI.md) and [docs/security/SECURITY.md](docs/security/SECURITY.md).
-
----
-
-## Roadmap & Project Status
-
-AdaptiveLearn AI adheres to a 12-phase Master Implementation Roadmap. All 12 phases have been implemented, tested, and audited:
-
-* [x] **Phase 01 — Project Foundation**: Packaging, typed Pydantic settings, standardized error envelopes, structured logging, request correlation.
-* [x] **Phase 02 — Architecture & Core Infrastructure**: Async SQLAlchemy 2.0, PostgreSQL 16, resilient Redis 7 cache, pluggable storage abstraction, Alembic migrations, Docker Compose.
-* [x] **Phase 03 — Authentication & RBAC**: Argon2id password security, HS256 JWT tokens, Redis token revocation blacklist, role-based access control, IDOR prevention.
-* [x] **Phase 04 — Course & Learning Management**: Courses, classes, modules, lessons, document attachments, chunked video streaming, enrollment tracking.
-* [x] **Phase 05 — Assessment System**: Question banks, multiple-choice quizzes, auto-grading engine, randomized question sequences, attempt tracking.
-* [x] **Phase 06 — Student Learning Experience**: Student dashboard, lesson progress idempotency, study sessions, adaptive activity recommendations.
-* [x] **Phase 07 — Learning Analytics**: Mastery calibration, engagement heatmaps, struggle detection, class aggregation telemetry.
-* [x] **Phase 08 — AI Adaptive Learning Engine**: Bayesian Knowledge Tracing (BKT), difficulty calibration, heuristic sequence adaptation.
-* [x] **Phase 09 — AI Monitoring**: Observational signal ingestion, attention diversion tracking, ethical telemetry guardrails.
-* [x] **Phase 10 — Teacher Intelligence**: Real-time educator cockpit, cohort struggle alerts, actionable interventions, live WebSocket telemetry.
-* [x] **Phase 11 — Production Hardening**: Fail-fast config validation, HTTP security headers, rate limiting, request body ceiling, timing attack mitigation.
-* [x] **Phase 12 — Deployment & Release**: Multi-stage Docker builds, Caddy 2.10 gateway, staging/production isolation, one-shot migrations, backup/restore, rollback, CI/CD.
 
 ---
 
