@@ -58,7 +58,7 @@ COPY --from=builder --chown=appuser:appgroup /app/backend /app/backend
 COPY --from=builder --chown=appuser:appgroup /app/pyproject.toml /app/pyproject.toml
 COPY --from=builder --chown=appuser:appgroup /app/alembic.ini /app/alembic.ini
 COPY --chown=appuser:appgroup docker/entrypoint.sh /app/entrypoint.sh
-RUN chmod +x /app/entrypoint.sh
+RUN sed -i 's/\r$//' /app/entrypoint.sh && chmod 755 /app/entrypoint.sh && chown appuser:appgroup /app/entrypoint.sh
 
 # Put virtual environment in PATH.
 # WEB_CONCURRENCY is read by uvicorn as the default worker count; override per
