@@ -27,3 +27,5 @@ export const getInitials = (name: string): string => {
     .join("")
     .toUpperCase()
 }
+
+export * from "./utils/roles"

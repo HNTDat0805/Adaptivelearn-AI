@@ -1,10 +1,6 @@
 import { AlertTriangle } from "lucide-react"
 
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 
 /**
  * ChangePassword — Password update is managed server-side via admin.

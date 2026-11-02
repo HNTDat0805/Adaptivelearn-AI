@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import BeforeValidator, Field, model_validator
+from pydantic import BeforeValidator, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -110,6 +110,20 @@ class Settings(BaseSettings):
     def has_first_superuser(self) -> bool:
         """Check whether initial superuser credentials are configured."""
         return bool(self.FIRST_SUPERUSER and self.FIRST_SUPERUSER_PASSWORD)
+
+    # Phase 8: Gemini AI Backend Configuration
+    GEMINI_ENABLED: bool = False
+    GEMINI_API_KEY: SecretStr | None = Field(default=None, repr=False)
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_TIMEOUT_SECONDS: float = 10.0
+    GEMINI_MAX_RETRIES: int = 2
+
+    @property
+    def gemini_api_key_unmasked(self) -> str | None:
+        """Return the unmasked plain-text Gemini API key if configured, or None."""
+        if self.GEMINI_API_KEY is None:
+            return None
+        return self.GEMINI_API_KEY.get_secret_value()
 
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
@@ -221,6 +235,22 @@ class Settings(BaseSettings):
                     f"at least 12 characters when APP_ENV='{self.APP_ENV}'."
                 )
 
+            if self.GEMINI_ENABLED:
+                if (
+                    self.GEMINI_API_KEY is None
+                    or not self.GEMINI_API_KEY.get_secret_value().strip()
+                ):
+                    raise ValueError(
+                        f"GEMINI_API_KEY is required when GEMINI_ENABLED=true "
+                        f"in '{self.APP_ENV}'."
+                    )
+                api_key_str = self.GEMINI_API_KEY.get_secret_value().strip()
+                if _is_placeholder(api_key_str) or len(api_key_str) < 16:
+                    raise ValueError(
+                        f"GEMINI_API_KEY must be a valid, non-placeholder API key "
+                        f"when GEMINI_ENABLED=true in '{self.APP_ENV}'."
+                    )
+
         if self.STORAGE_BACKEND == "s3" and not self.STORAGE_S3_BUCKET:
             raise ValueError(
                 "STORAGE_S3_BUCKET is required when STORAGE_BACKEND is set to 's3'."
@@ -312,6 +342,15 @@ class Settings(BaseSettings):
             or self.DATA_RETENTION_AUDIT_LOGS_DAYS <= 0
         ):
             raise ValueError("Data retention periods must be greater than 0.")
+
+        if self.GEMINI_TIMEOUT_SECONDS <= 0:
+            raise ValueError("GEMINI_TIMEOUT_SECONDS must be greater than 0.")
+
+        if self.GEMINI_MAX_RETRIES < 0:
+            raise ValueError("GEMINI_MAX_RETRIES must be greater than or equal to 0.")
+
+        if not self.GEMINI_MODEL or not self.GEMINI_MODEL.strip():
+            raise ValueError("GEMINI_MODEL must not be empty.")
 
         return self
 

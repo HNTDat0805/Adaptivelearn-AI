@@ -3,8 +3,8 @@ import {
   Link as RouterLink,
   redirect,
 } from "@tanstack/react-router"
-import { z } from "zod"
 import { ShieldAlert } from "lucide-react"
+import { z } from "zod"
 
 import { AuthLayout } from "@/components/Common/AuthLayout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"

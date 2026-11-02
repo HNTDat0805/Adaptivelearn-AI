@@ -7,7 +7,16 @@ import {
   type RegisterRequest,
   type UserResponse,
 } from "@/client"
-import { handleError } from "@/utils"
+import {
+  hasAnyRole as checkHasAnyRole,
+  hasRole as checkHasRole,
+  isAdmin as checkIsAdmin,
+  isStudent as checkIsStudent,
+  isTeacher as checkIsTeacher,
+  isTeacherOrAdmin as checkIsTeacherOrAdmin,
+  handleError,
+  type RoleInput,
+} from "@/utils"
 import useCustomToast from "./useCustomToast"
 
 const isLoggedIn = () => {
@@ -82,12 +91,26 @@ const useAuth = () => {
     }
   }
 
+  const isStudent = checkIsStudent(user)
+  const isTeacher = checkIsTeacher(user)
+  const isAdmin = checkIsAdmin(user)
+  const isTeacherOrAdmin = checkIsTeacherOrAdmin(user)
+  const hasRole = (role: RoleInput) => checkHasRole(user, role)
+  const hasAnyRole = (roles: ReadonlyArray<RoleInput>) =>
+    checkHasAnyRole(user, roles)
+
   return {
     signUpMutation,
     loginMutation,
     logout,
     user,
     isUserLoading,
+    isStudent,
+    isTeacher,
+    isAdmin,
+    isTeacherOrAdmin,
+    hasRole,
+    hasAnyRole,
   }
 }
 

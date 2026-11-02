@@ -1,10 +1,6 @@
 import { ShieldAlert } from "lucide-react"
 
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 
 /**
  * DeleteConfirmation — Self-service account deletion is not supported.

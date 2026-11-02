@@ -24,10 +24,8 @@ export const Route = createFileRoute("/_layout/settings")({
 })
 
 function UserSettings() {
-  const { user: currentUser } = useAuth()
-  const isSuperuser =
-    (currentUser as any)?.is_superuser || currentUser?.roles?.includes("admin")
-  const finalTabs = isSuperuser ? tabsConfig.slice(0, 3) : tabsConfig
+  const { user: currentUser, isAdmin } = useAuth()
+  const finalTabs = isAdmin ? tabsConfig.slice(0, 3) : tabsConfig
 
   if (!currentUser) {
     return null

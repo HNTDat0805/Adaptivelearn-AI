@@ -35,8 +35,12 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
 
-  /* Configure projects for major browsers */
+  /* Configure projects */
   projects: [
+    {
+      name: 'unit',
+      testMatch: /.*rbac.*\.ts/,
+    },
     { name: 'setup', testMatch: /.*\.setup\.ts/ },
 
     {

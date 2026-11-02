@@ -40,8 +40,8 @@ function RecoverPassword() {
           <MailCheck className="h-4 w-4" />
           <AlertTitle>Self-service recovery not available</AlertTitle>
           <AlertDescription>
-            Automated password recovery is not enabled for this platform.
-            Please contact your administrator to have your password reset.
+            Automated password recovery is not enabled for this platform. Please
+            contact your administrator to have your password reset.
           </AlertDescription>
         </Alert>
 

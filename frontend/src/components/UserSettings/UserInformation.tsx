@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import useAuth from "@/hooks/useAuth"
+import { normalizeRole, SystemRole } from "@/utils"
 
 const UserInformation = () => {
   const { user: currentUser } = useAuth()
@@ -29,21 +30,24 @@ const UserInformation = () => {
 
   if (!userDetail) return null
 
-  const isAdmin = userDetail.roles?.includes("admin")
-  const isTeacher = userDetail.roles?.includes("teacher")
-
   return (
     <div className="max-w-md">
       <h3 className="text-lg font-semibold py-4">User Information</h3>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">{userDetail.full_name || "No name set"}</CardTitle>
+          <CardTitle className="text-base">
+            {userDetail.full_name || "No name set"}
+          </CardTitle>
           <CardDescription>{userDetail.email}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground w-24">Full Name</span>
-            <span className="text-sm font-medium">{userDetail.full_name || "—"}</span>
+            <span className="text-sm text-muted-foreground w-24">
+              Full Name
+            </span>
+            <span className="text-sm font-medium">
+              {userDetail.full_name || "—"}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground w-24">Email</span>
@@ -53,18 +57,22 @@ const UserInformation = () => {
             <span className="text-sm text-muted-foreground w-24">Roles</span>
             <div className="flex gap-1 flex-wrap">
               {(userDetail.roles ?? []).length > 0 ? (
-                userDetail.roles!.map((role) => (
-                  <Badge
-                    key={role}
-                    variant={
-                      isAdmin ? "destructive" : isTeacher ? "secondary" : "outline"
-                    }
-                  >
-                    {role}
-                  </Badge>
-                ))
+                userDetail.roles!.map((role) => {
+                  const normalized = normalizeRole(role)
+                  const variant =
+                    normalized === SystemRole.ADMIN
+                      ? "destructive"
+                      : normalized === SystemRole.TEACHER
+                        ? "secondary"
+                        : "outline"
+                  return (
+                    <Badge key={role} variant={variant}>
+                      {normalized || role}
+                    </Badge>
+                  )
+                })
               ) : (
-                <Badge variant="outline">student</Badge>
+                <Badge variant="outline">{SystemRole.STUDENT}</Badge>
               )}
             </div>
           </div>

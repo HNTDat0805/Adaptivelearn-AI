@@ -3,6 +3,7 @@
 import asyncio
 import time
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from redis.asyncio import ConnectionPool, Redis
 from redis.exceptions import RedisError
@@ -17,6 +18,23 @@ _redis_pool: ConnectionPool | None = None
 _redis_client: Redis | None = None
 
 
+def _sanitize_redis_url(url: str) -> str:
+    """Return sanitized Redis connection URL with credentials stripped."""
+    try:
+        parsed = urlsplit(url)
+        if not parsed.netloc:
+            return url
+        host = parsed.hostname or ""
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
+        return urlunsplit(
+            (parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment)
+        )
+    except Exception:
+        return "redis://<redacted>"
+
+
 def get_redis_pool(settings: Settings | None = None) -> ConnectionPool:
     """Retrieve or initialize the global Redis connection pool."""
     global _redis_pool
@@ -29,7 +47,8 @@ def get_redis_pool(settings: Settings | None = None) -> ConnectionPool:
             socket_connect_timeout=cfg.REDIS_SOCKET_CONNECT_TIMEOUT,
             decode_responses=True,
         )
-        logger.info("Initialized Redis ConnectionPool for %s", cfg.REDIS_URL)
+        sanitized_url = _sanitize_redis_url(cfg.REDIS_URL)
+        logger.info("Initialized Redis ConnectionPool for %s", sanitized_url)
     return _redis_pool
 
 

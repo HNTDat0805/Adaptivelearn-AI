@@ -46,6 +46,8 @@ share/python-wheels/
 htmlcov/
 coverage.xml
 nosetests.xml
+test-results/
+playwright-report/
 
 # Node & Frontend (if applicable)
 node_modules/

@@ -27,20 +27,15 @@ const studentItems: Item[] = [
 ]
 
 export function AppSidebar() {
-  const { user: currentUser } = useAuth()
+  const { user: currentUser, isTeacherOrAdmin, isAdmin } = useAuth()
 
-  const isTeacherOrAdmin =
-    currentUser?.roles?.includes("teacher") ||
-    currentUser?.roles?.includes("admin") ||
-    (currentUser as any)?.is_superuser
-
-  const items = isTeacherOrAdmin
-    ? [
-        ...studentItems,
-        { icon: GraduationCap, title: "Teacher Hub", path: "/teacher" },
-        { icon: Users, title: "Admin", path: "/admin" },
-      ]
-    : studentItems
+  const items: Item[] = [
+    ...studentItems,
+    ...(isTeacherOrAdmin
+      ? [{ icon: GraduationCap, title: "Teacher Hub", path: "/teacher" }]
+      : []),
+    ...(isAdmin ? [{ icon: Users, title: "Admin", path: "/admin" }] : []),
+  ]
 
   return (
     <Sidebar collapsible="icon">
