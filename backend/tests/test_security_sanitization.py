@@ -3,6 +3,7 @@ and Gemini configuration.
 """
 
 import logging
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -211,14 +212,49 @@ def test_sensitive_data_filter_handles_malformed_and_non_string_args() -> None:
 
 
 def test_gemini_config_defaults() -> None:
-    """Verify default Gemini configuration values."""
-    settings = Settings(APP_ENV="local")
+    """Verify default Gemini config values when GEMINI_API_KEY is not provided."""
+    settings = Settings(_env_file=None, APP_ENV="local")  # type: ignore[call-arg]
     assert settings.GEMINI_ENABLED is False
     assert settings.GEMINI_API_KEY is None
     assert settings.gemini_api_key_unmasked is None
     assert settings.GEMINI_MODEL == "gemini-2.5-flash"
     assert settings.GEMINI_TIMEOUT_SECONDS == 10.0
     assert settings.GEMINI_MAX_RETRIES == 2
+
+
+def test_gemini_config_explicit_override() -> None:
+    """Verify explicit GEMINI_API_KEY override when provided by the test."""
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        APP_ENV="local",
+        GEMINI_ENABLED=True,
+        GEMINI_API_KEY="explicit-test-gemini-key-12345",  # type: ignore[arg-type]
+    )
+    assert settings.GEMINI_ENABLED is True
+    assert settings.GEMINI_API_KEY is not None
+    assert settings.gemini_api_key_unmasked == "explicit-test-gemini-key-12345"
+    assert "explicit-test-gemini-key-12345" not in repr(settings.GEMINI_API_KEY)
+
+
+def test_gemini_config_isolation_from_local_dotenv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify test Settings instantiation is isolated from local .env files."""
+    dotenv_file = tmp_path / ".env"
+    dotenv_file.write_text(
+        "GEMINI_API_KEY=ambient-local-dotenv-key\nUNRELATED_LOCAL_VAR=present\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("UNRELATED_LOCAL_VAR", "ambient-value")
+
+    isolated = Settings(_env_file=None, APP_ENV="local")  # type: ignore[call-arg]
+    assert isolated.GEMINI_API_KEY is None
+    assert isolated.gemini_api_key_unmasked is None
+
+    # Default instantiation during pytest is also isolated via conftest fixture
+    default_in_test = Settings(APP_ENV="local")
+    assert default_in_test.GEMINI_API_KEY is None
+    assert default_in_test.gemini_api_key_unmasked is None
 
 
 def test_gemini_disabled_without_api_key_is_valid_in_production() -> None:

@@ -47,6 +47,15 @@ from backend.app.models.teacher import (
 )
 
 
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    """Normalize a naive or timezone-aware datetime to a UTC-aware datetime."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None or dt.tzinfo.utcoffset(dt) is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
 class TeacherRepository:
     """Data access repository for Teacher Intelligence operations."""
 
@@ -532,9 +541,7 @@ class TeacherRepository:
                 else 0.0
             )
 
-            last_act = p["last_activity"]
-            if last_act is not None and last_act.tzinfo is None:
-                last_act = last_act.replace(tzinfo=UTC)
+            last_act = _ensure_utc(p["last_activity"])
 
             # Determine learning status
             if last_act and last_act >= cutoff_24h:
@@ -790,6 +797,7 @@ class TeacherRepository:
     async def get_class_analytics(
         self,
         class_id: uuid.UUID,
+        now_override: datetime | None = None,
     ) -> dict[str, Any]:
         """Aggregate comprehensive class analytics across performance and mastery."""
         target_class = await self._session.scalar(
@@ -801,7 +809,7 @@ class TeacherRepository:
             raise NotFoundError(message=f"Class {class_id} not found")
 
         course_id = target_class.course_id
-        now = datetime.now(UTC)
+        now = _ensure_utc(now_override) or datetime.now(UTC)
         cutoff_7d = now - timedelta(
             days=self._settings.TEACHER_INACTIVITY_THRESHOLD_DAYS
         )
@@ -1006,27 +1014,20 @@ class TeacherRepository:
         }
         student_last_acts: dict[uuid.UUID, datetime] = {}
         for rec in all_progress_records:
-            if rec.last_accessed_at:
+            rec_ts = _ensure_utc(rec.last_accessed_at)
+            if rec_ts is not None:
                 curr = student_last_acts.get(rec.student_id)
-                if not curr or rec.last_accessed_at > curr:
-                    student_last_acts[rec.student_id] = rec.last_accessed_at
+                if curr is None or rec_ts > curr:
+                    student_last_acts[rec.student_id] = rec_ts
 
         cutoff_today = now - timedelta(
             hours=self._settings.TEACHER_LEARNING_ACTIVE_HOURS
         )
         for sid in student_ids:
-            last_t = student_last_acts.get(sid)
-            if (
-                last_t
-                and last_t.replace(tzinfo=UTC if last_t.tzinfo is None else None)
-                >= cutoff_today
-            ):
+            last_t = _ensure_utc(student_last_acts.get(sid))
+            if last_t is not None and last_t >= cutoff_today:
                 inactivity_dist["active_today"] += 1
-            elif (
-                last_t
-                and last_t.replace(tzinfo=UTC if last_t.tzinfo is None else None)
-                >= cutoff_7d
-            ):
+            elif last_t is not None and last_t >= cutoff_7d:
                 inactivity_dist["active_this_week"] += 1
             else:
                 inactivity_dist["inactive_7d_plus"] += 1

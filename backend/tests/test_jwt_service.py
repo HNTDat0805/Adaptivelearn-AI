@@ -52,7 +52,7 @@ def test_create_access_token_success(custom_jwt_service: JWTService) -> None:
     """Verify that create_access_token produces a valid, decodable JWT string."""
     subject = str(uuid.uuid4())
     email = "learner@example.com"
-    roles = ["STUDENT"]
+    roles = ["USER"]
 
     token = custom_jwt_service.create_access_token(
         subject=subject,
@@ -68,7 +68,7 @@ def test_create_access_token_success(custom_jwt_service: JWTService) -> None:
     assert isinstance(payload, JWTPayload)
     assert payload.sub == subject
     assert payload.email == email
-    assert payload.roles == ["STUDENT"]
+    assert payload.roles == ["USER"]
     assert payload.type == TokenType.ACCESS
 
 
@@ -76,7 +76,7 @@ def test_create_refresh_token_success(custom_jwt_service: JWTService) -> None:
     """Verify that create_refresh_token produces a valid, decodable JWT string."""
     subject = str(uuid.uuid4())
     email = "educator@example.com"
-    roles = ["TEACHER"]
+    roles = ["USER"]
 
     token = custom_jwt_service.create_refresh_token(
         subject=subject,
@@ -92,7 +92,7 @@ def test_create_refresh_token_success(custom_jwt_service: JWTService) -> None:
     assert isinstance(payload, JWTPayload)
     assert payload.sub == subject
     assert payload.email == email
-    assert payload.roles == ["TEACHER"]
+    assert payload.roles == ["USER"]
     assert payload.type == TokenType.REFRESH
 
 
@@ -103,7 +103,7 @@ def test_all_jwt_claims_present_and_accurate(
     """Verify that all standard required claims are correctly populated and typed."""
     subject_id = str(uuid.uuid4())
     user_email = "admin@example.com"
-    user_roles = ["ADMIN", "TEACHER"]
+    user_roles = ["ADMIN", "USER"]
 
     before_creation = datetime.now(UTC)
     token = custom_jwt_service.create_access_token(
@@ -117,7 +117,7 @@ def test_all_jwt_claims_present_and_accurate(
 
     assert payload.sub == subject_id
     assert payload.email == user_email
-    assert payload.roles == ["ADMIN", "TEACHER"]
+    assert payload.roles == ["ADMIN", "USER"]
     assert payload.type == TokenType.ACCESS
     assert isinstance(payload.jti, str) and len(payload.jti) > 0
     assert payload.iss == custom_jwt_settings.JWT_ISSUER
@@ -170,7 +170,7 @@ def test_token_and_jti_uniqueness_for_same_user(
     """Verify consecutive creations for same user produce unique tokens and JTIs."""
     subject = str(uuid.uuid4())
     email = "learner@example.com"
-    roles = ["STUDENT"]
+    roles = ["USER"]
 
     token_1 = custom_jwt_service.create_access_token(
         subject=subject, email=email, roles=roles
@@ -245,7 +245,7 @@ def test_expired_token_raises_token_expired_error(
     expired_payload = {
         "sub": "user-expired",
         "email": "expired@example.com",
-        "roles": ["STUDENT"],
+        "roles": ["USER"],
         "type": TokenType.ACCESS.value,
         "jti": str(uuid.uuid4()),
         "iat": now - timedelta(hours=2),
@@ -338,7 +338,7 @@ def test_missing_required_claims_fail_validation(
     complete_payload = {
         "sub": "user-claim-test",
         "email": "claim@example.com",
-        "roles": ["STUDENT"],
+        "roles": ["USER"],
         "type": TokenType.ACCESS.value,
         "jti": str(uuid.uuid4()),
         "iat": now,
@@ -575,8 +575,8 @@ def test_global_convenience_helpers() -> None:
     user_id = str(uuid.uuid4())
     email = "global@example.com"
 
-    access_tok = create_access_token(subject=user_id, email=email, roles=["STUDENT"])
-    refresh_tok = create_refresh_token(subject=user_id, email=email, roles=["STUDENT"])
+    access_tok = create_access_token(subject=user_id, email=email, roles=["USER"])
+    refresh_tok = create_refresh_token(subject=user_id, email=email, roles=["USER"])
 
     p_access = decode_token(access_tok, expected_type=TokenType.ACCESS)
     assert p_access.sub == user_id
@@ -588,3 +588,43 @@ def test_global_convenience_helpers() -> None:
 
     # Global default instance check
     assert isinstance(jwt_service, JWTService)
+
+
+@pytest.mark.parametrize(
+    "legacy_or_unknown_role",
+    ["STUDENT", "TEACHER", "SUPER_ADMIN", "INSTRUCTOR", "LEARNER", "GUEST"],
+)
+def test_legacy_and_unknown_roles_rejected(
+    custom_jwt_service: JWTService,
+    custom_jwt_settings: Settings,
+    legacy_or_unknown_role: str,
+) -> None:
+    """Verify legacy/unknown roles are rejected in JWT creation and decoding."""
+    with pytest.raises(ValueError, match="Unsupported or legacy RBAC role"):
+        custom_jwt_service.create_access_token(
+            subject="user-1",
+            email="user@example.com",
+            roles=[legacy_or_unknown_role],
+        )
+
+    now = datetime.now(UTC)
+    legacy_payload = {
+        "sub": str(uuid.uuid4()),
+        "email": "legacy@example.com",
+        "roles": [legacy_or_unknown_role],
+        "type": TokenType.ACCESS.value,
+        "jti": str(uuid.uuid4()),
+        "iat": now,
+        "exp": now + timedelta(minutes=15),
+        "iss": custom_jwt_settings.JWT_ISSUER,
+        "aud": custom_jwt_settings.JWT_AUDIENCE,
+    }
+    legacy_token = jwt.encode(
+        legacy_payload,
+        custom_jwt_settings.jwt_secret_key_resolved,
+        algorithm=custom_jwt_settings.JWT_ALGORITHM,
+    )
+    with pytest.raises(InvalidTokenError) as exc_info:
+        custom_jwt_service.decode_token(legacy_token)
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.code == "INVALID_TOKEN"

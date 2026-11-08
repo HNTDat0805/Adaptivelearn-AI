@@ -10,6 +10,7 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import selectinload
 
 from backend.app.db.base import Base
 from backend.app.models.auth import (
@@ -94,19 +95,19 @@ async def test_user_email_uniqueness_enforced(async_db: AsyncSession) -> None:
 async def test_role_table_and_uniqueness(async_db: AsyncSession) -> None:
     """Verify Role table exists and name uniqueness is strictly enforced."""
     role1 = Role(
-        name=SystemRole.STUDENT,
-        description="Learner with course and assessment access",
+        name=SystemRole.USER,
+        description="Standard platform user with course and assessment access",
     )
     async_db.add(role1)
     await async_db.commit()
     await async_db.refresh(role1)
 
     assert isinstance(role1.id, uuid.UUID)
-    assert role1.name == "STUDENT"
+    assert role1.name == "USER"
     assert role1.created_at is not None
     assert role1.updated_at is not None
 
-    role_dup = Role(name=SystemRole.STUDENT, description="Duplicate student role")
+    role_dup = Role(name=SystemRole.USER, description="Duplicate user role")
     async_db.add(role_dup)
     with pytest.raises(IntegrityError):
         await async_db.commit()
@@ -148,13 +149,11 @@ async def test_user_role_association_and_relationships(
         password_hash="hash_pw",
         full_name="Prof. Educator",
     )
-    role_teacher = Role(
-        name=SystemRole.TEACHER, description="Educator authoring courses"
-    )
+    role_user = Role(name=SystemRole.USER, description="Standard platform user")
     role_admin = Role(name=SystemRole.ADMIN, description="System administrator")
 
-    user.roles.extend([role_teacher, role_admin])
-    async_db.add_all([user, role_teacher, role_admin])
+    user.roles.extend([role_user, role_admin])
+    async_db.add_all([user, role_user, role_admin])
     await async_db.commit()
 
     # Query back
@@ -163,11 +162,11 @@ async def test_user_role_association_and_relationships(
     fetched_user = res.scalar_one()
 
     role_names = {r.name for r in fetched_user.roles}
-    assert SystemRole.TEACHER in role_names
+    assert SystemRole.USER in role_names
     assert SystemRole.ADMIN in role_names
 
     # Verify reverse relationship from Role to Users
-    role_stmt = select(Role).where(Role.name == SystemRole.TEACHER)
+    role_stmt = select(Role).where(Role.name == SystemRole.USER)
     role_res = await async_db.execute(role_stmt)
     fetched_role = role_res.scalar_one()
     assert len(fetched_role.users) == 1
@@ -179,7 +178,7 @@ async def test_role_permission_association_and_relationships(
     async_db: AsyncSession,
 ) -> None:
     """Verify M:N mapping between Role and Permission via RolePermission association."""
-    role = Role(name=SystemRole.STUDENT, description="Student Role")
+    role = Role(name=SystemRole.USER, description="User Role")
     perm1 = Permission(name=SystemPermission.COURSE_READ, description="Read courses")
     perm2 = Permission(
         name=SystemPermission.ASSESSMENT_SUBMIT,
@@ -190,7 +189,7 @@ async def test_role_permission_association_and_relationships(
     async_db.add_all([role, perm1, perm2])
     await async_db.commit()
 
-    stmt = select(Role).where(Role.name == SystemRole.STUDENT)
+    stmt = select(Role).where(Role.name == SystemRole.USER)
     res = await async_db.execute(stmt)
     fetched_role = res.scalar_one()
 
@@ -205,7 +204,7 @@ async def test_role_permission_association_and_relationships(
     perm_res = await async_db.execute(perm_stmt)
     fetched_perm = perm_res.scalar_one()
     assert len(fetched_perm.roles) == 1
-    assert fetched_perm.roles[0].name == SystemRole.STUDENT
+    assert fetched_perm.roles[0].name == SystemRole.USER
 
 
 @pytest.mark.asyncio
@@ -254,53 +253,47 @@ async def test_cascade_delete_integrity(async_db: AsyncSession) -> None:
 
 @pytest.mark.asyncio
 async def test_alembic_migration_upgrade_downgrade_cycle(tmp_path: Path) -> None:
-    """Verify migration 0002_auth_rbac_schema cleanly upgrades and downgrades."""
+    """Verify full Alembic migration stack upgrades to 2-role RBAC and downgrades."""
     db_file = tmp_path / "test_migration_cycle.db"
     db_url = f"sqlite+aiosqlite:///{db_file}"
 
     alembic_cfg = Config("alembic.ini")
     alembic_cfg.set_main_option("sqlalchemy.url", db_url)
 
-    # 1. Upgrade to head
+    # 1. Upgrade to head (0008_refactor_rbac_two_roles)
     await asyncio.to_thread(command.upgrade, alembic_cfg, "head")
 
-    # Connect to the migrated SQLite database and verify seed records
+    # Connect to the migrated SQLite database and verify 2-role seed records
     engine = create_async_engine(db_url, echo=False)
     async with AsyncSession(engine) as session:
-        # Check Roles
-        roles_res = await session.execute(select(Role))
+        roles_res = await session.execute(
+            select(Role).options(selectinload(Role.permissions))
+        )
         roles = roles_res.scalars().all()
         role_map = {r.name: r for r in roles}
-        assert "STUDENT" in role_map
-        assert "TEACHER" in role_map
-        assert "ADMIN" in role_map
-        assert len(roles) == 3
+        assert set(role_map.keys()) == {"USER", "ADMIN"}
+        assert "STUDENT" not in role_map
+        assert "TEACHER" not in role_map
+        assert len(roles) == 2
 
         # Check Permissions
         perms_res = await session.execute(select(Permission))
         perms = perms_res.scalars().all()
         assert len(perms) == 21
 
-        # Check STUDENT role permissions (exact 6)
-        student_perms = {p.name for p in role_map["STUDENT"].permissions}
-        assert len(student_perms) == 6
-        assert "profile:read" in student_perms
-        assert "profile:update" in student_perms
-        assert "course:read" in student_perms
-        assert "lesson:read" in student_perms
-        assert "assessment:read" in student_perms
-        assert "assessment:submit" in student_perms
-        assert "course:create" not in student_perms
-
-        # Check TEACHER role permissions (exact 16)
-        teacher_perms = {p.name for p in role_map["TEACHER"].permissions}
-        assert len(teacher_perms) == 16
-        assert "course:create" in teacher_perms
-        assert "course:update" in teacher_perms
-        assert "assessment:create" in teacher_perms
-        assert "assessment:grade" in teacher_perms
-        assert "analytics:read" in teacher_perms
-        assert "system:admin" not in teacher_perms
+        # Check USER role permissions (exact 18 non-admin permissions)
+        user_perms = {p.name for p in role_map["USER"].permissions}
+        assert len(user_perms) == 18
+        assert "profile:read" in user_perms
+        assert "course:read" in user_perms
+        assert "course:create" in user_perms
+        assert "assessment:read" in user_perms
+        assert "assessment:submit" in user_perms
+        assert "assessment:create" in user_perms
+        assert "analytics:read" in user_perms
+        assert "system:admin" not in user_perms
+        assert "user:manage" not in user_perms
+        assert "user:read" not in user_perms
 
         # Check ADMIN role permissions (all 21)
         admin_perms = {p.name for p in role_map["ADMIN"].permissions}
@@ -311,14 +304,72 @@ async def test_alembic_migration_upgrade_downgrade_cycle(tmp_path: Path) -> None
 
     await engine.dispose()
 
-    # 2. Downgrade by 1 revision (revert 0002)
+    # 2. Downgrade by 1 revision (revert 0008 -> 0007)
     await asyncio.to_thread(command.downgrade, alembic_cfg, "-1")
 
-    # 3. Re-upgrade cleanly
+    # 3. Re-upgrade cleanly to head
     await asyncio.to_thread(command.upgrade, alembic_cfg, "head")
 
     engine2 = create_async_engine(db_url, echo=False)
     async with AsyncSession(engine2) as session:
         roles_res2 = await session.execute(select(Role))
-        assert len(roles_res2.scalars().all()) == 3
+        role_names = {r.name for r in roles_res2.scalars().all()}
+        assert role_names == {"USER", "ADMIN"}
+    await engine2.dispose()
+
+
+@pytest.mark.asyncio
+async def test_migration_0008_data_migration_deduplication_and_preservation(
+    tmp_path: Path,
+) -> None:
+    """Verify 0008 migrates STUDENT/TEACHER to USER (deduped) and keeps ADMIN."""
+    db_file = tmp_path / "test_migration_0008_data.db"
+    db_url = f"sqlite+aiosqlite:///{db_file}"
+
+    alembic_cfg = Config("alembic.ini")
+    alembic_cfg.set_main_option("sqlalchemy.url", db_url)
+
+    # Upgrade to 0007 (pre-RBAC refactor state)
+    await asyncio.to_thread(command.upgrade, alembic_cfg, "0007_teacher_intelligence")
+
+    engine = create_async_engine(db_url, echo=False)
+    async with AsyncSession(engine) as session:
+        roles = (await session.execute(select(Role))).scalars().all()
+        role_map = {r.name: r for r in roles}
+        assert set(role_map.keys()) == {"STUDENT", "TEACHER", "ADMIN"}
+
+        u_student = User(email="s@test.com", password_hash="h", full_name="S")
+        u_teacher = User(email="t@test.com", password_hash="h", full_name="T")
+        u_both = User(email="both@test.com", password_hash="h", full_name="Both")
+        u_admin = User(email="admin@test.com", password_hash="h", full_name="Admin")
+        session.add_all([u_student, u_teacher, u_both, u_admin])
+        await session.flush()
+
+        session.add_all(
+            [
+                UserRole(user_id=u_student.id, role_id=role_map["STUDENT"].id),
+                UserRole(user_id=u_teacher.id, role_id=role_map["TEACHER"].id),
+                UserRole(user_id=u_both.id, role_id=role_map["STUDENT"].id),
+                UserRole(user_id=u_both.id, role_id=role_map["TEACHER"].id),
+                UserRole(user_id=u_admin.id, role_id=role_map["ADMIN"].id),
+            ]
+        )
+        await session.commit()
+    await engine.dispose()
+
+    # Run migration 0008
+    await asyncio.to_thread(command.upgrade, alembic_cfg, "head")
+
+    engine2 = create_async_engine(db_url, echo=False)
+    async with AsyncSession(engine2) as session:
+        users = (
+            (await session.execute(select(User).options(selectinload(User.roles))))
+            .scalars()
+            .all()
+        )
+        user_roles_by_email = {u.email: [r.name for r in u.roles] for u in users}
+        assert user_roles_by_email["s@test.com"] == ["USER"]
+        assert user_roles_by_email["t@test.com"] == ["USER"]
+        assert user_roles_by_email["both@test.com"] == ["USER"]
+        assert user_roles_by_email["admin@test.com"] == ["ADMIN"]
     await engine2.dispose()

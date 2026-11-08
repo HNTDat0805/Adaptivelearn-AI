@@ -48,7 +48,7 @@ async def get_video(
     response_model=VideoResponse,
     status_code=status.HTTP_200_OK,
     summary="Update video metadata",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def update_video(
     video_id: uuid.UUID,
@@ -65,7 +65,7 @@ async def update_video(
     "/videos/{video_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete video",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def delete_video(
     video_id: uuid.UUID,
@@ -104,7 +104,7 @@ async def get_document(
     response_model=DocumentResponse,
     status_code=status.HTTP_200_OK,
     summary="Update document metadata",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def update_document(
     document_id: uuid.UUID,
@@ -121,7 +121,7 @@ async def update_document(
     "/documents/{document_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete document",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def delete_document(
     document_id: uuid.UUID,

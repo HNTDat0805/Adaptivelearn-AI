@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Body, Depends, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,20 +16,26 @@ from backend.app.core.errors import (
     AuthenticationError,
     ConflictError,
     InvalidTokenError,
+    TokenExpiredError,
+    TokenTypeMismatchError,
 )
 from backend.app.core.security import (
     DUMMY_PASSWORD_HASH,
     JWTService,
     TokenType,
+    ensure_token_not_revoked,
     hash_password,
     needs_rehash,
+    revoke_token_jti,
     verify_password,
 )
 from backend.app.db.session import get_db_session
+from backend.app.infrastructure.redis import RedisService, get_redis_service
 from backend.app.models.auth import Role, SystemRole, User
 from backend.app.schemas.auth import (
     AuthResponse,
     LoginRequest,
+    LogoutRequest,
     LogoutResponse,
     RefreshRequest,
     RegisterRequest,
@@ -44,16 +50,16 @@ router = APIRouter()
     "/register",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Register a new student account",
+    summary="Register a new user account",
 )
 async def register(
     payload: RegisterRequest,
     db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> UserResponse:
-    """Register a new student user.
+    """Register a new platform user.
 
     Validates inputs, normalizes email, checks uniqueness, hashes password,
-    assigns STUDENT role, and persists user record.
+    assigns USER role, and persists user record.
     """
     normalized_email = User.normalize_email(str(payload.email))
 
@@ -69,16 +75,19 @@ async def register(
     # Securely hash password
     hashed = hash_password(payload.password)
 
-    # Fetch default STUDENT role
-    role_stmt = select(Role).where(Role.name == SystemRole.STUDENT.value)
-    student_role = await db.scalar(role_stmt)
-    if student_role is None:
+    # Fetch default USER role
+    role_stmt = select(Role).where(Role.name == SystemRole.USER.value)
+    user_role = await db.scalar(role_stmt)
+    if user_role is None:
         # Fallback creation if baseline migration has not run in test environment
-        student_role = Role(
-            name=SystemRole.STUDENT.value,
-            description="Learner with standard student permissions",
+        user_role = Role(
+            name=SystemRole.USER.value,
+            description=(
+                "Standard platform user with learning and resource-scoped "
+                "authoring permissions"
+            ),
         )
-        db.add(student_role)
+        db.add(user_role)
         await db.flush()
 
     new_user = User(
@@ -88,7 +97,7 @@ async def register(
         is_active=True,
         is_verified=False,
     )
-    new_user.roles.append(student_role)
+    new_user.roles.append(user_role)
     db.add(new_user)
 
     try:
@@ -191,8 +200,9 @@ async def refresh(
     db: Annotated[AsyncSession, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
     jwt_svc: Annotated[JWTService, Depends(get_jwt_service)],
+    redis_svc: Annotated[RedisService, Depends(get_redis_service)],
 ) -> TokenResponse:
-    """Validate refresh token and issue a fresh access token."""
+    """Validate and rotate refresh token, then issue a fresh token pair."""
     token_payload = jwt_svc.decode_token(
         payload.refresh_token,
         expected_type=TokenType.REFRESH,
@@ -204,6 +214,13 @@ async def refresh(
         raise InvalidTokenError(
             message="Invalid subject identifier in refresh token",
         ) from exc
+
+    # Reject revoked or previously consumed refresh tokens (fail-closed on Redis outage)
+    await ensure_token_not_revoked(
+        redis_svc,
+        token_payload.jti,
+        message="Refresh token has been revoked",
+    )
 
     stmt = select(User).options(selectinload(User.roles)).where(User.id == user_uuid)
     user = await db.scalar(stmt)
@@ -222,8 +239,20 @@ async def refresh(
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
 
+    # Rotate refresh token: revoke the consumed refresh token jti for its remaining TTL
+    await revoke_token_jti(
+        redis_svc,
+        token_payload.jti,
+        token_payload.exp,
+    )
+
     role_names = [role.name for role in user.roles]
     new_access_token = jwt_svc.create_access_token(
+        subject=user.id,
+        email=user.email,
+        roles=role_names,
+    )
+    new_refresh_token = jwt_svc.create_refresh_token(
         subject=user.id,
         email=user.email,
         roles=role_names,
@@ -232,6 +261,7 @@ async def refresh(
 
     return TokenResponse(
         access_token=new_access_token,
+        refresh_token=new_refresh_token,
         token_type="bearer",
         expires_in=expires_in_seconds,
     )
@@ -241,10 +271,58 @@ async def refresh(
     "/logout",
     response_model=LogoutResponse,
     status_code=status.HTTP_200_OK,
-    summary="Logout user session",
+    summary="Logout user session and revoke active tokens",
 )
-async def logout() -> LogoutResponse:
-    """Acknowledge logout request cleanly."""
+async def logout(
+    request: Request,
+    jwt_svc: Annotated[JWTService, Depends(get_jwt_service)],
+    redis_svc: Annotated[RedisService, Depends(get_redis_service)],
+    payload: Annotated[LogoutRequest | None, Body()] = None,
+) -> LogoutResponse:
+    """Revoke caller tokens in Redis with bounded TTL matching expiration."""
+    auth_header = request.headers.get("authorization")
+    if auth_header and auth_header.strip():
+        parts = auth_header.strip().split(" ", 1)
+        if len(parts) != 2 or parts[0].lower() != "bearer":
+            raise AuthenticationError(
+                message="Invalid authentication scheme; Bearer token required",
+                code="INVALID_SCHEME",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
+        token_str = parts[1].strip()
+        if not token_str:
+            raise InvalidTokenError(
+                message="Bearer token string cannot be empty",
+            )
+        try:
+            token_payload = jwt_svc.decode_token(token_str)
+            await revoke_token_jti(
+                redis_svc,
+                token_payload.jti,
+                token_payload.exp,
+            )
+        except TokenExpiredError:
+            # Expired tokens are already invalid; preserve idempotent logout
+            pass
+
+    if payload is not None and payload.refresh_token:
+        try:
+            refresh_payload = jwt_svc.decode_token(
+                payload.refresh_token,
+                expected_type=TokenType.REFRESH,
+            )
+            await revoke_token_jti(
+                redis_svc,
+                refresh_payload.jti,
+                refresh_payload.exp,
+            )
+        except TokenExpiredError:
+            pass
+        except TokenTypeMismatchError as exc:
+            raise InvalidTokenError(
+                message="Invalid token type in logout payload: refresh token required",
+            ) from exc
+
     return LogoutResponse(message="Successfully logged out")
 
 

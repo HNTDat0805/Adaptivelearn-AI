@@ -37,7 +37,7 @@ router = APIRouter()
     response_model=CourseResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new course",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def create_course(
     payload: CourseCreate,
@@ -93,7 +93,7 @@ async def get_course(
     response_model=CourseResponse,
     status_code=status.HTTP_200_OK,
     summary="Update course metadata or status",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def update_course(
     course_id: uuid.UUID,
@@ -110,7 +110,7 @@ async def update_course(
     "/{course_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a course",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def delete_course(
     course_id: uuid.UUID,
@@ -131,7 +131,7 @@ async def delete_course(
     response_model=ClassResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new class for a course",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def create_class(
     course_id: uuid.UUID,
@@ -177,7 +177,7 @@ async def list_course_classes(
     response_model=LessonResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a lesson in a course",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def create_lesson(
     course_id: uuid.UUID,
@@ -214,7 +214,7 @@ async def list_course_lessons(
     response_model=LessonListResponse,
     status_code=status.HTTP_200_OK,
     summary="Reorder course lessons",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def reorder_lessons(
     course_id: uuid.UUID,

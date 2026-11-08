@@ -286,7 +286,7 @@ async def test_ai_failure_isolation_graceful_fallback() -> None:
     requester = User(
         id=student_id,
         email="student@x.ai",
-        roles=[Role(name=SystemRole.STUDENT.value)],
+        roles=[Role(name=SystemRole.USER.value)],
     )
 
     # Evaluate should NOT crash with 500; it must return a fallback decision

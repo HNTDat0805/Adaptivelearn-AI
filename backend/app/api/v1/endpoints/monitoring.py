@@ -27,8 +27,13 @@ from backend.app.api.deps import (
     get_monitoring_service,
 )
 from backend.app.core.config import Settings, get_settings
-from backend.app.core.security import JWTService, TokenType
+from backend.app.core.security import (
+    JWTService,
+    TokenType,
+    ensure_token_not_revoked,
+)
 from backend.app.db.session import get_db_session
+from backend.app.infrastructure.redis import RedisService, get_redis_service
 from backend.app.models.auth import SystemRole, User
 from backend.app.schemas.monitoring import (
     MonitoringSessionCreate,
@@ -101,8 +106,7 @@ async def get_monitoring_session(
 ) -> MonitoringSessionDetailResponse:
     """Retrieves session state and recent telemetry with IDOR authorization."""
     is_privileged = any(
-        role.name in (SystemRole.TEACHER.value, SystemRole.ADMIN.value)
-        for role in current_user.roles
+        role.name == SystemRole.ADMIN.value for role in current_user.roles
     )
     return await monitoring_service.get_session_detail(
         session_id=session_id,
@@ -124,8 +128,7 @@ async def get_monitoring_summary(
 ) -> MonitoringSummaryResponse:
     """Retrieves signal breakdown and observational anomalies for human review."""
     is_privileged = any(
-        role.name in (SystemRole.TEACHER.value, SystemRole.ADMIN.value)
-        for role in current_user.roles
+        role.name == SystemRole.ADMIN.value for role in current_user.roles
     )
     return await monitoring_service.get_session_summary(
         session_id=session_id,
@@ -167,6 +170,7 @@ async def monitoring_websocket_stream(
     token: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db_session),
     jwt_svc: JWTService = Depends(get_jwt_service),
+    redis_svc: RedisService = Depends(get_redis_service),
     settings: Settings = Depends(get_settings),
 ) -> None:
     """Realtime bidirectional WebSocket transport for low-latency telemetry."""
@@ -178,6 +182,7 @@ async def monitoring_websocket_stream(
 
     try:
         claims = jwt_svc.decode_token(token, expected_type=TokenType.ACCESS)
+        await ensure_token_not_revoked(redis_svc, claims.jti)
         user_id = uuid.UUID(claims.sub)
     except Exception as e:
         logger.warning(f"websocket_rejected_token_invalid: {e}")

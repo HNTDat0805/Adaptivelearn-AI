@@ -99,7 +99,7 @@ export const Route = createFileRoute("/_layout/teacher")({
 })
 
 function TeacherDashboardPage() {
-  const { user: currentUser, isUserLoading, isTeacherOrAdmin } = useAuth()
+  const { user: currentUser, isUserLoading, hasValidRole } = useAuth()
   const queryClient = useQueryClient()
 
   // State
@@ -167,7 +167,7 @@ function TeacherDashboardPage() {
   } = useQuery({
     queryKey: ["teacherClasses"],
     queryFn: TeacherService.getClasses,
-    enabled: !!isTeacherOrAdmin,
+    enabled: !!hasValidRole,
   })
 
   // Set default selected class once loaded
@@ -239,7 +239,7 @@ function TeacherDashboardPage() {
       })
       return res.data
     },
-    enabled: !!isTeacherOrAdmin,
+    enabled: !!hasValidRole,
   })
 
   // 9. Fetch Question Bank for Current Course
@@ -519,14 +519,13 @@ function TeacherDashboardPage() {
     )
   }
 
-  if (!currentUser || !isTeacherOrAdmin) {
+  if (!currentUser || !hasValidRole) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
         <GraduationCap className="h-12 w-12 text-muted-foreground" />
         <h1 className="text-2xl font-bold">Access Denied</h1>
         <p className="text-muted-foreground">
-          The Teacher Intelligence Hub is restricted to teachers and
-          administrators.
+          The Teacher Intelligence Hub requires an authenticated platform account.
         </p>
       </div>
     )

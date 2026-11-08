@@ -1,11 +1,10 @@
 /**
  * Role-Based Access Control (RBAC) frontend utility.
- * Authoritative role definitions match backend SystemRole.
+ * Authoritative role definitions match backend SystemRole (ADMIN and USER).
  */
 
 export const SystemRole = {
-  STUDENT: "STUDENT",
-  TEACHER: "TEACHER",
+  USER: "USER",
   ADMIN: "ADMIN",
 } as const
 
@@ -34,7 +33,7 @@ export function normalizeRole(role: unknown): string {
 }
 
 /**
- * Validates whether a normalized string matches a known SystemRole.
+ * Validates whether a normalized string matches a known SystemRole (USER or ADMIN).
  */
 export function isValidSystemRole(role: unknown): role is SystemRoleType {
   const normalized = normalizeRole(role)
@@ -43,7 +42,7 @@ export function isValidSystemRole(role: unknown): role is SystemRoleType {
 
 /**
  * Safely extracts normalized system roles from a user object.
- * Filters out unknown, empty, or invalid roles.
+ * Filters out unknown, empty, or legacy roles.
  */
 export function getUserRoles(
   user: UserWithRoles | null | undefined,
@@ -58,7 +57,7 @@ export function getUserRoles(
  * Checks if a user has a specific role (case-insensitive, fail-closed).
  *
  * @param user - User object containing a roles array, or null/undefined
- * @param role - Target role to check (e.g. "TEACHER", "teacher", SystemRole.TEACHER)
+ * @param role - Target role to check (e.g. "USER", "ADMIN", SystemRole.USER)
  * @returns boolean - True if user possesses the role, false otherwise
  */
 export function hasRole(
@@ -107,17 +106,10 @@ export function hasAnyRole(
 }
 
 /**
- * Convenience helper: checks if user has STUDENT role.
+ * Convenience helper: checks if user has USER role.
  */
-export function isStudent(user: UserWithRoles | null | undefined): boolean {
-  return hasRole(user, SystemRole.STUDENT)
-}
-
-/**
- * Convenience helper: checks if user has TEACHER role.
- */
-export function isTeacher(user: UserWithRoles | null | undefined): boolean {
-  return hasRole(user, SystemRole.TEACHER)
+export function isUser(user: UserWithRoles | null | undefined): boolean {
+  return hasRole(user, SystemRole.USER)
 }
 
 /**
@@ -128,12 +120,10 @@ export function isAdmin(user: UserWithRoles | null | undefined): boolean {
 }
 
 /**
- * Convenience helper: checks if user is TEACHER or ADMIN.
- * Used for educator-scoped features and routes where administrators
- * possess supervisory educator permissions.
+ * Convenience helper: checks if user holds any valid platform role (USER or ADMIN).
  */
-export function isTeacherOrAdmin(
+export function hasValidRole(
   user: UserWithRoles | null | undefined,
 ): boolean {
-  return hasAnyRole(user, [SystemRole.TEACHER, SystemRole.ADMIN])
+  return hasAnyRole(user, [SystemRole.USER, SystemRole.ADMIN])
 }

@@ -157,31 +157,23 @@ class CourseService:
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[Course], PaginationMeta]:
-        """List courses tailored to the requester's role."""
-        is_teacher = any(r.name == SystemRole.TEACHER.value for r in current_user.roles)
+        """List courses tailored to the requester's role and ownership."""
         is_admin = self._is_admin(current_user)
 
         if is_admin:
             items, total = await self._repo.list_courses(
                 status=status_filter, page=page, page_size=page_size
             )
-        elif is_teacher:
-            # Teachers see their own courses (any status) or published catalog
-            if status_filter == CourseStatus.DRAFT:
-                items, total = await self._repo.list_courses(
-                    creator_id=current_user.id,
-                    status=CourseStatus.DRAFT,
-                    page=page,
-                    page_size=page_size,
-                )
-            else:
-                items, total = await self._repo.list_courses(
-                    status=CourseStatus.PUBLISHED,
-                    page=page,
-                    page_size=page_size,
-                )
+        elif status_filter == CourseStatus.DRAFT:
+            # Users querying DRAFT see only their own authored draft courses
+            items, total = await self._repo.list_courses(
+                creator_id=current_user.id,
+                status=CourseStatus.DRAFT,
+                page=page,
+                page_size=page_size,
+            )
         else:
-            # Students only see published courses
+            # Standard catalog view shows published courses
             items, total = await self._repo.list_courses(
                 status=CourseStatus.PUBLISHED,
                 page=page,

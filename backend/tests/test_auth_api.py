@@ -4,10 +4,12 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -17,9 +19,15 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 
 from backend.app.core.config import Settings, get_settings
-from backend.app.core.security import TokenType
+from backend.app.core.security import (
+    JWTService,
+    TokenType,
+    build_token_blacklist_key,
+    compute_token_remaining_ttl,
+)
 from backend.app.db.base import Base
 from backend.app.db.session import get_db_session
+from backend.app.infrastructure.redis import RedisService, get_redis_service
 from backend.app.main import create_app
 from backend.app.models.auth import (
     Permission,
@@ -100,7 +108,7 @@ async def auth_client(
         for sp in student_perms:
             session.add(
                 RolePermission(
-                    role_id=role_map[SystemRole.STUDENT.value].id,
+                    role_id=role_map[SystemRole.USER.value].id,
                     permission_id=perm_map[sp].id,
                 )
             )
@@ -151,7 +159,7 @@ async def test_register_success(
     assert data["full_name"] == "Alice Learner"
     assert data["is_active"] is True
     assert data["is_verified"] is False
-    assert data["roles"] == ["STUDENT"]
+    assert data["roles"] == ["USER"]
     assert "password" not in data
     assert "password_hash" not in data
 
@@ -236,6 +244,23 @@ async def test_register_validation_errors(
     res_pwd = await client.post("/api/v1/auth/register", json=short_pwd)
     assert res_pwd.status_code == 422
 
+    # Self-escalation via extra role/roles field must be rejected (422)
+    escalate_role = {
+        "email": "escalate@adaptivelearn.ai",
+        "password": "StrongPassword123!",
+        "role": "ADMIN",
+    }
+    res_role = await client.post("/api/v1/auth/register", json=escalate_role)
+    assert res_role.status_code == 422
+
+    escalate_roles = {
+        "email": "escalate2@adaptivelearn.ai",
+        "password": "StrongPassword123!",
+        "roles": ["ADMIN"],
+    }
+    res_roles = await client.post("/api/v1/auth/register", json=escalate_roles)
+    assert res_roles.status_code == 422
+
 
 @pytest.mark.asyncio
 async def test_login_success(
@@ -264,7 +289,7 @@ async def test_login_success(
     assert data["token_type"] == "bearer"
     assert data["expires_in"] == 30 * 60
     assert data["user"]["email"] == "login_user@adaptivelearn.ai"
-    assert data["user"]["roles"] == ["STUDENT"]
+    assert data["user"]["roles"] == ["USER"]
 
     # Verify last_login_at was updated in DB
     async with session_factory() as session:
@@ -400,7 +425,7 @@ async def test_me_authenticated_and_unauthenticated(
     me_data = res_me.json()
     assert me_data["email"] == email
     assert me_data["full_name"] == "Me Profile"
-    assert me_data["roles"] == ["STUDENT"]
+    assert me_data["roles"] == ["USER"]
 
     # Unauthenticated call -> 401
     res_unauth = await client.get("/api/v1/auth/me")
@@ -426,7 +451,7 @@ async def test_me_with_expired_token(
     expired_payload = {
         "sub": str(uuid.uuid4()),
         "email": "expired@adaptivelearn.ai",
-        "roles": ["STUDENT"],
+        "roles": ["USER"],
         "type": TokenType.ACCESS.value,
         "jti": str(uuid.uuid4()),
         "iat": now - timedelta(hours=2),
@@ -470,3 +495,239 @@ async def test_logout_behavior(
         user = await session.scalar(select(User).where(User.email == email))
         assert user is not None
         assert user.is_active is True
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_access_token_and_blocks_subsequent_me_access(
+    auth_client: tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings],
+) -> None:
+    """Verify logout revokes access token jti and blocks /me with 401 TOKEN_REVOKED."""
+    client, _, settings = auth_client
+
+    email = "revoke_me@adaptivelearn.ai"
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "Password123!"},
+    )
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Password123!"},
+    )
+    assert login.status_code == 200
+    access_token = login.json()["access_token"]
+    refresh_token = login.json()["refresh_token"]
+
+    # Pre-logout: /me succeeds
+    pre_me = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert pre_me.status_code == 200
+
+    # Logout with Bearer access token and optional refresh token
+    res_logout = await client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"refresh_token": refresh_token},
+    )
+    assert res_logout.status_code == 200
+    assert res_logout.json()["message"] == "Successfully logged out"
+
+    # Verify bounded TTL in Redis matches remaining lifetime of token
+    jwt_svc = JWTService(settings=settings)
+    decoded_access = jwt_svc.decode_token(access_token, expected_type=TokenType.ACCESS)
+    redis_svc = get_redis_service(settings)
+    access_key = build_token_blacklist_key(decoded_access.jti)
+    assert await redis_svc.exists(access_key) == 1
+    ttl = await redis_svc.ttl(access_key)
+    assert 0 < ttl <= settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60
+
+    # Post-logout: /me with revoked access token returns 401 TOKEN_REVOKED
+    post_me = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert post_me.status_code == 401
+    assert post_me.json()["error"]["code"] == "TOKEN_REVOKED"
+
+    # Post-logout: /refresh with revoked refresh token returns 401 TOKEN_REVOKED
+    post_refresh = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": refresh_token},
+    )
+    assert post_refresh.status_code == 401
+    assert post_refresh.json()["error"]["code"] == "TOKEN_REVOKED"
+
+
+@pytest.mark.asyncio
+async def test_repeated_logout_is_idempotent(
+    auth_client: tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings],
+) -> None:
+    """Verify repeated logout with the same token is idempotent and stays revoked."""
+    client, _, _ = auth_client
+
+    email = "idempotent_logout@adaptivelearn.ai"
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "Password123!"},
+    )
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Password123!"},
+    )
+    access_token = login.json()["access_token"]
+
+    first_logout = await client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert first_logout.status_code == 200
+
+    second_logout = await client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert second_logout.status_code == 200
+    assert second_logout.json()["message"] == "Successfully logged out"
+
+    res_me = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert res_me.status_code == 401
+    assert res_me.json()["error"]["code"] == "TOKEN_REVOKED"
+
+
+@pytest.mark.asyncio
+async def test_refresh_token_rotation_prevents_reuse(
+    auth_client: tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings],
+) -> None:
+    """Verify consuming a refresh token rotates it and rejects subsequent reuse."""
+    client, _, _ = auth_client
+
+    email = "rotate_refresh@adaptivelearn.ai"
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "Password123!"},
+    )
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Password123!"},
+    )
+    initial_refresh_token = login.json()["refresh_token"]
+
+    # First refresh succeeds and returns a rotated refresh_token
+    first_refresh = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": initial_refresh_token},
+    )
+    assert first_refresh.status_code == 200
+    rotated_refresh_token = first_refresh.json()["refresh_token"]
+    assert rotated_refresh_token is not None
+    assert rotated_refresh_token != initial_refresh_token
+
+    # Reusing the initial refresh token must fail with 401 TOKEN_REVOKED
+    reuse_attempt = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": initial_refresh_token},
+    )
+    assert reuse_attempt.status_code == 401
+    assert reuse_attempt.json()["error"]["code"] == "TOKEN_REVOKED"
+
+    # Using the newly rotated refresh token succeeds
+    second_refresh = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": rotated_refresh_token},
+    )
+    assert second_refresh.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_redis_unavailable_fails_closed_for_token_verification_and_logout(
+    tmp_path: Path,
+) -> None:
+    """Verify Redis outage fails closed (HTTP 503) for token check and logout."""
+    db_file = tmp_path / "auth_redis_outage.db"
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        APP_NAME="AdaptiveLearn AI (Redis Outage Test)",
+        APP_ENV="test",
+        SECRET_KEY="test-auth-api-secret-key-at-least-32-chars-long",
+        JWT_SECRET_KEY="test-auth-api-jwt-secret-key-at-least-32-chars",
+        DATABASE_URL=f"sqlite+aiosqlite:///{db_file}",
+        REDIS_URL="redis://localhost:6379/0",
+        STORAGE_BACKEND="local",
+        STORAGE_LOCAL_ROOT=str(tmp_path / "storage"),
+    )
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    session_factory = async_sessionmaker(
+        bind=engine, class_=AsyncSession, expire_on_commit=False
+    )
+
+    app = create_app(custom_settings=settings)
+
+    async def override_get_db() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db_session] = override_get_db
+
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        await client.post(
+            "/api/v1/auth/register",
+            json={"email": "outage@adaptivelearn.ai", "password": "Password123!"},
+        )
+        login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "outage@adaptivelearn.ai", "password": "Password123!"},
+        )
+        access_token = login.json()["access_token"]
+        refresh_token = login.json()["refresh_token"]
+
+        # Simulate Redis outage by injecting a broken Redis client
+        broken_client = AsyncMock()
+        broken_client.exists.side_effect = RedisConnectionError("Redis unreachable")
+        broken_client.set.side_effect = RedisConnectionError("Redis unreachable")
+        app.dependency_overrides[get_redis_service] = lambda: RedisService(
+            client=broken_client
+        )
+
+        # Protected endpoint must fail closed (503 SERVICE_UNAVAILABLE)
+        res_me = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        assert res_me.status_code == 503
+        assert res_me.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+
+        # Logout must also fail closed (503) rather than returning fake 200 success
+        res_logout = await client.post(
+            "/api/v1/auth/logout",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        assert res_logout.status_code == 503
+        assert res_logout.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+
+        # Refresh must also fail closed (503)
+        res_refresh = await client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": refresh_token},
+        )
+        assert res_refresh.status_code == 503
+        assert res_refresh.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+
+    await engine.dispose()
+
+
+def test_compute_token_remaining_ttl_bounds() -> None:
+    """Verify TTL helper returns positive bounded seconds or 0 when expired."""
+    now = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
+    future_exp = now + timedelta(minutes=15)
+    past_exp = now - timedelta(seconds=10)
+
+    assert compute_token_remaining_ttl(future_exp, now=now) == 900
+    assert compute_token_remaining_ttl(past_exp, now=now) == 0
+    assert compute_token_remaining_ttl(now, now=now) == 0

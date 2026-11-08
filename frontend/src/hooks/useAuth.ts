@@ -10,10 +10,9 @@ import {
 import {
   hasAnyRole as checkHasAnyRole,
   hasRole as checkHasRole,
+  hasValidRole as checkHasValidRole,
   isAdmin as checkIsAdmin,
-  isStudent as checkIsStudent,
-  isTeacher as checkIsTeacher,
-  isTeacherOrAdmin as checkIsTeacherOrAdmin,
+  isUser as checkIsUser,
   handleError,
   type RoleInput,
 } from "@/utils"
@@ -91,10 +90,9 @@ const useAuth = () => {
     }
   }
 
-  const isStudent = checkIsStudent(user)
-  const isTeacher = checkIsTeacher(user)
+  const isUser = checkIsUser(user)
   const isAdmin = checkIsAdmin(user)
-  const isTeacherOrAdmin = checkIsTeacherOrAdmin(user)
+  const hasValidRole = checkHasValidRole(user)
   const hasRole = (role: RoleInput) => checkHasRole(user, role)
   const hasAnyRole = (roles: ReadonlyArray<RoleInput>) =>
     checkHasAnyRole(user, roles)
@@ -105,10 +103,9 @@ const useAuth = () => {
     logout,
     user,
     isUserLoading,
-    isStudent,
-    isTeacher,
+    isUser,
     isAdmin,
-    isTeacherOrAdmin,
+    hasValidRole,
     hasRole,
     hasAnyRole,
   }

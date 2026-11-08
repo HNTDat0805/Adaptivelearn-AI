@@ -98,7 +98,7 @@ function getPageMetadata(pathname: string): {
 
 function Layout() {
   const routerState = useRouterState()
-  const { user, isStudent, isTeacher, isAdmin } = useAuth()
+  const { user, isUser, isAdmin } = useAuth()
   const pathname = routerState.location.pathname
   const pageMeta = getPageMetadata(pathname)
   const PageIcon = pageMeta.icon
@@ -134,19 +134,12 @@ function Layout() {
               >
                 <ShieldCheck className="size-3" /> Administrator
               </Badge>
-            ) : isTeacher ? (
-              <Badge
-                variant="secondary"
-                className="gap-1 font-semibold text-xs bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20 shadow-xs"
-              >
-                <GraduationCap className="size-3" /> Teacher
-              </Badge>
-            ) : isStudent ? (
+            ) : isUser ? (
               <Badge
                 variant="outline"
                 className="gap-1 font-medium text-xs text-muted-foreground border-border/80"
               >
-                <BookOpen className="size-3 text-primary" /> Student
+                <BookOpen className="size-3 text-primary" /> User
               </Badge>
             ) : null}
 

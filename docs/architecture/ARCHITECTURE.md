@@ -301,13 +301,13 @@ erDiagram
 ### 5.3. Relational Schemas by Domain
 
 #### Authentication & RBAC (`backend/app/models/auth.py`)
-- `users`: `id` (PK, UUID), `email` (Unique), `hashed_password` (Argon2id), `full_name`, `is_active`, `is_superuser`.
-- `roles` & `permissions`: Standard roles (`admin`, `teacher`, `student`) and granular permissions (`course:read`, `course:write`, `assessment:grade`).
+- `users`: `id` (PK, UUID), `email` (Unique), `password_hash` (Argon2id), `full_name`, `is_active`, `is_verified`.
+- `roles` & `permissions`: Strictly two system roles (`USER`, `ADMIN`) and granular permissions (`course:read`, `course:create`, `course:update`, `assessment:grade`, `system:admin`, etc.). Teaching and learning business capabilities for `USER` are enforced via resource-level ownership (`Course.creator_id`, `Class.teacher_id`) and enrollment (`Enrollment.student_id`).
 - Junction tables: `user_roles` and `role_permissions` with composite primary keys.
 
 #### Course & Learning Management (`backend/app/models/course.py`)
-- `courses`: `id`, `title`, `description`, `teacher_id` (FK -> `users.id`), `status` (`DRAFT`, `PUBLISHED`, `ARCHIVED`).
-- `classes`: `id`, `course_id` (FK), `name`, `code` (Unique invite token), `status`.
+- `courses`: `id`, `title`, `description`, `creator_id` (FK -> `users.id`), `status` (`DRAFT`, `PUBLISHED`, `ARCHIVED`).
+- `classes`: `id`, `course_id` (FK), `teacher_id` (FK -> `users.id`), `name`, `code` (Unique invite token), `status`.
 - `enrollments`: `id`, `student_id` (FK), `class_id` (FK), `status`. Unique constraint: `uq_enrollments_student_class`.
 - `lessons`, `videos`, `documents`: Structured learning hierarchy.
 - `lesson_progress`: `id`, `student_id` (FK), `lesson_id` (FK), `is_completed`, `progress_percent`, `completed_at`. Unique constraint: `uq_lesson_progress_student_lesson`.
@@ -331,6 +331,8 @@ Baseline migrations in `backend/app/db/migrations/versions/`:
 - `0004_assessment_system.py`: Question bank, assessments, snapshots, attempts, grading.
 - `0005_student_learning_experience.py`: Lesson progress tracking.
 - `0006_ai_monitoring_system.py`: Monitoring sessions and observation signals.
+- `0007_teacher_intelligence.py`: Teacher alerts and intervention audit logs.
+- `0008_refactor_rbac_two_roles.py`: Refactors RBAC to strictly `ADMIN` and `USER` roles, migrating legacy `STUDENT` and `TEACHER` assignments to `USER` with full deduplication.
 
 ---
 

@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from backend.app.api.v1.endpoints import (
     adaptive,
+    admin,
     assessments,
     auth,
     classes,
@@ -24,6 +25,7 @@ api_v1_router = APIRouter()
 api_v1_router.include_router(root.router)
 api_v1_router.include_router(health.router)
 api_v1_router.include_router(auth.router, prefix="/auth", tags=["auth"])
+api_v1_router.include_router(admin.router, prefix="/admin", tags=["admin"])
 
 # Register Course and Learning Management endpoints
 api_v1_router.include_router(courses.router, prefix="/courses", tags=["courses"])

@@ -13,8 +13,7 @@ from backend.app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class SystemRole(StrEnum):
     """Standard system role identifiers."""
 
-    STUDENT = "STUDENT"
-    TEACHER = "TEACHER"
+    USER = "USER"
     ADMIN = "ADMIN"
 
 

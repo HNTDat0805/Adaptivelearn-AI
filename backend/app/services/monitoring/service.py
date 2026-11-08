@@ -315,6 +315,26 @@ class MonitoringService:
     # SESSION DETAILS & SUMMARY QUERIES
     # ==========================================================================
 
+    @staticmethod
+    def _is_session_owner_or_instructor(
+        mon_session: MonitoringSession,
+        user_id: uuid.UUID,
+        is_privileged: bool,
+    ) -> bool:
+        """Check whether user_id is the monitored learner, instructor, or admin."""
+        if is_privileged or mon_session.student_id == user_id:
+            return True
+        attempt = mon_session.attempt
+        if attempt and attempt.assessment:
+            assessment = attempt.assessment
+            if assessment.creator_id == user_id:
+                return True
+            if assessment.course and assessment.course.creator_id == user_id:
+                return True
+            if assessment.class_ and assessment.class_.teacher_id == user_id:
+                return True
+        return False
+
     async def get_session_detail(
         self,
         session_id: uuid.UUID,
@@ -326,7 +346,9 @@ class MonitoringService:
         if not mon_session:
             raise NotFoundError(message=f"Monitoring session {session_id} not found.")
 
-        if not is_privileged and mon_session.student_id != user_id:
+        if not self._is_session_owner_or_instructor(
+            mon_session, user_id, is_privileged
+        ):
             raise ForbiddenError(
                 message="You do not have permission to view this monitoring session."
             )
@@ -364,7 +386,9 @@ class MonitoringService:
         if not mon_session:
             raise NotFoundError(message=f"Monitoring session {session_id} not found.")
 
-        if not is_privileged and mon_session.student_id != user_id:
+        if not self._is_session_owner_or_instructor(
+            mon_session, user_id, is_privileged
+        ):
             raise ForbiddenError(
                 message="You do not have permission to view this monitoring session."
             )

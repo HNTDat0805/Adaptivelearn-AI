@@ -90,38 +90,28 @@ async def e2e_context(
         await session.flush()
 
         # Seed role permissions
-        student_perms = [
+        user_perms = [
             SystemPermission.PROFILE_READ.value,
             SystemPermission.PROFILE_UPDATE.value,
             SystemPermission.COURSE_READ.value,
-            SystemPermission.LESSON_READ.value,
-            SystemPermission.ASSESSMENT_READ.value,
-            SystemPermission.ASSESSMENT_SUBMIT.value,
-        ]
-        for sp in student_perms:
-            session.add(
-                RolePermission(
-                    role_id=role_map[SystemRole.STUDENT.value].id,
-                    permission_id=perm_map[sp].id,
-                )
-            )
-
-        teacher_perms = student_perms + [
             SystemPermission.COURSE_CREATE.value,
             SystemPermission.COURSE_UPDATE.value,
+            SystemPermission.LESSON_READ.value,
             SystemPermission.LESSON_CREATE.value,
             SystemPermission.LESSON_UPDATE.value,
+            SystemPermission.ASSESSMENT_READ.value,
+            SystemPermission.ASSESSMENT_SUBMIT.value,
             SystemPermission.ASSESSMENT_CREATE.value,
             SystemPermission.ASSESSMENT_UPDATE.value,
             SystemPermission.ASSESSMENT_GRADE.value,
             SystemPermission.STUDENT_READ.value,
             SystemPermission.ANALYTICS_READ.value,
         ]
-        for tp in teacher_perms:
+        for up in user_perms:
             session.add(
                 RolePermission(
-                    role_id=role_map[SystemRole.TEACHER.value].id,
-                    permission_id=perm_map[tp].id,
+                    role_id=role_map[SystemRole.USER.value].id,
+                    permission_id=perm_map[up].id,
                 )
             )
 
@@ -180,7 +170,7 @@ async def test_complete_e2e_authentication_lifecycle(
     assert reg_res.status_code == 201
     user_data = reg_res.json()
     assert user_data["email"] == email
-    assert user_data["roles"] == ["STUDENT"]
+    assert user_data["roles"] == ["USER"]
 
     # 2. Login
     login_res = await client.post(
@@ -224,6 +214,22 @@ async def test_complete_e2e_authentication_lifecycle(
     )
     assert logout_res.status_code == 200
     assert logout_res.json()["message"] == "Successfully logged out"
+
+    # 7. Revoked access token is immediately rejected on protected endpoints
+    me_after_logout = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {new_access_token}"},
+    )
+    assert me_after_logout.status_code == 401
+    assert me_after_logout.json()["error"]["code"] == "TOKEN_REVOKED"
+
+    # 8. Previously consumed refresh token cannot be reused
+    refresh_reuse_res = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": refresh_token},
+    )
+    assert refresh_reuse_res.status_code == 401
+    assert refresh_reuse_res.json()["error"]["code"] == "TOKEN_REVOKED"
 
     # Post-logout user account integrity: account is NOT deleted
     async with session_factory() as session:
@@ -296,7 +302,7 @@ async def test_nonexistent_user_token_rejected(
     payload = {
         "sub": nonexistent_id,
         "email": "ghost@adaptivelearn.ai",
-        "roles": ["STUDENT"],
+        "roles": ["USER"],
         "type": TokenType.ACCESS.value,
         "jti": str(uuid.uuid4()),
         "iat": now,
@@ -331,7 +337,7 @@ async def test_token_attack_vectors_rejected(
     base_payload = {
         "sub": sub,
         "email": "victim@adaptivelearn.ai",
-        "roles": ["STUDENT"],
+        "roles": ["USER"],
         "type": TokenType.ACCESS.value,
         "jti": str(uuid.uuid4()),
         "iat": now,

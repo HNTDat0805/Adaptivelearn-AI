@@ -2,9 +2,10 @@
 
 import asyncio
 import time
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlsplit, urlunsplit
 
+from fastapi import Depends
 from redis.asyncio import ConnectionPool, Redis
 from redis.exceptions import RedisError
 
@@ -16,6 +17,93 @@ logger = get_logger(__name__)
 # Global connection pool and client
 _redis_pool: ConnectionPool | None = None
 _redis_client: Redis | None = None
+
+
+class InMemoryRedisClient:
+    """In-memory async Redis store with monotonic TTL support for test isolation."""
+
+    def __init__(self) -> None:
+        self._store: dict[str, tuple[str, float | None]] = {}
+
+    def _purge_if_expired(self, key: str) -> None:
+        entry = self._store.get(key)
+        if entry is not None:
+            _, expires_at = entry
+            if expires_at is not None and time.monotonic() >= expires_at:
+                del self._store[key]
+
+    async def get(self, key: str) -> str | None:
+        self._purge_if_expired(key)
+        entry = self._store.get(key)
+        return entry[0] if entry is not None else None
+
+    async def set(
+        self,
+        key: str,
+        value: str,
+        ex: int | None = None,
+    ) -> bool:
+        if ex is not None and ex <= 0:
+            self._store.pop(key, None)
+            return True
+        expires_at = (time.monotonic() + ex) if ex is not None else None
+        self._store[key] = (str(value), expires_at)
+        return True
+
+    async def delete(self, *keys: str) -> int:
+        deleted = 0
+        for key in keys:
+            self._purge_if_expired(key)
+            if key in self._store:
+                del self._store[key]
+                deleted += 1
+        return deleted
+
+    async def exists(self, *keys: str) -> int:
+        count = 0
+        for key in keys:
+            self._purge_if_expired(key)
+            if key in self._store:
+                count += 1
+        return count
+
+    async def expire(self, key: str, time_sec: int) -> bool:
+        self._purge_if_expired(key)
+        entry = self._store.get(key)
+        if entry is None:
+            return False
+        if time_sec <= 0:
+            del self._store[key]
+            return True
+        self._store[key] = (entry[0], time.monotonic() + time_sec)
+        return True
+
+    async def ttl(self, key: str) -> int:
+        self._purge_if_expired(key)
+        entry = self._store.get(key)
+        if entry is None:
+            return -2
+        _, expires_at = entry
+        if expires_at is None:
+            return -1
+        return max(0, int(round(expires_at - time.monotonic())))
+
+    async def ping(self) -> bool:
+        return True
+
+    async def aclose(self) -> None:
+        self._store.clear()
+
+    def clear(self) -> None:
+        self._store.clear()
+
+
+_in_memory_test_client = InMemoryRedisClient()
+
+
+def reset_in_memory_redis() -> None:
+    """Clear the in-memory Redis store used during automated test runs."""
+    _in_memory_test_client.clear()
 
 
 def _sanitize_redis_url(url: str) -> str:
@@ -64,6 +152,7 @@ def get_raw_redis_client(settings: Settings | None = None) -> Redis:
 async def close_redis_pool() -> None:
     """Close and dispose of the Redis connection pool and client."""
     global _redis_pool, _redis_client
+    _in_memory_test_client.clear()
     if _redis_client is not None:
         logger.info("Closing Redis client connection")
         await _redis_client.aclose()
@@ -79,14 +168,14 @@ class RedisService:
 
     def __init__(
         self,
-        client: Redis | None = None,
+        client: Redis | InMemoryRedisClient | None = None,
         fallback_on_error: bool = True,
     ) -> None:
         self._client = client
         self.fallback_on_error = fallback_on_error
 
     @property
-    def client(self) -> Redis:
+    def client(self) -> Redis | InMemoryRedisClient:
         """Obtain the underlying Redis client instance."""
         if self._client is None:
             self._client = get_raw_redis_client()
@@ -108,6 +197,8 @@ class RedisService:
         key: str,
         value: Any,
         ex: int | None = None,
+        *,
+        raise_on_error: bool = False,
     ) -> bool:
         """Set a key-value pair with optional TTL expiry in seconds."""
         try:
@@ -116,7 +207,7 @@ class RedisService:
             return bool(res)
         except (RedisError, TimeoutError, OSError) as exc:
             logger.warning("Redis SET failed for key '%s': %s", key, exc)
-            if self.fallback_on_error:
+            if self.fallback_on_error and not raise_on_error:
                 return False
             raise
 
@@ -137,7 +228,11 @@ class RedisService:
                 return 0
             raise
 
-    async def exists(self, *keys: str) -> int:
+    async def exists(
+        self,
+        *keys: str,
+        raise_on_error: bool = False,
+    ) -> int:
         """Check whether one or more keys exist in Redis."""
         if not keys:
             return 0
@@ -146,7 +241,7 @@ class RedisService:
             return int(res)
         except (RedisError, TimeoutError, OSError) as exc:
             logger.warning("Redis EXISTS failed for keys %s: %s", keys, exc)
-            if self.fallback_on_error:
+            if self.fallback_on_error and not raise_on_error:
                 return 0
             raise
 
@@ -159,6 +254,17 @@ class RedisService:
             logger.warning("Redis EXPIRE failed for key '%s': %s", key, exc)
             if self.fallback_on_error:
                 return False
+            raise
+
+    async def ttl(self, key: str, *, raise_on_error: bool = False) -> int:
+        """Return remaining TTL in seconds for key (-2 if missing, -1 if no expiry)."""
+        try:
+            res = await self.client.ttl(key)
+            return int(res)
+        except (RedisError, TimeoutError, OSError) as exc:
+            logger.warning("Redis TTL failed for key '%s': %s", key, exc)
+            if self.fallback_on_error and not raise_on_error:
+                return -2
             raise
 
     async def ping(self) -> bool:
@@ -197,6 +303,11 @@ class RedisService:
             return False, round(latency_ms, 2), msg
 
 
-def get_redis_service() -> RedisService:
+def get_redis_service(
+    settings: Annotated[Settings | None, Depends(get_settings)] = None,
+) -> RedisService:
     """FastAPI dependency providing a resilient RedisService."""
+    cfg = settings if isinstance(settings, Settings) else get_settings()
+    if cfg.APP_ENV == "test" and _redis_client is None:
+        return RedisService(client=_in_memory_test_client)
     return RedisService()

@@ -1,6 +1,7 @@
 """Security utilities: password hashing (Argon2id) and JWT lifecycle management."""
 
 import logging
+import math
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -15,17 +16,22 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    field_validator,
 )
 from pydantic import (
     ValidationError as PydanticValidationError,
 )
+from redis.exceptions import RedisError
 
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
     InvalidTokenError,
+    ServiceUnavailableError,
     TokenExpiredError,
+    TokenRevokedError,
     TokenTypeMismatchError,
 )
+from backend.app.infrastructure.redis import RedisService
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +40,8 @@ logger = logging.getLogger(__name__)
 # Denial-of-Service (DoS) and memory exhaustion from pathological inputs.
 # Excessively long inputs are rejected immediately and never silently truncated.
 MAX_PASSWORD_BYTES: Final[int] = 4096
+
+ALLOWED_SYSTEM_ROLES: Final[frozenset[str]] = frozenset({"USER", "ADMIN"})
 
 
 class TokenType(StrEnum):
@@ -57,6 +65,15 @@ class JWTPayload(BaseModel):
     exp: datetime
     iss: str
     aud: str
+
+    @field_validator("roles")
+    @classmethod
+    def validate_roles(cls, v: list[str]) -> list[str]:
+        """Ensure JWT claims only contain active RBAC roles (USER, ADMIN)."""
+        for role in v:
+            if role not in ALLOWED_SYSTEM_ROLES:
+                raise ValueError(f"Unsupported or legacy RBAC role in token: {role}")
+        return v
 
 
 class PasswordHasher:
@@ -181,11 +198,16 @@ class JWTService:
         if not email_str:
             raise ValueError("Email cannot be empty.")
 
+        normalized_roles = [str(role) for role in roles] if roles is not None else []
+        for role in normalized_roles:
+            if role not in ALLOWED_SYSTEM_ROLES:
+                raise ValueError(f"Unsupported or legacy RBAC role: {role}")
+
         now = datetime.now(UTC)
         payload = {
             "sub": sub_str,
             "email": email_str,
-            "roles": [str(role) for role in roles] if roles is not None else [],
+            "roles": normalized_roles,
             "type": token_type.value,
             "jti": str(uuid.uuid4()),
             "iat": now,
@@ -410,6 +432,101 @@ def decode_token(
     return jwt_service.decode_token(token, expected_type=expected_type)
 
 
+# ==============================================================================
+# TOKEN REVOCATION & BLACKLIST STORE (REDIS)
+# ==============================================================================
+
+TOKEN_BLACKLIST_PREFIX: Final[str] = "token_blacklist:"
+
+
+def build_token_blacklist_key(jti: str) -> str:
+    """Construct canonical Redis blacklist key for a JWT ID (jti)."""
+    return f"{TOKEN_BLACKLIST_PREFIX}{jti}"
+
+
+def compute_token_remaining_ttl(
+    exp: datetime,
+    now: datetime | None = None,
+) -> int:
+    """Calculate bounded positive TTL in seconds until token expiration.
+
+    Returns 0 if the token expiration timestamp has already elapsed.
+    """
+    reference_now = now or datetime.now(UTC)
+    if reference_now.tzinfo is None:
+        reference_now = reference_now.replace(tzinfo=UTC)
+    else:
+        reference_now = reference_now.astimezone(UTC)
+
+    target_exp = exp.replace(tzinfo=UTC) if exp.tzinfo is None else exp.astimezone(UTC)
+    remaining = math.ceil((target_exp - reference_now).total_seconds())
+    return max(0, int(remaining))
+
+
+async def revoke_token_jti(
+    redis_svc: RedisService,
+    jti: str,
+    exp: datetime,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Record a JWT jti in the Redis blacklist for its remaining lifetime.
+
+    Enforces fail-closed security policy: if Redis is unreachable, raises
+    ServiceUnavailableError (HTTP 503) rather than falsely claiming logout/revocation.
+    """
+    ttl = compute_token_remaining_ttl(exp, now=now)
+    if ttl <= 0:
+        return 0
+
+    key = build_token_blacklist_key(jti)
+    try:
+        stored = await redis_svc.set(key, "revoked", ex=ttl, raise_on_error=True)
+        if not stored:
+            raise ServiceUnavailableError(
+                message="Token revocation store failed to persist revocation"
+            )
+    except (RedisError, TimeoutError, OSError) as exc:
+        logger.error("Failed to revoke token jti '%s' in Redis: %s", jti, exc)
+        raise ServiceUnavailableError(
+            message="Authentication token revocation store is temporarily unavailable"
+        ) from exc
+    return ttl
+
+
+async def is_token_revoked(
+    redis_svc: RedisService,
+    jti: str,
+) -> bool:
+    """Check whether a JWT jti has been revoked in Redis.
+
+    Enforces fail-closed security policy: if Redis fails, raises ServiceUnavailableError
+    so unverifiable tokens are never silently accepted.
+    """
+    key = build_token_blacklist_key(jti)
+    try:
+        exists_count = await redis_svc.exists(key, raise_on_error=True)
+        return exists_count > 0
+    except (RedisError, TimeoutError, OSError) as exc:
+        logger.error(
+            "Failed to verify token revocation status for jti '%s': %s", jti, exc
+        )
+        raise ServiceUnavailableError(
+            message="Authentication token verification store is temporarily unavailable"
+        ) from exc
+
+
+async def ensure_token_not_revoked(
+    redis_svc: RedisService,
+    jti: str,
+    *,
+    message: str = "Authentication token has been revoked",
+) -> None:
+    """Raise TokenRevokedError (401) if jti is blacklisted, or 503 if Redis fails."""
+    if await is_token_revoked(redis_svc, jti):
+        raise TokenRevokedError(message=message)
+
+
 # Fixed Argon2id dummy hash for constant-time comparison on nonexistent user logins,
 # mitigating timing-based user account enumeration attacks.
 DUMMY_PASSWORD_HASH: Final[str] = (
@@ -430,9 +547,15 @@ __all__ = [
     # JWT security
     "JWTPayload",
     "JWTService",
+    "TOKEN_BLACKLIST_PREFIX",
     "TokenType",
+    "build_token_blacklist_key",
+    "compute_token_remaining_ttl",
     "create_access_token",
     "create_refresh_token",
     "decode_token",
+    "ensure_token_not_revoked",
+    "is_token_revoked",
     "jwt_service",
+    "revoke_token_jti",
 ]

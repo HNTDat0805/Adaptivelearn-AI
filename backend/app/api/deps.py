@@ -18,8 +18,13 @@ from backend.app.core.errors import (
     TokenExpiredError,
     TokenTypeMismatchError,
 )
-from backend.app.core.security import JWTService, TokenType
+from backend.app.core.security import (
+    JWTService,
+    TokenType,
+    ensure_token_not_revoked,
+)
 from backend.app.db.session import get_db_session
+from backend.app.infrastructure.redis import RedisService, get_redis_service
 from backend.app.infrastructure.storage import get_storage_service
 from backend.app.models.auth import Role, SystemPermission, SystemRole, User
 from backend.app.services.adaptive_service import AdaptiveService
@@ -44,6 +49,7 @@ async def get_current_user(
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db_session)],
     jwt_svc: Annotated[JWTService, Depends(get_jwt_service)],
+    redis_svc: Annotated[RedisService, Depends(get_redis_service)],
 ) -> User:
     """Validate Bearer access token and load active user from database.
 
@@ -51,6 +57,7 @@ async def get_current_user(
         request: Raw incoming HTTP request to inspect headers.
         db: Scoped database AsyncSession.
         jwt_svc: Active JWTService configured with application settings.
+        redis_svc: Active RedisService for checking token revocation blacklist.
 
     Returns:
         The verified, active User domain model with loaded roles and permissions.
@@ -59,6 +66,7 @@ async def get_current_user(
         AuthenticationError: If header is missing, user not found, or user deactivated.
         InvalidTokenError: If token signature, structure, or type is invalid.
         TokenExpiredError: If token expiration has elapsed.
+        TokenRevokedError: If token jti has been revoked via logout.
     """
     auth_header = request.headers.get("authorization")
     if not auth_header or not auth_header.strip():
@@ -102,6 +110,9 @@ async def get_current_user(
         raise InvalidTokenError(
             message="Invalid subject identifier in authentication token",
         ) from exc
+
+    # Verify token has not been revoked in Redis blacklist (fail-closed on Redis outage)
+    await ensure_token_not_revoked(redis_svc, payload.jti)
 
     # Load user with both roles and their associated permissions eagerly
     stmt = (

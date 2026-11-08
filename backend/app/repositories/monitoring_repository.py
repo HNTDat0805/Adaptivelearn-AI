@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.models.assessment import Assessment, AssessmentAttempt
 from backend.app.models.monitoring import (
     MonitoringSession,
     MonitoringSessionStatus,
@@ -44,7 +45,12 @@ class MonitoringRepository:
             select(MonitoringSession)
             .where(MonitoringSession.id == session_id)
             .options(
-                selectinload(MonitoringSession.attempt),
+                selectinload(MonitoringSession.attempt)
+                .selectinload(AssessmentAttempt.assessment)
+                .selectinload(Assessment.course),
+                selectinload(MonitoringSession.attempt)
+                .selectinload(AssessmentAttempt.assessment)
+                .selectinload(Assessment.class_),
                 selectinload(MonitoringSession.student),
             )
         )
@@ -64,7 +70,12 @@ class MonitoringRepository:
                 MonitoringSession.status == MonitoringSessionStatus.ACTIVE.value,
             )
             .options(
-                selectinload(MonitoringSession.attempt),
+                selectinload(MonitoringSession.attempt)
+                .selectinload(AssessmentAttempt.assessment)
+                .selectinload(Assessment.course),
+                selectinload(MonitoringSession.attempt)
+                .selectinload(AssessmentAttempt.assessment)
+                .selectinload(Assessment.class_),
                 selectinload(MonitoringSession.student),
             )
             .order_by(MonitoringSession.started_at.desc())
@@ -80,7 +91,12 @@ class MonitoringRepository:
             select(MonitoringSession)
             .where(MonitoringSession.attempt_id == attempt_id)
             .options(
-                selectinload(MonitoringSession.attempt),
+                selectinload(MonitoringSession.attempt)
+                .selectinload(AssessmentAttempt.assessment)
+                .selectinload(Assessment.course),
+                selectinload(MonitoringSession.attempt)
+                .selectinload(AssessmentAttempt.assessment)
+                .selectinload(Assessment.class_),
                 selectinload(MonitoringSession.student),
             )
             .order_by(MonitoringSession.started_at.asc())
@@ -96,7 +112,12 @@ class MonitoringRepository:
             select(MonitoringSession)
             .where(MonitoringSession.student_id == student_id)
             .options(
-                selectinload(MonitoringSession.attempt),
+                selectinload(MonitoringSession.attempt)
+                .selectinload(AssessmentAttempt.assessment)
+                .selectinload(Assessment.course),
+                selectinload(MonitoringSession.attempt)
+                .selectinload(AssessmentAttempt.assessment)
+                .selectinload(Assessment.class_),
                 selectinload(MonitoringSession.student),
             )
             .order_by(MonitoringSession.started_at.desc())

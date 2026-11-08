@@ -29,28 +29,32 @@
 
 ## 2. AUTHORIZATION & RBAC CONTROLS
 
-The platform enforces multi-layered authorization: Role-Based Access Control (RBAC) combined with strict Resource-Level Ownership validation.
+The platform enforces a **strict 2-role RBAC system (`USER` and `ADMIN`)** combined with **Resource-Level Ownership and Membership validation**:
+- **`ADMIN`**: System administrator with full platform governance (`/api/v1/admin/*`) and unrestricted access across all courses, classes, assessments, analytics, and monitoring resources.
+- **`USER`**: Standard authenticated platform user. Business capabilities (learning vs. teaching/authoring) are governed by resource ownership (`Course.creator_id`, `Class.teacher_id`, `Assessment.creator_id`) and enrollment (`Enrollment.student_id`), never by client-supplied role flags.
+- **Strict Role Whitelist**: Any JWT carrying legacy or unknown roles outside `{"USER", "ADMIN"}` (such as `"STUDENT"` or `"TEACHER"`) is rejected at token verification time with `401 INVALID_TOKEN`.
 
 ```text
-[RBAC PERMISSION MATRIX]
-┌─────────────────────────┬──────────────┬──────────────┬──────────────┐
-│ Resource / Action       │ Student      │ Teacher      │ Admin        │
-├─────────────────────────┼──────────────┼──────────────┼──────────────┤
-│ Manage Users & Roles    │ Denied       │ Denied       │ Full Access  │
-│ Create Courses/Lessons  │ Denied       │ Own Courses  │ Full Access  │
-│ Upload Video/Documents  │ Denied       │ Own Courses  │ Full Access  │
-│ Publish Assessments     │ Denied       │ Own Courses  │ Full Access  │
-│ Take Assessment Attempt │ Enrolled Only│ Denied       │ Denied       │
-│ View Exam Questions     │ Active Exam  │ Own Courses  │ Full Access  │
-│ View Personal Analytics │ Own Data     │ Own Students │ Full Access  │
-│ View Class Analytics    │ Denied       │ Own Classes  │ Full Access  │
-│ View Monitoring Feeds   │ Denied       │ Own Classes  │ Full Access  │
-└─────────────────────────┴──────────────┴──────────────┴──────────────┘
+[RBAC & RESOURCE AUTHORIZATION MATRIX]
+┌─────────────────────────┬───────────────────────────────────────────┬──────────────┐
+│ Resource / Action       │ USER (Resource-Scoped)                    │ ADMIN        │
+├─────────────────────────┼───────────────────────────────────────────┼──────────────┤
+│ Manage Users & Roles    │ Denied (403 FORBIDDEN_ROLE)               │ Full Access  │
+│ Create New Course       │ Allowed (becomes Course.creator_id)       │ Full Access  │
+│ Manage Course / Lessons │ Own Courses (creator_id == user.id)       │ Full Access  │
+│ Upload Video/Documents  │ Own Courses (creator_id == user.id)       │ Full Access  │
+│ Manage Class / Roster   │ Own Course or Class (teacher_id==user.id) │ Full Access  │
+│ Publish Assessments     │ Own Course or Class Instructor            │ Full Access  │
+│ Take Assessment Attempt │ Enrolled Students Only                    │ Full Access  │
+│ View Personal Analytics │ Own Data + Enrolled Students (Instructor) │ Full Access  │
+│ Teacher Intelligence    │ Own Classes (Class.teacher_id == user.id) │ Full Access  │
+│ View Monitoring Feeds   │ Own Session or Class/Course Instructor    │ Full Access  │
+└─────────────────────────┴───────────────────────────────────────────┴──────────────┘
 ```
 
 ### 2.1. Insecure Direct Object Reference (IDOR) Defenses
-1. **Student Isolation**: Endpoints verify that the authenticated `current_user.id` matches the target resource owner or that the student holds an active `Enrollment` in the parent class.
-2. **Teacher Class Scoping**: Teachers may only view, edit, or grade assessments for courses and classes where `course.teacher_id == current_user.id`.
+1. **Learner Isolation**: Endpoints verify that the authenticated `current_user.id` matches the target resource owner or that the user holds an active `Enrollment` in the parent class.
+2. **Instructor Resource Scoping**: Course, class, assessment, and Teacher Intelligence endpoints verify that a non-admin `USER` is the course creator (`course.creator_id == current_user.id`) or assigned class instructor (`class_.teacher_id == current_user.id`); otherwise `403 Forbidden` is raised.
 
 ---
 

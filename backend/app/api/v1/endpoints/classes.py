@@ -45,7 +45,7 @@ async def get_class(
     response_model=ClassResponse,
     status_code=status.HTTP_200_OK,
     summary="Update class metadata",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def update_class(
     class_id: uuid.UUID,
@@ -62,7 +62,7 @@ async def update_class(
     "/{class_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a class",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def delete_class(
     class_id: uuid.UUID,
@@ -131,7 +131,7 @@ async def enroll_student(
     response_model=EnrollmentListResponse,
     status_code=status.HTTP_200_OK,
     summary="List students enrolled in class",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def list_class_enrollments(
     class_id: uuid.UUID,

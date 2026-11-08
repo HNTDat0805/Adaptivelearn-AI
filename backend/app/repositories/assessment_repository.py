@@ -272,6 +272,12 @@ class AssessmentRepository:
                 selectinload(AssessmentAttempt.assessment).selectinload(
                     Assessment.assessment_questions
                 ),
+                selectinload(AssessmentAttempt.assessment).selectinload(
+                    Assessment.course
+                ),
+                selectinload(AssessmentAttempt.assessment).selectinload(
+                    Assessment.class_
+                ),
                 selectinload(AssessmentAttempt.student),
                 selectinload(AssessmentAttempt.answers),
                 selectinload(AssessmentAttempt.result),
@@ -374,7 +380,12 @@ class AssessmentRepository:
             .where(AssessmentResult.attempt_id == attempt_id)
             .options(
                 selectinload(AssessmentResult.student),
-                selectinload(AssessmentResult.assessment),
+                selectinload(AssessmentResult.assessment).selectinload(
+                    Assessment.course
+                ),
+                selectinload(AssessmentResult.assessment).selectinload(
+                    Assessment.class_
+                ),
             )
         )
         return cast(AssessmentResult | None, await self._session.scalar(stmt))

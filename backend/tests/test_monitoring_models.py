@@ -54,7 +54,7 @@ async def db_session(tmp_path: Path) -> AsyncIterator[async_sessionmaker[AsyncSe
     )
 
     async with session_factory() as session:
-        for role_name in (SystemRole.STUDENT, SystemRole.TEACHER, SystemRole.ADMIN):
+        for role_name in (SystemRole.USER, SystemRole.ADMIN):
             session.add(Role(name=role_name.value, description=f"Role {role_name}"))
         await session.commit()
 

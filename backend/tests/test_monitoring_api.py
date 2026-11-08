@@ -76,9 +76,8 @@ async def monitoring_test_env(
 
     # Seed roles and users
     async with session_factory() as session:
-        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
-        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
-        session.add_all([r_student, r_teacher])
+        r_user = Role(name=SystemRole.USER.value, description="User")
+        session.add(r_user)
         await session.flush()
 
         teacher = User(
@@ -102,9 +101,9 @@ async def monitoring_test_env(
         session.add_all([teacher, student1, student2])
         await session.flush()
 
-        session.add(UserRole(user_id=teacher.id, role_id=r_teacher.id))
-        session.add(UserRole(user_id=student1.id, role_id=r_student.id))
-        session.add(UserRole(user_id=student2.id, role_id=r_student.id))
+        session.add(UserRole(user_id=teacher.id, role_id=r_user.id))
+        session.add(UserRole(user_id=student1.id, role_id=r_user.id))
+        session.add(UserRole(user_id=student2.id, role_id=r_user.id))
 
         # Course & Assessment
         course = Course(
@@ -150,17 +149,17 @@ async def monitoring_test_env(
     token_student1 = jwt_svc.create_access_token(
         subject=student1_id,
         email="alice_monitor@test.com",
-        roles=[SystemRole.STUDENT.value],
+        roles=[SystemRole.USER.value],
     )
     token_student2 = jwt_svc.create_access_token(
         subject=student2_id,
         email="bob_monitor@test.com",
-        roles=[SystemRole.STUDENT.value],
+        roles=[SystemRole.USER.value],
     )
     token_teacher = jwt_svc.create_access_token(
         subject=teacher_id,
         email="prof_monitor@test.com",
-        roles=[SystemRole.TEACHER.value],
+        roles=[SystemRole.USER.value],
     )
 
     app = create_app(custom_settings=settings)

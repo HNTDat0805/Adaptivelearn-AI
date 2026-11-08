@@ -95,17 +95,16 @@ async def adaptive_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
 
     ids: dict[str, Any] = {}
     async with factory() as s:
-        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
-        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_user = Role(name=SystemRole.USER.value, description="User")
         r_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
-        s.add_all([r_student, r_teacher, r_admin])
+        s.add_all([r_user, r_admin])
         await s.flush()
 
-        teacher1 = await _make_user(s, "t1@x.ai", r_teacher, "Teacher One")
-        teacher2 = await _make_user(s, "t2@x.ai", r_teacher, "Teacher Two")
-        teacher3 = await _make_user(s, "t3@x.ai", r_teacher, "Teacher Three")
-        alice = await _make_user(s, "alice@x.ai", r_student, "Alice")
-        carol = await _make_user(s, "carol@x.ai", r_student, "Carol")
+        teacher1 = await _make_user(s, "t1@x.ai", r_user, "Teacher One")
+        teacher2 = await _make_user(s, "t2@x.ai", r_user, "Teacher Two")
+        teacher3 = await _make_user(s, "t3@x.ai", r_user, "Teacher Three")
+        alice = await _make_user(s, "alice@x.ai", r_user, "Alice")
+        carol = await _make_user(s, "carol@x.ai", r_user, "Carol")
         admin = await _make_user(s, "admin@x.ai", r_admin, "Admin")
 
         course1 = Course(
@@ -302,11 +301,11 @@ async def adaptive_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         )
 
     tokens = {
-        "alice": token("alice", SystemRole.STUDENT),
-        "carol": token("carol", SystemRole.STUDENT),
-        "teacher1": token("teacher1", SystemRole.TEACHER),
-        "teacher2": token("teacher2", SystemRole.TEACHER),
-        "teacher3": token("teacher3", SystemRole.TEACHER),
+        "alice": token("alice", SystemRole.USER),
+        "carol": token("carol", SystemRole.USER),
+        "teacher1": token("teacher1", SystemRole.USER),
+        "teacher2": token("teacher2", SystemRole.USER),
+        "teacher3": token("teacher3", SystemRole.USER),
         "admin": token("admin", SystemRole.ADMIN),
     }
 

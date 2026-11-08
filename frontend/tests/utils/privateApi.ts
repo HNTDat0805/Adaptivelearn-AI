@@ -1,10 +1,8 @@
-// Note: the `PrivateService` is only available when generating the client
-// for local environments
-import { PrivateService } from "../../src/client"
+import { AuthService } from "../../src/client"
 import { client } from "../../src/client/client.gen"
 
 client.setConfig({
-  baseURL: `${process.env.VITE_API_URL}`,
+  baseURL: process.env.VITE_API_URL || "http://localhost:8000",
 })
 
 export const createUser = async ({
@@ -14,11 +12,10 @@ export const createUser = async ({
   email: string
   password: string
 }) => {
-  const response = await PrivateService.createUser({
+  const response = await AuthService.registerApiV1AuthRegisterPost({
     body: {
       email,
       password,
-      is_verified: true,
       full_name: "Test User",
     },
   })

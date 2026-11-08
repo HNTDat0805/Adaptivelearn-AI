@@ -62,9 +62,7 @@ const UserInformation = () => {
                   const variant =
                     normalized === SystemRole.ADMIN
                       ? "destructive"
-                      : normalized === SystemRole.TEACHER
-                        ? "secondary"
-                        : "outline"
+                      : "outline"
                   return (
                     <Badge key={role} variant={variant}>
                       {normalized || role}
@@ -72,7 +70,7 @@ const UserInformation = () => {
                   )
                 })
               ) : (
-                <Badge variant="outline">{SystemRole.STUDENT}</Badge>
+                <Badge variant="outline">{SystemRole.USER}</Badge>
               )}
             </div>
           </div>

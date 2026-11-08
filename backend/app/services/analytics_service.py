@@ -448,15 +448,13 @@ class AnalyticsService:
         if course is None:
             raise NotFoundError(f"Course with ID {course_id} not found")
 
-        # Authorization: Student must be enrolled in course (or be admin/teacher)
+        # Authorization: Student must be enrolled in course (or be admin/course creator)
         is_enrolled = await self._repo.is_student_enrolled_in_course(
             student_id=student_id, course_id=course_id
         )
-        is_staff = any(
-            r.name in [SystemRole.ADMIN.value, SystemRole.TEACHER.value]
-            for r in current_user.roles
-        )
-        if not is_enrolled and not is_staff:
+        is_admin = any(r.name == SystemRole.ADMIN.value for r in current_user.roles)
+        is_course_owner = course.creator_id == current_user.id
+        if not is_enrolled and not is_admin and not is_course_owner:
             raise ForbiddenError(
                 message="You do not have access to analytics for this course",
                 code="FORBIDDEN_COURSE_ANALYTICS",

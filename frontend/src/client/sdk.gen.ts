@@ -97,12 +97,12 @@ export class ApiRootService {
 
 export class AuthService {
     /**
-     * Register a new student account
+     * Register a new user account
      *
-     * Register a new student user.
+     * Register a new platform user.
      *
      * Validates inputs, normalizes email, checks uniqueness, hashes password,
-     * assigns STUDENT role, and persists user record.
+     * assigns USER role, and persists user record.
      */
     public static registerApiV1AuthRegisterPost<ThrowOnError extends boolean = true>(options: Options<registerApiV1AuthRegisterPostData, ThrowOnError>) {
         return (options.client ?? client).post<registerApiV1AuthRegisterPostResponses, registerApiV1AuthRegisterPostErrors, ThrowOnError>({

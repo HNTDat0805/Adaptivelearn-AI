@@ -25,6 +25,11 @@ import {
 import { useState } from "react"
 
 import { type CourseResponse, CoursesService, HealthService } from "@/client"
+import {
+  type AdminAiPolicyConfigResponse,
+  AdminService,
+  type AdminUserItem,
+} from "@/client/adminService"
 import { MissingEndpointNotice } from "@/components/Common/MissingEndpointNotice"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -500,84 +505,41 @@ function SystemHealthTab() {
 /* ========================================================================= */
 /* TAB 2: USER MANAGEMENT & GOVERNANCE                                       */
 /* ========================================================================= */
-interface SystemUserView {
-  id: string
-  name: string
-  email: string
-  roles: string[]
-  is_active: boolean
-  is_verified: boolean
-  created_at: string
-  last_login?: string
-}
-
 function UserManagementTab() {
   const [searchTerm, setSearchTerm] = useState("")
   const [roleFilter, setRoleFilter] = useState<string>("ALL")
-  const [selectedUser, setSelectedUser] = useState<SystemUserView | null>(null)
+  const [page, setPage] = useState<number>(1)
+  const [selectedUser, setSelectedUser] = useState<AdminUserItem | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
 
-  // Standard representation of platform accounts
-  const knownUsers: SystemUserView[] = [
-    {
-      id: "usr-admin-01",
-      name: "System Administrator",
-      email: "admin@adaptivelearn.ai",
-      roles: ["ADMIN"],
-      is_active: true,
-      is_verified: true,
-      created_at: "2026-01-01T00:00:00Z",
-      last_login: "Just now",
-    },
-    {
-      id: "usr-teach-01",
-      name: "Dr. Evelyn Reed",
-      email: "teacher@adaptivelearn.ai",
-      roles: ["TEACHER"],
-      is_active: true,
-      is_verified: true,
-      created_at: "2026-02-15T08:30:00Z",
-      last_login: "Today, 10:14 AM",
-    },
-    {
-      id: "usr-stud-01",
-      name: "Alex Johnson",
-      email: "alex.j@example.com",
-      roles: ["STUDENT"],
-      is_active: true,
-      is_verified: true,
-      created_at: "2026-03-01T12:00:00Z",
-      last_login: "Today, 09:45 AM",
-    },
-    {
-      id: "usr-stud-02",
-      name: "Maria Santos",
-      email: "maria.s@example.com",
-      roles: ["STUDENT"],
-      is_active: true,
-      is_verified: true,
-      created_at: "2026-03-05T14:20:00Z",
-      last_login: "Yesterday",
-    },
-    {
-      id: "usr-teach-02",
-      name: "Prof. Alan Turing",
-      email: "aturing@adaptivelearn.ai",
-      roles: ["TEACHER"],
-      is_active: true,
-      is_verified: true,
-      created_at: "2026-02-20T11:00:00Z",
-      last_login: "3 days ago",
-    },
-  ]
-
-  const filteredUsers = knownUsers.filter((u) => {
-    const matchesSearch =
-      u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesRole = roleFilter === "ALL" || u.roles.includes(roleFilter)
-    return matchesSearch && matchesRole
+  const {
+    data: usersResponse,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["adminUsers", page, searchTerm.trim(), roleFilter],
+    queryFn: () =>
+      AdminService.getUsers({
+        page,
+        pageSize: 20,
+        search: searchTerm.trim() || undefined,
+        role: roleFilter,
+      }),
   })
+
+  const users = usersResponse?.items ?? []
+  const totalUsers = usersResponse?.total ?? 0
+  const totalPages = usersResponse?.total_pages ?? 1
+
+  const formatTimestamp = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleString()
+    } catch {
+      return iso
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -589,127 +551,198 @@ function UserManagementTab() {
             <Input
               placeholder="Search users by name or email..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value)
+                setPage(1)
+              }}
               className="pl-8 text-xs"
             />
           </div>
-          <Select value={roleFilter} onValueChange={setRoleFilter}>
+          <Select
+            value={roleFilter}
+            onValueChange={(value) => {
+              setRoleFilter(value)
+              setPage(1)
+            }}
+          >
             <SelectTrigger className="w-[150px] text-xs">
               <SelectValue placeholder="Filter by Role" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All Roles</SelectItem>
-              <SelectItem value="ADMIN">Administrator</SelectItem>
-              <SelectItem value="TEACHER">Teacher</SelectItem>
-              <SelectItem value="STUDENT">Student</SelectItem>
+              <SelectItem value="ADMIN">ADMIN</SelectItem>
+              <SelectItem value="USER">USER</SelectItem>
             </SelectContent>
           </Select>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => refetch()}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" /> Refresh
+          </Button>
         </div>
         <div className="text-xs text-muted-foreground">
-          Showing {filteredUsers.length} of {knownUsers.length} active platform
-          accounts
+          {isLoading
+            ? "Loading platform accounts..."
+            : `Showing ${users.length} of ${totalUsers} registered platform accounts`}
         </div>
       </div>
 
       {/* Users Table */}
       <Card>
         <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>User</TableHead>
-                <TableHead>Roles</TableHead>
-                <TableHead>Account Status</TableHead>
-                <TableHead>Verification</TableHead>
-                <TableHead>Last Active</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredUsers.map((u) => (
-                <TableRow key={u.id}>
-                  <TableCell>
-                    <div className="font-semibold text-xs text-foreground">
-                      {u.name}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground font-mono">
-                      {u.email}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {u.roles.map((r) => (
-                        <Badge
-                          key={r}
-                          variant={
-                            r === "ADMIN"
-                              ? "destructive"
-                              : r === "TEACHER"
-                                ? "secondary"
-                                : "outline"
-                          }
-                          className="text-[10px]"
-                        >
-                          {r}
-                        </Badge>
-                      ))}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={u.is_active ? "outline" : "secondary"}
-                      className={`text-[10px] ${
-                        u.is_active
-                          ? "text-emerald-600 border-emerald-500/20 bg-emerald-500/10"
-                          : "text-muted-foreground"
-                      }`}
-                    >
-                      {u.is_active ? "Active" : "Deactivated"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    {u.is_verified ? (
-                      <span className="flex items-center gap-1 text-[11px] text-emerald-600">
-                        <CheckCircle2 className="size-3.5" /> Verified
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                        <Clock className="size-3.5" /> Pending
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {u.last_login}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setSelectedUser(u)
-                        setIsDetailOpen(true)
-                      }}
-                      className="text-xs"
-                    >
-                      Inspect
-                    </Button>
-                  </TableCell>
+          {isLoading ? (
+            <div className="p-6 space-y-3">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : isError ? (
+            <div className="flex flex-col items-center justify-center p-10 text-center gap-3">
+              <AlertTriangle className="size-8 text-destructive" />
+              <div className="text-sm font-semibold">
+                Failed to load platform users
+              </div>
+              <p className="text-xs text-muted-foreground max-w-md">
+                {error instanceof Error
+                  ? error.message
+                  : "Unable to retrieve user directory from /api/v1/admin/users."}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Retry Query
+              </Button>
+            </div>
+          ) : users.length === 0 ? (
+            <div className="flex flex-col items-center justify-center p-10 text-center gap-2">
+              <Users className="size-8 text-muted-foreground/50" />
+              <div className="text-sm font-semibold">
+                No matching user accounts
+              </div>
+              <p className="text-xs text-muted-foreground">
+                No platform accounts matched your current search or role filter.
+              </p>
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>User</TableHead>
+                  <TableHead>Roles</TableHead>
+                  <TableHead>Account Status</TableHead>
+                  <TableHead>Verification</TableHead>
+                  <TableHead>Registered</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {users.map((u) => (
+                  <TableRow key={u.id}>
+                    <TableCell>
+                      <div className="font-semibold text-xs text-foreground">
+                        {u.full_name || "Unnamed User"}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground font-mono">
+                        {u.email}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {u.roles.map((r) => (
+                          <Badge
+                            key={r}
+                            variant={r === "ADMIN" ? "destructive" : "outline"}
+                            className="text-[10px]"
+                          >
+                            {r}
+                          </Badge>
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={u.is_active ? "outline" : "secondary"}
+                        className={`text-[10px] ${
+                          u.is_active
+                            ? "text-emerald-600 border-emerald-500/20 bg-emerald-500/10"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        {u.is_active ? "Active" : "Deactivated"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {u.is_verified ? (
+                        <span className="flex items-center gap-1 text-[11px] text-emerald-600">
+                          <CheckCircle2 className="size-3.5" /> Verified
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <Clock className="size-3.5" /> Pending
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {formatTimestamp(u.created_at)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedUser(u)
+                          setIsDetailOpen(true)
+                        }}
+                        className="text-xs"
+                      >
+                        Inspect
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 
-      {/* Documented Missing Endpoint Notice */}
+      {/* Pagination Controls */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1 || isLoading}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="text-xs"
+          >
+            Previous
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            Page {page} of {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= totalPages || isLoading}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            className="text-xs"
+          >
+            Next
+          </Button>
+        </div>
+      )}
+
+      {/* Documented Missing Endpoint Notice for Mutations */}
       <MissingEndpointNotice
-        title="Admin User Management CRUD Contract"
-        description="Administrative user provisioning, password resets, and role assignments currently operate via automated enrollment fixtures and the FastAPI backend console."
+        title="Admin User Mutation Contract"
+        description="Administrative user directory reading is live via GET /api/v1/admin/users. Direct administrative user creation, password resets, and role mutations remain governed by backend provisioning."
         endpoint="/api/v1/admin/users"
         method="POST"
-        expectedPayload={`{\n  "email": "educator@institution.edu",\n  "full_name": "Dr. Sarah Connor",\n  "password": "<temporary_password>",\n  "roles": ["TEACHER"],\n  "is_active": true\n}`}
-        expectedResponse={`{\n  "id": "uuid",\n  "email": "educator@institution.edu",\n  "roles": ["TEACHER"],\n  "is_active": true\n}`}
-        notes="Currently self-registration is enabled at /api/v1/auth/register for Students. Direct admin user creation will connect to this endpoint once implemented on the backend."
+        expectedPayload={`{\n  "email": "user@institution.edu",\n  "full_name": "Dr. Sarah Connor",\n  "password": "<temporary_password>",\n  "roles": ["USER"],\n  "is_active": true\n}`}
+        expectedResponse={`{\n  "id": "uuid",\n  "email": "user@institution.edu",\n  "roles": ["USER"],\n  "is_active": true\n}`}
+        notes="Self-registration is enabled at /api/v1/auth/register and assigns the USER role."
       />
 
       {/* User Detail Dialog */}
@@ -729,7 +762,7 @@ function UserManagementTab() {
                 <div className="space-y-1">
                   <span className="text-muted-foreground">Full Name:</span>
                   <div className="font-semibold text-foreground">
-                    {selectedUser.name}
+                    {selectedUser.full_name || "Unnamed User"}
                   </div>
                 </div>
                 <div className="space-y-1">
@@ -749,15 +782,27 @@ function UserManagementTab() {
                   ))}
                 </div>
               </div>
-              <div className="space-y-1">
-                <span className="text-muted-foreground">Account Status:</span>
-                <div>
-                  <Badge
-                    variant="outline"
-                    className="text-emerald-600 bg-emerald-500/10"
-                  >
-                    Active & Authenticated
-                  </Badge>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <span className="text-muted-foreground">Account Status:</span>
+                  <div>
+                    <Badge
+                      variant="outline"
+                      className={
+                        selectedUser.is_active
+                          ? "text-emerald-600 bg-emerald-500/10"
+                          : "text-muted-foreground"
+                      }
+                    >
+                      {selectedUser.is_active ? "Active" : "Deactivated"}
+                    </Badge>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-muted-foreground">Last Updated:</span>
+                  <div className="text-foreground">
+                    {formatTimestamp(selectedUser.updated_at)}
+                  </div>
                 </div>
               </div>
             </div>
@@ -881,8 +926,12 @@ function RoleMatrixTab() {
                 <TableHead className="w-1/3">
                   System Capability & Domain
                 </TableHead>
-                <TableHead className="text-center">STUDENT</TableHead>
-                <TableHead className="text-center">TEACHER</TableHead>
+                <TableHead className="text-center">
+                  USER (Enrolled Learner)
+                </TableHead>
+                <TableHead className="text-center">
+                  USER (Resource Owner)
+                </TableHead>
                 <TableHead className="text-center">ADMIN</TableHead>
               </TableRow>
             </TableHeader>
@@ -1070,136 +1119,185 @@ function AdminCourseOversightTab() {
 /* TAB 5: AI CONFIGURATION & GUARDRAILS                                      */
 /* ========================================================================= */
 function AiConfigTab() {
+  const {
+    data: aiConfig,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<AdminAiPolicyConfigResponse>({
+    queryKey: ["adminAiConfig"],
+    queryFn: () => AdminService.getAiConfig(),
+  })
+
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 md:grid-cols-2">
-        {/* Adaptive Learning Engine Policies */}
+      {isLoading ? (
+        <div className="grid gap-6 md:grid-cols-2">
+          <Skeleton className="h-64 w-full" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      ) : isError ? (
         <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Sparkles className="size-5 text-primary" />
-              <CardTitle className="text-base font-semibold">
-                Adaptive Engine Calibration Policies
-              </CardTitle>
+          <CardContent className="flex flex-col items-center justify-center p-10 text-center gap-3">
+            <AlertTriangle className="size-8 text-destructive" />
+            <div className="text-sm font-semibold">
+              Failed to load active AI policy configuration
             </div>
-            <CardDescription className="text-xs">
-              Algorithmic difficulty adjustment and remedial triggers
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 text-xs">
-            <div className="space-y-1.5 border-b pb-3">
-              <div className="flex justify-between items-center">
-                <span className="font-medium text-foreground">
-                  Mastery Cutoff Score
-                </span>
-                <span className="font-mono font-bold text-emerald-600">
-                  80%
-                </span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Minimum validated assessment score required to achieve MASTERED
-                status.
-              </p>
-            </div>
-
-            <div className="space-y-1.5 border-b pb-3">
-              <div className="flex justify-between items-center">
-                <span className="font-medium text-foreground">
-                  Remediation Threshold
-                </span>
-                <span className="font-mono font-bold text-amber-600">50%</span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Scores below this trigger remedial lesson suggestions and
-                difficulty downgrades.
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex justify-between items-center">
-                <span className="font-medium text-foreground">
-                  Difficulty Tier Step Rate
-                </span>
-                <span className="font-mono font-bold text-primary">
-                  Single Tier (+1 / -1)
-                </span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Gradual stepwise progression prevents rapid jarring shifts in
-                question difficulty.
-              </p>
-            </div>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Retry
+            </Button>
           </CardContent>
         </Card>
-
-        {/* AI Observational Monitoring Ethics */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="size-5 text-emerald-500" />
-              <CardTitle className="text-base font-semibold">
-                Observational Monitoring Ethics & Invariants
-              </CardTitle>
-            </div>
-            <CardDescription className="text-xs">
-              Strict privacy boundaries and telemetry guardrails
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 text-xs">
-            <div className="rounded-md bg-amber-500/10 border border-amber-500/20 p-3 text-amber-700 dark:text-amber-400 space-y-1">
-              <div className="font-bold flex items-center gap-1.5">
-                <AlertTriangle className="size-4" /> Ethical Invariant Rule
-              </div>
-              <p className="text-[11px]">
-                Observation Signal ≠ Cheating Verdict. The platform strictly
-                prohibits automated accusations or penalties.
-              </p>
-            </div>
-
-            <div className="space-y-1.5 border-b pb-3">
-              <div className="flex justify-between items-center">
-                <span className="font-medium text-foreground">
-                  Data Minimization Principle
-                </span>
-                <Badge
-                  variant="outline"
-                  className="text-emerald-600 text-[10px]"
-                >
-                  Zero Raw Video
+      ) : (
+        <div className="grid gap-6 md:grid-cols-2">
+          {/* Adaptive Learning Engine Policies */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="size-5 text-primary" />
+                  <CardTitle className="text-base font-semibold">
+                    Adaptive Engine Calibration Policies
+                  </CardTitle>
+                </div>
+                <Badge variant="outline" className="text-[10px]">
+                  Read-Only Startup Policy
                 </Badge>
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                Raw camera video is analyzed client-side; only normalized
-                numerical telemetry vectors are ingested.
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex justify-between items-center">
-                <span className="font-medium text-foreground">
-                  Telemetry Buffer TTL
-                </span>
-                <span className="font-mono font-bold text-muted-foreground">
-                  30 Days
-                </span>
+              <CardDescription className="text-xs">
+                {aiConfig?.engine_mode ??
+                  "Deterministic Rule & Bayesian Heuristic Engine"}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 text-xs">
+              <div className="space-y-1.5 border-b pb-3">
+                <div className="flex justify-between items-center">
+                  <span className="font-medium text-foreground">
+                    Advanced Mastery Threshold
+                  </span>
+                  <span className="font-mono font-bold text-emerald-600">
+                    {aiConfig?.mastery_advanced_threshold_percent ?? 80}%
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Minimum validated assessment accuracy required to classify a
+                  learner as Advanced (proficient mastery band{" "}
+                  {Math.round((aiConfig?.proficient_mastery_score ?? 0.85) * 100)}
+                  %).
+                </p>
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                Exam signals expire automatically unless flagged for authorized
-                educator pedagogical review.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+
+              <div className="space-y-1.5 border-b pb-3">
+                <div className="flex justify-between items-center">
+                  <span className="font-medium text-foreground">
+                    Remediation / Struggle Threshold
+                  </span>
+                  <span className="font-mono font-bold text-amber-600">
+                    {aiConfig?.struggle_score_threshold_percent ?? 50}%
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Scores below this threshold trigger remedial lesson
+                  recommendations and teacher struggle alerts.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <span className="font-medium text-foreground">
+                    Recency Half-Life Decay
+                  </span>
+                  <span className="font-mono font-bold text-primary">
+                    {aiConfig?.recency_half_life_days ?? 30} Days
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Bayesian mastery observation weight halves over this window.
+                  Gemini advisory:{" "}
+                  {aiConfig?.gemini_enabled
+                    ? `Enabled (${aiConfig.gemini_model})`
+                    : "Disabled"}
+                  .
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* AI Observational Monitoring Ethics */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="size-5 text-emerald-500" />
+                <CardTitle className="text-base font-semibold">
+                  Observational Monitoring Ethics & Invariants
+                </CardTitle>
+              </div>
+              <CardDescription className="text-xs">
+                Strict privacy boundaries and telemetry guardrails
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 text-xs">
+              <div className="rounded-md bg-amber-500/10 border border-amber-500/20 p-3 text-amber-700 dark:text-amber-400 space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <AlertTriangle className="size-4" /> Ethical Invariant Rule
+                </div>
+                <p className="text-[11px]">
+                  Observation Signal ≠ Cheating Verdict. The platform strictly
+                  prohibits automated accusations or penalties.
+                </p>
+              </div>
+
+              <div className="space-y-1.5 border-b pb-3">
+                <div className="flex justify-between items-center">
+                  <span className="font-medium text-foreground">
+                    Data Minimization & Throttle
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="text-emerald-600 text-[10px]"
+                  >
+                    Zero Raw Video •{" "}
+                    {aiConfig?.monitoring_telemetry_throttle_seconds ?? 2}s
+                    Throttle
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Face absence threshold:{" "}
+                  {aiConfig?.monitoring_face_absence_threshold_seconds ?? 10}s •
+                  Attention diverted threshold:{" "}
+                  {aiConfig?.monitoring_attention_diverted_threshold_seconds ??
+                    15}
+                  s.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <span className="font-medium text-foreground">
+                    Telemetry Retention Window
+                  </span>
+                  <span className="font-mono font-bold text-muted-foreground">
+                    {aiConfig?.monitoring_retention_days ?? 30} Days
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Observational signals expire automatically per configured
+                  retention policy.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       <MissingEndpointNotice
-        title="Dynamic AI Engine Configuration API Contract"
-        description="Allows runtime modification of mastery thresholds, remediation triggers, and observational signal sampling intervals without requiring server restarts."
+        title="Runtime AI Policy Mutation Contract (Disabled by Design)"
+        description="Active AI thresholds are read live from GET /api/v1/admin/ai/config. Arbitrary runtime mutation of application settings is intentionally disabled because policies are validated at process startup."
         endpoint="/api/v1/admin/ai/config"
         method="PUT"
-        expectedPayload={`{\n  "mastery_threshold": 0.80,\n  "remediation_threshold": 0.50,\n  "signal_sample_rate_hz": 1.0,\n  "camera_stream_enabled": true\n}`}
-        expectedResponse={`{\n  "status": "updated",\n  "effective_at": "2026-11-02T12:00:00Z"\n}`}
-        notes="Config parameters currently load from immutable typed Pydantic Settings in backend/app/core/config.py."
+        expectedPayload={`{\n  "mastery_threshold": 0.80,\n  "remediation_threshold": 0.50\n}`}
+        expectedResponse={`{\n  "mutable_at_runtime": false\n}`}
+        notes="Config parameters load from immutable typed Pydantic Settings (backend/app/core/config.py) and frozen AdaptivePolicy (backend/app/services/adaptive_policy.py)."
       />
     </div>
   )
@@ -1209,45 +1307,6 @@ function AiConfigTab() {
 /* TAB 6: AUDIT LOGS & SYSTEM EVENTS                                         */
 /* ========================================================================= */
 function AuditLogsTab() {
-  const auditEvents = [
-    {
-      id: "evt-1092",
-      timestamp: "Today, 11:42 AM",
-      actor: "admin@adaptivelearn.ai",
-      action: "HEALTH_PROBE_POLL",
-      target: "System /ready",
-      status: "SUCCESS",
-      details: "Diagnostic heartbeat check across Redis and PostgreSQL",
-    },
-    {
-      id: "evt-1091",
-      timestamp: "Today, 10:14 AM",
-      actor: "teacher@adaptivelearn.ai",
-      action: "ALERT_ACKNOWLEDGED",
-      target: "Alert #alt-7841",
-      status: "SUCCESS",
-      details: "Acknowledged inactive learner telemetry signal",
-    },
-    {
-      id: "evt-1090",
-      timestamp: "Today, 09:30 AM",
-      actor: "alex.j@example.com",
-      action: "ASSESSMENT_SUBMITTED",
-      target: "Quiz #q-104",
-      status: "GRADED",
-      details: "Score 85% • Difficulty Tier intermediate calibrated",
-    },
-    {
-      id: "evt-1089",
-      timestamp: "Yesterday, 16:20 PM",
-      actor: "teacher@adaptivelearn.ai",
-      action: "INTERVENTION_RECORDED",
-      target: "Student #usr-stud-02",
-      status: "SUCCESS",
-      details: "Logged remedial tutoring recommendation for Python basics",
-    },
-  ]
-
   return (
     <div className="space-y-6">
       <Card>
@@ -1255,69 +1314,38 @@ function AuditLogsTab() {
           <div className="flex items-center gap-2">
             <Activity className="size-5 text-primary" />
             <CardTitle className="text-base font-semibold">
-              Recent System Activity & Governance Audit Log
+              System Activity & Governance Audit Log
             </CardTitle>
           </div>
           <CardDescription className="text-xs">
-            Immutable chronological ledger of administrative events,
-            interventions, and telemetry scans.
+            Platform-wide administrative audit ledger status.
           </CardDescription>
         </CardHeader>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Timestamp</TableHead>
-                <TableHead>Actor</TableHead>
-                <TableHead>Event Type</TableHead>
-                <TableHead>Target Entity</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Details</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {auditEvents.map((evt) => (
-                <TableRow key={evt.id}>
-                  <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                    {evt.timestamp}
-                  </TableCell>
-                  <TableCell className="text-xs font-mono text-foreground">
-                    {evt.actor}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="font-mono text-[10px]">
-                      {evt.action}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {evt.target}
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant="secondary"
-                      className="text-emerald-600 bg-emerald-500/10 text-[10px]"
-                    >
-                      {evt.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right text-xs text-muted-foreground max-w-xs truncate">
-                    {evt.details}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+        <CardContent className="p-8 text-center space-y-2">
+          <Activity className="size-8 text-muted-foreground/50 mx-auto" />
+          <div className="text-sm font-semibold">
+            No Persisted Platform Audit Stream Connected
+          </div>
+          <p className="text-xs text-muted-foreground max-w-lg mx-auto">
+            Application security and request correlation events are emitted as
+            structured JSON logs via{" "}
+            <span className="font-mono">backend/app/core/logging.py</span>, and
+            pedagogical interventions are persisted per cohort in the Teacher
+            Intelligence Hub. A dedicated platform-wide{" "}
+            <span className="font-mono">audit_logs</span> database table and
+            query endpoint are not yet provisioned.
+          </p>
         </CardContent>
       </Card>
 
       <MissingEndpointNotice
         title="Admin Audit Logs Query API Contract"
-        description="Comprehensive platform-wide audit log query with actor, timestamp range, and event severity filters."
+        description="Comprehensive platform-wide audit log query with actor, timestamp range, and event severity filters requires a persisted audit_logs table."
         endpoint="/api/v1/admin/audit-logs"
         method="GET"
         expectedPayload="None (Query params: page, page_size, actor, event_type, from_date, to_date)"
-        expectedResponse={`{\n  "items": [\n    {\n      "id": "uuid",\n      "actor": "user@domain.com",\n      "action": "ACTION_TYPE",\n      "target": "target_entity",\n      "created_at": "timestamp",\n      "details": {}\n    }\n  ],\n  "total": 42\n}`}
-        notes="Security event logs are recorded in structured format via backend/app/core/logging.py."
+        expectedResponse={`{\n  "items": [],\n  "total": 0\n}`}
+        notes="Security event logs are currently recorded in structured stdout/stderr logs via backend/app/core/logging.py rather than a relational audit_logs table."
       />
     </div>
   )

@@ -210,6 +210,22 @@ class TokenTypeMismatchError(TokenError):
         )
 
 
+class TokenRevokedError(TokenError):
+    """Raised when an authentication or refresh token has been revoked."""
+
+    def __init__(
+        self,
+        message: str = "Authentication token has been revoked",
+        details: list[Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code="TOKEN_REVOKED",
+            message=message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            details=details,
+        )
+
+
 class ConflictError(AppException):
     """Raised when a resource state conflicts, such as unique constraint violations."""
 

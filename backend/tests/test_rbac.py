@@ -1,4 +1,4 @@
-"""Unit and integration tests for Centralized Authentication and RBAC."""
+"""Unit and integration tests for Authentication and 2-Role RBAC (USER, ADMIN)."""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -47,11 +47,11 @@ async def rbac_authenticated_route(
     return {"message": f"Hello {current_user.email}"}
 
 
-@rbac_test_router.get("/teacher-only")
-async def rbac_teacher_route(
-    current_user: User = Depends(require_roles(SystemRole.TEACHER)),
+@rbac_test_router.get("/user-only")
+async def rbac_user_route(
+    current_user: User = Depends(require_roles(SystemRole.USER)),
 ) -> dict[str, str]:
-    return {"message": f"Teacher access granted for {current_user.email}"}
+    return {"message": f"User access granted for {current_user.email}"}
 
 
 @rbac_test_router.get("/admin-only")
@@ -61,11 +61,11 @@ async def rbac_admin_route(
     return {"message": f"Admin access granted for {current_user.email}"}
 
 
-@rbac_test_router.get("/educator-or-admin")
-async def rbac_educator_or_admin_route(
-    current_user: User = Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN)),
+@rbac_test_router.get("/user-or-admin")
+async def rbac_user_or_admin_route(
+    current_user: User = Depends(require_roles(SystemRole.USER, SystemRole.ADMIN)),
 ) -> dict[str, str]:
-    return {"message": f"Elevated access granted for {current_user.email}"}
+    return {"message": f"Platform access granted for {current_user.email}"}
 
 
 @rbac_test_router.get("/create-course")
@@ -99,7 +99,7 @@ async def rbac_system_admin_perm_route(
 async def rbac_client(
     tmp_path: Path,
 ) -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings]]:
-    """Fixture establishing isolated DB with seeded RBAC records and accounts."""
+    """Fixture establishing isolated DB with seeded 2-role RBAC records and accounts."""
     db_file = tmp_path / "rbac_test.db"
     db_url = f"sqlite+aiosqlite:///{db_file}"
 
@@ -143,7 +143,7 @@ async def rbac_client(
             perm_map[p_enum.value] = perm
         await session.flush()
 
-        # 2. Seed Roles
+        # 2. Seed Roles (strictly USER and ADMIN)
         role_map = {}
         for r_enum in SystemRole:
             role = Role(
@@ -155,40 +155,29 @@ async def rbac_client(
         await session.flush()
 
         # 3. Role-Permission Mappings
-        # STUDENT permissions
-        student_perms = [
+        # USER permissions (non-admin capabilities)
+        user_perms = [
             SystemPermission.PROFILE_READ.value,
             SystemPermission.PROFILE_UPDATE.value,
             SystemPermission.COURSE_READ.value,
-            SystemPermission.LESSON_READ.value,
-            SystemPermission.ASSESSMENT_READ.value,
-            SystemPermission.ASSESSMENT_SUBMIT.value,
-        ]
-        for sp in student_perms:
-            session.add(
-                RolePermission(
-                    role_id=role_map[SystemRole.STUDENT.value].id,
-                    permission_id=perm_map[sp].id,
-                )
-            )
-
-        # TEACHER permissions: student perms + course/assessment creation & management
-        teacher_perms = student_perms + [
             SystemPermission.COURSE_CREATE.value,
             SystemPermission.COURSE_UPDATE.value,
+            SystemPermission.LESSON_READ.value,
             SystemPermission.LESSON_CREATE.value,
             SystemPermission.LESSON_UPDATE.value,
+            SystemPermission.ASSESSMENT_READ.value,
+            SystemPermission.ASSESSMENT_SUBMIT.value,
             SystemPermission.ASSESSMENT_CREATE.value,
             SystemPermission.ASSESSMENT_UPDATE.value,
             SystemPermission.ASSESSMENT_GRADE.value,
             SystemPermission.STUDENT_READ.value,
             SystemPermission.ANALYTICS_READ.value,
         ]
-        for tp in teacher_perms:
+        for up in user_perms:
             session.add(
                 RolePermission(
-                    role_id=role_map[SystemRole.TEACHER.value].id,
-                    permission_id=perm_map[tp].id,
+                    role_id=role_map[SystemRole.USER.value].id,
+                    permission_id=perm_map[up].id,
                 )
             )
 
@@ -204,25 +193,15 @@ async def rbac_client(
         # 4. Seed Test Users
         pwd_hash = hash_password("ValidPassword123!")
 
-        student_user = User(
+        standard_user = User(
             email="student@adaptivelearn.ai",
             password_hash=pwd_hash,
-            full_name="Sam Student",
+            full_name="Sam User",
             is_active=True,
             is_verified=True,
         )
-        student_user.roles.append(role_map[SystemRole.STUDENT.value])
-        session.add(student_user)
-
-        teacher_user = User(
-            email="teacher@adaptivelearn.ai",
-            password_hash=pwd_hash,
-            full_name="Terry Teacher",
-            is_active=True,
-            is_verified=True,
-        )
-        teacher_user.roles.append(role_map[SystemRole.TEACHER.value])
-        session.add(teacher_user)
+        standard_user.roles.append(role_map[SystemRole.USER.value])
+        session.add(standard_user)
 
         admin_user = User(
             email="admin@adaptivelearn.ai",
@@ -241,7 +220,7 @@ async def rbac_client(
             is_active=False,
             is_verified=True,
         )
-        inactive_user.roles.append(role_map[SystemRole.STUDENT.value])
+        inactive_user.roles.append(role_map[SystemRole.USER.value])
         session.add(inactive_user)
 
         await session.commit()
@@ -268,6 +247,16 @@ async def rbac_client(
         yield client, session_factory, settings
 
     await engine.dispose()
+
+
+def test_system_role_enum_contains_strictly_user_and_admin() -> None:
+    """Verify SystemRole defines strictly USER and ADMIN with no legacy roles."""
+    assert {r.value for r in SystemRole} == {"USER", "ADMIN"}
+    assert not hasattr(SystemRole, "STUDENT")
+    assert not hasattr(SystemRole, "TEACHER")
+    assert not hasattr(SystemRole, "SUPER_ADMIN")
+    assert not hasattr(SystemRole, "INSTRUCTOR")
+    assert not hasattr(SystemRole, "LEARNER")
 
 
 @pytest.mark.asyncio
@@ -300,6 +289,46 @@ async def test_unauthenticated_request_rejected_with_401(
 
 
 @pytest.mark.asyncio
+async def test_legacy_role_tokens_rejected_with_401(
+    rbac_client: tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings],
+) -> None:
+    """Verify JWT tokens with legacy roles (STUDENT, TEACHER) are rejected (401)."""
+    client, session_factory, settings = rbac_client
+    now = datetime.now(UTC)
+
+    async with session_factory() as session:
+        user = await session.scalar(
+            select(User).where(User.email == "student@adaptivelearn.ai")
+        )
+        assert user is not None
+        user_id = str(user.id)
+
+    for legacy_role in ("STUDENT", "TEACHER", "SUPER_ADMIN", "INSTRUCTOR"):
+        payload = {
+            "sub": user_id,
+            "email": "student@adaptivelearn.ai",
+            "roles": [legacy_role],
+            "type": TokenType.ACCESS.value,
+            "jti": str(uuid.uuid4()),
+            "iat": now,
+            "exp": now + timedelta(minutes=30),
+            "iss": settings.JWT_ISSUER,
+            "aud": settings.JWT_AUDIENCE,
+        }
+        tok = jwt.encode(
+            payload,
+            settings.jwt_secret_key_resolved,
+            algorithm=settings.JWT_ALGORITHM,
+        )
+        res = await client.get(
+            "/api/v1/test-rbac/authenticated",
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+        assert res.status_code == 401
+        assert res.json()["error"]["code"] == "INVALID_TOKEN"
+
+
+@pytest.mark.asyncio
 async def test_expired_access_token_rejected_with_401(
     rbac_client: tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings],
 ) -> None:
@@ -310,7 +339,7 @@ async def test_expired_access_token_rejected_with_401(
     expired_payload = {
         "sub": str(uuid.uuid4()),
         "email": "student@adaptivelearn.ai",
-        "roles": ["STUDENT"],
+        "roles": ["USER"],
         "type": TokenType.ACCESS.value,
         "jti": str(uuid.uuid4()),
         "iat": now - timedelta(hours=2),
@@ -359,10 +388,9 @@ async def test_inactive_user_access_token_rejected_with_401(
     rbac_client: tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings],
 ) -> None:
     """Verify that syntactically valid tokens for inactive DB users are rejected."""
-    client, _, settings = rbac_client
+    client, session_factory, settings = rbac_client
     now = datetime.now(UTC)
 
-    _, session_factory, _ = rbac_client
     async with session_factory() as session:
         inactive_u = await session.scalar(
             select(User).where(User.email == "inactive_user@adaptivelearn.ai")
@@ -373,7 +401,7 @@ async def test_inactive_user_access_token_rejected_with_401(
     payload = {
         "sub": inactive_id,
         "email": "inactive_user@adaptivelearn.ai",
-        "roles": ["STUDENT"],
+        "roles": ["USER"],
         "type": TokenType.ACCESS.value,
         "jti": str(uuid.uuid4()),
         "iat": now,
@@ -402,80 +430,53 @@ async def test_role_allowed_vs_denied_behavior(
     """Verify require_roles allows matching roles and denies non-matching with 403."""
     client, _, _ = rbac_client
 
-    # Log in as Student
-    s_login = await client.post(
+    # Log in as USER
+    u_login = await client.post(
         "/api/v1/auth/login",
         json={"email": "student@adaptivelearn.ai", "password": "ValidPassword123!"},
     )
-    s_tok = s_login.json()["access_token"]
+    u_tok = u_login.json()["access_token"]
 
-    # Log in as Teacher
-    t_login = await client.post(
-        "/api/v1/auth/login",
-        json={"email": "teacher@adaptivelearn.ai", "password": "ValidPassword123!"},
-    )
-    t_tok = t_login.json()["access_token"]
-
-    # Log in as Admin
+    # Log in as ADMIN
     a_login = await client.post(
         "/api/v1/auth/login",
         json={"email": "admin@adaptivelearn.ai", "password": "ValidPassword123!"},
     )
     a_tok = a_login.json()["access_token"]
 
-    # 1. Student tests
-    # Student accessing teacher route -> 403 Forbidden
-    res_s_teacher = await client.get(
-        "/api/v1/test-rbac/teacher-only",
-        headers={"Authorization": f"Bearer {s_tok}"},
+    # 1. USER tests
+    res_u_user = await client.get(
+        "/api/v1/test-rbac/user-only",
+        headers={"Authorization": f"Bearer {u_tok}"},
     )
-    assert res_s_teacher.status_code == 403
-    assert res_s_teacher.json()["error"]["code"] == "FORBIDDEN_ROLE"
+    assert res_u_user.status_code == 200
 
-    # Student accessing admin route -> 403 Forbidden
-    res_s_admin = await client.get(
+    res_u_both = await client.get(
+        "/api/v1/test-rbac/user-or-admin",
+        headers={"Authorization": f"Bearer {u_tok}"},
+    )
+    assert res_u_both.status_code == 200
+
+    # USER accessing admin route -> 403 Forbidden
+    res_u_admin = await client.get(
         "/api/v1/test-rbac/admin-only",
-        headers={"Authorization": f"Bearer {s_tok}"},
+        headers={"Authorization": f"Bearer {u_tok}"},
     )
-    assert res_s_admin.status_code == 403
-    assert res_s_admin.json()["error"]["code"] == "FORBIDDEN_ROLE"
+    assert res_u_admin.status_code == 403
+    assert res_u_admin.json()["error"]["code"] == "FORBIDDEN_ROLE"
 
-    # 2. Teacher tests
-    # Teacher accessing teacher route -> 200 OK
-    res_t_teacher = await client.get(
-        "/api/v1/test-rbac/teacher-only",
-        headers={"Authorization": f"Bearer {t_tok}"},
-    )
-    assert res_t_teacher.status_code == 200
-
-    # Teacher accessing educator-or-admin route -> 200 OK
-    res_t_elevated = await client.get(
-        "/api/v1/test-rbac/educator-or-admin",
-        headers={"Authorization": f"Bearer {t_tok}"},
-    )
-    assert res_t_elevated.status_code == 200
-
-    # Teacher accessing admin route -> 403 Forbidden
-    res_t_admin = await client.get(
-        "/api/v1/test-rbac/admin-only",
-        headers={"Authorization": f"Bearer {t_tok}"},
-    )
-    assert res_t_admin.status_code == 403
-
-    # 3. Admin tests
-    # Admin accessing admin route -> 200 OK
+    # 2. ADMIN tests
     res_a_admin = await client.get(
         "/api/v1/test-rbac/admin-only",
         headers={"Authorization": f"Bearer {a_tok}"},
     )
     assert res_a_admin.status_code == 200
 
-    # Admin accessing educator-or-admin route -> 200 OK
-    res_a_elevated = await client.get(
-        "/api/v1/test-rbac/educator-or-admin",
+    res_a_both = await client.get(
+        "/api/v1/test-rbac/user-or-admin",
         headers={"Authorization": f"Bearer {a_tok}"},
     )
-    assert res_a_elevated.status_code == 200
+    assert res_a_both.status_code == 200
 
 
 @pytest.mark.asyncio
@@ -485,17 +486,10 @@ async def test_permission_allowed_vs_denied_behavior(
     """Verify require_permissions resolves fine-grained permissions via DB relations."""
     client, _, _ = rbac_client
 
-    s_tok = (
+    u_tok = (
         await client.post(
             "/api/v1/auth/login",
             json={"email": "student@adaptivelearn.ai", "password": "ValidPassword123!"},
-        )
-    ).json()["access_token"]
-
-    t_tok = (
-        await client.post(
-            "/api/v1/auth/login",
-            json={"email": "teacher@adaptivelearn.ai", "password": "ValidPassword123!"},
         )
     ).json()["access_token"]
 
@@ -506,48 +500,41 @@ async def test_permission_allowed_vs_denied_behavior(
         )
     ).json()["access_token"]
 
-    # Student cannot create courses -> 403
-    res_s_course = await client.get(
+    # USER has COURSE_CREATE permission -> 200 OK
+    res_u_course = await client.get(
         "/api/v1/test-rbac/create-course",
-        headers={"Authorization": f"Bearer {s_tok}"},
+        headers={"Authorization": f"Bearer {u_tok}"},
     )
-    assert res_s_course.status_code == 403
-    assert res_s_course.json()["error"]["code"] == "FORBIDDEN_PERMISSION"
+    assert res_u_course.status_code == 200
 
-    # Teacher has COURSE_CREATE permission -> 200 OK
-    res_t_course = await client.get(
-        "/api/v1/test-rbac/create-course",
-        headers={"Authorization": f"Bearer {t_tok}"},
-    )
-    assert res_t_course.status_code == 200
-
-    # Teacher does NOT have COURSE_DELETE (requires full management) -> 403
-    res_t_manage = await client.get(
+    # USER in this fixture does NOT have COURSE_DELETE -> 403
+    res_u_manage = await client.get(
         "/api/v1/test-rbac/manage-course-full",
-        headers={"Authorization": f"Bearer {t_tok}"},
+        headers={"Authorization": f"Bearer {u_tok}"},
     )
-    assert res_t_manage.status_code == 403
+    assert res_u_manage.status_code == 403
+    assert res_u_manage.json()["error"]["code"] == "FORBIDDEN_PERMISSION"
 
-    # Admin has all permissions -> 200 OK on full course management
+    # ADMIN has all permissions -> 200 OK on full course management
     res_a_manage = await client.get(
         "/api/v1/test-rbac/manage-course-full",
         headers={"Authorization": f"Bearer {a_tok}"},
     )
     assert res_a_manage.status_code == 200
 
-    # Admin has SYSTEM_ADMIN permission -> 200 OK
+    # ADMIN has SYSTEM_ADMIN permission -> 200 OK
     res_a_sys = await client.get(
         "/api/v1/test-rbac/system-admin-perm",
         headers={"Authorization": f"Bearer {a_tok}"},
     )
     assert res_a_sys.status_code == 200
 
-    # Teacher lacks SYSTEM_ADMIN permission -> 403
-    res_t_sys = await client.get(
+    # USER lacks SYSTEM_ADMIN permission -> 403
+    res_u_sys = await client.get(
         "/api/v1/test-rbac/system-admin-perm",
-        headers={"Authorization": f"Bearer {t_tok}"},
+        headers={"Authorization": f"Bearer {u_tok}"},
     )
-    assert res_t_sys.status_code == 403
+    assert res_u_sys.status_code == 403
 
 
 @pytest.mark.asyncio
@@ -555,22 +542,19 @@ async def test_privilege_escalation_prevention_via_tampered_role_claims(
     rbac_client: tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings],
 ) -> None:
     """Verify tampering with JWT role claims cannot escalate permissions beyond DB."""
-    client, _, settings = rbac_client
+    client, session_factory, settings = rbac_client
     now = datetime.now(UTC)
 
-    # Obtain student user ID from DB
-    _, session_factory, _ = rbac_client
-
     async with session_factory() as session:
-        student = await session.scalar(
+        user = await session.scalar(
             select(User).where(User.email == "student@adaptivelearn.ai")
         )
-        assert student is not None
-        student_id = str(student.id)
+        assert user is not None
+        user_id = str(user.id)
 
     # An attacker creates a signed token claiming roles: ["ADMIN"]
     escalated_payload = {
-        "sub": student_id,
+        "sub": user_id,
         "email": "student@adaptivelearn.ai",
         "roles": ["ADMIN"],  # Spoofed claim!
         "type": TokenType.ACCESS.value,
@@ -586,7 +570,7 @@ async def test_privilege_escalation_prevention_via_tampered_role_claims(
         algorithm=settings.JWT_ALGORITHM,
     )
 
-    # Accessing admin route: despite forged claim, DB has STUDENT -> 403 FORBIDDEN
+    # Accessing admin route: despite forged claim, DB has USER -> 403 FORBIDDEN
     res = await client.get(
         "/api/v1/test-rbac/admin-only",
         headers={"Authorization": f"Bearer {forged_token}"},

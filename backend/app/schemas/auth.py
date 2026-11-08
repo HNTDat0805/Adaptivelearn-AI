@@ -54,6 +54,18 @@ class RefreshRequest(BaseModel):
     )
 
 
+class LogoutRequest(BaseModel):
+    """Optional payload schema for session logout to also revoke a refresh token."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refresh_token: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Optional refresh token to revoke alongside Bearer access token.",
+    )
+
+
 class UserResponse(BaseModel):
     """Safe public representation of a User entity without sensitive credentials."""
 
@@ -86,6 +98,7 @@ class TokenResponse(BaseModel):
     """Token response emitted upon access token issuance or refresh."""
 
     access_token: str
+    refresh_token: str | None = None
     token_type: str = "bearer"
     expires_in: int
 

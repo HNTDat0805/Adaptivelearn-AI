@@ -100,22 +100,24 @@ graph TD
 
 ---
 
-## User Roles
+## User Roles & Resource-Scoped Authorization
 
-### Student
-* Enroll in classes, access curriculum modules, and stream lesson media.
-* Complete quizzes and exams with instant grading and detailed answer feedback.
-* Track individual learning progress, topic mastery levels, and study streaks.
-* Receive targeted recommendations based on current mastery and struggle scores.
+AdaptiveLearn AI enforces a strict **2-role RBAC model** (`USER` and `ADMIN`) combined with **resource-level ownership, course authorship, and class enrollment/instructor relationships**:
 
-### Teacher
-* Author courses, structure lessons, and manage class enrollments.
-* Maintain question banks and publish scheduled assessments.
-* Monitor live student engagement and review observational signal timelines during exams.
-* Triage automated struggle alerts and record pedagogical interventions.
+### `USER` (Standard Platform User)
+* **Learning Experience (Enrollment-Scoped)**:
+  * Browse the course catalog, enroll in classes, access curriculum modules, and stream lesson media.
+  * Complete quizzes and exams with instant grading and detailed answer feedback.
+  * Track individual learning progress, topic mastery levels, and study streaks.
+  * Receive targeted adaptive recommendations based on current mastery and struggle scores.
+* **Teaching & Authoring Capabilities (Resource-Ownership Scoped)**:
+  * Author courses (`creator_id`), structure lessons, and manage class enrollments for owned courses/classes (`teacher_id`).
+  * Maintain question banks and publish scheduled assessments for owned courses/classes.
+  * Access the Teacher Intelligence Cockpit (`/teacher`) strictly scoped to classes where the user is the assigned instructor (`Class.teacher_id == user.id`), including live observational signal timelines, struggle alerts, and pedagogical interventions.
 
-### Administrator
-* Provision and manage user accounts and assign granular roles.
+### `ADMIN` (System Administrator)
+* Provision and manage user accounts and assign system roles (`USER`, `ADMIN`).
+* Full platform-wide access to manage all courses, classes, lessons, assessments, and Teacher Intelligence dashboards across all cohorts.
 * Audit system events, access logs, and data retention compliance.
 * Configure global platform parameters, AI thresholds, and integration endpoints.
 

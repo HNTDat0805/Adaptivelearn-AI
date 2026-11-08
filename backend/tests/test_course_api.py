@@ -88,8 +88,8 @@ async def course_client(
             role_map[r_enum.value] = r
         await session.flush()
 
-        # Teacher gets course permissions
-        teacher_perms = [
+        # Standard USER role gets learning and course authoring permissions
+        user_perms = [
             SystemPermission.PROFILE_READ.value,
             SystemPermission.COURSE_READ.value,
             SystemPermission.COURSE_CREATE.value,
@@ -98,11 +98,11 @@ async def course_client(
             SystemPermission.LESSON_CREATE.value,
             SystemPermission.LESSON_UPDATE.value,
         ]
-        for tp in teacher_perms:
+        for up in user_perms:
             session.add(
                 RolePermission(
-                    role_id=role_map[SystemRole.TEACHER.value].id,
-                    permission_id=perm_map[tp].id,
+                    role_id=role_map[SystemRole.USER.value].id,
+                    permission_id=perm_map[up].id,
                 )
             )
 
@@ -111,14 +111,6 @@ async def course_client(
             RolePermission(
                 role_id=role_map[SystemRole.ADMIN.value].id,
                 permission_id=perm_map[SystemPermission.SYSTEM_ADMIN.value].id,
-            )
-        )
-
-        # Student gets course read
-        session.add(
-            RolePermission(
-                role_id=role_map[SystemRole.STUDENT.value].id,
-                permission_id=perm_map[SystemPermission.COURSE_READ.value].id,
             )
         )
         await session.flush()
@@ -153,19 +145,11 @@ async def course_client(
         session.add_all([t1, t2, s1, s2, admin])
         await session.flush()
 
-        # Map roles
-        session.add(
-            UserRole(user_id=t1.id, role_id=role_map[SystemRole.TEACHER.value].id)
-        )
-        session.add(
-            UserRole(user_id=t2.id, role_id=role_map[SystemRole.TEACHER.value].id)
-        )
-        session.add(
-            UserRole(user_id=s1.id, role_id=role_map[SystemRole.STUDENT.value].id)
-        )
-        session.add(
-            UserRole(user_id=s2.id, role_id=role_map[SystemRole.STUDENT.value].id)
-        )
+        # Map roles (2-role RBAC: USER and ADMIN)
+        session.add(UserRole(user_id=t1.id, role_id=role_map[SystemRole.USER.value].id))
+        session.add(UserRole(user_id=t2.id, role_id=role_map[SystemRole.USER.value].id))
+        session.add(UserRole(user_id=s1.id, role_id=role_map[SystemRole.USER.value].id))
+        session.add(UserRole(user_id=s2.id, role_id=role_map[SystemRole.USER.value].id))
         session.add(
             UserRole(user_id=admin.id, role_id=role_map[SystemRole.ADMIN.value].id)
         )
@@ -183,15 +167,7 @@ async def course_client(
     tokens = {}
     now = datetime.now(UTC)
     for name, uid in user_ids.items():
-        role = (
-            SystemRole.ADMIN.value
-            if name == "admin"
-            else (
-                SystemRole.TEACHER.value
-                if "teacher" in name
-                else SystemRole.STUDENT.value
-            )
-        )
+        role = SystemRole.ADMIN.value if name == "admin" else SystemRole.USER.value
         payload = {
             "sub": uid,
             "email": f"{name}@adaptivelearn.ai",
@@ -260,12 +236,12 @@ async def test_course_crud_and_lifecycle(
     assert course_data["status"] == "DRAFT"
     course_id = course_data["id"]
 
-    # 2. Student cannot create course (403)
+    # 2. Non-owner USER (student1) cannot modify teacher1's course (403)
     s_headers = {"Authorization": f"Bearer {tokens['student1']}"}
-    res = await client.post(
-        "/api/v1/courses",
+    res = await client.patch(
+        f"/api/v1/courses/{course_id}",
         headers=s_headers,
-        json={"title": "Hacker Course"},
+        json={"title": "Hijacked Course"},
     )
     assert res.status_code == 403
 

@@ -1,20 +1,40 @@
 """Pytest configuration and shared test fixtures."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from backend.app.core.config import Settings
+from backend.app.core.config import Settings, get_settings
+from backend.app.infrastructure.redis import reset_in_memory_redis
 from backend.app.main import create_app
+
+
+@pytest.fixture(autouse=True)
+def isolate_test_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Isolate tests from local .env files, ambient env vars, and Redis state."""
+    reset_in_memory_redis()
+    get_settings.cache_clear()
+    for env_var in (
+        "GEMINI_API_KEY",
+        "GEMINI_MODEL",
+        "GEMINI_TIMEOUT_SECONDS",
+        "GEMINI_MAX_OUTPUT_TOKENS",
+    ):
+        monkeypatch.delenv(env_var, raising=False)
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    yield
+    reset_in_memory_redis()
+    get_settings.cache_clear()
 
 
 @pytest.fixture
 def test_settings(tmp_path: Path) -> Settings:
     """Fixture providing isolated test settings."""
     return Settings(
+        _env_file=None,  # type: ignore[call-arg]
         APP_NAME="AdaptiveLearn AI (Test)",
         APP_ENV="test",
         APP_VERSION="0.1.0-test",

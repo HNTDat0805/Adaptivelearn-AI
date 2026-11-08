@@ -75,6 +75,41 @@ class AssessmentService:
         """Check if user has system administrator privileges."""
         return any(role.name == SystemRole.ADMIN.value for role in user.roles)
 
+    def is_assessment_instructor(self, assessment: Assessment, user: User) -> bool:
+        """Check if user is admin, creator, course creator, or class teacher."""
+        if self._is_admin(user):
+            return True
+        if assessment.creator_id == user.id:
+            return True
+        if assessment.course and assessment.course.creator_id == user.id:
+            return True
+        if assessment.class_ and assessment.class_.teacher_id == user.id:
+            return True
+        return False
+
+    async def is_scope_instructor(
+        self,
+        user: User,
+        *,
+        course_id: uuid.UUID | None = None,
+        class_id: uuid.UUID | None = None,
+    ) -> bool:
+        """Check if user is admin or owns/teaches the target course or class scope."""
+        if self._is_admin(user):
+            return True
+        if class_id is not None:
+            class_ = await self._course_repo.get_class_by_id(class_id)
+            if class_ is not None and (
+                class_.teacher_id == user.id
+                or (class_.course and class_.course.creator_id == user.id)
+            ):
+                return True
+        if course_id is not None:
+            course = await self._course_repo.get_course_by_id(course_id)
+            if course is not None and course.creator_id == user.id:
+                return True
+        return False
+
     def _check_course_ownership(self, course: Course, user: User) -> None:
         """Assert that user is course owner or system admin."""
         if not self._is_admin(user) and course.creator_id != user.id:
@@ -317,12 +352,9 @@ class AssessmentService:
         if assessment is None:
             raise NotFoundError(f"Assessment with ID {assessment_id} not found")
 
-        is_admin = self._is_admin(current_user)
-        is_owner = assessment.creator_id == current_user.id or (
-            assessment.course and assessment.course.creator_id == current_user.id
-        )
+        is_instructor = self.is_assessment_instructor(assessment, current_user)
 
-        if not is_admin and not is_owner:
+        if not is_instructor:
             # Student access checks:
             if assessment.status != AssessmentStatus.PUBLISHED.value:
                 raise NotFoundError(f"Assessment with ID {assessment_id} not found")
@@ -358,13 +390,14 @@ class AssessmentService:
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[Assessment], PaginationMeta]:
-        """List assessments with role-based visibility."""
-        is_admin = self._is_admin(current_user)
-        is_teacher = any(r.name == SystemRole.TEACHER.value for r in current_user.roles)
+        """List assessments with resource-ownership visibility."""
+        is_instructor = await self.is_scope_instructor(
+            current_user, course_id=course_id, class_id=class_id
+        )
 
         status_filter = None
-        if not is_admin and not is_teacher:
-            # Students only see published assessments
+        if not is_instructor:
+            # Learners only see published assessments
             status_filter = AssessmentStatus.PUBLISHED.value
 
         items, total = await self._repo.list_assessments(
@@ -693,11 +726,17 @@ class AssessmentService:
         if attempt is None:
             raise NotFoundError(f"Attempt with ID {attempt_id} not found")
 
-        is_admin = self._is_admin(current_user)
         is_student_owner = attempt.student_id == current_user.id
-        is_teacher = any(r.name == SystemRole.TEACHER.value for r in current_user.roles)
+        is_instructor = (
+            attempt.assessment is not None
+            and self.is_assessment_instructor(attempt.assessment, current_user)
+        )
 
-        if not is_admin and not is_student_owner and not is_teacher:
+        if (
+            not is_student_owner
+            and not is_instructor
+            and not self._is_admin(current_user)
+        ):
             raise ForbiddenError(
                 "You do not have permission to access this assessment attempt",
                 code="ATTEMPT_ACCESS_DENIED",
@@ -827,11 +866,16 @@ class AssessmentService:
         if result is None:
             raise NotFoundError(f"Result for attempt ID {attempt_id} not found")
 
-        is_admin = self._is_admin(current_user)
         is_student_owner = result.student_id == current_user.id
-        is_teacher = any(r.name == SystemRole.TEACHER.value for r in current_user.roles)
+        is_instructor = result.assessment is not None and self.is_assessment_instructor(
+            result.assessment, current_user
+        )
 
-        if not is_admin and not is_student_owner and not is_teacher:
+        if (
+            not is_student_owner
+            and not is_instructor
+            and not self._is_admin(current_user)
+        ):
             raise ForbiddenError(
                 "You do not have permission to view this assessment result",
                 code="RESULT_ACCESS_DENIED",

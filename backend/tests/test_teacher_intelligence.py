@@ -10,8 +10,9 @@ Validates:
 - WebSocket connection authorization and real-time streaming
 """
 
+import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -109,10 +110,9 @@ async def teacher_test_env(
 
     # Seed roles and users
     async with session_factory() as session:
-        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
-        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_user = Role(name=SystemRole.USER.value, description="User")
         r_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
-        session.add_all([r_student, r_teacher, r_admin])
+        session.add_all([r_user, r_admin])
         await session.flush()
 
         teacher_a = User(
@@ -150,11 +150,11 @@ async def teacher_test_env(
 
         session.add_all(
             [
-                UserRole(user_id=teacher_a.id, role_id=r_teacher.id),
-                UserRole(user_id=teacher_b.id, role_id=r_teacher.id),
+                UserRole(user_id=teacher_a.id, role_id=r_user.id),
+                UserRole(user_id=teacher_b.id, role_id=r_user.id),
                 UserRole(user_id=admin_user.id, role_id=r_admin.id),
-                UserRole(user_id=student_1.id, role_id=r_student.id),
-                UserRole(user_id=student_2.id, role_id=r_student.id),
+                UserRole(user_id=student_1.id, role_id=r_user.id),
+                UserRole(user_id=student_2.id, role_id=r_user.id),
             ]
         )
 
@@ -313,12 +313,12 @@ async def teacher_test_env(
         token_teacher_a = jwt_svc.create_access_token(
             subject=teacher_a.id,
             email=teacher_a.email,
-            roles=[SystemRole.TEACHER.value],
+            roles=[SystemRole.USER.value],
         )
         token_teacher_b = jwt_svc.create_access_token(
             subject=teacher_b.id,
             email=teacher_b.email,
-            roles=[SystemRole.TEACHER.value],
+            roles=[SystemRole.USER.value],
         )
         token_admin = jwt_svc.create_access_token(
             subject=admin_user.id,
@@ -328,7 +328,7 @@ async def teacher_test_env(
         token_student = jwt_svc.create_access_token(
             subject=student_1.id,
             email=student_1.email,
-            roles=[SystemRole.STUDENT.value],
+            roles=[SystemRole.USER.value],
         )
 
         app = create_app(custom_settings=settings)
@@ -763,44 +763,52 @@ async def test_student_forbidden_on_all_teacher_endpoints(
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         headers = {"Authorization": f"Bearer {token_student}"}
 
-        # 1. GET /classes
+        # 1. GET /classes -> 200 OK with empty list (no taught classes)
         res = await client.get("/api/v1/teacher/classes", headers=headers)
-        assert res.status_code == status.HTTP_403_FORBIDDEN
+        assert res.status_code == status.HTTP_200_OK
+        assert res.json() == []
 
-        # 2. GET /classes/{id}/dashboard
+        # 2. GET /classes/{id}/dashboard -> 403 Forbidden (not class teacher)
         res = await client.get(
             f"/api/v1/teacher/classes/{class_a.id}/dashboard", headers=headers
         )
         assert res.status_code == status.HTTP_403_FORBIDDEN
 
-        # 3. GET /classes/{id}/students
+        # 3. GET /classes/{id}/students -> 403 Forbidden
         res = await client.get(
             f"/api/v1/teacher/classes/{class_a.id}/students", headers=headers
         )
         assert res.status_code == status.HTTP_403_FORBIDDEN
 
-        # 4. GET /classes/{id}/students/{student_id}
+        # 4. GET /classes/{id}/students/{student_id} -> 403 Forbidden
         res = await client.get(
             f"/api/v1/teacher/classes/{class_a.id}/students/{student_1.id}",
             headers=headers,
         )
         assert res.status_code == status.HTTP_403_FORBIDDEN
 
-        # 5. GET /classes/{id}/analytics
+        # 5. GET /classes/{id}/analytics -> 403 Forbidden
         res = await client.get(
             f"/api/v1/teacher/classes/{class_a.id}/analytics", headers=headers
         )
         assert res.status_code == status.HTTP_403_FORBIDDEN
 
-        # 6. GET /classes/{id}/live
+        # 6. GET /classes/{id}/live -> 403 Forbidden
         res = await client.get(
             f"/api/v1/teacher/classes/{class_a.id}/live", headers=headers
         )
         assert res.status_code == status.HTTP_403_FORBIDDEN
 
-        # 7. GET /alerts
-        res = await client.get("/api/v1/teacher/alerts", headers=headers)
+        # 7. GET /alerts?class_id={id} -> 403 Forbidden (not class teacher)
+        res = await client.get(
+            f"/api/v1/teacher/alerts?class_id={class_a.id}", headers=headers
+        )
         assert res.status_code == status.HTTP_403_FORBIDDEN
+
+        # 7b. GET /alerts (unscoped) -> 200 OK with empty list (no taught classes)
+        res_empty = await client.get("/api/v1/teacher/alerts", headers=headers)
+        assert res_empty.status_code == status.HTTP_200_OK
+        assert res_empty.json()["items"] == []
 
         # 8. POST /interventions
         res = await client.post(
@@ -968,3 +976,251 @@ async def test_alert_dedup_escalation_and_student_class_isolation(
         assert is_new_fresh is True
         assert new_after_resolve.id != resolved.id
         assert new_after_resolve.status == AlertStatus.ACTIVE.value
+
+
+@pytest.mark.asyncio
+async def test_class_analytics_timezone_and_boundary_scenarios(
+    teacher_test_env: dict[str, Any],
+) -> None:
+    """Verify get_class_analytics handles all 10 timezone and boundary scenarios."""
+    from backend.app.repositories.teacher_repository import (
+        TeacherRepository,
+        _ensure_utc,
+    )
+
+    session_factory = teacher_test_env["session_factory"]
+    app = teacher_test_env["app"]
+    token_a = teacher_test_env["token_teacher_a"]
+    teacher_a = teacher_test_env["teacher_a"]
+    class_a = teacher_test_env["class_a"]
+
+    fixed_now = datetime(2026, 11, 8, 12, 0, 0, tzinfo=UTC)
+    tz_plus_7 = timezone(timedelta(hours=7))
+
+    # Unit check on _ensure_utc helper for naive, UTC-aware, non-UTC-aware, and None
+    assert _ensure_utc(None) is None
+    naive_dt = datetime(2026, 11, 8, 10, 0, 0)
+    assert _ensure_utc(naive_dt) == datetime(2026, 11, 8, 10, 0, 0, tzinfo=UTC)
+    utc_dt = datetime(2026, 11, 8, 10, 0, 0, tzinfo=UTC)
+    assert _ensure_utc(utc_dt) == utc_dt
+    plus7_dt = datetime(2026, 11, 8, 17, 0, 0, tzinfo=tz_plus_7)  # 10:00 UTC
+    assert _ensure_utc(plus7_dt) == utc_dt
+
+    async with session_factory() as session:
+        repo = TeacherRepository(session)
+
+        # Scenario 6: Empty class (0 enrolled students)
+        empty_class = Class(
+            course_id=class_a.course_id,
+            teacher_id=teacher_a.id,
+            name="Empty Analytics Cohort",
+            status=ClassStatus.PUBLISHED.value,
+        )
+        session.add(empty_class)
+        await session.flush()
+
+        empty_analytics = await repo.get_class_analytics(
+            empty_class.id, now_override=fixed_now
+        )
+        assert empty_analytics["engagement"]["inactivity_distribution"] == {
+            "active_today": 0,
+            "active_this_week": 0,
+            "inactive_7d_plus": 0,
+        }
+
+        # Create dedicated cohort course & lessons for comprehensive scenarios
+        tz_course = Course(
+            title="Timezone Analytics Course",
+            slug=f"timezone-analytics-{uuid.uuid4().hex[:6]}",
+            creator_id=teacher_a.id,
+            status=CourseStatus.PUBLISHED.value,
+        )
+        session.add(tz_course)
+        await session.flush()
+
+        lesson_1 = Lesson(
+            course_id=tz_course.id,
+            title="Lesson 1",
+            position=1,
+            status=LessonStatus.PUBLISHED.value,
+        )
+        lesson_2 = Lesson(
+            course_id=tz_course.id,
+            title="Lesson 2",
+            position=2,
+            status=LessonStatus.PUBLISHED.value,
+        )
+        session.add_all([lesson_1, lesson_2])
+        await session.flush()
+
+        tz_class = Class(
+            course_id=tz_course.id,
+            teacher_id=teacher_a.id,
+            name="Timezone Analytics Cohort",
+            status=ClassStatus.PUBLISHED.value,
+        )
+        session.add(tz_class)
+        await session.flush()
+
+        # Create 9 students covering all required timestamp & boundary cases:
+        # s1: Scenario 1 — Naive UTC timestamp (2h ago -> active_today)
+        # s2: Scenario 2 — UTC-aware timestamp (3h ago -> active_today)
+        # s3: Scenario 3 — Non-UTC-aware UTC+07:00 (4h ago UTC -> active_today)
+        # s4: Scenario 4 — Null last_accessed_at (-> inactive_7d_plus)
+        # s5: Scenario 5 — Student without LessonProgress (-> inactive_7d_plus)
+        # s6: Scenario 7 — Multiple records (10d naive + 2d aware -> active_this_week)
+        # s7: Scenario 8a — Exact cutoff_today boundary (now - 24h -> active_today)
+        # s8: Scenario 8b — Exact cutoff_7d boundary (now - 7d -> active_this_week)
+        # s9: Scenario 9 — Just before cutoff_7d (now - 7d - 1s -> inactive_7d_plus)
+        students: list[User] = []
+        for idx in range(1, 10):
+            u = User(
+                email=f"tz_student_{idx}_{uuid.uuid4().hex[:6]}@adaptivelearn.ai",
+                password_hash="hashed-test-password",
+                full_name=f"TZ Student {idx}",
+                is_active=True,
+                is_verified=True,
+            )
+            session.add(u)
+            students.append(u)
+        await session.flush()
+
+        for u in students:
+            session.add(
+                Enrollment(
+                    class_id=tz_class.id,
+                    student_id=u.id,
+                    status=EnrollmentStatus.ACTIVE.value,
+                )
+            )
+        await session.flush()
+
+        s1, s2, s3, s4, _s5, s6, s7, s8, s9 = students
+
+        p_s1 = LessonProgress(
+            student_id=s1.id,
+            course_id=tz_course.id,
+            lesson_id=lesson_1.id,
+            is_completed=True,
+            last_accessed_at=(fixed_now - timedelta(hours=2)).replace(tzinfo=None),
+        )
+        p_s2 = LessonProgress(
+            student_id=s2.id,
+            course_id=tz_course.id,
+            lesson_id=lesson_1.id,
+            is_completed=True,
+            last_accessed_at=fixed_now - timedelta(hours=3),
+        )
+        p_s3 = LessonProgress(
+            student_id=s3.id,
+            course_id=tz_course.id,
+            lesson_id=lesson_1.id,
+            is_completed=False,
+            last_accessed_at=(fixed_now - timedelta(hours=4)).astimezone(tz_plus_7),
+        )
+        p_s4 = LessonProgress(
+            student_id=s4.id,
+            course_id=tz_course.id,
+            lesson_id=lesson_1.id,
+            is_completed=False,
+            last_accessed_at=None,
+        )
+        p_s6_old_naive = LessonProgress(
+            student_id=s6.id,
+            course_id=tz_course.id,
+            lesson_id=lesson_1.id,
+            is_completed=True,
+            last_accessed_at=(fixed_now - timedelta(days=10)).replace(tzinfo=None),
+        )
+        p_s6_new_aware = LessonProgress(
+            student_id=s6.id,
+            course_id=tz_course.id,
+            lesson_id=lesson_2.id,
+            is_completed=True,
+            last_accessed_at=(fixed_now - timedelta(days=2)).astimezone(tz_plus_7),
+        )
+        p_s7_boundary_today = LessonProgress(
+            student_id=s7.id,
+            course_id=tz_course.id,
+            lesson_id=lesson_1.id,
+            is_completed=False,
+            last_accessed_at=fixed_now - timedelta(hours=24),
+        )
+        p_s8_boundary_7d = LessonProgress(
+            student_id=s8.id,
+            course_id=tz_course.id,
+            lesson_id=lesson_1.id,
+            is_completed=False,
+            last_accessed_at=fixed_now - timedelta(days=7),
+        )
+        p_s9_before_7d = LessonProgress(
+            student_id=s9.id,
+            course_id=tz_course.id,
+            lesson_id=lesson_1.id,
+            is_completed=False,
+            last_accessed_at=fixed_now - timedelta(days=7, seconds=1),
+        )
+
+        progress_rows = [
+            p_s1,
+            p_s2,
+            p_s3,
+            p_s4,
+            p_s6_old_naive,
+            p_s6_new_aware,
+            p_s7_boundary_today,
+            p_s8_boundary_7d,
+            p_s9_before_7d,
+        ]
+        session.add_all(progress_rows)
+        await session.flush()
+
+        # Re-assign naive/aware timestamps on in-session instances to simulate
+        # PostgreSQL asyncpg returning aware TIMESTAMPTZ alongside naive values
+        p_s1.last_accessed_at = (fixed_now - timedelta(hours=2)).replace(tzinfo=None)
+        p_s2.last_accessed_at = fixed_now - timedelta(hours=3)
+        p_s3.last_accessed_at = (fixed_now - timedelta(hours=4)).astimezone(tz_plus_7)
+        p_s4.last_accessed_at = None
+        p_s6_old_naive.last_accessed_at = (fixed_now - timedelta(days=10)).replace(
+            tzinfo=None
+        )
+        p_s6_new_aware.last_accessed_at = (fixed_now - timedelta(days=2)).astimezone(
+            tz_plus_7
+        )
+        p_s7_boundary_today.last_accessed_at = fixed_now - timedelta(hours=24)
+        p_s8_boundary_7d.last_accessed_at = fixed_now - timedelta(days=7)
+        p_s9_before_7d.last_accessed_at = fixed_now - timedelta(days=7, seconds=1)
+
+        # Scenario 10: Aggregate analytics across all 9 students
+        with session.no_autoflush:
+            analytics = await repo.get_class_analytics(
+                tz_class.id, now_override=fixed_now
+            )
+        dist = analytics["engagement"]["inactivity_distribution"]
+
+        # Expected:
+        # active_today: s1, s2, s3, s7 -> 4
+        # active_this_week: s6, s8 -> 2
+        # inactive_7d_plus: s4, s5, s9 -> 3
+        assert dist == {
+            "active_today": 4,
+            "active_this_week": 2,
+            "inactive_7d_plus": 3,
+        }
+
+        # Restore non-null timestamp on s4 before committing to SQLite schema
+        p_s4.last_accessed_at = fixed_now - timedelta(days=30)
+        await session.commit()
+        tz_class_id = tz_class.id
+
+    # Verify HTTP endpoint GET /api/v1/teacher/classes/{class_id}/analytics -> 200 OK
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        res = await client.get(
+            f"/api/v1/teacher/classes/{tz_class_id}/analytics",
+            headers={"Authorization": f"Bearer {token_a}"},
+        )
+        assert res.status_code == status.HTTP_200_OK
+        body = res.json()
+        assert body["class_id"] == str(tz_class_id)
+        assert sum(body["engagement"]["inactivity_distribution"].values()) == 9

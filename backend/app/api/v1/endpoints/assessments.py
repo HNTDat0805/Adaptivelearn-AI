@@ -41,7 +41,7 @@ router = APIRouter()
     response_model=AssessmentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create an assessment",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def create_assessment(
     payload: AssessmentCreate,
@@ -75,11 +75,10 @@ async def list_assessments(
         page=page,
         page_size=page_size,
     )
-    is_teacher = any(
-        r.name in (SystemRole.TEACHER.value, SystemRole.ADMIN.value)
-        for r in current_user.roles
+    is_instructor = await service.is_scope_instructor(
+        current_user, course_id=course_id, class_id=class_id
     )
-    if is_teacher:
+    if is_instructor:
         return AssessmentListResponse(
             items=[AssessmentResponse.model_validate(a) for a in items],
             pagination=pagination,
@@ -101,13 +100,9 @@ async def get_assessment(
     current_user: Annotated[User, Depends(get_current_user)],
     service: Annotated[AssessmentService, Depends(get_assessment_service)],
 ) -> Any:
-    """Retrieve assessment details. Students receive sanitized schema."""
+    """Retrieve assessment details. Learners receive sanitized schema."""
     assessment = await service.get_assessment(assessment_id, current_user)
-    is_educator = any(
-        r.name in (SystemRole.TEACHER.value, SystemRole.ADMIN.value)
-        for r in current_user.roles
-    )
-    if is_educator:
+    if service.is_assessment_instructor(assessment, current_user):
         return AssessmentResponse.model_validate(assessment)
     return StudentAssessmentResponse.model_validate(assessment)
 
@@ -117,7 +112,7 @@ async def get_assessment(
     response_model=AssessmentResponse,
     status_code=status.HTTP_200_OK,
     summary="Update assessment configuration",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def update_assessment(
     assessment_id: uuid.UUID,
@@ -134,7 +129,7 @@ async def update_assessment(
     "/{assessment_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete an assessment",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def delete_assessment(
     assessment_id: uuid.UUID,
@@ -155,7 +150,7 @@ async def delete_assessment(
     response_model=AssessmentQuestionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Attach question snapshot to assessment",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def add_question_to_assessment(
     assessment_id: uuid.UUID,
@@ -174,7 +169,7 @@ async def add_question_to_assessment(
     "/{assessment_id}/questions/{question_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove question from assessment",
-    dependencies=[Depends(require_roles(SystemRole.TEACHER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
 )
 async def remove_question_from_assessment(
     assessment_id: uuid.UUID,
@@ -232,12 +227,10 @@ async def list_assessment_attempts(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> AttemptListResponse:
-    """List student attempts. Non-teachers only see their own attempts."""
-    is_educator = any(
-        r.name in (SystemRole.TEACHER.value, SystemRole.ADMIN.value)
-        for r in current_user.roles
-    )
-    effective_student_id = student_id if is_educator else current_user.id
+    """List student attempts. Non-instructors only see their own attempts."""
+    assessment = await service.get_assessment(assessment_id, current_user)
+    is_instructor = service.is_assessment_instructor(assessment, current_user)
+    effective_student_id = student_id if is_instructor else current_user.id
 
     items, total = await service._repo.list_attempts_by_assessment(
         assessment_id=assessment_id,

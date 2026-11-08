@@ -54,8 +54,8 @@ class AdaptiveService:
     ) -> list[uuid.UUID]:
         """Return the course IDs the requester may see for the student, or raise.
 
-        * Student: only their own data, across their active enrollments.
-        * Teacher: only courses they teach/own in which the student is enrolled.
+        * Learner (self): only their own data, across their active enrollments.
+        * Instructor (USER): only courses they teach/own where the student is enrolled.
         * Admin: any existing student, across the student's active enrollments.
         """
         if requester.id == student_id:
@@ -64,7 +64,7 @@ class AdaptiveService:
             if not await self._repo.student_exists(student_id):
                 raise NotFoundError(message="Student not found")
             visible = await self._repo.get_enrolled_course_ids(student_id)
-        elif self._has_role(requester, SystemRole.TEACHER):
+        elif self._has_role(requester, SystemRole.USER):
             visible = await self._repo.get_teacher_scoped_course_ids(
                 requester.id, student_id
             )
