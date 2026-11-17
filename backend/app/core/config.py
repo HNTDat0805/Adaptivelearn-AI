@@ -106,10 +106,19 @@ class Settings(BaseSettings):
     FIRST_SUPERUSER: str | None = None
     FIRST_SUPERUSER_PASSWORD: str | None = None
 
+    # Initial Standard User Account (from .env, never hardcoded in code)
+    FIRST_USER: str | None = None
+    FIRST_USER_PASSWORD: str | None = None
+
     @property
     def has_first_superuser(self) -> bool:
         """Check whether initial superuser credentials are configured."""
         return bool(self.FIRST_SUPERUSER and self.FIRST_SUPERUSER_PASSWORD)
+
+    @property
+    def has_first_user(self) -> bool:
+        """Check whether initial standard user credentials are configured."""
+        return bool(self.FIRST_USER and self.FIRST_USER_PASSWORD)
 
     # Phase 8: Gemini AI Backend Configuration
     GEMINI_ENABLED: bool = False
@@ -232,6 +241,15 @@ class Settings(BaseSettings):
             ):
                 raise ValueError(
                     "FIRST_SUPERUSER_PASSWORD must be a non-placeholder value of "
+                    f"at least 12 characters when APP_ENV='{self.APP_ENV}'."
+                )
+
+            if self.FIRST_USER_PASSWORD is not None and (
+                _is_placeholder(self.FIRST_USER_PASSWORD)
+                or len(self.FIRST_USER_PASSWORD) < 12
+            ):
+                raise ValueError(
+                    "FIRST_USER_PASSWORD must be a non-placeholder value of "
                     f"at least 12 characters when APP_ENV='{self.APP_ENV}'."
                 )
 

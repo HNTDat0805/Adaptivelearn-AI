@@ -34,38 +34,41 @@ AdaptiveLearn AI integrates core learning management with an automated, rule-gov
 
 ## 2. ACTORS & ROLE RESPONSIBILITIES
 
-AdaptiveLearn AI defines three primary system actors governed by strict Role-Based Access Control (RBAC):
+AdaptiveLearn AI enforces a strict **2-role Role-Based Access Control (RBAC) model (`ADMIN` and `USER`)** combined with **resource-level ownership and enrollment authorization**:
+
+- **`ADMIN`**: System administrator with full platform governance, user oversight, and unrestricted system-wide access.
+- **`USER`**: Standard authenticated user. Business capabilities (learning vs. teaching/authoring) are determined by resource relationships (`Course.creator_id`, `Class.teacher_id`, `Enrollment.student_id`) rather than static legacy `STUDENT` or `TEACHER` RBAC roles.
 
 ```mermaid
 graph TD
-    Admin[Administrator] -->|Provisions & Audits| Platform[AdaptiveLearn AI Platform]
-    Teacher[Teacher / Instructor] -->|Authors & Manages| Courses[Courses, Classes & Assessments]
-    Teacher -->|Monitors & Intervenes| ClassAnalytics[Class Analytics & Risk Alerts]
-    Student[Student / Learner] -->|Enrolls & Studies| Lessons[Lesson Content & Assessments]
-    Student -->|Generates Telemetry| AdaptiveEngine[Adaptive Learning Engine]
-    AdaptiveEngine -->|Tailored Guidance| Student
+    Admin["Administrator (RBAC: ADMIN)"] -->|Provisions & Audits| Platform[AdaptiveLearn AI Platform]
+    Instructor["Course Author / Class Instructor (RBAC: USER + Resource Owner)"] -->|Authors & Manages| Courses[Courses, Classes & Assessments]
+    Instructor -->|Monitors & Intervenes| ClassAnalytics[Class Analytics & Risk Alerts]
+    Learner["Enrolled Learner (RBAC: USER + Enrollment)"] -->|Enrolls & Studies| Lessons[Lesson Content & Assessments]
+    Learner -->|Generates Telemetry| AdaptiveEngine[Adaptive Learning Engine]
+    AdaptiveEngine -->|Tailored Guidance| Learner
 ```
 
-### 2.1. Student (Learner)
-- Enrolls in classes via invite codes or teacher assignments.
+### 2.1. Learning Responsibilities (`USER` via Class Enrollment)
+- Enrolls in classes via invite codes or instructor assignments.
 - Consumes multimedia learning materials (structured text, video lectures, document attachments).
 - Takes diagnostic quizzes, assignments, and timed examinations.
 - Receives immediate feedback, detailed attempt scorecards, and historical learning progress.
 - Receives personalized recommendations (next lessons, remediation exercises, review items).
 - Participates in monitored assessment sessions with explicit camera/system permissions.
 
-### 2.2. Teacher (Instructor)
-- Creates and organizes courses, classes, lesson modules, video lectures, and document resources.
+### 2.2. Teaching & Authoring Responsibilities (`USER` via Course/Class Ownership)
+- Creates and organizes courses (`Course.creator_id`), classes (`Class.teacher_id`), lesson modules, video lectures, and document resources.
 - Authors question banks with multiple question types (single choice, multi-choice, true/false) and tags them with educational topics.
 - Creates and schedules assessments with time limits, passing thresholds, and publication windows.
-- Reviews student submissions, attempt logs, and automated grading results.
+- Reviews student submissions, attempt logs, and automated grading results for owned courses/classes.
 - Monitors live examination sessions via real-time observational anomaly telemetry feeds.
 - Inspects class-level analytics, identifying common topic bottlenecks and individual students at academic risk.
 - Dispatches manual interventions (guidance notes, prerequisite assignments, attempt resets).
 
-### 2.3. Administrator
-- Manages institutional settings, school calendar periods, and global system configurations.
-- Provisions user accounts and assigns initial roles (Teacher, Student, Admin).
+### 2.3. System Administration Responsibilities (`ADMIN` Role)
+- Manages institutional settings, AI policy configurations, and global system governance.
+- Oversees user accounts and role assignments (`USER`, `ADMIN`).
 - Audits security logs, authentication attempts, and privilege delegations.
 - Oversees storage usage, background job health, and system readiness probes.
 

@@ -138,3 +138,24 @@ def test_first_superuser_configuration_and_property() -> None:
     assert custom_settings.FIRST_SUPERUSER == "admin@test.com"
     assert custom_settings.FIRST_SUPERUSER_PASSWORD == "CustomPassword123!"
     assert custom_settings.has_first_superuser is True
+
+
+def test_first_user_configuration_and_property() -> None:
+    """Verify that FIRST_USER defaults to None and detects presence correctly."""
+    default_settings = Settings(
+        APP_ENV="local",
+        FIRST_USER=None,
+        FIRST_USER_PASSWORD=None,
+    )
+    assert default_settings.FIRST_USER is None
+    assert default_settings.FIRST_USER_PASSWORD is None
+    assert default_settings.has_first_user is False
+
+    custom_settings = Settings(
+        APP_ENV="local",
+        FIRST_USER="user@test.com",
+        FIRST_USER_PASSWORD="UserPassword123!",
+    )
+    assert custom_settings.FIRST_USER == "user@test.com"
+    assert custom_settings.FIRST_USER_PASSWORD == "UserPassword123!"
+    assert custom_settings.has_first_user is True

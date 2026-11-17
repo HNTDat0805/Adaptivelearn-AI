@@ -368,47 +368,50 @@ All error responses (4xx and 5xx) strictly follow:
 | **System** | `GET` | `/health` | Public | Liveness probe returning process status. |
 | **System** | `GET` | `/ready` | Public | Readiness probe checking PostgreSQL and Redis connectivity. |
 | **System** | `GET` | `/api/v1/` | Public | Platform version and endpoint discovery metadata. |
-| **Auth** | `POST` | `/api/v1/auth/register` | Public | User account registration. |
+| **Auth** | `POST` | `/api/v1/auth/register` | Public | User account registration (assigns `USER` role). |
 | **Auth** | `POST` | `/api/v1/auth/login` | Public | Authenticate credentials; return access and refresh tokens. |
 | **Auth** | `POST` | `/api/v1/auth/refresh` | Public | Refresh expired access token using refresh token. |
 | **Auth** | `POST` | `/api/v1/auth/logout` | Authenticated | Revoke current token `jti` in Redis blacklist. |
-| **Auth** | `GET` | `/api/v1/auth/me` | Authenticated | Return profile, roles, and permissions of current user. |
+| **Auth** | `GET` | `/api/v1/auth/me` | Authenticated | Return profile, roles (`USER`, `ADMIN`), and permissions of current user. |
+| **Admin** | `GET` | `/api/v1/admin/users` | `ADMIN` | List platform users with search, role filtering, and pagination. |
+| **Admin** | `GET` | `/api/v1/admin/ai/config` | `ADMIN` | Inspect active startup-configured AI adaptive and monitoring policies. |
 | **Courses** | `GET` | `/api/v1/courses` | Authenticated | List published courses with pagination (`limit`, `offset`). |
-| **Courses** | `POST` | `/api/v1/courses` | Teacher/Admin | Create new course curriculum. |
+| **Courses** | `POST` | `/api/v1/courses` | `USER` / `ADMIN` | Create new course curriculum (sets caller as `creator_id`). |
 | **Courses** | `GET` | `/api/v1/courses/{id}` | Authenticated | Fetch course syllabus and content. |
-| **Courses** | `PUT` | `/api/v1/courses/{id}` | Teacher/Admin | Update owned course details. |
-| **Classes** | `POST` | `/api/v1/classes` | Teacher/Admin | Create class section with unique invite token code. |
-| **Classes** | `POST` | `/api/v1/classes/{id}/enroll` | Student | Enroll current student into class via code. |
-| **Content** | `POST` | `/api/v1/lessons` | Teacher/Admin | Add lesson to course hierarchy. |
-| **Content** | `POST` | `/api/v1/content/upload` | Teacher/Admin | Upload binary asset (video/document) with size validation. |
-| **Assessment**| `GET` | `/api/v1/questions` | Teacher/Admin | Query question bank with topic filters. |
-| **Assessment**| `POST` | `/api/v1/questions` | Teacher/Admin | Author new question with options. |
-| **Assessment**| `POST` | `/api/v1/assessments` | Teacher/Admin | Create assessment configuration. |
-| **Assessment**| `POST` | `/api/v1/assessments/{id}/publish` | Teacher/Admin | Publish assessment and freeze question snapshots. |
-| **Assessment**| `POST` | `/api/v1/assessments/{id}/launch` | Student | Launch assessment attempt; starts timer. |
-| **Assessment**| `POST` | `/api/v1/attempts/{id}/answers` | Student | Upsert student answer options. |
-| **Assessment**| `POST` | `/api/v1/attempts/{id}/submit` | Student | Submit attempt; triggers automated grading. |
-| **Assessment**| `GET` | `/api/v1/attempts/{id}/result` | Student/Teacher | Retrieve attempt scorecard and question review. |
-| **Student** | `GET` | `/api/v1/student/dashboard` | Student | Enrolled courses, upcoming exams, recent progress. |
-| **Student** | `GET` | `/api/v1/student/enrollments` | Student | Enrolled classes and completion percentages. |
-| **Student** | `GET` | `/api/v1/student/courses/{cid}/lessons/{lid}` | Student | Fetch lesson content (verifies class enrollment). |
-| **Student** | `POST` | `/api/v1/student/lessons/{id}/progress` | Student | Record lesson completion status and progress percentage. |
-| **Student** | `GET` | `/api/v1/student/history` | Student | Chronological learning and assessment event timeline. |
-| **Analytics** | `GET` | `/api/v1/student/analytics` | Student | Performance metrics (Score, Accuracy, Response Time, Mastery). |
-| **Analytics** | `GET` | `/api/v1/student/analytics/{course_id}` | Student | Scoped course performance analytics. |
-| **Adaptive** | `POST` | `/api/v1/adaptive/evaluate` | Student | Evaluate student mastery, difficulty calibration, pacing. |
-| **Adaptive** | `GET` | `/api/v1/adaptive/recommendations` | Student | Returns next-best lesson and targeted remediation exercises. |
-| **Adaptive** | `GET` | `/api/v1/adaptive/topics/{id}/status` | Student | Topic-level mastery percentage and status badge. |
-| **Monitoring**| `POST` | `/api/v1/monitoring/sessions` | Student | Register active exam monitoring session with camera status. |
-| **Monitoring**| `GET` | `/api/v1/monitoring/sessions/{id}` | Student/Teacher | Query session status, duration, telemetry counts. |
-| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{id}/stop` | Student/Teacher | Conclude monitoring session. |
-| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{id}/signals` | Student | Batch ingest telemetry signals. |
-| **Monitoring**| `GET` | `/api/v1/monitoring/attempts/{id}/summary` | Student/Teacher | Summary audit report of session anomalies. |
-| **Monitoring**| `WS` | `/api/v1/monitoring/ws/{id}?token={jwt}` | Student | Realtime WebSocket telemetry streaming (Pre-handshake auth). |
-| **Teacher** | `GET` | `/api/v1/teacher/classes/{id}/live` | Teacher | `Planned`: Real-time session telemetry monitor. |
-| **Teacher** | `GET` | `/api/v1/teacher/alerts` | Teacher | `Planned`: Filterable anomaly alert feed. |
-| **Teacher** | `POST` | `/api/v1/teacher/interventions` | Teacher | `Planned`: Dispatch guidance, remediation, or extensions. |
-| **Teacher** | `GET` | `/api/v1/teacher/classes/{id}/analytics` | Teacher | `Planned`: Class cohort mastery heatmaps. |
+| **Courses** | `PUT` | `/api/v1/courses/{id}` | Course Owner / `ADMIN` | Update owned course details. |
+| **Classes** | `POST` | `/api/v1/classes` | Course Owner / `ADMIN` | Create class section with unique invite token code. |
+| **Classes** | `POST` | `/api/v1/classes/{id}/enroll` | `USER` / `ADMIN` | Enroll current user into class via code. |
+| **Content** | `POST` | `/api/v1/lessons` | Course Owner / `ADMIN` | Add lesson to owned course hierarchy. |
+| **Content** | `POST` | `/api/v1/content/upload` | Course Owner / `ADMIN` | Upload binary asset (video/document) with size validation. |
+| **Assessment**| `GET` | `/api/v1/questions` | Course Owner / `ADMIN` | Query question bank with topic filters. |
+| **Assessment**| `POST` | `/api/v1/questions` | Course Owner / `ADMIN` | Author new question with options. |
+| **Assessment**| `POST` | `/api/v1/assessments` | Course Owner / `ADMIN` | Create assessment configuration for owned course. |
+| **Assessment**| `POST` | `/api/v1/assessments/{id}/publish` | Course Owner / `ADMIN` | Publish assessment and freeze question snapshots. |
+| **Assessment**| `POST` | `/api/v1/assessments/{id}/launch` | Enrolled `USER` / `ADMIN` | Launch assessment attempt; starts timer. |
+| **Assessment**| `POST` | `/api/v1/attempts/{id}/answers` | Attempt Owner | Upsert attempt answer options. |
+| **Assessment**| `POST` | `/api/v1/attempts/{id}/submit` | Attempt Owner | Submit attempt; triggers automated grading. |
+| **Assessment**| `GET` | `/api/v1/attempts/{id}/result` | Attempt Owner / Instructor / `ADMIN` | Retrieve attempt scorecard and question review. |
+| **Student** | `GET` | `/api/v1/student/dashboard` | `USER` / `ADMIN` | Enrolled courses, upcoming exams, recent progress. |
+| **Student** | `GET` | `/api/v1/student/enrollments` | `USER` / `ADMIN` | Enrolled classes and completion percentages. |
+| **Student** | `GET` | `/api/v1/student/courses/{cid}/lessons/{lid}` | Enrolled `USER` / Owner / `ADMIN` | Fetch lesson content (verifies class enrollment or course ownership). |
+| **Student** | `POST` | `/api/v1/student/lessons/{id}/progress` | Enrolled `USER` / `ADMIN` | Record lesson completion status and progress percentage. |
+| **Student** | `GET` | `/api/v1/student/history` | `USER` / `ADMIN` | Chronological learning and assessment event timeline. |
+| **Analytics** | `GET` | `/api/v1/student/analytics` | `USER` / `ADMIN` | Performance metrics (Score, Accuracy, Response Time, Mastery). |
+| **Analytics** | `GET` | `/api/v1/student/analytics/{course_id}` | Enrolled `USER` / Instructor / `ADMIN` | Scoped course performance analytics. |
+| **Adaptive** | `POST` | `/api/v1/adaptive/evaluate` | `USER` / `ADMIN` | Evaluate learner mastery, difficulty calibration, pacing. |
+| **Adaptive** | `GET` | `/api/v1/adaptive/recommendations` | `USER` / `ADMIN` | Returns next-best lesson and targeted remediation exercises. |
+| **Adaptive** | `GET` | `/api/v1/adaptive/topics/{id}/status` | `USER` / `ADMIN` | Topic-level mastery percentage and status badge. |
+| **Monitoring**| `POST` | `/api/v1/monitoring/sessions` | Attempt Owner / `ADMIN` | Register active exam monitoring session with camera status. |
+| **Monitoring**| `GET` | `/api/v1/monitoring/sessions/{id}` | Session Owner / Instructor / `ADMIN` | Query session status, duration, telemetry counts. |
+| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{id}/stop` | Session Owner / Instructor / `ADMIN` | Conclude monitoring session. |
+| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{id}/signals` | Session Owner / `ADMIN` | Batch ingest telemetry signals. |
+| **Monitoring**| `GET` | `/api/v1/monitoring/attempts/{id}/summary` | Attempt Owner / Instructor / `ADMIN` | Summary audit report of session anomalies. |
+| **Monitoring**| `WS` | `/api/v1/monitoring/ws/{id}?token={jwt}` | Session Owner / `ADMIN` | Realtime WebSocket telemetry streaming (Pre-handshake auth). |
+| **Teacher** | `GET` | `/api/v1/teacher/classes` | Class Instructor / `ADMIN` | List classes taught by current user (or all classes for `ADMIN`). |
+| **Teacher** | `GET` | `/api/v1/teacher/classes/{id}/live` | Class Instructor / `ADMIN` | Real-time session telemetry monitor for class cohort. |
+| **Teacher** | `GET` | `/api/v1/teacher/alerts` | Class Instructor / `ADMIN` | Filterable anomaly alert feed for owned classes. |
+| **Teacher** | `POST` | `/api/v1/teacher/interventions` | Class Instructor / `ADMIN` | Dispatch guidance, remediation, or extensions. |
+| **Teacher** | `GET` | `/api/v1/teacher/classes/{id}/analytics` | Class Instructor / `ADMIN` | Class cohort mastery heatmaps and performance metrics. |
 
 ---
 

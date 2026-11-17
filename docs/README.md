@@ -54,7 +54,7 @@ docs/
 
 ### Product
 - **Location**: [PRODUCT.md](product/PRODUCT.md)
-- **Scope**: Explains what the system does. Details the problem statement, product vision, system actors (Student, Teacher, Administrator), core LMS capabilities, assessment lifecycle, and the product boundary decision matrix.
+- **Scope**: Explains what the system does. Details the problem statement, product vision, 2-role RBAC model (`USER` and `ADMIN`) with resource-scoped learning and teaching responsibilities, core LMS capabilities, assessment lifecycle, and the product boundary decision matrix.
 
 ### Engineering
 - **Location**: [ENGINEERING.md](engineering/ENGINEERING.md)

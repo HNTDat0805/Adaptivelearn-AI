@@ -60,6 +60,7 @@ frontend/.env.*
 # IDE & Editor Metadata
 .vscode/
 .idea/
+.agents/skills/*/scripts/
 *.swp
 *.swo
 *~

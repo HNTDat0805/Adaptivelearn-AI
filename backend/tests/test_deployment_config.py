@@ -106,6 +106,23 @@ def test_release_accepts_strong_superuser_password() -> None:
     assert settings.has_first_superuser is True
 
 
+@pytest.mark.parametrize(
+    "password",
+    ["CHANGE_ME_user_password", "short-pw", "changethis_user_password_123!"],
+)
+def test_release_rejects_weak_or_placeholder_user_password(password: str) -> None:
+    with pytest.raises(ValidationError, match="FIRST_USER_PASSWORD"):
+        _build(FIRST_USER="user@example.org", FIRST_USER_PASSWORD=password)
+
+
+def test_release_accepts_strong_user_password() -> None:
+    settings = _build(
+        FIRST_USER="user@example.org",
+        FIRST_USER_PASSWORD="N0t-A-Placeholder-Passw0rd",
+    )
+    assert settings.has_first_user is True
+
+
 def test_local_environment_keeps_development_defaults() -> None:
     """Fail-fast rules are scoped to staging/production; local dev is unaffected."""
     settings = Settings(_env_file=None, APP_ENV="local")  # type: ignore[call-arg]
