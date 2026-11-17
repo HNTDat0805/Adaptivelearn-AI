@@ -9,13 +9,13 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 const ChangePassword = () => {
   return (
     <div className="max-w-md">
-      <h3 className="text-lg font-semibold py-4">Change Password</h3>
+      <h3 className="text-lg font-semibold py-4">Đổi mật khẩu</h3>
       <Alert>
         <AlertTriangle className="h-4 w-4" />
-        <AlertTitle>Feature not available</AlertTitle>
+        <AlertTitle>Tính năng chưa khả dụng</AlertTitle>
         <AlertDescription>
-          Password self-service is not currently enabled. Please contact your
-          administrator to change your password.
+          Chức năng tự đổi mật khẩu hiện chưa được kích hoạt. Vui lòng liên hệ
+          quản trị viên để được hỗ trợ đổi mật khẩu.
         </AlertDescription>
       </Alert>
     </div>

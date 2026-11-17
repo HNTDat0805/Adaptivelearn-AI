@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import cast
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -190,6 +190,77 @@ class CourseRepository:
         )
         result = await self._session.scalars(query)
         return list(result.all()), total
+
+    async def list_available_classes(
+        self,
+        *,
+        student_id: uuid.UUID,
+        course_id: uuid.UUID | None = None,
+        search: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[Class], int, dict[uuid.UUID, int], set[uuid.UUID]]:
+        """List published classes under published courses with enrollment counts."""
+        filters = [
+            Class.status == ClassStatus.PUBLISHED.value,
+            Course.status == CourseStatus.PUBLISHED.value,
+        ]
+        if course_id is not None:
+            filters.append(Class.course_id == course_id)
+        if search and search.strip():
+            pattern = f"%{search.strip()}%"
+            filters.append(
+                or_(
+                    Class.name.ilike(pattern),
+                    Course.title.ilike(pattern),
+                    Class.description.ilike(pattern),
+                )
+            )
+
+        count_query = (
+            select(func.count(Class.id))
+            .select_from(Class)
+            .join(Course, Class.course_id == Course.id)
+            .where(*filters)
+        )
+        total = int(await self._session.scalar(count_query) or 0)
+
+        query = (
+            select(Class)
+            .join(Course, Class.course_id == Course.id)
+            .where(*filters)
+            .order_by(Class.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .options(selectinload(Class.course), selectinload(Class.teacher))
+        )
+        classes = list((await self._session.scalars(query)).all())
+        if not classes:
+            return [], total, {}, set()
+
+        class_ids = [c.id for c in classes]
+
+        count_stmt = (
+            select(Enrollment.class_id, func.count(Enrollment.id))
+            .where(
+                Enrollment.class_id.in_(class_ids),
+                Enrollment.status == EnrollmentStatus.ACTIVE.value,
+            )
+            .group_by(Enrollment.class_id)
+        )
+        counts = {
+            row[0]: int(row[1])
+            for row in (await self._session.execute(count_stmt)).all()
+        }
+
+        enrolled_stmt = select(Enrollment.class_id).where(
+            Enrollment.student_id == student_id,
+            Enrollment.class_id.in_(class_ids),
+            Enrollment.status == EnrollmentStatus.ACTIVE.value,
+        )
+        enrolled_ids = set((await self._session.scalars(enrolled_stmt)).all())
+
+        return classes, total, counts, enrolled_ids
 
     async def update_class(self, class_: Class) -> Class:
         """Flush changes to a Class entity."""

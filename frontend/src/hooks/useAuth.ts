@@ -8,13 +8,19 @@ import {
   type UserResponse,
 } from "@/client"
 import {
+  hasAllPermissions as checkHasAllPermissions,
+  hasAnyPermission as checkHasAnyPermission,
   hasAnyRole as checkHasAnyRole,
+  hasPermission as checkHasPermission,
   hasRole as checkHasRole,
   hasValidRole as checkHasValidRole,
   isAdmin as checkIsAdmin,
   isUser as checkIsUser,
+  getUserPermissions,
   handleError,
+  type PermissionInput,
   type RoleInput,
+  SystemPermission,
 } from "@/utils"
 import useCustomToast from "./useCustomToast"
 
@@ -97,6 +103,25 @@ const useAuth = () => {
   const hasAnyRole = (roles: ReadonlyArray<RoleInput>) =>
     checkHasAnyRole(user, roles)
 
+  const permissions = getUserPermissions(user)
+  const hasPermission = (permission: PermissionInput) =>
+    checkHasPermission(user, permission)
+  const hasAnyPermission = (perms: ReadonlyArray<PermissionInput>) =>
+    checkHasAnyPermission(user, perms)
+  const hasAllPermissions = (perms: ReadonlyArray<PermissionInput>) =>
+    checkHasAllPermissions(user, perms)
+
+  const canCreateCourse = hasPermission(SystemPermission.COURSE_CREATE)
+  const canManageAssessments = hasAnyPermission([
+    SystemPermission.ASSESSMENT_CREATE,
+    SystemPermission.ASSESSMENT_UPDATE,
+    SystemPermission.ASSESSMENT_GRADE,
+  ])
+  const canViewClassIntelligence = hasAnyPermission([
+    SystemPermission.STUDENT_READ,
+    SystemPermission.ASSESSMENT_GRADE,
+  ])
+
   return {
     signUpMutation,
     loginMutation,
@@ -108,6 +133,13 @@ const useAuth = () => {
     hasValidRole,
     hasRole,
     hasAnyRole,
+    permissions,
+    hasPermission,
+    hasAnyPermission,
+    hasAllPermissions,
+    canCreateCourse,
+    canManageAssessments,
+    canViewClassIntelligence,
   }
 }
 

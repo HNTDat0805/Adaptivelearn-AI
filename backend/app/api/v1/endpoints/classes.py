@@ -13,6 +13,7 @@ from backend.app.api.deps import (
 from backend.app.models.auth import SystemRole, User
 from backend.app.models.course import EnrollmentStatus
 from backend.app.schemas.course import (
+    AvailableClassListResponse,
     ClassResponse,
     ClassUpdate,
     EnrollmentCreate,
@@ -22,6 +23,31 @@ from backend.app.schemas.course import (
 from backend.app.services.course_service import CourseService
 
 router = APIRouter()
+
+
+@router.get(
+    "",
+    response_model=AvailableClassListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List open published classes available for enrollment",
+)
+async def list_available_classes(
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+    course_id: uuid.UUID | None = Query(default=None),
+    search: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> AvailableClassListResponse:
+    """List published classes under published courses for discovery and joining."""
+    items, pagination = await service.list_available_classes(
+        current_user,
+        course_id=course_id,
+        search=search,
+        page=page,
+        page_size=page_size,
+    )
+    return AvailableClassListResponse(items=items, pagination=pagination)
 
 
 @router.get(

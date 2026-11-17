@@ -7,13 +7,20 @@ import {
   Clock,
   Compass,
   FileCheck2,
-  GraduationCap,
   PlayCircle,
-  RefreshCw,
 } from "lucide-react"
 
 import { StudentService } from "@/client"
 import { AdaptiveGuidance } from "@/components/Adaptive/AdaptiveGuidance"
+import {
+  AiBadge,
+  EmptyStateCard,
+  ErrorStateCard,
+  KpiMetricCard,
+  MasteryIndicator,
+  PageHeader,
+  StatusBadge,
+} from "@/components/DesignSystem/AdaptivePrimitives"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,7 +31,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import useAuth from "@/hooks/useAuth"
 
@@ -33,7 +39,7 @@ export const Route = createFileRoute("/_layout/")({
   head: () => ({
     meta: [
       {
-        title: "Student Dashboard - AdaptiveLearn AI",
+        title: "Bảng điều khiển học tập - AdaptiveLearn AI",
       },
     ],
   }),
@@ -58,12 +64,12 @@ function StudentDashboard() {
 
   if (isLoading) {
     return (
-      <div className="space-y-8 animate-pulse">
-        <div className="space-y-2">
+      <div className="space-y-8">
+        <div className="space-y-2 border-b border-border pb-5">
           <Skeleton className="h-8 w-64" />
           <Skeleton className="h-4 w-96" />
         </div>
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Skeleton className="h-28 rounded-xl" />
           <Skeleton className="h-28 rounded-xl" />
           <Skeleton className="h-28 rounded-xl" />
@@ -79,20 +85,14 @@ function StudentDashboard() {
 
   if (isError || !dashboard) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center space-y-4">
-        <div className="rounded-full bg-destructive/10 p-4 text-destructive">
-          <GraduationCap className="size-10" />
-        </div>
-        <h2 className="text-xl font-semibold">Unable to load dashboard</h2>
-        <p className="text-sm text-muted-foreground max-w-md">
-          There was an error connecting to your learning records. Please check
-          your connection and try again.
-        </p>
-        <Button onClick={() => refetch()} variant="outline" className="gap-2">
-          <RefreshCw className="size-4" />
-          Retry
-        </Button>
-      </div>
+      <Card className="border-border bg-card shadow-none">
+        <ErrorStateCard
+          title="Không thể tải bảng điều khiển"
+          message="Đã xảy ra lỗi khi kết nối tới dữ liệu học tập của bạn. Vui lòng kiểm tra kết nối và thử lại."
+          onRetry={() => refetch()}
+          retryLabel="Thử lại"
+        />
+      </Card>
     )
   }
 
@@ -103,6 +103,8 @@ function StudentDashboard() {
   const courses = dashboard?.courses ?? []
   const recent_lessons = dashboard?.recent_lessons ?? []
   const recent_assessments = dashboard?.recent_assessments ?? []
+  const learnerName =
+    user?.full_name || user?.email?.split("@")[0] || "Người học"
 
   // Pick the best "Continue Learning" candidate
   const continueCandidate =
@@ -115,111 +117,83 @@ function StudentDashboard() {
   return (
     <div className="space-y-8">
       {/* Header Greeting */}
-      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight">
-            Welcome back,{" "}
-            {user?.full_name || user?.email?.split("@")[0] || "Student"}!
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            Track your course progress, resume active lessons, and view
-            assessment feedback.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Link to="/courses">
-            <Button variant="outline" className="gap-2">
-              <Compass className="size-4" />
-              Explore Courses
-            </Button>
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title={`Chào mừng trở lại, ${learnerName}!`}
+        description="Theo dõi tiến độ khóa học, tiếp tục bài học đang dở và xem các gợi ý thích ứng từ AI."
+        badge={<AiBadge label="Học tập Thích ứng" />}
+        actions={
+          <div className="flex items-center gap-2">
+            <Link to="/user/courses" search={{ tab: "classes" } as any}>
+              <Button size="sm" className="gap-2">
+                Tham gia lớp học
+              </Button>
+            </Link>
+            <Link to="/courses">
+              <Button variant="outline" size="sm" className="gap-2 bg-surface">
+                <Compass className="size-4" aria-hidden="true" />
+                Khám phá Khóa học
+              </Button>
+            </Link>
+          </div>
+        }
+      />
 
       {/* Metrics Row */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Card className="border-border/60 bg-card/60 backdrop-blur-sm shadow-xs transition hover:border-primary/40">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Enrolled Courses
-            </CardTitle>
-            <BookOpen className="size-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{total_enrolled_courses}</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Active cohorts and syllabi
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border/60 bg-card/60 backdrop-blur-sm shadow-xs transition hover:border-emerald-500/40">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Lessons Completed
-            </CardTitle>
-            <CheckCircle2 className="size-4 text-emerald-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{total_completed_lessons}</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Persisted learning milestones
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border/60 bg-card/60 backdrop-blur-sm shadow-xs transition hover:border-amber-500/40">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Assessments Completed
-            </CardTitle>
-            <Award className="size-4 text-amber-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {total_submitted_assessments}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Graded attempts & evaluations
-            </p>
-          </CardContent>
-        </Card>
+        <KpiMetricCard
+          label="Khóa học đã đăng ký"
+          value={total_enrolled_courses}
+          subtext="Các lớp học và giáo trình đang theo học"
+          icon={BookOpen}
+          tone="default"
+        />
+        <KpiMetricCard
+          label="Bài học đã hoàn thành"
+          value={total_completed_lessons}
+          subtext="Các cột mốc kiến thức đã lưu"
+          icon={CheckCircle2}
+          tone="success"
+        />
+        <KpiMetricCard
+          label="Bài kiểm tra đã nộp"
+          value={total_submitted_assessments}
+          subtext="Lượt thi và bài đánh giá đã chấm"
+          icon={Award}
+          tone="learning"
+        />
       </div>
 
       {/* Hero Continue Learning Card */}
       {continueCandidate && (
-        <Card className="relative overflow-hidden border-primary/20 bg-linear-to-r from-primary/10 via-primary/5 to-transparent backdrop-blur-sm shadow-sm">
-          <div className="absolute right-0 top-0 -mt-4 -mr-4 h-32 w-32 rounded-full bg-primary/10 blur-2xl" />
-          <CardHeader>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
-              <PlayCircle className="size-4" />
-              <span>Continue Learning</span>
+        <Card className="overflow-hidden border-border bg-card shadow-none">
+          <div className="bg-brand-deep-teal px-6 py-5 text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-brand-mint">
+                <PlayCircle className="size-4" aria-hidden="true" />
+                <span>Tiếp tục học tập</span>
+              </div>
+              <Badge
+                variant="outline"
+                className="border-white/20 bg-white/10 text-white text-[11px] font-medium"
+              >
+                Lớp: {continueCandidate.class_name}
+              </Badge>
             </div>
-            <CardTitle className="text-xl md:text-2xl">
+            <h2 className="mt-2 text-xl md:text-2xl font-bold tracking-tight text-white">
               {continueCandidate.course_title}
-            </CardTitle>
-            <CardDescription className="line-clamp-2">
-              Cohort:{" "}
-              <span className="font-medium text-foreground">
-                {continueCandidate.class_name}
-              </span>
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Course Progress</span>
-              <span className="font-semibold text-foreground">
-                {continueCandidate.progress_percentage}% (
-                {continueCandidate.completed_lessons}/
-                {continueCandidate.total_lessons} lessons)
-              </span>
-            </div>
-            <Progress
-              value={continueCandidate.progress_percentage}
-              className="h-2.5"
+            </h2>
+          </div>
+
+          <CardContent className="pt-5 pb-4 space-y-4">
+            <MasteryIndicator
+              label="Tiến độ khóa học"
+              value={continueCandidate.progress_percentage ?? 0}
+              tone="learning"
+              meta={`${continueCandidate.completed_lessons}/${continueCandidate.total_lessons} bài học`}
             />
           </CardContent>
-          <CardFooter className="pt-1">
+
+          <CardFooter className="pt-0 pb-5">
             {continueCandidate.last_accessed_lesson_id ? (
               <Link
                 to="/courses/$courseId/lessons/$lessonId"
@@ -228,9 +202,9 @@ function StudentDashboard() {
                   lessonId: continueCandidate.last_accessed_lesson_id,
                 }}
               >
-                <Button className="gap-2 shadow-sm font-medium">
-                  <PlayCircle className="size-4" />
-                  Resume Lesson
+                <Button className="gap-2 font-medium shadow-none">
+                  <PlayCircle className="size-4" aria-hidden="true" />
+                  Học tiếp bài giảng
                 </Button>
               </Link>
             ) : (
@@ -240,9 +214,9 @@ function StudentDashboard() {
                   courseId: continueCandidate.course_id,
                 }}
               >
-                <Button className="gap-2 shadow-sm font-medium">
-                  <PlayCircle className="size-4" />
-                  Open Course
+                <Button className="gap-2 font-medium shadow-none">
+                  <PlayCircle className="size-4" aria-hidden="true" />
+                  Mở khóa học
                 </Button>
               </Link>
             )}
@@ -258,57 +232,50 @@ function StudentDashboard() {
         {/* Left 2 Cols: My Enrolled Courses */}
         <div className="space-y-4 lg:col-span-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold tracking-tight">
-              My Active Courses
+            <h2 className="text-xl font-bold tracking-tight text-foreground">
+              Khóa học đang theo dõi
             </h2>
             <Link
               to="/courses"
               className="text-xs font-semibold text-primary hover:underline"
             >
-              View all ({courses.length})
+              Xem tất cả ({courses.length})
             </Link>
           </div>
 
           {courses.length === 0 ? (
-            <Card className="border-dashed p-8 text-center">
-              <CardContent className="space-y-3 pt-6">
-                <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-secondary">
-                  <BookOpen className="size-6 text-muted-foreground" />
-                </div>
-                <h3 className="text-base font-semibold">
-                  No Courses Enrolled Yet
-                </h3>
-                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  You are not yet enrolled in any classes. Browse available
-                  courses to start your learning journey.
-                </p>
-                <div className="pt-2">
-                  <Link to="/courses">
-                    <Button size="sm">Browse Course Catalog</Button>
+            <Card className="border-dashed border-border bg-card shadow-none">
+              <EmptyStateCard
+                icon={BookOpen}
+                title="Chưa đăng ký khóa học nào"
+                description="Bạn chưa tham gia lớp học nào. Hãy khám phá danh mục khóa học để bắt đầu lộ trình học tập."
+                action={
+                  <Link to="/user/courses" search={{ tab: "classes" } as any}>
+                    <Button size="sm">Tìm &amp; Tham gia lớp học</Button>
                   </Link>
-                </div>
-              </CardContent>
+                }
+              />
             </Card>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {courses.map((course) => (
                 <Card
                   key={course.course_id}
-                  className="flex flex-col justify-between border-border/70 bg-card/60 backdrop-blur-xs transition hover:border-border hover:shadow-xs"
+                  className="flex flex-col justify-between border-border bg-card shadow-none transition-colors hover:border-primary/40"
                 >
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between gap-2">
                       <Badge
                         variant="outline"
-                        className="text-[11px] font-normal truncate max-w-[150px]"
+                        className="text-[11px] font-normal truncate max-w-[160px]"
                       >
                         {course.class_name}
                       </Badge>
-                      <span className="text-xs font-semibold text-primary">
+                      <span className="text-xs font-mono font-semibold text-primary tabular-nums">
                         {course.progress_percentage}%
                       </span>
                     </div>
-                    <CardTitle className="text-base font-bold line-clamp-1 mt-1">
+                    <CardTitle className="text-base font-bold line-clamp-1 mt-1.5">
                       {course.course_title}
                     </CardTitle>
                     {course.course_description && (
@@ -317,22 +284,29 @@ function StudentDashboard() {
                       </CardDescription>
                     )}
                   </CardHeader>
-                  <CardContent className="space-y-3 pb-3">
-                    <Progress
-                      value={course.progress_percentage}
-                      className="h-1.5"
+                  <CardContent className="space-y-2.5 pb-3">
+                    <MasteryIndicator
+                      label="Tiến độ giáo trình"
+                      value={course.progress_percentage ?? 0}
+                      tone={
+                        course.progress_percentage === 100
+                          ? "success"
+                          : "learning"
+                      }
+                      meta={`${course.completed_lessons}/${course.total_lessons}`}
                     />
-                    <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <div className="flex justify-between items-center text-[11px] text-muted-foreground">
                       <span>
-                        {course.completed_lessons} of {course.total_lessons}{" "}
-                        lessons
+                        {course.completed_lessons} / {course.total_lessons} bài
+                        học
                       </span>
                       {course.progress_percentage === 100 ? (
-                        <span className="text-emerald-500 font-medium flex items-center gap-1">
-                          <CheckCircle2 className="size-3" /> Completed
+                        <span className="text-success font-medium flex items-center gap-1">
+                          <CheckCircle2 className="size-3" aria-hidden="true" />{" "}
+                          Đã hoàn thành
                         </span>
                       ) : (
-                        <span>In Progress</span>
+                        <span>Đang học</span>
                       )}
                     </div>
                   </CardContent>
@@ -343,7 +317,7 @@ function StudentDashboard() {
                       className="w-full"
                     >
                       <Button variant="secondary" size="sm" className="w-full">
-                        View Course
+                        Xem khóa học
                       </Button>
                     </Link>
                   </CardFooter>
@@ -356,33 +330,33 @@ function StudentDashboard() {
         {/* Right 1 Col: Recent Learning Activity */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold tracking-tight">
-              Recent Activity
+            <h2 className="text-xl font-bold tracking-tight text-foreground">
+              Hoạt động Gần đây
             </h2>
             <Link
               to="/history"
               className="text-xs font-semibold text-primary hover:underline"
             >
-              Full History
+              Lịch sử đầy đủ
             </Link>
           </div>
 
           <div className="space-y-4">
             {/* Recent Lessons */}
-            <Card className="border-border/70 bg-card/50">
-              <CardHeader className="py-3 px-4 border-b border-border/40">
+            <Card className="border-border bg-card shadow-none">
+              <CardHeader className="py-3 px-4 border-b border-border">
                 <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                  <Clock className="size-3.5" />
-                  Recent Lessons
+                  <Clock className="size-3.5" aria-hidden="true" />
+                  Bài học gần đây
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-3">
                 {recent_lessons.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-4 text-center">
-                    No lesson activity recorded yet.
+                    Chưa có hoạt động bài học nào.
                   </p>
                 ) : (
-                  <div className="divide-y divide-border/30">
+                  <div className="divide-y divide-border/60">
                     {recent_lessons.map((item) => (
                       <div
                         key={item.lesson_id}
@@ -404,18 +378,16 @@ function StudentDashboard() {
                           </p>
                         </div>
                         {item.is_completed ? (
-                          <Badge
-                            variant="secondary"
-                            className="text-[10px] text-emerald-500 bg-emerald-500/10 border-emerald-500/20"
-                          >
-                            Completed
-                          </Badge>
+                          <StatusBadge
+                            status="COMPLETED"
+                            className="text-[10px]"
+                          />
                         ) : (
                           <Badge
                             variant="outline"
                             className="text-[10px] text-muted-foreground"
                           >
-                            Incomplete
+                            CHƯA XONG
                           </Badge>
                         )}
                       </div>
@@ -426,20 +398,20 @@ function StudentDashboard() {
             </Card>
 
             {/* Recent Assessments */}
-            <Card className="border-border/70 bg-card/50">
-              <CardHeader className="py-3 px-4 border-b border-border/40">
+            <Card className="border-border bg-card shadow-none">
+              <CardHeader className="py-3 px-4 border-b border-border">
                 <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                  <FileCheck2 className="size-3.5" />
-                  Assessment Results
+                  <FileCheck2 className="size-3.5" aria-hidden="true" />
+                  Kết quả Kiểm tra
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-3">
                 {recent_assessments.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-4 text-center">
-                    No assessments submitted yet.
+                    Chưa có bài kiểm tra nào được nộp.
                   </p>
                 ) : (
-                  <div className="divide-y divide-border/30">
+                  <div className="divide-y divide-border/60">
                     {recent_assessments.map((att) => (
                       <div
                         key={att.attempt_id}
@@ -456,24 +428,27 @@ function StudentDashboard() {
                           >
                             {att.assessment_title}
                           </Link>
-                          <p className="text-[11px] text-muted-foreground">
-                            Score:{" "}
+                          <p className="text-[11px] text-muted-foreground font-mono">
+                            Điểm:{" "}
                             <span className="font-semibold text-foreground">
                               {att.total_score}
                             </span>{" "}
                             ({att.percentage ?? 0}%)
                           </p>
                         </div>
-                        <Badge
-                          variant="secondary"
-                          className={
-                            att.passed
-                              ? "text-[10px] text-emerald-500 bg-emerald-500/10 border-emerald-500/20"
-                              : "text-[10px] text-amber-500 bg-amber-500/10 border-amber-500/20"
-                          }
-                        >
-                          {att.passed ? "Passed" : "Graded"}
-                        </Badge>
+                        {att.passed ? (
+                          <StatusBadge
+                            status="PASSED"
+                            className="text-[10px]"
+                          />
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-mono border-warning/35 bg-warning/12 text-warning"
+                          >
+                            ĐÃ CHẤM
+                          </Badge>
+                        )}
                       </div>
                     ))}
                   </div>

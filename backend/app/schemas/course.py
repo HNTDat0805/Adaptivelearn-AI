@@ -123,6 +123,10 @@ class ClassCreate(BaseModel):
         default=None,
         description="Assigned educator (defaults to creator if teacher)",
     )
+    status: ClassStatus = Field(
+        default=ClassStatus.DRAFT,
+        description="Initial cohort publication status (defaults to DRAFT)",
+    )
 
 
 class ClassUpdate(BaseModel):
@@ -157,6 +161,36 @@ class ClassListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[ClassResponse]
+    pagination: PaginationMeta
+
+
+class AvailableClassResponse(BaseModel):
+    """Public/discoverable Class cohort item for learner enrollment."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    course_id: uuid.UUID
+    course_title: str
+    course_slug: str
+    course_description: str | None = None
+    teacher_id: uuid.UUID
+    teacher_name: str | None = None
+    name: str
+    description: str | None = None
+    status: ClassStatus
+    student_count: int = 0
+    is_enrolled: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class AvailableClassListResponse(BaseModel):
+    """Paginated list response of open published classes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AvailableClassResponse]
     pagination: PaginationMeta
 
 

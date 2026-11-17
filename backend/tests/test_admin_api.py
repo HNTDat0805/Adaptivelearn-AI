@@ -230,3 +230,102 @@ async def test_admin_ai_config_returns_readonly_startup_policy(
     assert cfg["struggle_score_threshold_percent"] == 50.0
     assert cfg["recency_half_life_days"] == 30.0
     assert cfg["monitoring_retention_days"] == 90
+
+
+@pytest.mark.asyncio
+async def test_admin_update_user_roles_and_self_lockout_protection(
+    admin_api_env: tuple[AsyncClient, dict[str, str]],
+) -> None:
+    """Verify PATCH /api/v1/admin/users/{id} updates roles safely."""
+    client, tokens = admin_api_env
+    admin_headers = {"Authorization": f"Bearer {tokens['admin']}"}
+    user_headers = {"Authorization": f"Bearer {tokens['student']}"}
+
+    users_res = await client.get("/api/v1/admin/users", headers=admin_headers)
+    items = users_res.json()["items"]
+    admin_item = next(u for u in items if u["email"] == "admin@adaptivelearn.ai")
+    student_item = next(
+        u for u in items if u["email"] == "alex.student@adaptivelearn.ai"
+    )
+
+    # 1. Non-admin USER cannot update any user -> 403
+    forbidden_res = await client.patch(
+        f"/api/v1/admin/users/{student_item['id']}",
+        json={"roles": ["ADMIN"]},
+        headers=user_headers,
+    )
+    assert forbidden_res.status_code == 403
+
+    # 2. Invalid legacy role (TEACHER / STUDENT) rejected -> 422
+    invalid_role_res = await client.patch(
+        f"/api/v1/admin/users/{student_item['id']}",
+        json={"roles": ["TEACHER"]},
+        headers=admin_headers,
+    )
+    assert invalid_role_res.status_code == 422
+
+    # 3. Admin cannot demote or deactivate themselves -> 403
+    self_demote_res = await client.patch(
+        f"/api/v1/admin/users/{admin_item['id']}",
+        json={"roles": ["USER"]},
+        headers=admin_headers,
+    )
+    assert self_demote_res.status_code == 403
+
+    self_deactivate_res = await client.patch(
+        f"/api/v1/admin/users/{admin_item['id']}",
+        json={"is_active": False},
+        headers=admin_headers,
+    )
+    assert self_deactivate_res.status_code == 403
+
+    # 4. Admin can promote and demote another user between USER and ADMIN
+    promote_res = await client.patch(
+        f"/api/v1/admin/users/{student_item['id']}",
+        json={"roles": ["ADMIN"], "is_active": True},
+        headers=admin_headers,
+    )
+    assert promote_res.status_code == 200
+    assert promote_res.json()["roles"] == ["ADMIN"]
+
+
+@pytest.mark.asyncio
+async def test_admin_roles_and_permissions_management(
+    admin_api_env: tuple[AsyncClient, dict[str, str]],
+) -> None:
+    """Verify GET /api/v1/admin/roles and PUT /api/v1/admin/roles/{role}/permissions."""
+    client, tokens = admin_api_env
+    admin_headers = {"Authorization": f"Bearer {tokens['admin']}"}
+    user_headers = {"Authorization": f"Bearer {tokens['student']}"}
+
+    # 1. Non-admin denied -> 403
+    deny_res = await client.get("/api/v1/admin/roles", headers=user_headers)
+    assert deny_res.status_code == 403
+
+    # 2. Admin lists roles
+    list_res = await client.get("/api/v1/admin/roles", headers=admin_headers)
+    assert list_res.status_code == 200
+    data = list_res.json()
+    assert {r["name"] for r in data["roles"]} == {"USER", "ADMIN"}
+    assert "course:create" in data["available_permissions"]
+
+    # 3. Admin updates USER permissions
+    update_res = await client.put(
+        "/api/v1/admin/roles/USER/permissions",
+        json={"permissions": ["profile:read", "course:read", "course:create"]},
+        headers=admin_headers,
+    )
+    assert update_res.status_code == 200
+    assert update_res.json()["permissions"] == [
+        "course:create",
+        "course:read",
+        "profile:read",
+    ]
+
+    # 4. Cannot strip system:admin from ADMIN role -> 403
+    lockout_res = await client.put(
+        "/api/v1/admin/roles/ADMIN/permissions",
+        json={"permissions": ["profile:read"]},
+        headers=admin_headers,
+    )
+    assert lockout_res.status_code == 403

@@ -5,6 +5,7 @@ import {
   Bell,
   BookOpen,
   CheckCircle,
+  Copy,
   ExternalLink,
   Eye,
   FileCheck2,
@@ -26,6 +27,7 @@ import { toast } from "sonner"
 
 import {
   AssessmentsService,
+  ClassesService,
   type CourseResponse,
   CoursesService,
   type QuestionResponse,
@@ -92,7 +94,7 @@ export const Route = createFileRoute("/_layout/teacher")({
   head: () => ({
     meta: [
       {
-        title: "Teacher Intelligence Hub - AdaptiveLearn AI",
+        title: "Quản lý Lớp học - AdaptiveLearn AI",
       },
     ],
   }),
@@ -129,10 +131,17 @@ function TeacherDashboardPage() {
   const [interventionNotes, setInterventionNotes] = useState("")
   const [interventionAction, setInterventionAction] = useState("")
 
-  // Course & Curriculum State
+  // Course & Class Creation State
   const [newCourseDialogOpen, setNewCourseDialogOpen] = useState(false)
   const [newCourseTitle, setNewCourseTitle] = useState("")
   const [newCourseDesc, setNewCourseDesc] = useState("")
+  const [newCoursePublish, setNewCoursePublish] = useState(true)
+
+  const [newClassDialogOpen, setNewClassDialogOpen] = useState(false)
+  const [newClassCourseId, setNewClassCourseId] = useState("")
+  const [newClassName, setNewClassName] = useState("")
+  const [newClassDesc, setNewClassDesc] = useState("")
+  const [newClassPublish, setNewClassPublish] = useState(true)
 
   // Question Bank State
   const [newQuestionDialogOpen, setNewQuestionDialogOpen] = useState(false)
@@ -160,7 +169,7 @@ function TeacherDashboardPage() {
 
   // 1. Fetch Teacher Classes
   const {
-    data: classes = [],
+    data: classesRaw,
     isLoading: isClassesLoading,
     isError: isClassesError,
     refetch: refetchClasses,
@@ -169,13 +178,17 @@ function TeacherDashboardPage() {
     queryFn: TeacherService.getClasses,
     enabled: !!hasValidRole,
   })
+  const classList = Array.isArray(classesRaw) ? classesRaw : []
 
   // Set default selected class once loaded
   useEffect(() => {
-    if (classes.length > 0 && !selectedClassId) {
-      setSelectedClassId(classes[0].id)
+    if (
+      classList.length > 0 &&
+      (!selectedClassId || !classList.some((c) => c.id === selectedClassId))
+    ) {
+      setSelectedClassId(classList[0].id)
     }
-  }, [classes, selectedClassId])
+  }, [classList, selectedClassId])
 
   // 2. Fetch Class Overview KPIs
   const { data: dashboard, refetch: refetchDashboard } = useQuery({
@@ -227,20 +240,38 @@ function TeacherDashboardPage() {
   })
 
   // Selected class & course helpers
-  const selectedClass = classes.find((c) => c.id === selectedClassId)
+  const selectedClass = classList.find((c) => c.id === selectedClassId)
   const currentCourseId = selectedClass?.course_id || ""
 
-  // 8. Fetch Teacher Courses
+  // 8. Fetch Teacher Courses (both published & user's own drafts)
   const { data: teacherCoursesData, refetch: refetchCourses } = useQuery({
     queryKey: ["teacherCoursesList"],
     queryFn: async () => {
-      const res = await CoursesService.listCoursesApiV1CoursesGet({
-        query: { page: 1, page_size: 50 },
-      })
-      return res.data
+      const [pubRes, draftRes] = await Promise.all([
+        CoursesService.listCoursesApiV1CoursesGet({
+          query: { page: 1, page_size: 50, status: "PUBLISHED" },
+        }),
+        CoursesService.listCoursesApiV1CoursesGet({
+          query: { page: 1, page_size: 50, status: "DRAFT" },
+        }),
+      ])
+      const map = new Map<string, CourseResponse>()
+      for (const c of [
+        ...(draftRes.data?.items || []),
+        ...(pubRes.data?.items || []),
+      ]) {
+        map.set(c.id, c)
+      }
+      return { items: Array.from(map.values()) }
     },
     enabled: !!hasValidRole,
   })
+
+  const availableCourses = teacherCoursesData?.items || []
+  const manageableCourses = availableCourses.filter(
+    (c) =>
+      currentUser?.roles?.includes("ADMIN") || c.creator_id === currentUser?.id,
+  )
 
   // 9. Fetch Question Bank for Current Course
   const { data: questionsData, refetch: refetchQuestions } = useQuery({
@@ -271,31 +302,137 @@ function TeacherDashboardPage() {
     enabled: !!selectedClassId && activeTab === "assessments",
   })
 
-  // Mutations for Course, Question, and Assessment Creation
+  // Mutations for Course, Class, Question, and Assessment Creation
   const createCourseMutation = useMutation({
     mutationFn: async () => {
-      return await CoursesService.createCourseApiV1CoursesPost({
+      const res = await CoursesService.createCourseApiV1CoursesPost({
         body: {
-          title: newCourseTitle,
-          description: newCourseDesc || null,
+          title: newCourseTitle.trim(),
+          description: newCourseDesc.trim() || null,
         },
       })
+      const created = res.data
+      if (newCoursePublish && created?.id) {
+        await CoursesService.updateCourseApiV1CoursesCourseIdPatch({
+          path: { course_id: created.id },
+          body: { status: "PUBLISHED" },
+        })
+      }
+      return created
     },
-    onSuccess: () => {
-      toast.success("New course curriculum created")
+    onSuccess: (created) => {
+      toast.success(
+        newCoursePublish
+          ? `Đã tạo và xuất bản khóa học "${created?.title || newCourseTitle}"`
+          : "Đã tạo bản nháp khóa học mới",
+      )
       setNewCourseDialogOpen(false)
       setNewCourseTitle("")
       setNewCourseDesc("")
+      if (created?.id) {
+        setNewClassCourseId(created.id)
+      }
       refetchCourses()
+      queryClient.invalidateQueries({ queryKey: ["courseCatalog"] })
     },
     onError: () => {
-      toast.error("Failed to create course")
+      toast.error("Không thể tạo khóa học")
+    },
+  })
+
+  const toggleCoursePublishMutation = useMutation({
+    mutationFn: async (params: {
+      courseId: string
+      status: "PUBLISHED" | "DRAFT"
+    }) => {
+      const res = await CoursesService.updateCourseApiV1CoursesCourseIdPatch({
+        path: { course_id: params.courseId },
+        body: { status: params.status },
+      })
+      return res.data
+    },
+    onSuccess: (updated) => {
+      toast.success(
+        updated.status === "PUBLISHED"
+          ? `Đã xuất bản khóa học "${updated.title}"`
+          : `Đã chuyển khóa học "${updated.title}" về bản nháp`,
+      )
+      refetchCourses()
+      queryClient.invalidateQueries({ queryKey: ["courseCatalog"] })
+    },
+    onError: () => {
+      toast.error("Không thể cập nhật trạng thái khóa học")
+    },
+  })
+
+  const createClassMutation = useMutation({
+    mutationFn: async () => {
+      const targetCourseId = newClassCourseId || manageableCourses[0]?.id
+      if (!targetCourseId) {
+        throw new Error("Vui lòng chọn hoặc tạo một khóa học trước")
+      }
+      const res =
+        await CoursesService.createClassApiV1CoursesCourseIdClassesPost({
+          path: { course_id: targetCourseId },
+          body: {
+            name: newClassName.trim(),
+            description: newClassDesc.trim() || null,
+          },
+        })
+      const created = res.data
+      if (newClassPublish && created?.id) {
+        await ClassesService.updateClassApiV1ClassesClassIdPatch({
+          path: { class_id: created.id },
+          body: { status: "PUBLISHED" },
+        })
+      }
+      return created
+    },
+    onSuccess: (created) => {
+      toast.success(`Đã tạo lớp học "${created.name}" thành công`)
+      setNewClassDialogOpen(false)
+      setNewClassName("")
+      setNewClassDesc("")
+      setSelectedClassId(created.id)
+      refetchClasses()
+      queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+      queryClient.invalidateQueries({ queryKey: ["availableClasses"] })
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Không thể tạo lớp học"
+      toast.error(msg)
+    },
+  })
+
+  const toggleClassPublishMutation = useMutation({
+    mutationFn: async (params: {
+      classId: string
+      status: "PUBLISHED" | "DRAFT"
+    }) => {
+      const res = await ClassesService.updateClassApiV1ClassesClassIdPatch({
+        path: { class_id: params.classId },
+        body: { status: params.status },
+      })
+      return res.data
+    },
+    onSuccess: (updated) => {
+      toast.success(
+        updated.status === "PUBLISHED"
+          ? `Đã mở ghi danh cho lớp "${updated.name}"`
+          : `Đã chuyển lớp "${updated.name}" sang bản nháp`,
+      )
+      refetchClasses()
+      queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+      queryClient.invalidateQueries({ queryKey: ["availableClasses"] })
+    },
+    onError: () => {
+      toast.error("Không thể cập nhật trạng thái lớp học")
     },
   })
 
   const createQuestionMutation = useMutation({
     mutationFn: async () => {
-      if (!currentCourseId) throw new Error("No course linked")
+      if (!currentCourseId) throw new Error("Chưa liên kết khóa học")
       return await QuestionsService.createQuestionApiV1QuestionsPost({
         body: {
           course_id: currentCourseId,
@@ -329,7 +466,7 @@ function TeacherDashboardPage() {
       })
     },
     onSuccess: () => {
-      toast.success("Question created in Question Bank")
+      toast.success("Đã thêm câu hỏi vào Ngân hàng Câu hỏi")
       setNewQuestionDialogOpen(false)
       setNewQuestionText("")
       setOpt1("")
@@ -339,13 +476,13 @@ function TeacherDashboardPage() {
       refetchQuestions()
     },
     onError: () => {
-      toast.error("Failed to add question to bank")
+      toast.error("Không thể thêm câu hỏi vào ngân hàng")
     },
   })
 
   const createAssessmentMutation = useMutation({
     mutationFn: async () => {
-      if (!currentCourseId) throw new Error("No course linked")
+      if (!currentCourseId) throw new Error("Chưa liên kết khóa học")
       return await AssessmentsService.createAssessmentApiV1AssessmentsPost({
         body: {
           course_id: currentCourseId,
@@ -361,13 +498,13 @@ function TeacherDashboardPage() {
       })
     },
     onSuccess: () => {
-      toast.success("Assessment published to class cohort")
+      toast.success("Đã xuất bản bài kiểm tra cho lớp học")
       setNewAssessmentDialogOpen(false)
       setNewAssessmentTitle("")
       refetchAssessments()
     },
     onError: () => {
-      toast.error("Failed to create assessment")
+      toast.error("Không thể tạo bài kiểm tra")
     },
   })
 
@@ -406,7 +543,7 @@ function TeacherDashboardPage() {
           queryClient.invalidateQueries({
             queryKey: ["teacherDashboard", selectedClassId],
           })
-          toast.info(`Alerts updated: ${payload.event.replace("_", " ")}`)
+          toast.info(`Cảnh báo đã cập nhật: ${payload.event.replace("_", " ")}`)
         } else if (payload.event === "intervention_created") {
           queryClient.invalidateQueries({
             queryKey: ["teacherInterventions", selectedClassId],
@@ -414,7 +551,7 @@ function TeacherDashboardPage() {
           queryClient.invalidateQueries({
             queryKey: ["teacherAlerts", selectedClassId],
           })
-          toast.success("New intervention recorded")
+          toast.success("Đã ghi nhận can thiệp hỗ trợ mới")
         }
       } catch {
         // Silently ignore ping/pong or unparseable packets
@@ -441,36 +578,36 @@ function TeacherDashboardPage() {
     mutationFn: () => TeacherService.evaluateAlerts(selectedClassId),
     onSuccess: (data) => {
       toast.success(
-        `Evaluated signals. Generated/updated ${data.length} alerts.`,
+        `Đã đánh giá tín hiệu. Đã tạo/cập nhật ${data.length} cảnh báo.`,
       )
       refetchAlerts()
       refetchDashboard()
     },
-    onError: () => toast.error("Failed to evaluate class signals"),
+    onError: () => toast.error("Không thể đánh giá tín hiệu lớp học"),
   })
 
   const ackMutation = useMutation({
     mutationFn: (alertId: string) => TeacherService.acknowledgeAlert(alertId),
     onSuccess: () => {
-      toast.success("Alert acknowledged")
+      toast.success("Đã xác nhận cảnh báo")
       refetchAlerts()
       refetchDashboard()
     },
-    onError: () => toast.error("Failed to acknowledge alert"),
+    onError: () => toast.error("Không thể xác nhận cảnh báo"),
   })
 
   const resolveMutation = useMutation({
     mutationFn: ({ id, notes }: { id: string; notes: string }) =>
       TeacherService.resolveAlert(id, notes),
     onSuccess: () => {
-      toast.success("Alert marked resolved")
+      toast.success("Đã đánh dấu cảnh báo là đã xử lý")
       setResolveDialogOpen(false)
       setResolveNotes("")
       setResolveAlertId(null)
       refetchAlerts()
       refetchDashboard()
     },
-    onError: () => toast.error("Failed to resolve alert"),
+    onError: () => toast.error("Không thể xử lý cảnh báo"),
   })
 
   const interventionMutation = useMutation({
@@ -483,7 +620,7 @@ function TeacherDashboardPage() {
       action_taken?: string | null
     }) => TeacherService.createIntervention(payload),
     onSuccess: () => {
-      toast.success("Intervention recorded successfully")
+      toast.success("Đã ghi nhận can thiệp hỗ trợ thành công")
       setInterventionDialogOpen(false)
       setInterventionNotes("")
       setInterventionAction("")
@@ -491,7 +628,7 @@ function TeacherDashboardPage() {
       refetchInterventions()
       refetchAlerts()
     },
-    onError: () => toast.error("Failed to record intervention"),
+    onError: () => toast.error("Không thể ghi nhận can thiệp hỗ trợ"),
   })
 
   const handleOpenStudentDetail = async (studentId: string) => {
@@ -503,7 +640,7 @@ function TeacherDashboardPage() {
       setSelectedStudentDetail(detail)
       setDetailSheetOpen(true)
     } catch {
-      toast.error("Failed to load student diagnostic intelligence")
+      toast.error("Không thể tải dữ liệu chẩn đoán người học")
     }
   }
 
@@ -514,7 +651,7 @@ function TeacherDashboardPage() {
         className="flex flex-col items-center justify-center min-h-[400px] gap-3 text-muted-foreground"
       >
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="text-sm">Loading Teacher Intelligence Hub...</p>
+        <p className="text-sm">Đang tải Trung tâm Quản lý Lớp học...</p>
       </div>
     )
   }
@@ -523,9 +660,9 @@ function TeacherDashboardPage() {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
         <GraduationCap className="h-12 w-12 text-muted-foreground" />
-        <h1 className="text-2xl font-bold">Access Denied</h1>
+        <h1 className="text-2xl font-bold">Truy cập bị từ chối</h1>
         <p className="text-muted-foreground">
-          The Teacher Intelligence Hub requires an authenticated platform account.
+          Trung tâm Quản lý Lớp học yêu cầu tài khoản đã xác thực trên nền tảng.
         </p>
       </div>
     )
@@ -538,7 +675,7 @@ function TeacherDashboardPage() {
         className="flex flex-col items-center justify-center min-h-[400px] gap-3 text-muted-foreground"
       >
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="text-sm">Loading Teacher Intelligence Hub...</p>
+        <p className="text-sm">Đang tải Trung tâm Quản lý Lớp học...</p>
       </div>
     )
   }
@@ -550,35 +687,284 @@ function TeacherDashboardPage() {
         className="p-8 border border-destructive/30 rounded-lg text-center flex flex-col items-center justify-center gap-3 my-8"
       >
         <AlertTriangle className="h-10 w-10 text-destructive" />
-        <h2 className="text-xl font-semibold">
-          Unable to Load Class Intelligence
-        </h2>
+        <h2 className="text-xl font-semibold">Không thể tải Dữ liệu Lớp học</h2>
         <p className="text-sm text-muted-foreground max-w-md">
-          An error occurred while communicating with the server. Please verify
-          your network connection or try again.
+          Đã xảy ra lỗi khi kết nối tới máy chủ. Vui lòng kiểm tra lại kết nối
+          mạng hoặc thử lại.
         </p>
         <Button variant="outline" onClick={() => refetchClasses()}>
-          Retry
+          Thử lại
         </Button>
       </div>
     )
   }
 
-  if (classes.length === 0) {
+  const sharedCourseAndClassDialogs = (
+    <>
+      {/* ============================================================== */}
+      {/* CREATE COURSE DIALOG                                           */}
+      {/* ============================================================== */}
+      <Dialog open={newCourseDialogOpen} onOpenChange={setNewCourseDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <BookOpen className="size-5 text-primary" /> Tạo Khóa học mới
+            </DialogTitle>
+            <DialogDescription>
+              Tạo mới đề cương giáo trình để mở lớp học và thêm bài giảng.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-3 text-xs">
+            <div className="space-y-1.5">
+              <Label htmlFor="courseTitle">Tiêu đề Khóa học</Label>
+              <Input
+                id="courseTitle"
+                placeholder="VD: Giải tích Nâng cao & Phương trình Vi phân"
+                value={newCourseTitle}
+                onChange={(e) => setNewCourseTitle(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="courseDesc">Mô tả / Tổng quan Đề cương</Label>
+              <Input
+                id="courseDesc"
+                placeholder="Tóm tắt mục tiêu học tập của khóa học..."
+                value={newCourseDesc}
+                onChange={(e) => setNewCourseDesc(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Trạng thái xuất bản</Label>
+              <Select
+                value={newCoursePublish ? "PUBLISHED" : "DRAFT"}
+                onValueChange={(v) => setNewCoursePublish(v === "PUBLISHED")}
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="PUBLISHED">
+                    Xuất bản ngay (PUBLISHED)
+                  </SelectItem>
+                  <SelectItem value="DRAFT">Lưu bản nháp (DRAFT)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setNewCourseDialogOpen(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              onClick={() => {
+                if (!newCourseTitle.trim()) {
+                  toast.error("Vui lòng nhập tiêu đề khóa học")
+                  return
+                }
+                createCourseMutation.mutate()
+              }}
+              disabled={createCourseMutation.isPending}
+            >
+              {createCourseMutation.isPending ? "Đang tạo..." : "Tạo Khóa học"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ============================================================== */}
+      {/* CREATE CLASS DIALOG                                            */}
+      {/* ============================================================== */}
+      <Dialog open={newClassDialogOpen} onOpenChange={setNewClassDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <GraduationCap className="size-5 text-primary" /> Tạo Lớp học mới
+            </DialogTitle>
+            <DialogDescription>
+              Mở một lớp học thuộc khóa học của bạn để người học có thể tham gia
+              và theo dõi tiến độ.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-3 text-xs">
+            {manageableCourses.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-4 text-center space-y-2">
+                <p className="text-muted-foreground">
+                  Bạn chưa sở hữu khóa học nào để mở lớp. Hãy tạo một khóa học
+                  trước.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setNewClassDialogOpen(false)
+                    setNewCourseDialogOpen(true)
+                  }}
+                >
+                  <Plus className="size-3.5 mr-1" /> Tạo Khóa học ngay
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="newClassCourse">Khóa học Liên kết</Label>
+                  <Select
+                    value={newClassCourseId || manageableCourses[0]?.id || ""}
+                    onValueChange={setNewClassCourseId}
+                  >
+                    <SelectTrigger id="newClassCourse" className="h-8 text-xs">
+                      <SelectValue placeholder="Chọn khóa học..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {manageableCourses.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.title}{" "}
+                          {c.status === "DRAFT"
+                            ? "(Bản nháp)"
+                            : "(Đã xuất bản)"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="newClassName">Tên Lớp học</Label>
+                  <Input
+                    id="newClassName"
+                    placeholder="VD: Python Cơ bản - Lớp tối K12"
+                    value={newClassName}
+                    onChange={(e) => setNewClassName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="newClassDesc">Mô tả (Tùy chọn)</Label>
+                  <Input
+                    id="newClassDesc"
+                    placeholder="Lịch học hoặc ghi chú dành cho người học..."
+                    value={newClassDesc}
+                    onChange={(e) => setNewClassDesc(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Trạng thái lớp học</Label>
+                  <Select
+                    value={newClassPublish ? "PUBLISHED" : "DRAFT"}
+                    onValueChange={(v) => setNewClassPublish(v === "PUBLISHED")}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="PUBLISHED">
+                        Mở ghi danh ngay (PUBLISHED)
+                      </SelectItem>
+                      <SelectItem value="DRAFT">
+                        Lưu bản nháp (DRAFT)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setNewClassDialogOpen(false)}
+            >
+              Hủy
+            </Button>
+            {manageableCourses.length > 0 && (
+              <Button
+                onClick={() => {
+                  if (!newClassName.trim()) {
+                    toast.error("Vui lòng nhập tên lớp học")
+                    return
+                  }
+                  createClassMutation.mutate()
+                }}
+                disabled={createClassMutation.isPending}
+              >
+                {createClassMutation.isPending ? "Đang tạo..." : "Tạo Lớp học"}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+
+  if (classList.length === 0) {
     return (
-      <div
-        data-testid="teacher-empty-classes"
-        className="p-8 border rounded-lg text-center flex flex-col items-center justify-center gap-3 my-8"
-      >
-        <GraduationCap className="h-10 w-10 text-muted-foreground" />
-        <h2 className="text-xl font-semibold">No Classes Assigned</h2>
-        <p className="text-sm text-muted-foreground max-w-md">
-          You do not currently have any active classes assigned. Once classes
-          are created and assigned to your account, live telemetry, rosters, and
-          operational alerts will appear here.
-        </p>
-      </div>
+      <>
+        <div
+          data-testid="teacher-empty-classes"
+          className="p-8 border rounded-lg text-center flex flex-col items-center justify-center gap-3 my-8"
+        >
+          <GraduationCap className="h-10 w-10 text-muted-foreground" />
+          <h2 className="text-xl font-semibold">
+            Chưa có Lớp học được phân công
+          </h2>
+          <p className="text-sm text-muted-foreground max-w-md">
+            Hiện bạn chưa được phân công lớp học nào đang hoạt động. Bạn có thể
+            tạo khóa học và mở lớp học mới ngay tại đây để bắt đầu quản lý.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            <Button
+              size="sm"
+              className="gap-1.5"
+              onClick={() => {
+                if (!newClassCourseId && manageableCourses.length > 0) {
+                  setNewClassCourseId(manageableCourses[0].id)
+                }
+                setNewClassDialogOpen(true)
+              }}
+            >
+              <Plus className="size-4" /> Tạo Lớp học mới
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => setNewCourseDialogOpen(true)}
+            >
+              <BookOpen className="size-4" /> Tạo Khóa học mới
+            </Button>
+          </div>
+        </div>
+        {sharedCourseAndClassDialogs}
+      </>
     )
+  }
+
+  const labelStatus = (code?: string | null) => {
+    const map: Record<string, string> = {
+      ACTIVE: "ĐANG MỞ",
+      ACKNOWLEDGED: "ĐÃ XÁC NHẬN",
+      RESOLVED: "ĐÃ XỬ LÝ",
+      CRITICAL: "KHẨN CẤP",
+      HIGH: "CAO",
+      MEDIUM: "TRUNG BÌNH",
+      LOW: "THẤP",
+      LEARNING: "ĐANG HỌC",
+      IDLE: "TẠM NGHỈ",
+      AT_RISK: "CÓ NGUY CƠ",
+      STRUGGLING: "GẶP KHÓ KHĂN",
+      COMPLETED: "HOÀN THÀNH",
+      BEGINNER: "CƠ BẢN",
+      INTERMEDIATE: "TRUNG BÌNH",
+      ADVANCED: "NÂNG CAO",
+      EASY: "DỄ",
+      HARD: "KHÓ",
+      QUIZ: "BÀI KIỂM TRA",
+      EXAM: "BÀI THI",
+      PUBLISHED: "ĐÃ XUẤT BẢN",
+      DRAFT: "BẢN NHÁP",
+    }
+    if (!code) return "—"
+    return map[code.toUpperCase()] || code
   }
 
   return (
@@ -587,16 +973,16 @@ function TeacherDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <GraduationCap className="h-8 w-8 text-primary" /> Teacher
-            Intelligence Hub
+            <GraduationCap className="h-8 w-8 text-primary" /> Trung tâm Quản lý
+            Lớp học
           </h1>
           <p className="text-muted-foreground">
-            Realtime classroom analytics, observational telemetry, and
-            pedagogical intervention.
+            Phân tích lớp học thời gian thực, dữ liệu quan sát và hỗ trợ can
+            thiệp học tập.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Realtime Stream Status */}
           <Badge
             variant={wsStatus === "connected" ? "default" : "secondary"}
@@ -604,16 +990,17 @@ function TeacherDashboardPage() {
           >
             <Radio
               className={`h-3.5 w-3.5 ${
-                wsStatus === "connected"
-                  ? "text-emerald-400 animate-pulse"
-                  : "text-amber-400"
+                wsStatus === "connected" ? "text-brand-mint" : "text-warning"
               }`}
+              aria-hidden="true"
             />
-            {wsStatus === "connected" ? "Live Stream Active" : "Polling Mode"}
+            {wsStatus === "connected"
+              ? "Luồng trực tiếp Hoạt động"
+              : "Chế độ Cập nhật định kỳ"}
           </Badge>
 
           {/* Class Cohort Picker */}
-          <div className="w-[240px]">
+          <div className="w-[220px]">
             <Select
               value={selectedClassId}
               onValueChange={(val) => {
@@ -622,17 +1009,64 @@ function TeacherDashboardPage() {
               }}
             >
               <SelectTrigger>
-                <SelectValue placeholder="Select Class Cohort" />
+                <SelectValue placeholder="Chọn Lớp học" />
               </SelectTrigger>
               <SelectContent>
-                {classes.map((cls) => (
+                {classList.map((cls) => (
                   <SelectItem key={cls.id} value={cls.id}>
-                    {cls.name} ({cls.student_count} students)
+                    {cls.name} ({cls.student_count} người học)
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
+
+          {selectedClass && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-xs"
+              onClick={() => {
+                navigator.clipboard?.writeText(selectedClass.id)
+                toast.success("Đã sao chép mã lớp học để chia sẻ")
+              }}
+              title="Sao chép mã lớp học"
+            >
+              <Copy className="size-3.5" aria-hidden="true" />
+              Mã lớp
+            </Button>
+          )}
+
+          {selectedClass?.status === "DRAFT" && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="text-xs"
+              disabled={toggleClassPublishMutation.isPending}
+              onClick={() =>
+                toggleClassPublishMutation.mutate({
+                  classId: selectedClass.id,
+                  status: "PUBLISHED",
+                })
+              }
+            >
+              Mở ghi danh
+            </Button>
+          )}
+
+          <Button
+            size="sm"
+            onClick={() => {
+              if (!newClassCourseId && manageableCourses.length > 0) {
+                setNewClassCourseId(manageableCourses[0].id)
+              }
+              setNewClassDialogOpen(true)
+            }}
+            className="gap-1.5 text-xs"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            Tạo lớp
+          </Button>
 
           <Button
             variant="outline"
@@ -641,8 +1075,8 @@ function TeacherDashboardPage() {
             disabled={evaluateMutation.isPending || !selectedClassId}
             className="gap-2"
           >
-            <Sparkles className="h-4 w-4 text-primary" />
-            Scan Signals
+            <Sparkles className="h-4 w-4 text-ai-accent" aria-hidden="true" />
+            Quét tín hiệu
           </Button>
         </div>
       </div>
@@ -652,7 +1086,7 @@ function TeacherDashboardPage() {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
           <Card>
             <CardHeader className="p-4 pb-2">
-              <CardDescription>Enrolled Students</CardDescription>
+              <CardDescription>Người học đã ghi danh</CardDescription>
               <CardTitle className="text-2xl font-bold flex items-center justify-between">
                 {dashboard.total_students}
                 <Users className="h-4 w-4 text-muted-foreground" />
@@ -660,42 +1094,42 @@ function TeacherDashboardPage() {
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <p className="text-xs text-muted-foreground">
-                {dashboard.active_students} active this week
+                {dashboard.active_students} hoạt động tuần này
               </p>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="p-4 pb-2">
-              <CardDescription>Learning Today</CardDescription>
-              <CardTitle className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+              <CardDescription>Đang học Hôm nay</CardDescription>
+              <CardTitle className="text-2xl font-bold text-success">
                 {dashboard.currently_learning_students}
               </CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <p className="text-xs text-muted-foreground">
-                Active in past 24 hours
+                Hoạt động trong 24 giờ qua
               </p>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="p-4 pb-2">
-              <CardDescription>Attention Required</CardDescription>
-              <CardTitle className="text-2xl font-bold text-amber-600 dark:text-amber-400">
+              <CardDescription>Cần chú ý</CardDescription>
+              <CardTitle className="text-2xl font-bold text-warning">
                 {dashboard.students_requiring_attention}
               </CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <p className="text-xs text-muted-foreground">
-                {dashboard.inactive_students} inactive &gt; 7d
+                {dashboard.inactive_students} không hoạt động &gt; 7 ngày
               </p>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="p-4 pb-2">
-              <CardDescription>Average Progress</CardDescription>
+              <CardDescription>Tiến độ Trung bình</CardDescription>
               <CardTitle className="text-2xl font-bold">
                 {dashboard.average_progress_percent}%
               </CardTitle>
@@ -710,33 +1144,33 @@ function TeacherDashboardPage() {
 
           <Card>
             <CardHeader className="p-4 pb-2">
-              <CardDescription>Class Accuracy</CardDescription>
+              <CardDescription>Độ chính xác Lớp học</CardDescription>
               <CardTitle className="text-2xl font-bold">
                 {dashboard.average_accuracy_percent}%
               </CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <p className="text-xs text-muted-foreground">
-                Score avg: {dashboard.average_assessment_score} pts
+                Điểm TB: {dashboard.average_assessment_score} điểm
               </p>
             </CardContent>
           </Card>
 
           <Card
             className={
-              dashboard.active_alerts_count > 0 ? "border-amber-500/50" : ""
+              dashboard.active_alerts_count > 0 ? "border-warning/60" : ""
             }
           >
             <CardHeader className="p-4 pb-2">
-              <CardDescription>Active Alerts</CardDescription>
-              <CardTitle className="text-2xl font-bold text-rose-600 dark:text-rose-400 flex items-center justify-between">
+              <CardDescription>Cảnh báo Đang mở</CardDescription>
+              <CardTitle className="text-2xl font-bold text-danger flex items-center justify-between">
                 {dashboard.active_alerts_count}
-                <Bell className="h-4 w-4" />
+                <Bell className="h-4 w-4" aria-hidden="true" />
               </CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <p className="text-xs text-muted-foreground">
-                {dashboard.critical_alerts_count} critical priority
+                {dashboard.critical_alerts_count} mức độ khẩn cấp
               </p>
             </CardContent>
           </Card>
@@ -748,25 +1182,25 @@ function TeacherDashboardPage() {
         <div className="overflow-x-auto pb-1">
           <TabsList className="grid grid-cols-4 sm:grid-cols-7 w-full min-w-[720px]">
             <TabsTrigger value="overview" className="gap-1.5 text-xs">
-              <Bell className="size-3.5" /> Overview &amp; Alerts
+              <Bell className="size-3.5" /> Tổng quan &amp; Cảnh báo
             </TabsTrigger>
             <TabsTrigger value="roster" className="gap-1.5 text-xs">
-              <Users className="size-3.5" /> Student Roster
+              <Users className="size-3.5" /> Danh sách Người học
             </TabsTrigger>
             <TabsTrigger value="courses" className="gap-1.5 text-xs">
-              <BookOpen className="size-3.5" /> Courses &amp; Content
+              <BookOpen className="size-3.5" /> Khóa học &amp; Nội dung
             </TabsTrigger>
             <TabsTrigger value="assessments" className="gap-1.5 text-xs">
-              <Sparkles className="size-3.5" /> Question Bank
+              <Sparkles className="size-3.5" /> Ngân hàng Câu hỏi
             </TabsTrigger>
             <TabsTrigger value="analytics" className="gap-1.5 text-xs">
-              <TrendingUp className="size-3.5" /> Analytics
+              <TrendingUp className="size-3.5" /> Phân tích
             </TabsTrigger>
             <TabsTrigger value="monitoring" className="gap-1.5 text-xs">
-              <Video className="size-3.5" /> Live Proctoring
+              <Video className="size-3.5" /> Giám sát Trực tiếp
             </TabsTrigger>
             <TabsTrigger value="interventions" className="gap-1.5 text-xs">
-              <History className="size-3.5" /> Interventions
+              <History className="size-3.5" /> Can thiệp Hỗ trợ
             </TabsTrigger>
           </TabsList>
         </div>
@@ -781,17 +1215,17 @@ function TeacherDashboardPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-lg font-semibold">
-                    Class Operational Alerts
+                    Cảnh báo Vận hành Lớp học
                   </h2>
                   <p className="text-sm text-muted-foreground">
-                    Actionable learning signals, prolonged inactivity, and
-                    telemetry notifications.
+                    Tín hiệu học tập cần hành động, gián đoạn học kéo dài và
+                    thông báo giám sát.
                   </p>
                 </div>
                 <Badge variant="outline">
                   {alertsData?.items.filter((a) => a.status === "ACTIVE")
                     .length || 0}{" "}
-                  Active
+                  Đang mở
                 </Badge>
               </div>
 
@@ -802,9 +1236,9 @@ function TeacherDashboardPage() {
                       key={alert.id}
                       className={`transition-all ${
                         alert.severity === "CRITICAL"
-                          ? "border-rose-500 bg-rose-50/20 dark:bg-rose-950/10"
+                          ? "border-danger bg-danger/5"
                           : alert.severity === "HIGH"
-                            ? "border-amber-500 bg-amber-50/20 dark:bg-amber-950/10"
+                            ? "border-warning bg-warning/5"
                             : ""
                       }`}
                     >
@@ -819,12 +1253,12 @@ function TeacherDashboardPage() {
                                   : "secondary"
                               }
                             >
-                              {alert.severity}
+                              {labelStatus(alert.severity)}
                             </Badge>
                             <Badge variant="outline">{alert.alert_type}</Badge>
                             <span className="text-xs text-muted-foreground">
                               {new Date(alert.created_at).toLocaleTimeString(
-                                [],
+                                "vi-VN",
                                 {
                                   hour: "2-digit",
                                   minute: "2-digit",
@@ -842,7 +1276,7 @@ function TeacherDashboardPage() {
                                   : "outline"
                             }
                           >
-                            {alert.status}
+                            {labelStatus(alert.status)}
                           </Badge>
                         </div>
                         <CardTitle className="text-base font-semibold mt-2">
@@ -855,13 +1289,13 @@ function TeacherDashboardPage() {
                         </p>
                         {alert.student_name && (
                           <p className="text-xs font-medium text-foreground mt-2">
-                            Student: {alert.student_name}
+                            Người học: {alert.student_name}
                           </p>
                         )}
                         {alert.resolution_notes && (
                           <div className="mt-2 p-2 bg-muted rounded text-xs">
                             <span className="font-semibold">
-                              Resolution Notes:
+                              Ghi chú Xử lý:
                             </span>{" "}
                             {alert.resolution_notes}
                           </div>
@@ -875,8 +1309,8 @@ function TeacherDashboardPage() {
                             onClick={() => ackMutation.mutate(alert.id)}
                             disabled={ackMutation.isPending}
                           >
-                            <CheckCircle className="h-3.5 w-3.5 mr-1" />{" "}
-                            Acknowledge
+                            <CheckCircle className="h-3.5 w-3.5 mr-1" /> Xác
+                            nhận
                           </Button>
                         )}
                         {alert.status !== "RESOLVED" && (
@@ -888,7 +1322,7 @@ function TeacherDashboardPage() {
                               setResolveDialogOpen(true)
                             }}
                           >
-                            Resolve
+                            Đánh dấu đã xử lý
                           </Button>
                         )}
                         <Button
@@ -899,7 +1333,7 @@ function TeacherDashboardPage() {
                             setInterventionDialogOpen(true)
                           }}
                         >
-                          Intervene
+                          Can thiệp
                         </Button>
                       </CardFooter>
                     </Card>
@@ -907,11 +1341,14 @@ function TeacherDashboardPage() {
                 </div>
               ) : (
                 <div className="p-8 border rounded-lg flex flex-col items-center justify-center text-center gap-2">
-                  <CheckCircle className="h-8 w-8 text-emerald-500" />
-                  <p className="font-medium">No Active Alerts</p>
+                  <CheckCircle
+                    className="h-8 w-8 text-success"
+                    aria-hidden="true"
+                  />
+                  <p className="font-medium">Không có Cảnh báo Đang mở</p>
                   <p className="text-xs text-muted-foreground">
-                    All students are engaged and progressing within normal
-                    bounds.
+                    Tất cả người học đều đang tham gia và tiến bộ ổn định trong
+                    ngưỡng bình thường.
                   </p>
                 </div>
               )}
@@ -921,11 +1358,12 @@ function TeacherDashboardPage() {
             <div className="flex flex-col gap-4">
               <div>
                 <h2 className="text-lg font-semibold flex items-center gap-2">
-                  <Video className="h-5 w-5 text-primary" /> Live Exam
-                  Observability
+                  <Video className="h-5 w-5 text-primary" /> Quan sát Phiên thi
+                  Trực tiếp
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  Neutral observational telemetry for exams in progress.
+                  Thông số quan sát trung tính cho các bài kiểm tra đang diễn
+                  ra.
                 </p>
               </div>
 
@@ -946,25 +1384,27 @@ function TeacherDashboardPage() {
                           className="text-xs"
                         >
                           {session.attention_status === "REVIEW_SUGGESTED"
-                            ? "Review Suggested"
-                            : "Normal"}
+                            ? "Đề xuất Xem lại"
+                            : "Bình thường"}
                         </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground mt-1">
-                        Exam: {session.assessment_title}
+                        Bài thi: {session.assessment_title}
                       </p>
                       <div className="flex items-center justify-between text-xs text-muted-foreground mt-2">
                         <span>
                           Camera: {session.camera_state.replace("camera_", "")}
                         </span>
-                        <span>Anomalies: {session.recent_anomalies_count}</span>
+                        <span>
+                          Bất thường: {session.recent_anomalies_count}
+                        </span>
                       </div>
                     </Card>
                   ))}
                 </div>
               ) : (
                 <Card className="p-6 text-center text-muted-foreground text-sm">
-                  No students are currently taking proctored exams.
+                  Hiện chưa có người học nào đang làm bài kiểm tra có giám sát.
                 </Card>
               )}
             </div>
@@ -979,7 +1419,7 @@ function TeacherDashboardPage() {
             <div className="relative w-full sm:w-80">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search students by name or email..."
+                placeholder="Tìm người học theo tên hoặc email..."
                 value={studentSearch}
                 onChange={(e) => {
                   setStudentSearch(e.target.value)
@@ -989,7 +1429,7 @@ function TeacherDashboardPage() {
               />
             </div>
             <div className="text-sm text-muted-foreground">
-              Total Students: {studentsData?.total || 0}
+              Tổng số người học: {studentsData?.total || 0}
             </div>
           </div>
 
@@ -997,13 +1437,13 @@ function TeacherDashboardPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Student</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Progress</TableHead>
-                  <TableHead>Accuracy</TableHead>
-                  <TableHead>Difficulty Tier</TableHead>
-                  <TableHead>Telemetry Marker</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>Người học</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead>Tiến độ</TableHead>
+                  <TableHead>Độ chính xác</TableHead>
+                  <TableHead>Cấp độ Khó</TableHead>
+                  <TableHead>Dấu hiệu Giám sát</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1028,7 +1468,7 @@ function TeacherDashboardPage() {
                                 : "destructive"
                           }
                         >
-                          {student.learning_status}
+                          {labelStatus(student.learning_status)}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -1049,13 +1489,13 @@ function TeacherDashboardPage() {
                           </span>
                         ) : (
                           <span className="text-muted-foreground text-xs">
-                            No attempts
+                            Chưa có lượt làm
                           </span>
                         )}
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline">
-                          {student.difficulty_tier}
+                          {labelStatus(student.difficulty_tier)}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -1077,7 +1517,7 @@ function TeacherDashboardPage() {
                             handleOpenStudentDetail(student.student_id)
                           }
                         >
-                          <Eye className="h-4 w-4 mr-1" /> Inspect
+                          <Eye className="h-4 w-4 mr-1" /> Chi tiết
                         </Button>
                         <Button
                           variant="outline"
@@ -1088,7 +1528,7 @@ function TeacherDashboardPage() {
                             setInterventionDialogOpen(true)
                           }}
                         >
-                          Intervene
+                          Can thiệp
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -1099,7 +1539,7 @@ function TeacherDashboardPage() {
                       colSpan={7}
                       className="text-center py-6 text-muted-foreground"
                     >
-                      No students found matching your criteria.
+                      Không tìm thấy người học nào khớp với tiêu chí lọc.
                     </TableCell>
                   </TableRow>
                 )}
@@ -1111,7 +1551,7 @@ function TeacherDashboardPage() {
           {studentsData && studentsData.total_pages > 1 && (
             <div className="flex justify-between items-center mt-2">
               <span className="text-xs text-muted-foreground">
-                Page {studentsData.page} of {studentsData.total_pages}
+                Trang {studentsData.page} / {studentsData.total_pages}
               </span>
               <div className="flex gap-2">
                 <Button
@@ -1120,7 +1560,7 @@ function TeacherDashboardPage() {
                   onClick={() => setStudentPage((p) => Math.max(1, p - 1))}
                   disabled={studentPage <= 1}
                 >
-                  Previous
+                  Trước
                 </Button>
                 <Button
                   variant="outline"
@@ -1132,7 +1572,7 @@ function TeacherDashboardPage() {
                   }
                   disabled={studentPage >= studentsData.total_pages}
                 >
-                  Next
+                  Sau
                 </Button>
               </div>
             </div>
@@ -1149,17 +1589,18 @@ function TeacherDashboardPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="text-lg">
-                    Class Mastery Distribution
+                    Phân bố Mức độ Thành thạo Lớp học
                   </CardTitle>
                   <CardDescription>
-                    Average topic mastery:{" "}
+                    Mức thành thạo chủ đề trung bình:{" "}
                     {Math.round(analytics.mastery.average_mastery * 100)}%
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
                   <div>
-                    <h4 className="text-sm font-semibold text-emerald-600 mb-2 flex items-center gap-1">
-                      <CheckCircle className="h-4 w-4" /> Strong Topics
+                    <h4 className="text-sm font-semibold text-success mb-2 flex items-center gap-1">
+                      <CheckCircle className="h-4 w-4" aria-hidden="true" /> Chủ
+                      đề Thế mạnh
                     </h4>
                     {analytics.mastery.strong_topics.length > 0 ? (
                       <div className="flex flex-wrap gap-2">
@@ -1171,15 +1612,15 @@ function TeacherDashboardPage() {
                       </div>
                     ) : (
                       <p className="text-xs text-muted-foreground">
-                        None identified yet.
+                        Chưa ghi nhận chủ đề nổi bật nào.
                       </p>
                     )}
                   </div>
 
                   <div>
-                    <h4 className="text-sm font-semibold text-amber-600 mb-2 flex items-center gap-1">
-                      <AlertTriangle className="h-4 w-4" /> Remediation Focus
-                      (Weak Topics)
+                    <h4 className="text-sm font-semibold text-warning mb-2 flex items-center gap-1">
+                      <AlertTriangle className="h-4 w-4" aria-hidden="true" />{" "}
+                      Chủ đề Cần Bổ trợ (Còn yếu)
                     </h4>
                     {analytics.mastery.weak_topics.length > 0 ? (
                       <div className="flex flex-wrap gap-2">
@@ -1191,7 +1632,7 @@ function TeacherDashboardPage() {
                       </div>
                     ) : (
                       <p className="text-xs text-muted-foreground">
-                        No weak topics detected.
+                        Không phát hiện chủ đề nào còn yếu.
                       </p>
                     )}
                   </div>
@@ -1202,26 +1643,26 @@ function TeacherDashboardPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="text-lg">
-                    Assessment Performance
+                    Hiệu suất Bài kiểm tra
                   </CardTitle>
                   <CardDescription>
-                    Total attempts: {analytics.performance.total_attempts} |
-                    Pass rate: {analytics.performance.pass_rate ?? 0}%
+                    Tổng lượt làm: {analytics.performance.total_attempts} | Tỷ
+                    lệ đạt: {analytics.performance.pass_rate ?? 0}%
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="flex justify-between items-center">
-                    <span className="text-sm">Average Accuracy</span>
+                    <span className="text-sm">Độ chính xác Trung bình</span>
                     <span className="font-bold text-lg">
                       {analytics.performance.average_accuracy ?? 0}%
                     </span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-sm">
-                      Active Learning Days (Cohort Avg)
+                      Số ngày học tích cực (TB Lớp)
                     </span>
                     <span className="font-bold text-lg">
-                      {analytics.engagement.active_learning_days_avg} days
+                      {analytics.engagement.active_learning_days_avg} ngày
                     </span>
                   </div>
                 </CardContent>
@@ -1229,7 +1670,7 @@ function TeacherDashboardPage() {
             </div>
           ) : (
             <div className="p-8 text-center text-muted-foreground">
-              Loading analytics...
+              Đang tải dữ liệu phân tích...
             </div>
           )}
         </TabsContent>
@@ -1241,11 +1682,11 @@ function TeacherDashboardPage() {
           <div className="flex justify-between items-center">
             <div>
               <h2 className="text-lg font-semibold">
-                Teacher Intervention Audit Log
+                Nhật ký Can thiệp Hỗ trợ Lớp học
               </h2>
               <p className="text-sm text-muted-foreground">
-                Documented pedagogical actions taken to support struggling or
-                inactive learners.
+                Lịch sử các hành động hỗ trợ học tập dành cho người học gặp khó
+                khăn hoặc gián đoạn.
               </p>
             </div>
             <Button
@@ -1255,7 +1696,7 @@ function TeacherDashboardPage() {
                 setInterventionDialogOpen(true)
               }}
             >
-              + Record Intervention
+              + Ghi nhận Can thiệp
             </Button>
           </div>
 
@@ -1263,12 +1704,12 @@ function TeacherDashboardPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Student</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Action Taken</TableHead>
-                  <TableHead>Notes</TableHead>
-                  <TableHead>Teacher</TableHead>
+                  <TableHead>Ngày</TableHead>
+                  <TableHead>Người học</TableHead>
+                  <TableHead>Loại hình</TableHead>
+                  <TableHead>Hành động thực hiện</TableHead>
+                  <TableHead>Ghi chú</TableHead>
+                  <TableHead>Người thực hiện</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1276,7 +1717,7 @@ function TeacherDashboardPage() {
                   interventions.map((item) => (
                     <TableRow key={item.id}>
                       <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                        {new Date(item.created_at).toLocaleDateString()}
+                        {new Date(item.created_at).toLocaleDateString("vi-VN")}
                       </TableCell>
                       <TableCell className="font-medium">
                         {item.student_name || item.student_id}
@@ -1287,13 +1728,13 @@ function TeacherDashboardPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-sm">
-                        {item.action_taken || "Standard follow-up"}
+                        {item.action_taken || "Theo dõi tiêu chuẩn"}
                       </TableCell>
                       <TableCell className="text-sm max-w-xs truncate">
                         {item.notes}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
-                        {item.teacher_name || "Teacher"}
+                        {item.teacher_name || "Người quản lý"}
                       </TableCell>
                     </TableRow>
                   ))
@@ -1303,7 +1744,7 @@ function TeacherDashboardPage() {
                       colSpan={6}
                       className="text-center py-6 text-muted-foreground"
                     >
-                      No interventions recorded yet for this class cohort.
+                      Chưa có lượt can thiệp nào được ghi nhận cho lớp học này.
                     </TableCell>
                   </TableRow>
                 )}
@@ -1319,19 +1760,19 @@ function TeacherDashboardPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold flex items-center gap-2">
-                <BookOpen className="size-5 text-primary" /> Course &amp;
-                Content Management
+                <BookOpen className="size-5 text-primary" /> Quản lý Khóa học
+                &amp; Nội dung
               </h2>
               <p className="text-sm text-muted-foreground">
-                Manage curricula, attach modules and multimedia lessons, and
-                publish to class cohorts.
+                Quản lý giáo trình, đính kèm bài học đa phương tiện và xuất bản
+                tới các lớp học.
               </p>
             </div>
             <Button
               onClick={() => setNewCourseDialogOpen(true)}
               className="gap-1.5 text-xs"
             >
-              <Plus className="size-4" /> Create Course Draft
+              <Plus className="size-4" /> Tạo Bản nháp Khóa học
             </Button>
           </div>
 
@@ -1349,20 +1790,38 @@ function TeacherDashboardPage() {
                       }
                       className="text-[10px]"
                     >
-                      {c.status}
+                      {labelStatus(c.status)}
                     </Badge>
                     <span className="text-xs text-muted-foreground font-mono">
-                      {new Date(c.created_at).toLocaleDateString()}
+                      {new Date(c.created_at).toLocaleDateString("vi-VN")}
                     </span>
                   </div>
                   <CardTitle className="text-base font-bold line-clamp-1 mt-1">
                     {c.title}
                   </CardTitle>
                   <CardDescription className="text-xs line-clamp-2">
-                    {c.description || "No description provided"}
+                    {c.description || "Chưa có mô tả"}
                   </CardDescription>
                 </CardHeader>
                 <CardFooter className="pt-0 flex gap-2">
+                  {(currentUser?.roles?.includes("ADMIN") ||
+                    c.creator_id === currentUser?.id) && (
+                    <Button
+                      variant={c.status === "PUBLISHED" ? "ghost" : "default"}
+                      size="sm"
+                      className="text-xs shrink-0"
+                      disabled={toggleCoursePublishMutation.isPending}
+                      onClick={() =>
+                        toggleCoursePublishMutation.mutate({
+                          courseId: c.id,
+                          status:
+                            c.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED",
+                        })
+                      }
+                    >
+                      {c.status === "PUBLISHED" ? "Chuyển nháp" : "Xuất bản"}
+                    </Button>
+                  )}
                   <Link
                     to="/courses/$courseId"
                     params={{ courseId: c.id }}
@@ -1373,7 +1832,7 @@ function TeacherDashboardPage() {
                       size="sm"
                       className="w-full text-xs gap-1"
                     >
-                      Manage Syllabus <ExternalLink className="size-3" />
+                      Quản lý Đề cương <ExternalLink className="size-3" />
                     </Button>
                   </Link>
                 </CardFooter>
@@ -1389,12 +1848,12 @@ function TeacherDashboardPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold flex items-center gap-2">
-                <Sparkles className="size-5 text-primary" /> Question Bank &amp;
-                Assessments
+                <Sparkles className="size-5 text-primary" /> Ngân hàng Câu hỏi
+                &amp; Đánh giá
               </h2>
               <p className="text-sm text-muted-foreground">
-                Author calibrated items, configure timed quizzes, and manage
-                assessment attempts.
+                Biên soạn câu hỏi chuẩn hóa, cấu hình bài kiểm tra giới hạn thời
+                gian và quản lý lượt làm bài.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1405,7 +1864,7 @@ function TeacherDashboardPage() {
                 disabled={!currentCourseId}
                 className="gap-1.5 text-xs"
               >
-                <Plus className="size-3.5" /> New Question
+                <Plus className="size-3.5" /> Câu hỏi mới
               </Button>
               <Button
                 size="sm"
@@ -1413,7 +1872,7 @@ function TeacherDashboardPage() {
                 disabled={!currentCourseId}
                 className="gap-1.5 text-xs"
               >
-                <Plus className="size-3.5" /> Publish Assessment
+                <Plus className="size-3.5" /> Xuất bản Bài kiểm tra
               </Button>
             </div>
           </div>
@@ -1424,27 +1883,26 @@ function TeacherDashboardPage() {
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-base font-semibold flex items-center gap-2">
-                    <Layers className="size-4 text-primary" /> Course Question
-                    Bank
+                    <Layers className="size-4 text-primary" /> Ngân hàng Câu hỏi
+                    Khóa học
                   </CardTitle>
                   <Select
                     value={questionDifficultyFilter}
                     onValueChange={setQuestionDifficultyFilter}
                   >
                     <SelectTrigger className="w-[120px] h-8 text-xs">
-                      <SelectValue placeholder="Difficulty" />
+                      <SelectValue placeholder="Độ khó" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">All Levels</SelectItem>
-                      <SelectItem value="EASY">Easy</SelectItem>
-                      <SelectItem value="MEDIUM">Medium</SelectItem>
-                      <SelectItem value="HARD">Hard</SelectItem>
+                      <SelectItem value="ALL">Tất cả Mức</SelectItem>
+                      <SelectItem value="EASY">Dễ</SelectItem>
+                      <SelectItem value="MEDIUM">Trung bình</SelectItem>
+                      <SelectItem value="HARD">Khó</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
                 <CardDescription className="text-xs">
-                  Calibrated items available for dynamic adaptive quiz
-                  generation
+                  Câu hỏi đã chuẩn hóa sẵn sàng cho việc sinh đề thích ứng động
                 </CardDescription>
               </CardHeader>
               <CardContent className="p-0">
@@ -1472,21 +1930,22 @@ function TeacherDashboardPage() {
                               }
                               className="text-[10px]"
                             >
-                              {q.difficulty}
+                              {labelStatus(q.difficulty)}
                             </Badge>
                           </div>
                           <div className="flex items-center justify-between text-muted-foreground text-[11px]">
-                            <span>Type: {q.question_type}</span>
+                            <span>Loại: {q.question_type}</span>
                             <span>
-                              {q.options?.length || 0} Choices • {q.points} pt
+                              {q.options?.length || 0} lựa chọn • {q.points}{" "}
+                              điểm
                             </span>
                           </div>
                         </div>
                       ))
                   ) : (
                     <div className="p-8 text-center text-xs text-muted-foreground">
-                      No question bank items found for this course. Click "New
-                      Question" to create one.
+                      Chưa có câu hỏi nào cho khóa học này. Nhấn &quot;Câu hỏi
+                      mới&quot; để tạo.
                     </div>
                   )}
                 </div>
@@ -1497,12 +1956,15 @@ function TeacherDashboardPage() {
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base font-semibold flex items-center gap-2">
-                  <FileCheck2 className="size-4 text-emerald-500" /> Active
-                  Assessments &amp; Exams
+                  <FileCheck2
+                    className="size-4 text-success"
+                    aria-hidden="true"
+                  />{" "}
+                  Bài kiểm tra &amp; Đề thi Đang mở
                 </CardTitle>
                 <CardDescription className="text-xs">
-                  Assignments and proctored examinations assigned to{" "}
-                  {selectedClass?.name || "current cohort"}
+                  Bài tập và kỳ thi được giao cho{" "}
+                  {selectedClass?.name || "lớp học hiện tại"}
                 </CardDescription>
               </CardHeader>
               <CardContent className="p-0">
@@ -1516,24 +1978,24 @@ function TeacherDashboardPage() {
                             {a.title}
                           </span>
                           <Badge variant="outline" className="text-[10px]">
-                            {a.assessment_type}
+                            {labelStatus(a.assessment_type)}
                           </Badge>
                         </div>
                         <div className="flex items-center justify-between text-muted-foreground text-[11px]">
                           <span>
-                            Duration:{" "}
+                            Thời lượng:{" "}
                             {a.time_limit_minutes
-                              ? `${a.time_limit_minutes}m`
-                              : "Untimed"}
+                              ? `${a.time_limit_minutes} phút`
+                              : "Không giới hạn"}
                           </span>
-                          <span>Passing: {a.passing_score_percentage}%</span>
+                          <span>Điểm đạt: {a.passing_score_percentage}%</span>
                         </div>
                       </div>
                     ))
                   ) : (
                     <div className="p-8 text-center text-xs text-muted-foreground">
-                      No assessments created for this class yet. Click "Publish
-                      Assessment" to assign a quiz or exam.
+                      Chưa có bài kiểm tra nào cho lớp này. Nhấn &quot;Xuất bản
+                      Bài kiểm tra&quot; để giao bài.
                     </div>
                   )}
                 </div>
@@ -1549,12 +2011,12 @@ function TeacherDashboardPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold flex items-center gap-2">
-                <Video className="size-5 text-primary" /> Live Observational
-                Proctoring
+                <Video className="size-5 text-primary" aria-hidden="true" />{" "}
+                Giám sát Quan sát Phiên thi Trực tiếp
               </h2>
               <p className="text-sm text-muted-foreground">
-                Real-time observational telemetry and focus state monitoring for
-                exams in progress.
+                Thông số quan sát thời gian thực và theo dõi trạng thái tập
+                trung cho các bài thi đang diễn ra.
               </p>
             </div>
             <Badge
@@ -1563,27 +2025,27 @@ function TeacherDashboardPage() {
             >
               <Radio
                 className={`size-3.5 ${
-                  wsStatus === "connected"
-                    ? "text-emerald-400 animate-pulse"
-                    : "text-amber-400"
+                  wsStatus === "connected" ? "text-brand-mint" : "text-warning"
                 }`}
+                aria-hidden="true"
               />
-              {wsStatus === "connected" ? "WebSocket Active" : "Polling Stream"}
+              {wsStatus === "connected"
+                ? "WebSocket Hoạt động"
+                : "Luồng Cập nhật định kỳ"}
             </Badge>
           </div>
 
           {/* Ethics Banner */}
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
+          <div className="rounded-lg border border-warning/35 bg-warning/12 p-4 text-xs text-foreground space-y-1.5">
             <div className="font-bold flex items-center gap-1.5 text-sm">
-              <ShieldAlert className="size-4" /> Observational Telemetry
-              Governance Invariant
+              <ShieldAlert className="size-4" /> Nguyên tắc Quản trị Giám sát
+              Quan sát
             </div>
             <p className="text-[11px] leading-relaxed">
-              Observation Signal ≠ Cheating Verdict. Under Phase 09 and Phase 10
-              Governance, proctoring telemetry (camera state, face presence,
-              gaze orientation) provides purely evidentiary telemetry for
-              teacher review. The system strictly prohibits automated
-              accusations, penalties, or failing grades.
+              Tín hiệu Quan sát ≠ Kết luận Gian lận. Dữ liệu giám sát (trạng
+              thái camera, sự hiện diện khuôn mặt, hướng nhìn) chỉ cung cấp
+              thông tin tham khảo khách quan để người quản lý xem xét. Hệ thống
+              nghiêm cấm các quy kết tự động, xử phạt hoặc trừ điểm tự động.
             </p>
           </div>
 
@@ -1601,7 +2063,7 @@ function TeacherDashboardPage() {
                         {session.student_name}
                       </h4>
                       <p className="text-xs text-muted-foreground">
-                        Exam: {session.assessment_title}
+                        Bài thi: {session.assessment_title}
                       </p>
                     </div>
                     <Badge
@@ -1613,15 +2075,15 @@ function TeacherDashboardPage() {
                       className="text-[10px]"
                     >
                       {session.attention_status === "REVIEW_SUGGESTED"
-                        ? "Review Suggested"
-                        : "Normal Stream"}
+                        ? "Đề xuất Xem lại"
+                        : "Luồng Bình thường"}
                     </Badge>
                   </div>
 
                   <div className="rounded bg-muted/60 p-2.5 space-y-1.5 text-xs">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">
-                        Camera Status:
+                        Trạng thái Camera:
                       </span>
                       <span className="font-mono font-medium text-foreground">
                         {session.camera_state.replace("camera_", "")}
@@ -1629,7 +2091,7 @@ function TeacherDashboardPage() {
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">
-                        Recent Signal Anomalies:
+                        Tín hiệu bất thường gần đây:
                       </span>
                       <span className="font-mono font-bold text-foreground">
                         {session.recent_anomalies_count}
@@ -1638,7 +2100,7 @@ function TeacherDashboardPage() {
                     {session.latest_signal_type && (
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">
-                          Latest Marker:
+                          Dấu hiệu mới nhất:
                         </span>
                         <span className="font-mono text-primary text-[11px]">
                           {session.latest_signal_type}
@@ -1653,19 +2115,21 @@ function TeacherDashboardPage() {
                     className="w-full text-xs"
                     onClick={() => handleOpenStudentDetail(session.student_id)}
                   >
-                    <Eye className="size-3.5 mr-1.5" /> Inspect Learner
-                    Telemetry
+                    <Eye className="size-3.5 mr-1.5" /> Kiểm tra Dữ liệu Người
+                    học
                   </Button>
                 </Card>
               ))
             ) : (
               <Card className="col-span-full p-8 text-center text-muted-foreground space-y-2">
                 <Video className="size-8 mx-auto text-muted-foreground/60" />
-                <p className="text-sm font-medium">No Proctored Exams Active</p>
+                <p className="text-sm font-medium">
+                  Không có Bài thi Giám sát Đang diễn ra
+                </p>
                 <p className="text-xs text-muted-foreground">
-                  When students start taking timed proctored examinations, live
-                  camera and observational telemetry streams will appear here in
-                  real-time.
+                  Khi có người học bắt đầu làm bài thi giám sát tính giờ, luồng
+                  camera trực tiếp và thông số quan sát sẽ hiển thị theo thời
+                  gian thực tại đây.
                 </p>
               </Card>
             )}
@@ -1684,11 +2148,11 @@ function TeacherDashboardPage() {
                 <SheetTitle className="text-2xl font-bold flex items-center justify-between">
                   {selectedStudentDetail.student_name}
                   <Badge variant="outline">
-                    {selectedStudentDetail.current_difficulty_tier}
+                    {labelStatus(selectedStudentDetail.current_difficulty_tier)}
                   </Badge>
                 </SheetTitle>
                 <SheetDescription>
-                  {selectedStudentDetail.student_email} • Class:{" "}
+                  {selectedStudentDetail.student_email} • Lớp:{" "}
                   {selectedStudentDetail.class_name}
                 </SheetDescription>
               </SheetHeader>
@@ -1697,26 +2161,26 @@ function TeacherDashboardPage() {
               <div className="grid grid-cols-2 gap-4">
                 <Card className="p-4">
                   <div className="text-xs text-muted-foreground">
-                    Overall Progress
+                    Tiến độ Tổng thể
                   </div>
                   <div className="text-xl font-bold mt-1">
                     {selectedStudentDetail.progress_percent}%
                   </div>
                   <div className="text-xs text-muted-foreground mt-1">
-                    {selectedStudentDetail.completed_lessons} of{" "}
-                    {selectedStudentDetail.total_lessons} lessons
+                    {selectedStudentDetail.completed_lessons} /{" "}
+                    {selectedStudentDetail.total_lessons} bài học
                   </div>
                 </Card>
 
                 <Card className="p-4">
                   <div className="text-xs text-muted-foreground">
-                    Assessment Accuracy
+                    Độ chính xác Đánh giá
                   </div>
                   <div className="text-xl font-bold mt-1">
                     {selectedStudentDetail.accuracy_percent ?? 0}%
                   </div>
                   <div className="text-xs text-muted-foreground mt-1">
-                    Pacing: {selectedStudentDetail.adaptive_pacing_state}
+                    Nhịp độ: {selectedStudentDetail.adaptive_pacing_state}
                   </div>
                 </Card>
               </div>
@@ -1724,21 +2188,21 @@ function TeacherDashboardPage() {
               {/* Topic Mastery */}
               <div>
                 <h3 className="font-semibold text-sm mb-2">
-                  Topic Diagnostic Status
+                  Trạng thái Chẩn đoán Chủ đề
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {selectedStudentDetail.strong_topics.map((t) => (
                     <Badge
                       key={t}
                       variant="secondary"
-                      className="bg-emerald-500/10 text-emerald-600"
+                      className="bg-success/12 text-success border-success/25"
                     >
-                      Mastered: {t}
+                      Đã thành thạo: {t}
                     </Badge>
                   ))}
                   {selectedStudentDetail.weak_topics.map((t) => (
                     <Badge key={t} variant="destructive">
-                      Needs Review: {t}
+                      Cần ôn tập: {t}
                     </Badge>
                   ))}
                 </div>
@@ -1747,7 +2211,7 @@ function TeacherDashboardPage() {
               {/* Recent Attempts */}
               <div>
                 <h3 className="font-semibold text-sm mb-2">
-                  Recent Assessment Attempts
+                  Các lượt Kiểm tra Gần đây
                 </h3>
                 {selectedStudentDetail.attempts.length > 0 ? (
                   <div className="flex flex-col gap-2">
@@ -1761,19 +2225,19 @@ function TeacherDashboardPage() {
                             {att.assessment_title}
                           </div>
                           <div className="text-muted-foreground">
-                            {att.score} / {att.max_score} pts ({att.percentage}
+                            {att.score} / {att.max_score} điểm ({att.percentage}
                             %)
                           </div>
                         </div>
                         <Badge variant={att.passed ? "default" : "destructive"}>
-                          {att.passed ? "Passed" : "Not Passed"}
+                          {att.passed ? "Đạt" : "Chưa đạt"}
                         </Badge>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    No attempts logged.
+                    Chưa có lượt làm bài nào.
                   </p>
                 )}
               </div>
@@ -1781,7 +2245,7 @@ function TeacherDashboardPage() {
               {/* Observational Telemetry Sessions */}
               <div>
                 <h3 className="font-semibold text-sm mb-2">
-                  Monitoring Telemetry History
+                  Lịch sử Thông số Giám sát
                 </h3>
                 {selectedStudentDetail.monitoring_sessions.length > 0 ? (
                   <div className="flex flex-col gap-2">
@@ -1795,18 +2259,18 @@ function TeacherDashboardPage() {
                           <div>
                             <div>Camera: {sess.camera_state}</div>
                             <div className="text-muted-foreground">
-                              Signals: {sess.total_signals}
+                              Tín hiệu: {sess.total_signals}
                             </div>
                           </div>
                           <Badge variant="outline">
-                            {sess.anomalies_detected.length} observation markers
+                            {sess.anomalies_detected.length} dấu hiệu quan sát
                           </Badge>
                         </div>
                       ))}
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    No monitoring sessions found.
+                    Chưa có phiên giám sát nào.
                   </p>
                 )}
               </div>
@@ -1821,16 +2285,16 @@ function TeacherDashboardPage() {
       <Dialog open={resolveDialogOpen} onOpenChange={setResolveDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Resolve Alert</DialogTitle>
+            <DialogTitle>Xử lý Cảnh báo</DialogTitle>
             <DialogDescription>
-              Document the pedagogical resolution for the audit trail.
+              Ghi lại phương án xử lý hỗ trợ để lưu vết kiểm tra.
             </DialogDescription>
           </DialogHeader>
           <div className="py-4">
-            <Label htmlFor="resolveNotes">Resolution Notes</Label>
+            <Label htmlFor="resolveNotes">Ghi chú Xử lý</Label>
             <Input
               id="resolveNotes"
-              placeholder="e.g. Discussed chapter 3 with student in 1-on-1 session."
+              placeholder="VD: Đã trao đổi trực tiếp chương 3 với người học."
               value={resolveNotes}
               onChange={(e) => setResolveNotes(e.target.value)}
               className="mt-2"
@@ -1841,20 +2305,20 @@ function TeacherDashboardPage() {
               variant="outline"
               onClick={() => setResolveDialogOpen(false)}
             >
-              Cancel
+              Hủy
             </Button>
             <Button
               onClick={() => {
                 if (resolveAlertId) {
                   resolveMutation.mutate({
                     id: resolveAlertId,
-                    notes: resolveNotes || "Resolved by teacher",
+                    notes: resolveNotes || "Đã được người quản lý xử lý",
                   })
                 }
               }}
               disabled={resolveMutation.isPending}
             >
-              Confirm Resolution
+              Xác nhận Xử lý
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1869,15 +2333,15 @@ function TeacherDashboardPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Record Pedagogical Intervention</DialogTitle>
+            <DialogTitle>Ghi nhận Can thiệp Hỗ trợ</DialogTitle>
             <DialogDescription>
-              Log an intervention action against this student to track
-              educational outcomes.
+              Lưu lại hành động hỗ trợ dành cho người học này để theo dõi kết
+              quả học tập.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4 py-4">
             <div>
-              <Label>Intervention Type</Label>
+              <Label>Loại Can thiệp</Label>
               <Select
                 value={interventionType}
                 onValueChange={setInterventionType}
@@ -1887,26 +2351,26 @@ function TeacherDashboardPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="CONTACTED_STUDENT">
-                    Direct Student Outreach
+                    Liên hệ Trực tiếp Người học
                   </SelectItem>
                   <SelectItem value="RECOMMENDED_REMEDIATION">
-                    Recommended Remediation
+                    Đề xuất Ôn tập Bổ trợ
                   </SelectItem>
                   <SelectItem value="ADJUSTED_DIFFICULTY">
-                    Adjusted Learning Difficulty
+                    Điều chỉnh Độ khó Học tập
                   </SelectItem>
                   <SelectItem value="REVIEWED_ALERT">
-                    Reviewed Telemetry Alert
+                    Đã xem xét Cảnh báo Giám sát
                   </SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div>
-              <Label htmlFor="actionTaken">Action Taken</Label>
+              <Label htmlFor="actionTaken">Hành động đã thực hiện</Label>
               <Input
                 id="actionTaken"
-                placeholder="e.g. Sent review guide for quadratic formulas."
+                placeholder="VD: Đã gửi tài liệu ôn tập công thức nghiệm."
                 value={interventionAction}
                 onChange={(e) => setInterventionAction(e.target.value)}
                 className="mt-1"
@@ -1914,10 +2378,10 @@ function TeacherDashboardPage() {
             </div>
 
             <div>
-              <Label htmlFor="notes">Pedagogical Notes (Audit Required)</Label>
+              <Label htmlFor="notes">Ghi chú Hỗ trợ (Bắt buộc lưu vết)</Label>
               <Input
                 id="notes"
-                placeholder="Detailed rationale and observations..."
+                placeholder="Lý do chi tiết và nhận xét quan sát..."
                 value={interventionNotes}
                 onChange={(e) => setInterventionNotes(e.target.value)}
                 className="mt-1"
@@ -1929,16 +2393,16 @@ function TeacherDashboardPage() {
               variant="outline"
               onClick={() => setInterventionDialogOpen(false)}
             >
-              Cancel
+              Hủy
             </Button>
             <Button
               onClick={() => {
                 if (!interventionStudentId) {
-                  toast.error("Student ID required")
+                  toast.error("Cần có mã người học")
                   return
                 }
                 if (!interventionNotes || interventionNotes.length < 3) {
-                  toast.error("Please enter descriptive notes")
+                  toast.error("Vui lòng nhập ghi chú mô tả chi tiết")
                   return
                 }
                 interventionMutation.mutate({
@@ -1952,69 +2416,13 @@ function TeacherDashboardPage() {
               }}
               disabled={interventionMutation.isPending}
             >
-              Save Intervention
+              Lưu Can thiệp
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* ============================================================== */}
-      {/* CREATE COURSE DIALOG                                           */}
-      {/* ============================================================== */}
-      <Dialog open={newCourseDialogOpen} onOpenChange={setNewCourseDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <BookOpen className="size-5 text-primary" /> Create Course Draft
-            </DialogTitle>
-            <DialogDescription>
-              Create a new course curriculum syllabus.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-3 text-xs">
-            <div className="space-y-1.5">
-              <Label htmlFor="courseTitle">Course Title</Label>
-              <Input
-                id="courseTitle"
-                placeholder="e.g. Advanced Calculus & Differential Equations"
-                value={newCourseTitle}
-                onChange={(e) => setNewCourseTitle(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="courseDesc">
-                Description / Syllabus Overview
-              </Label>
-              <Input
-                id="courseDesc"
-                placeholder="Outline course learning objectives..."
-                value={newCourseDesc}
-                onChange={(e) => setNewCourseDesc(e.target.value)}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setNewCourseDialogOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                if (!newCourseTitle.trim()) {
-                  toast.error("Please enter a course title")
-                  return
-                }
-                createCourseMutation.mutate()
-              }}
-              disabled={createCourseMutation.isPending}
-            >
-              Create Course
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {sharedCourseAndClassDialogs}
 
       {/* ============================================================== */}
       {/* CREATE QUESTION BANK ITEM DIALOG                               */}
@@ -2026,20 +2434,19 @@ function TeacherDashboardPage() {
         <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Sparkles className="size-5 text-primary" /> Add Item to Question
-              Bank
+              <Sparkles className="size-5 text-primary" /> Thêm Câu hỏi vào Ngân
+              hàng
             </DialogTitle>
             <DialogDescription>
-              Author a calibrated assessment question item with multiple
-              choices.
+              Biên soạn câu hỏi đánh giá chuẩn hóa với các đáp án trắc nghiệm.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-3 text-xs">
             <div className="space-y-1.5">
-              <Label htmlFor="qText">Question Prompt / Stem</Label>
+              <Label htmlFor="qText">Nội dung Câu hỏi</Label>
               <Input
                 id="qText"
-                placeholder="What is the derivative of sin(x) with respect to x?"
+                placeholder="Đạo hàm của sin(x) theo x là gì?"
                 value={newQuestionText}
                 onChange={(e) => setNewQuestionText(e.target.value)}
               />
@@ -2047,7 +2454,7 @@ function TeacherDashboardPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Difficulty Tier</Label>
+                <Label>Mức độ Khó</Label>
                 <Select
                   value={newQuestionDifficulty}
                   onValueChange={setNewQuestionDifficulty}
@@ -2056,15 +2463,15 @@ function TeacherDashboardPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="EASY">Easy</SelectItem>
-                    <SelectItem value="MEDIUM">Medium</SelectItem>
-                    <SelectItem value="HARD">Hard</SelectItem>
+                    <SelectItem value="EASY">Dễ</SelectItem>
+                    <SelectItem value="MEDIUM">Trung bình</SelectItem>
+                    <SelectItem value="HARD">Khó</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-1.5">
-                <Label>Question Type</Label>
+                <Label>Loại Câu hỏi</Label>
                 <Select
                   value={newQuestionType}
                   onValueChange={setNewQuestionType}
@@ -2073,9 +2480,11 @@ function TeacherDashboardPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="SINGLE_CHOICE">Single Choice</SelectItem>
+                    <SelectItem value="SINGLE_CHOICE">
+                      Chọn một đáp án
+                    </SelectItem>
                     <SelectItem value="MULTIPLE_CHOICE">
-                      Multiple Choice
+                      Chọn nhiều đáp án
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -2084,12 +2493,12 @@ function TeacherDashboardPage() {
 
             <div className="space-y-2 pt-2 border-t">
               <Label className="font-semibold text-foreground">
-                Answer Options
+                Các phương án Trả lời
               </Label>
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <Input
-                    placeholder="Option 1 (e.g. cos(x))"
+                    placeholder="Phương án 1 (VD: cos(x))"
                     value={opt1}
                     onChange={(e) => setOpt1(e.target.value)}
                     className="text-xs"
@@ -2101,12 +2510,12 @@ function TeacherDashboardPage() {
                     onClick={() => setCorrectOpt(1)}
                     className="text-xs shrink-0"
                   >
-                    {correctOpt === 1 ? "Correct" : "Mark Correct"}
+                    {correctOpt === 1 ? "Đáp án đúng" : "Đánh dấu đúng"}
                   </Button>
                 </div>
                 <div className="flex items-center gap-2">
                   <Input
-                    placeholder="Option 2 (e.g. -cos(x))"
+                    placeholder="Phương án 2 (VD: -cos(x))"
                     value={opt2}
                     onChange={(e) => setOpt2(e.target.value)}
                     className="text-xs"
@@ -2118,12 +2527,12 @@ function TeacherDashboardPage() {
                     onClick={() => setCorrectOpt(2)}
                     className="text-xs shrink-0"
                   >
-                    {correctOpt === 2 ? "Correct" : "Mark Correct"}
+                    {correctOpt === 2 ? "Đáp án đúng" : "Đánh dấu đúng"}
                   </Button>
                 </div>
                 <div className="flex items-center gap-2">
                   <Input
-                    placeholder="Option 3 (optional)"
+                    placeholder="Phương án 3 (tùy chọn)"
                     value={opt3}
                     onChange={(e) => setOpt3(e.target.value)}
                     className="text-xs"
@@ -2135,12 +2544,12 @@ function TeacherDashboardPage() {
                     onClick={() => setCorrectOpt(3)}
                     className="text-xs shrink-0"
                   >
-                    {correctOpt === 3 ? "Correct" : "Mark Correct"}
+                    {correctOpt === 3 ? "Đáp án đúng" : "Đánh dấu đúng"}
                   </Button>
                 </div>
                 <div className="flex items-center gap-2">
                   <Input
-                    placeholder="Option 4 (optional)"
+                    placeholder="Phương án 4 (tùy chọn)"
                     value={opt4}
                     onChange={(e) => setOpt4(e.target.value)}
                     className="text-xs"
@@ -2152,7 +2561,7 @@ function TeacherDashboardPage() {
                     onClick={() => setCorrectOpt(4)}
                     className="text-xs shrink-0"
                   >
-                    {correctOpt === 4 ? "Correct" : "Mark Correct"}
+                    {correctOpt === 4 ? "Đáp án đúng" : "Đánh dấu đúng"}
                   </Button>
                 </div>
               </div>
@@ -2163,13 +2572,13 @@ function TeacherDashboardPage() {
               variant="outline"
               onClick={() => setNewQuestionDialogOpen(false)}
             >
-              Cancel
+              Hủy
             </Button>
             <Button
               onClick={() => {
                 if (!newQuestionText.trim() || !opt1.trim() || !opt2.trim()) {
                   toast.error(
-                    "Please enter question stem and at least 2 choices",
+                    "Vui lòng nhập nội dung câu hỏi và ít nhất 2 lựa chọn",
                   )
                   return
                 }
@@ -2177,7 +2586,7 @@ function TeacherDashboardPage() {
               }}
               disabled={createQuestionMutation.isPending}
             >
-              Save Question Item
+              Lưu Câu hỏi
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2193,19 +2602,20 @@ function TeacherDashboardPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <FileCheck2 className="size-5 text-primary" /> Publish Assessment
+              <FileCheck2 className="size-5 text-primary" /> Xuất bản Bài kiểm
+              tra
             </DialogTitle>
             <DialogDescription>
-              Assign a quiz or examination to{" "}
-              {selectedClass?.name || "current cohort"}.
+              Giao bài kiểm tra hoặc kỳ thi cho{" "}
+              {selectedClass?.name || "lớp học hiện tại"}.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-3 text-xs">
             <div className="space-y-1.5">
-              <Label htmlFor="assTitle">Assessment Title</Label>
+              <Label htmlFor="assTitle">Tiêu đề Bài kiểm tra</Label>
               <Input
                 id="assTitle"
-                placeholder="e.g. Midterm Comprehensive Quiz"
+                placeholder="VD: Kiểm tra Tổng hợp Giữa kỳ"
                 value={newAssessmentTitle}
                 onChange={(e) => setNewAssessmentTitle(e.target.value)}
               />
@@ -2213,7 +2623,7 @@ function TeacherDashboardPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Type</Label>
+                <Label>Loại hình</Label>
                 <Select
                   value={newAssessmentType}
                   onValueChange={setNewAssessmentType}
@@ -2222,15 +2632,15 @@ function TeacherDashboardPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="QUIZ">Quiz</SelectItem>
-                    <SelectItem value="ASSIGNMENT">Assignment</SelectItem>
-                    <SelectItem value="EXAM">Proctored Exam</SelectItem>
+                    <SelectItem value="QUIZ">Bài kiểm tra ngắn</SelectItem>
+                    <SelectItem value="ASSIGNMENT">Bài tập</SelectItem>
+                    <SelectItem value="EXAM">Bài thi có giám sát</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="assDuration">Time Limit (mins)</Label>
+                <Label htmlFor="assDuration">Thời lượng (phút)</Label>
                 <Input
                   id="assDuration"
                   type="number"
@@ -2242,7 +2652,7 @@ function TeacherDashboardPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="assPassing">Passing Score (%)</Label>
+              <Label htmlFor="assPassing">Điểm đạt (%)</Label>
               <Input
                 id="assPassing"
                 type="number"
@@ -2257,19 +2667,19 @@ function TeacherDashboardPage() {
               variant="outline"
               onClick={() => setNewAssessmentDialogOpen(false)}
             >
-              Cancel
+              Hủy
             </Button>
             <Button
               onClick={() => {
                 if (!newAssessmentTitle.trim()) {
-                  toast.error("Please enter an assessment title")
+                  toast.error("Vui lòng nhập tiêu đề bài kiểm tra")
                   return
                 }
                 createAssessmentMutation.mutate()
               }}
               disabled={createAssessmentMutation.isPending}
             >
-              Publish to Cohort
+              Xuất bản tới Lớp học
             </Button>
           </DialogFooter>
         </DialogContent>

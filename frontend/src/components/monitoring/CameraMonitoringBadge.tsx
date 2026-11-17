@@ -26,58 +26,57 @@ export function CameraMonitoringBadge({
         return (
           <Badge
             variant="outline"
-            className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 gap-1.5 text-xs"
+            className="bg-success/10 text-success border-success/30 gap-1.5 text-xs"
           >
-            <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-            Camera Active ({signalsCount} signals)
+            <span className="size-2 rounded-full bg-success animate-pulse" />
+            Camera đang bật ({signalsCount} tín hiệu)
           </Badge>
         )
       case "camera_permission_denied":
         return (
           <Badge variant="destructive" className="gap-1.5 text-xs">
-            <CameraOff className="size-3.5" />
-            Camera Permission Denied
+            <CameraOff className="size-3.5" aria-hidden="true" />
+            Từ chối quyền Camera
           </Badge>
         )
       case "camera_unavailable":
         return (
           <Badge variant="secondary" className="gap-1.5 text-xs">
-            <CameraOff className="size-3.5" />
-            Camera Unavailable
+            <CameraOff className="size-3.5" aria-hidden="true" />
+            Camera không khả dụng
           </Badge>
         )
       case "camera_error":
         return (
           <Badge variant="destructive" className="gap-1.5 text-xs">
-            <AlertCircle className="size-3.5" />
-            Sensor Error
+            <AlertCircle className="size-3.5" aria-hidden="true" />
+            Lỗi cảm biến
           </Badge>
         )
       default:
         return (
           <Badge variant="outline" className="gap-1.5 text-xs">
-            <Camera className="size-3.5" />
-            Initializing Sensor...
+            <Camera className="size-3.5" aria-hidden="true" />
+            Đang khởi tạo...
           </Badge>
         )
     }
   }
 
   return (
-    <div className="rounded-xl border border-border/70 bg-card/60 backdrop-blur-sm p-4 space-y-3 shadow-xs">
-      <div className="flex items-center justify-between gap-2">
+    <div className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-none">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="size-4 text-primary" />
+          <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
           <span className="text-xs font-semibold uppercase tracking-wider text-foreground">
-            Integrity Monitoring
+            Giám sát Quan sát
           </span>
         </div>
         {getStatusBadge()}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-        {/* Local Camera Self-View Video Preview */}
-        <div className="relative aspect-video sm:aspect-square sm:size-24 rounded-lg overflow-hidden bg-muted/60 border border-border/50 flex items-center justify-center">
+        <div className="relative aspect-video sm:aspect-square sm:size-24 rounded-lg overflow-hidden bg-muted border border-border flex items-center justify-center">
           <video
             ref={videoRef}
             playsInline
@@ -87,40 +86,39 @@ export function CameraMonitoringBadge({
           />
           {!isStreaming && (
             <div className="flex flex-col items-center justify-center p-2 text-center text-muted-foreground">
-              <CameraOff className="size-6 mb-1 opacity-50" />
-              <span className="text-[10px]">No Feed</span>
+              <CameraOff
+                className="size-6 mb-1 opacity-50"
+                aria-hidden="true"
+              />
+              <span className="text-[10px]">Không có hình</span>
             </div>
           )}
           {isStreaming && (
-            <div className="absolute top-1 left-1 bg-black/60 backdrop-blur-xs text-white text-[9px] px-1.5 py-0.5 rounded font-mono flex items-center gap-1">
-              <Eye className="size-2.5 text-emerald-400" />
-              LIVE
+            <div className="absolute top-1 left-1 bg-brand-deep-teal/85 text-white text-[9px] px-1.5 py-0.5 rounded font-mono flex items-center gap-1">
+              <Eye className="size-2.5 text-brand-mint" aria-hidden="true" />
+              TRỰC TIẾP
             </div>
           )}
         </div>
 
-        {/* Transparent Privacy Information & Guidance */}
         <div className="sm:col-span-2 space-y-1">
           <p className="text-xs font-medium text-foreground">
-            Observational Signal Telemetry
+            Tín hiệu Giám sát Quan sát
           </p>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Only non-biometric observational signals (e.g. camera availability,
-            window focus) are recorded. Raw video streams are processed locally
-            and never stored on servers.
+            Hệ thống chỉ ghi nhận tín hiệu phi sinh trắc học (trạng thái camera,
+            tiêu điểm cửa sổ). Video trực tiếp xử lý cục bộ và không lưu trữ
+            trên máy chủ.
           </p>
           {errorMessage && (
-            <p className="text-[11px] text-destructive font-medium">
-              Notice: {errorMessage}
+            <p className="text-[11px] text-danger font-medium">
+              Thông báo: {errorMessage}
             </p>
           )}
           {lastAnomaly && (
-            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-500 font-medium">
-              <AlertCircle className="size-3" />
-              <span>
-                Observed event:{" "}
-                {lastAnomaly.replace("ANOMALY_", "").toLowerCase()}
-              </span>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-warning font-medium">
+              <AlertCircle className="size-3" aria-hidden="true" />
+              <span>Tín hiệu ghi nhận: {lastAnomaly}</span>
             </div>
           )}
         </div>

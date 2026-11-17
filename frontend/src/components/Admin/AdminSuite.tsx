@@ -1,0 +1,3071 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import {
+  Activity,
+  AlertTriangle,
+  BookOpen,
+  CheckCircle2,
+  ClipboardCheck,
+  Copy,
+  Edit3,
+  ExternalLink,
+  Layers,
+  Plus,
+  RefreshCw,
+  Search,
+  Server,
+  ShieldAlert,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react"
+import { useMemo, useState } from "react"
+import { toast } from "sonner"
+
+import {
+  AssessmentsService,
+  ClassesService,
+  type ClassResponse,
+  type CourseResponse,
+  CoursesService,
+  type EnrollmentResponse,
+  HealthService,
+  type QuestionResponse,
+  QuestionsService,
+  type StudentAssessmentResponse,
+} from "@/client"
+import {
+  type AdminAiPolicyConfigResponse,
+  type AdminRolesListResponse,
+  AdminService,
+  type AdminUserItem,
+} from "@/client/adminService"
+import { type TeacherClassItem, TeacherService } from "@/client/teacherService"
+import { MissingEndpointNotice } from "@/components/Common/MissingEndpointNotice"
+import {
+  AiInsightCard,
+  EmptyStateCard,
+  ErrorStateCard,
+  FilterToolbar,
+  KpiMetricCard,
+  LoadingSkeletonState,
+  PageHeader,
+  StatusBadge,
+} from "@/components/DesignSystem/AdaptivePrimitives"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import useAuth from "@/hooks/useAuth"
+
+interface ReadyStatusResponse {
+  status: string
+  version?: string
+  environment?: string
+  components?: Record<
+    string,
+    {
+      status: string
+      latency_ms?: number | null
+      message?: string | null
+    }
+  >
+}
+
+export const VALID_ADMIN_SECTIONS = new Set([
+  "dashboard",
+  "users",
+  "roles",
+  "courses",
+  "classes",
+  "lessons",
+  "question-bank",
+  "assessments",
+  "analytics",
+  "monitoring",
+  "ai-configuration",
+  "system",
+  "audit-logs",
+])
+
+/* ========================================================================= */
+/* MAIN ADMIN SUITE SHELL                                                    */
+/* ========================================================================= */
+
+export function AdminSuite({ section = "dashboard" }: { section?: string }) {
+  const { user: currentUser, isUserLoading, isAdmin } = useAuth()
+  const activeSection = VALID_ADMIN_SECTIONS.has(section)
+    ? section
+    : "dashboard"
+
+  if (isUserLoading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-14 w-1/3" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-28 w-full" />
+        </div>
+        <Skeleton className="h-72 w-full" />
+      </div>
+    )
+  }
+
+  if (!currentUser || !isAdmin) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[420px] gap-4 p-8 text-center max-w-md mx-auto">
+        <div className="rounded-full bg-destructive/10 p-4 text-destructive">
+          <ShieldAlert className="h-10 w-10" aria-hidden="true" />
+        </div>
+        <h1 className="text-2xl font-bold tracking-tight">
+          Truy cập bị từ chối
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          Bạn không có quyền quản trị viên. Quản trị hệ thống, điều hành nền
+          tảng và nhật ký kiểm tra yêu cầu vai trò{" "}
+          <span className="font-mono font-semibold text-foreground">ADMIN</span>
+          .
+        </p>
+        <Link to="/user/dashboard">
+          <Button variant="outline">Quay lại Bảng điều khiển Học tập</Button>
+        </Link>
+      </div>
+    )
+  }
+
+  switch (activeSection) {
+    case "users":
+      return <UserManagementSection />
+    case "roles":
+      return <RoleMatrixSection />
+    case "courses":
+      return <AdminCourseOversightSection />
+    case "classes":
+      return <AdminClassesManagementSection />
+    case "lessons":
+      return <AdminLessonsManagementSection />
+    case "question-bank":
+      return <AdminQuestionBankSection />
+    case "assessments":
+      return <AdminAssessmentsSection />
+    case "analytics":
+      return <AdminPlatformAnalyticsSection />
+    case "monitoring":
+      return <AdminMonitoringSection />
+    case "ai-configuration":
+      return <AiConfigSection />
+    case "system":
+      return <SystemMonitoringSection />
+    case "audit-logs":
+      return <AuditLogsSection />
+    case "dashboard":
+    default:
+      return <AdminOverviewDashboard />
+  }
+}
+
+/* ========================================================================= */
+/* 1. ADMIN OVERVIEW DASHBOARD (/admin/dashboard)                            */
+/* ========================================================================= */
+
+function AdminOverviewDashboard() {
+  const reportingDate = useMemo(
+    () =>
+      new Date().toLocaleDateString("vi-VN", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      }),
+    [],
+  )
+
+  const {
+    data: usersData,
+    isLoading: isUsersLoading,
+    refetch: refetchUsers,
+  } = useQuery({
+    queryKey: ["adminUsers", 1, "", "ALL"],
+    queryFn: () => AdminService.getUsers({ page: 1, pageSize: 6 }),
+  })
+
+  const {
+    data: coursesData,
+    isLoading: isCoursesLoading,
+    refetch: refetchCourses,
+  } = useQuery({
+    queryKey: ["adminCoursesList"],
+    queryFn: async () => {
+      const res = await CoursesService.listCoursesApiV1CoursesGet({
+        query: { page: 1, page_size: 100 },
+      })
+      return res.data
+    },
+  })
+
+  const {
+    data: classesData,
+    isLoading: isClassesLoading,
+    refetch: refetchClasses,
+  } = useQuery<TeacherClassItem[]>({
+    queryKey: ["adminAllClasses"],
+    queryFn: async () => {
+      const data = await TeacherService.getClasses()
+      return Array.isArray(data) ? data : []
+    },
+  })
+
+  const { data: assessmentsSummary, isLoading: isAssessmentsLoading } =
+    useQuery({
+      queryKey: [
+        "adminAssessmentsOverview",
+        (coursesData?.items ?? []).map((c) => c.id).join(","),
+      ],
+      queryFn: async () => {
+        const courseList = coursesData?.items ?? []
+        if (courseList.length === 0) {
+          return { total: 0, published: 0 }
+        }
+        const results = await Promise.all(
+          courseList.slice(0, 10).map(async (c) => {
+            try {
+              const res =
+                await AssessmentsService.listAssessmentsApiV1AssessmentsGet({
+                  query: { course_id: c.id },
+                })
+              return res.data?.items ?? []
+            } catch {
+              return []
+            }
+          }),
+        )
+        const all = results.flat()
+        const published = all.filter((a) => a.status === "PUBLISHED").length
+        return { total: all.length, published }
+      },
+      enabled: Boolean(coursesData),
+    })
+
+  const {
+    data: healthData,
+    isLoading: isHealthLoading,
+    refetch: refetchHealth,
+  } = useQuery({
+    queryKey: ["adminHealth"],
+    queryFn: async () => {
+      const res = await HealthService.getHealthApiV1HealthGet()
+      return res.data
+    },
+    refetchInterval: 30000,
+  })
+
+  const {
+    data: readyData,
+    isLoading: isReadyLoading,
+    refetch: refetchReady,
+  } = useQuery<ReadyStatusResponse | null>({
+    queryKey: ["adminReady"],
+    queryFn: async () => {
+      try {
+        const res = await HealthService.getReadyReadyGet({
+          throwOnError: false,
+        })
+        return (res.data as ReadyStatusResponse | undefined) ?? null
+      } catch {
+        return null
+      }
+    },
+    refetchInterval: 30000,
+  })
+
+  const { data: aiConfig, isLoading: isAiLoading } =
+    useQuery<AdminAiPolicyConfigResponse>({
+      queryKey: ["adminAiConfig"],
+      queryFn: () => AdminService.getAiConfig(),
+    })
+
+  const totalUsers = usersData?.total ?? 0
+  const recentUsers = usersData?.items ?? []
+  const courses = coursesData?.items ?? []
+  const totalCourses = coursesData?.pagination?.total ?? courses.length
+  const publishedCoursesCount = courses.filter(
+    (c) => c.status === "PUBLISHED",
+  ).length
+  const classesList = Array.isArray(classesData) ? classesData : []
+  const activeClassesCount = classesList.filter(
+    (c) => c.status === "PUBLISHED" || c.status === "ACTIVE",
+  ).length
+  const totalEnrollments = classesList.reduce(
+    (acc, c) => acc + (Number(c.student_count) || 0),
+    0,
+  )
+
+  const handleRefreshAll = () => {
+    refetchUsers()
+    refetchCourses()
+    refetchClasses()
+    refetchHealth()
+    refetchReady()
+    toast.success("Đã làm mới dữ liệu bảng điều khiển")
+  }
+
+  return (
+    <div className="space-y-8">
+      {/* 1. PAGE HEADING */}
+      <PageHeader
+        title="Tổng quan"
+        description="Số liệu tổng hợp toàn nền tảng, hoạt động học liệu gần đây, mức độ sẵn sàng hạ tầng và trạng thái vận hành AI."
+        meta={`Cập nhật ngày ${reportingDate}`}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefreshAll}
+              className="gap-1.5 text-xs"
+            >
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              Làm mới
+            </Button>
+            <Button size="sm" asChild className="text-xs">
+              <Link to="/admin/$section" params={{ section: "classes" }}>
+                Quản lý Lớp học
+              </Link>
+            </Button>
+          </>
+        }
+      />
+
+      {/* 2. KPI SECTION (4 High-Value Backend Metrics) */}
+      <section aria-label="Chỉ số Hiệu suất Chính">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiMetricCard
+            label="Người dùng đã đăng ký"
+            value={totalUsers}
+            subtext="Tài khoản USER & ADMIN đang hoạt động"
+            icon={Users}
+            tone="default"
+            isLoading={isUsersLoading}
+          />
+          <KpiMetricCard
+            label="Tổng số Khóa học"
+            value={totalCourses}
+            subtext={`${publishedCoursesCount} đã xuất bản • ${Math.max(0, totalCourses - publishedCoursesCount)} bản nháp`}
+            icon={BookOpen}
+            tone="learning"
+            isLoading={isCoursesLoading}
+          />
+          <KpiMetricCard
+            label="Lớp học đang hoạt động"
+            value={activeClassesCount || classesList.length}
+            subtext={`${totalEnrollments} lượt ghi danh lớp học`}
+            icon={Layers}
+            tone="success"
+            isLoading={isClassesLoading}
+          />
+          <KpiMetricCard
+            label="Bài kiểm tra đã xuất bản"
+            value={assessmentsSummary?.published ?? 0}
+            subtext={`${assessmentsSummary?.total ?? 0} bài kiểm tra & đánh giá đã cấu hình`}
+            icon={ClipboardCheck}
+            tone="ai"
+            isLoading={isCoursesLoading || isAssessmentsLoading}
+          />
+        </div>
+      </section>
+
+      {/* 3. PLATFORM ACTIVITY (Recent Users & Class Cohorts) */}
+      <section
+        aria-label="Hoạt động Nền tảng"
+        className="grid gap-6 lg:grid-cols-12"
+      >
+        {/* Recent Users Table */}
+        <Card className="lg:col-span-6 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <div>
+              <CardTitle className="text-base font-semibold">
+                Tài khoản Người dùng Gần đây
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Các tài khoản đăng ký mới nhất trong danh bạ người dùng
+              </CardDescription>
+            </div>
+            <Button variant="ghost" size="sm" asChild className="text-xs h-8">
+              <Link to="/admin/$section" params={{ section: "users" }}>
+                Xem tất cả
+              </Link>
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            {isUsersLoading ? (
+              <div className="p-5 space-y-2">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+            ) : recentUsers.length === 0 ? (
+              <div className="p-8 text-center text-xs text-muted-foreground">
+                Chưa có tài khoản người dùng nào.
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Tài khoản</TableHead>
+                    <TableHead>Vai trò</TableHead>
+                    <TableHead>Trạng thái</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {recentUsers.slice(0, 5).map((u) => (
+                    <TableRow key={u.id}>
+                      <TableCell>
+                        <div className="font-medium text-xs text-foreground">
+                          {u.full_name || "Người dùng chưa đặt tên"}
+                        </div>
+                        <div className="text-[11px] font-mono text-muted-foreground">
+                          {u.email}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex gap-1">
+                          {u.roles.map((r) => (
+                            <Badge
+                              key={r}
+                              variant={r === "ADMIN" ? "default" : "secondary"}
+                              className="text-[10px] font-mono"
+                            >
+                              {r}
+                            </Badge>
+                          ))}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          status={u.is_active ? "ACTIVE" : "DEACTIVATED"}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Active Class Cohorts */}
+        <Card className="lg:col-span-6 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <div>
+              <CardTitle className="text-base font-semibold">
+                Hoạt động Lớp học &amp; Khóa học
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Các lớp học đang hoạt động và số lượng ghi danh
+              </CardDescription>
+            </div>
+            <Button variant="ghost" size="sm" asChild className="text-xs h-8">
+              <Link to="/admin/$section" params={{ section: "classes" }}>
+                Quản lý lớp học
+              </Link>
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            {isClassesLoading ? (
+              <div className="p-5 space-y-2">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+            ) : classesList.length === 0 ? (
+              <div className="p-8 text-center space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  Chưa có lớp học nào được tạo.
+                </p>
+                <Button variant="outline" size="sm" asChild className="text-xs">
+                  <Link to="/admin/$section" params={{ section: "classes" }}>
+                    Tạo lớp học đầu tiên
+                  </Link>
+                </Button>
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Lớp học</TableHead>
+                    <TableHead>Khóa học</TableHead>
+                    <TableHead>Trạng thái</TableHead>
+                    <TableHead className="text-right">Đã ghi danh</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {classesList.slice(0, 5).map((cls) => (
+                    <TableRow key={cls.id}>
+                      <TableCell className="font-medium text-xs">
+                        {cls.name}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground max-w-[180px] truncate">
+                        {cls.course_title}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={cls.status} />
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-xs font-semibold">
+                        {cls.student_count}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* 4. OPERATIONAL TELEMETRY: SYSTEM HEALTH & AI PLATFORM STATUS */}
+      <section
+        aria-label="Sức khỏe Hệ thống và Trạng thái Nền tảng AI"
+        className="grid gap-6 lg:grid-cols-12"
+      >
+        {/* System Health */}
+        <Card className="lg:col-span-7 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <div>
+              <CardTitle className="text-base font-semibold flex items-center gap-2">
+                <Server className="size-4 text-primary" aria-hidden="true" />
+                Hạ tầng &amp; Độ sẵn sàng Dịch vụ
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Dữ liệu kiểm tra trực tiếp từ điểm cuối /health và /ready
+              </CardDescription>
+            </div>
+            <StatusBadge
+              status={
+                isHealthLoading || isReadyLoading
+                  ? "LOADING"
+                  : readyData?.status || healthData?.status || "UNKNOWN"
+              }
+            />
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(["application", "database", "redis", "storage"] as const).map(
+                (compKey) => {
+                  const comp = readyData?.components?.[compKey]
+                  const statusStr =
+                    comp?.status ||
+                    (compKey === "application" && healthData?.status
+                      ? healthData.status
+                      : "UNKNOWN")
+                  const latency =
+                    typeof comp?.latency_ms === "number"
+                      ? `${comp.latency_ms.toFixed(2)} ms`
+                      : "Chưa có"
+                  const compLabels: Record<string, string> = {
+                    application: "Ứng dụng",
+                    database: "Cơ sở dữ liệu",
+                    redis: "Bộ nhớ đệm Redis",
+                    storage: "Lưu trữ tệp",
+                  }
+                  return (
+                    <div
+                      key={compKey}
+                      className="rounded-lg border border-border p-3.5 flex flex-col justify-between gap-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-foreground">
+                          {compLabels[compKey] || compKey}
+                        </span>
+                        <StatusBadge status={statusStr} />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                        <span>Độ trễ đo được</span>
+                        <span>{latency}</span>
+                      </div>
+                    </div>
+                  )
+                },
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* AI Platform Status */}
+        <AiInsightCard
+          title="Trạng thái Nền tảng AI"
+          subtitle="Bộ máy thích ứng đang hoạt động & chính sách giám sát quan sát"
+          badgeLabel="Bộ máy Hoạt động"
+          className="lg:col-span-5"
+          headerAction={
+            <Button variant="ghost" size="sm" asChild className="text-xs h-8">
+              <Link
+                to="/admin/$section"
+                params={{ section: "ai-configuration" }}
+              >
+                Cấu hình
+              </Link>
+            </Button>
+          }
+        >
+          <div className="space-y-3 text-xs">
+            {isAiLoading ? (
+              <LoadingSkeletonState rows={2} />
+            ) : !aiConfig ? (
+              <div className="p-4 text-center text-muted-foreground">
+                Không thể tải cấu hình AI.
+              </div>
+            ) : (
+              <>
+                <div className="rounded-lg border border-border bg-surface p-3 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">
+                      Bộ máy Học tập Thích ứng
+                    </span>
+                    <StatusBadge status="ACTIVE" />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {aiConfig.engine_mode}
+                  </p>
+                  <div className="flex items-center justify-between pt-1 font-mono text-[11px] text-muted-foreground">
+                    <span>
+                      Ngưỡng thành thạo:{" "}
+                      {aiConfig.mastery_advanced_threshold_percent}%
+                    </span>
+                    <span>
+                      Bổ trợ: &lt;
+                      {aiConfig.struggle_score_threshold_percent}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-border bg-surface p-3 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">
+                      Giám sát Quan sát
+                    </span>
+                    <StatusBadge
+                      status={
+                        aiConfig.observational_only_invariant
+                          ? "OBSERVATIONAL ONLY"
+                          : "STANDARD"
+                      }
+                    />
+                  </div>
+                  <div className="flex items-center justify-between pt-1 font-mono text-[11px] text-muted-foreground">
+                    <span>
+                      Chu kỳ gửi:{" "}
+                      {aiConfig.monitoring_telemetry_throttle_seconds}s
+                    </span>
+                    <span>
+                      Lưu trữ: {aiConfig.monitoring_retention_days} ngày
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </AiInsightCard>
+      </section>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 2. CLASS MANAGEMENT (/admin/classes) — FULL BACKEND INTEGRATION           */
+/* ========================================================================= */
+
+function AdminClassesManagementSection() {
+  const queryClient = useQueryClient()
+  const [searchQuery, setSearchQuery] = useState("")
+  const [courseFilter, setCourseFilter] = useState("ALL")
+  const [statusFilter, setStatusFilter] = useState("ALL")
+  const [page, setPage] = useState(1)
+  const pageSize = 10
+
+  // Create Class Dialog State
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [createCourseId, setCreateCourseId] = useState("")
+  const [createName, setCreateName] = useState("")
+  const [createDescription, setCreateDescription] = useState("")
+  const [createStatus, setCreateStatus] = useState<"PUBLISHED" | "DRAFT">(
+    "PUBLISHED",
+  )
+
+  // Edit Class Dialog State
+  const [editingClass, setEditingClass] = useState<TeacherClassItem | null>(
+    null,
+  )
+  const [editName, setEditName] = useState("")
+  const [editDescription, setEditDescription] = useState("")
+  const [editStatus, setEditStatus] = useState<
+    "PUBLISHED" | "DRAFT" | "ARCHIVED"
+  >("PUBLISHED")
+
+  // Delete Class Dialog State
+  const [deletingClass, setDeletingClass] = useState<TeacherClassItem | null>(
+    null,
+  )
+
+  // Inspect Class Details & Roster Dialog State
+  const [inspectingClass, setInspectingClass] =
+    useState<TeacherClassItem | null>(null)
+  const [enrollUserId, setEnrollUserId] = useState("")
+
+  // 1. Fetch all classes accessible to ADMIN
+  const {
+    data: classesData,
+    isLoading: isClassesLoading,
+    isError: isClassesError,
+    error: classesError,
+    refetch: refetchClasses,
+  } = useQuery<TeacherClassItem[]>({
+    queryKey: ["adminAllClasses"],
+    queryFn: async () => {
+      const data = await TeacherService.getClasses()
+      return Array.isArray(data) ? data : []
+    },
+    retry: 1,
+  })
+
+  // 2. Fetch courses for filtering and class creation association
+  const { data: coursesData } = useQuery({
+    queryKey: ["adminCoursesList"],
+    queryFn: async () => {
+      const res = await CoursesService.listCoursesApiV1CoursesGet({
+        query: { page: 1, page_size: 100 },
+      })
+      return res.data
+    },
+  })
+
+  // 3. Fetch selected class details (`GET /api/v1/classes/{class_id}`)
+  const { data: classDetailData, isLoading: isDetailLoading } =
+    useQuery<ClassResponse | null>({
+      queryKey: ["adminClassDetail", inspectingClass?.id],
+      queryFn: async () => {
+        if (!inspectingClass) return null
+        const res = await ClassesService.getClassApiV1ClassesClassIdGet({
+          path: { class_id: inspectingClass.id },
+        })
+        return res.data
+      },
+      enabled: Boolean(inspectingClass?.id),
+    })
+
+  // 4. Fetch selected class enrollments (`GET /api/v1/classes/{class_id}/enrollments`)
+  const { data: enrollmentsData, isLoading: isEnrollmentsLoading } = useQuery({
+    queryKey: ["adminClassEnrollments", inspectingClass?.id],
+    queryFn: async () => {
+      if (!inspectingClass) return null
+      const res =
+        await ClassesService.listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGet(
+          {
+            path: { class_id: inspectingClass.id },
+            query: { page: 1, page_size: 50 },
+          },
+        )
+      return res.data
+    },
+    enabled: Boolean(inspectingClass?.id),
+  })
+
+  // 5. Fetch platform users when inspecting roster to allow direct enrollment
+  const { data: assignableUsersData } = useQuery({
+    queryKey: ["adminAssignableUsers"],
+    queryFn: () => AdminService.getUsers({ page: 1, pageSize: 100 }),
+    enabled: Boolean(inspectingClass?.id),
+  })
+
+  const enrollUserMutation = useMutation({
+    mutationFn: async (params: { classId: string; studentId: string }) => {
+      const res =
+        await ClassesService.enrollStudentApiV1ClassesClassIdEnrollmentsPost({
+          path: { class_id: params.classId },
+          body: { student_id: params.studentId },
+        })
+      return res.data
+    },
+    onSuccess: () => {
+      toast.success("Đã thêm người học vào lớp thành công")
+      setEnrollUserId("")
+      queryClient.invalidateQueries({
+        queryKey: ["adminClassEnrollments", inspectingClass?.id],
+      })
+      queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+    },
+    onError: (err: unknown) => {
+      const msg =
+        err instanceof Error ? err.message : "Không thể thêm người học vào lớp"
+      toast.error(msg)
+    },
+  })
+
+  const unenrollUserMutation = useMutation({
+    mutationFn: async (params: { classId: string; studentId: string }) => {
+      await ClassesService.unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDelete(
+        {
+          path: { class_id: params.classId, student_id: params.studentId },
+        },
+      )
+    },
+    onSuccess: () => {
+      toast.success("Đã gỡ người học khỏi lớp")
+      queryClient.invalidateQueries({
+        queryKey: ["adminClassEnrollments", inspectingClass?.id],
+      })
+      queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+    },
+    onError: () => {
+      toast.error("Không thể gỡ người học khỏi lớp")
+    },
+  })
+
+  const publishClassMutation = useMutation({
+    mutationFn: async (params: {
+      classId: string
+      status: "PUBLISHED" | "DRAFT" | "ARCHIVED"
+    }) => {
+      const res = await ClassesService.updateClassApiV1ClassesClassIdPatch({
+        path: { class_id: params.classId },
+        body: { status: params.status },
+      })
+      return res.data
+    },
+    onSuccess: (updated) => {
+      toast.success(
+        updated.status === "PUBLISHED"
+          ? `Đã mở lớp học "${updated.name}" cho người học tham gia`
+          : `Đã cập nhật trạng thái lớp "${updated.name}"`,
+      )
+      queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+      queryClient.invalidateQueries({
+        queryKey: ["adminClassDetail", updated.id],
+      })
+    },
+    onError: () => {
+      toast.error("Không thể cập nhật trạng thái lớp học")
+    },
+  })
+
+  // Create Class Mutation (`POST /api/v1/courses/{course_id}/classes`)
+  const createClassMutation = useMutation({
+    mutationFn: async () => {
+      const res =
+        await CoursesService.createClassApiV1CoursesCourseIdClassesPost({
+          path: { course_id: createCourseId },
+          body: {
+            name: createName.trim(),
+            description: createDescription.trim() || null,
+          },
+        })
+      const created = res.data
+      if (createStatus !== "DRAFT") {
+        const updated =
+          await ClassesService.updateClassApiV1ClassesClassIdPatch({
+            path: { class_id: created.id },
+            body: { status: createStatus },
+          })
+        return updated.data
+      }
+      return created
+    },
+    onSuccess: (created) => {
+      toast.success(`Đã tạo lớp học "${created.name}"`)
+      setIsCreateOpen(false)
+      setCreateName("")
+      setCreateDescription("")
+      setCreateStatus("PUBLISHED")
+      queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Không thể tạo lớp học"
+      toast.error(msg)
+    },
+  })
+
+  // Update Class Mutation (`PATCH /api/v1/classes/{class_id}`)
+  const updateClassMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingClass) throw new Error("Chưa chọn lớp học nào")
+      const res = await ClassesService.updateClassApiV1ClassesClassIdPatch({
+        path: { class_id: editingClass.id },
+        body: {
+          name: editName.trim(),
+          description: editDescription.trim() || null,
+          status: editStatus,
+        },
+      })
+      return res.data
+    },
+    onSuccess: (updated) => {
+      toast.success(`Đã cập nhật lớp học "${updated.name}"`)
+      setEditingClass(null)
+      queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+      queryClient.invalidateQueries({
+        queryKey: ["adminClassDetail", updated.id],
+      })
+    },
+    onError: (err: unknown) => {
+      const msg =
+        err instanceof Error ? err.message : "Không thể cập nhật lớp học"
+      toast.error(msg)
+    },
+  })
+
+  // Delete Class Mutation (`DELETE /api/v1/classes/{class_id}`)
+  const deleteClassMutation = useMutation({
+    mutationFn: async (classId: string) => {
+      await ClassesService.deleteClassApiV1ClassesClassIdDelete({
+        path: { class_id: classId },
+      })
+    },
+    onSuccess: () => {
+      toast.success("Đã xóa lớp học")
+      setDeletingClass(null)
+      queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Không thể xóa lớp học"
+      toast.error(msg)
+    },
+  })
+
+  const courses: CourseResponse[] = coursesData?.items ?? []
+  const allClasses: TeacherClassItem[] = Array.isArray(classesData)
+    ? classesData
+    : []
+
+  const filteredClasses = useMemo(() => {
+    return allClasses.filter((cls) => {
+      const matchesSearch =
+        !searchQuery.trim() ||
+        cls.name.toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+        cls.course_title
+          .toLowerCase()
+          .includes(searchQuery.trim().toLowerCase())
+      const matchesCourse =
+        courseFilter === "ALL" || cls.course_id === courseFilter
+      const matchesStatus =
+        statusFilter === "ALL" ||
+        cls.status.toUpperCase() === statusFilter.toUpperCase()
+      return matchesSearch && matchesCourse && matchesStatus
+    })
+  }, [allClasses, searchQuery, courseFilter, statusFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredClasses.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const paginatedClasses = filteredClasses.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  )
+
+  const totalEnrolledStudents = allClasses.reduce(
+    (sum, c) => sum + (Number(c.student_count) || 0),
+    0,
+  )
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Quản lý Lớp học"
+        description="Xem, tạo, cập nhật và kiểm tra các lớp học cùng lượt ghi danh của người học trên toàn nền tảng."
+        meta={`Tổng cộng ${allClasses.length} lớp học`}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => refetchClasses()}
+              className="gap-1.5 text-xs"
+            >
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              Làm mới
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                if (!createCourseId && courses.length > 0) {
+                  setCreateCourseId(courses[0].id)
+                }
+                setIsCreateOpen(true)
+              }}
+              className="gap-1.5 text-xs"
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              Tạo lớp học
+            </Button>
+          </>
+        }
+      />
+
+      {/* Summary Strip */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <KpiMetricCard
+          label="Tổng số Lớp học"
+          value={allClasses.length}
+          subtext="Các lớp học đã khởi tạo trong danh mục"
+          icon={Layers}
+          tone="default"
+          isLoading={isClassesLoading}
+        />
+        <KpiMetricCard
+          label="Tổng lượt Ghi danh"
+          value={totalEnrolledStudents}
+          subtext="Thành viên người học đang tham gia lớp"
+          icon={Users}
+          tone="success"
+          isLoading={isClassesLoading}
+        />
+        <KpiMetricCard
+          label="Khóa học Liên kết"
+          value={new Set(allClasses.map((c) => c.course_id)).size}
+          subtext={`Trong tổng số ${courses.length} khóa học`}
+          icon={BookOpen}
+          tone="learning"
+          isLoading={isClassesLoading}
+        />
+      </div>
+
+      {/* Search and Filters */}
+      <FilterToolbar
+        searchValue={searchQuery}
+        onSearchChange={(value) => {
+          setSearchQuery(value)
+          setPage(1)
+        }}
+        searchPlaceholder="Tìm lớp học theo tên hoặc khóa học..."
+        searchAriaLabel="Tìm kiếm lớp học"
+        summaryText={`Hiển thị ${paginatedClasses.length} / ${filteredClasses.length} lớp học`}
+        filters={
+          <>
+            <Select
+              value={courseFilter}
+              onValueChange={(v) => {
+                setCourseFilter(v)
+                setPage(1)
+              }}
+            >
+              <SelectTrigger
+                className="w-full sm:w-[200px] text-xs h-9 bg-surface"
+                aria-label="Lọc theo khóa học"
+              >
+                <SelectValue placeholder="Tất cả Khóa học" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Tất cả Khóa học</SelectItem>
+                {courses.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={statusFilter}
+              onValueChange={(v) => {
+                setStatusFilter(v)
+                setPage(1)
+              }}
+            >
+              <SelectTrigger
+                className="w-full sm:w-[150px] text-xs h-9 bg-surface"
+                aria-label="Lọc theo trạng thái"
+              >
+                <SelectValue placeholder="Tất cả Trạng thái" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Tất cả Trạng thái</SelectItem>
+                <SelectItem value="PUBLISHED">ĐÃ XUẤT BẢN</SelectItem>
+                <SelectItem value="DRAFT">BẢN NHÁP</SelectItem>
+                <SelectItem value="ARCHIVED">ĐÃ LƯU TRỮ</SelectItem>
+              </SelectContent>
+            </Select>
+          </>
+        }
+      />
+
+      {/* Classes Data Table (Loading / Error / Empty / Success States) */}
+      <Card className="shadow-none">
+        <CardContent className="p-0">
+          {isClassesLoading ? (
+            <LoadingSkeletonState rows={3} testId="admin-classes-loading" />
+          ) : isClassesError ? (
+            <ErrorStateCard
+              title="Không thể tải danh sách lớp"
+              message={
+                classesError instanceof Error
+                  ? classesError.message
+                  : "Đã xảy ra lỗi khi tải danh sách lớp học từ máy chủ."
+              }
+              onRetry={() => refetchClasses()}
+              testId="admin-classes-error"
+            />
+          ) : filteredClasses.length === 0 ? (
+            <EmptyStateCard
+              icon={Layers}
+              title="Chưa có Lớp học nào"
+              description={
+                allClasses.length === 0
+                  ? "Chưa có lớp học nào được tạo. Hãy tạo lớp học để ghi danh người học vào khóa học."
+                  : "Không có lớp học nào khớp với tiêu chí tìm kiếm hoặc bộ lọc hiện tại."
+              }
+              testId="admin-classes-empty"
+              action={
+                allClasses.length === 0 && courses.length > 0 ? (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setCreateCourseId(courses[0].id)
+                      setIsCreateOpen(true)
+                    }}
+                    className="text-xs"
+                  >
+                    <Plus className="mr-1.5 size-3.5" aria-hidden="true" />
+                    Tạo lớp học đầu tiên
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tên Lớp học</TableHead>
+                  <TableHead>Khóa học Liên kết</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead>Người học đã ghi danh</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {paginatedClasses.map((cls) => (
+                  <TableRow key={cls.id}>
+                    <TableCell>
+                      <div className="font-semibold text-xs text-foreground">
+                        {cls.name}
+                      </div>
+                      <div className="text-[11px] font-mono text-muted-foreground">
+                        ID: {cls.id.slice(0, 8)}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Link
+                        to="/user/courses/$courseId"
+                        params={{ courseId: cls.course_id }}
+                        className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1"
+                      >
+                        {cls.course_title}
+                        <ExternalLink className="size-3" aria-hidden="true" />
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={cls.status} />
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" className="font-mono text-xs">
+                        {cls.student_count} người học
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setInspectingClass(cls)}
+                          className="h-7 px-2.5 text-xs"
+                        >
+                          Chi tiết &amp; Danh sách
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={async () => {
+                            setEditingClass(cls)
+                            setEditName(cls.name)
+                            setEditStatus(
+                              (cls.status as
+                                | "PUBLISHED"
+                                | "DRAFT"
+                                | "ARCHIVED") || "PUBLISHED",
+                            )
+                            setEditDescription("")
+                            try {
+                              const detail =
+                                await ClassesService.getClassApiV1ClassesClassIdGet(
+                                  {
+                                    path: { class_id: cls.id },
+                                  },
+                                )
+                              if (detail.data?.description) {
+                                setEditDescription(detail.data.description)
+                              }
+                            } catch {
+                              // fallback empty description
+                            }
+                          }}
+                          className="h-7 px-2 text-xs"
+                          aria-label={`Chỉnh sửa ${cls.name}`}
+                        >
+                          <Edit3 className="size-3.5" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setDeletingClass(cls)}
+                          className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                          aria-label={`Xóa ${cls.name}`}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={currentPage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="text-xs"
+          >
+            Trước
+          </Button>
+          <span className="text-xs text-muted-foreground font-mono">
+            Trang {currentPage} / {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={currentPage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            className="text-xs"
+          >
+            Sau
+          </Button>
+        </div>
+      )}
+
+      {/* Create Class Dialog */}
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Tạo Lớp học mới</DialogTitle>
+            <DialogDescription className="text-xs">
+              Khởi tạo một lớp học mới thuộc chương trình giảng dạy của khóa học
+              hiện có.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2 text-xs">
+            <div className="space-y-1.5">
+              <Label htmlFor="create-class-course" className="text-xs">
+                Khóa học Liên kết
+              </Label>
+              <Select value={createCourseId} onValueChange={setCreateCourseId}>
+                <SelectTrigger id="create-class-course" className="text-xs">
+                  <SelectValue placeholder="Chọn khóa học..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {courses.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="create-class-name" className="text-xs">
+                Tên Lớp học
+              </Label>
+              <Input
+                id="create-class-name"
+                placeholder="VD: CS-501 Khóa Thu Nhóm A"
+                value={createName}
+                onChange={(e) => setCreateName(e.target.value)}
+                className="text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="create-class-desc" className="text-xs">
+                Mô tả (Tùy chọn)
+              </Label>
+              <Input
+                id="create-class-desc"
+                placeholder="Lịch học hoặc ghi chú lớp học..."
+                value={createDescription}
+                onChange={(e) => setCreateDescription(e.target.value)}
+                className="text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="create-class-status" className="text-xs">
+                Trạng thái mở lớp
+              </Label>
+              <Select
+                value={createStatus}
+                onValueChange={(v) =>
+                  setCreateStatus(v as "PUBLISHED" | "DRAFT")
+                }
+              >
+                <SelectTrigger id="create-class-status" className="text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="PUBLISHED">
+                    Mở ghi danh ngay (PUBLISHED)
+                  </SelectItem>
+                  <SelectItem value="DRAFT">Lưu bản nháp (DRAFT)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsCreateOpen(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              size="sm"
+              disabled={
+                !createCourseId ||
+                !createName.trim() ||
+                createClassMutation.isPending
+              }
+              onClick={() => createClassMutation.mutate()}
+            >
+              {createClassMutation.isPending ? "Đang tạo..." : "Tạo lớp học"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Class Dialog */}
+      <Dialog
+        open={Boolean(editingClass)}
+        onOpenChange={(open) => !open && setEditingClass(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Chỉnh sửa Lớp học</DialogTitle>
+            <DialogDescription className="text-xs">
+              Cập nhật tên hoặc mô tả lớp học qua PATCH /api/v1/classes/
+              {editingClass?.id.slice(0, 8)}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2 text-xs">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-class-name" className="text-xs">
+                Tên Lớp học
+              </Label>
+              <Input
+                id="edit-class-name"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-class-desc" className="text-xs">
+                Mô tả (Tùy chọn)
+              </Label>
+              <Input
+                id="edit-class-desc"
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                placeholder="Mô tả lớp học mới..."
+                className="text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-class-status" className="text-xs">
+                Trạng thái Lớp học
+              </Label>
+              <Select
+                value={editStatus}
+                onValueChange={(v) =>
+                  setEditStatus(v as "PUBLISHED" | "DRAFT" | "ARCHIVED")
+                }
+              >
+                <SelectTrigger id="edit-class-status" className="text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="PUBLISHED">
+                    Mở ghi danh (PUBLISHED)
+                  </SelectItem>
+                  <SelectItem value="DRAFT">Bản nháp (DRAFT)</SelectItem>
+                  <SelectItem value="ARCHIVED">
+                    Đã lưu trữ (ARCHIVED)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditingClass(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              size="sm"
+              disabled={!editName.trim() || updateClassMutation.isPending}
+              onClick={() => updateClassMutation.mutate()}
+            >
+              {updateClassMutation.isPending ? "Đang lưu..." : "Lưu thay đổi"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Class Confirmation Dialog */}
+      <Dialog
+        open={Boolean(deletingClass)}
+        onOpenChange={(open) => !open && setDeletingClass(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xóa Lớp học</DialogTitle>
+            <DialogDescription className="text-xs">
+              Bạn có chắc chắn muốn xóa lớp{" "}
+              <span className="font-semibold text-foreground">
+                {deletingClass?.name}
+              </span>
+              ? Hành động này sẽ xóa lớp học và danh sách ghi danh liên quan.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setDeletingClass(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={deleteClassMutation.isPending}
+              onClick={() =>
+                deletingClass && deleteClassMutation.mutate(deletingClass.id)
+              }
+            >
+              {deleteClassMutation.isPending ? "Đang xóa..." : "Xóa lớp học"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Inspect Class Details & Student Roster Dialog */}
+      <Dialog
+        open={Boolean(inspectingClass)}
+        onOpenChange={(open) => !open && setInspectingClass(null)}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{inspectingClass?.name}</DialogTitle>
+            <DialogDescription className="text-xs">
+              Khóa học: {inspectingClass?.course_title}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2 text-xs">
+            {isDetailLoading ? (
+              <Skeleton className="h-16 w-full" />
+            ) : (
+              <div className="grid grid-cols-2 gap-3 rounded-lg border p-3 bg-muted/30">
+                <div className="col-span-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-muted-foreground">
+                      Mã Lớp học (dùng để tham gia lớp):
+                    </span>
+                    <div className="font-mono text-[11px] truncate text-foreground">
+                      {classDetailData?.id || inspectingClass?.id}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-xs gap-1 shrink-0"
+                    onClick={() => {
+                      const code =
+                        classDetailData?.id || inspectingClass?.id || ""
+                      if (code) {
+                        navigator.clipboard?.writeText(code)
+                        toast.success("Đã sao chép mã lớp học")
+                      }
+                    }}
+                  >
+                    <Copy className="size-3" aria-hidden="true" />
+                    Sao chép mã
+                  </Button>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Trạng thái:</span>
+                  <div className="mt-1 flex items-center gap-2">
+                    <StatusBadge
+                      status={
+                        classDetailData?.status || inspectingClass?.status
+                      }
+                    />
+                    {(classDetailData?.status || inspectingClass?.status) ===
+                      "DRAFT" &&
+                      inspectingClass && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="h-6 px-2 text-[11px]"
+                          disabled={publishClassMutation.isPending}
+                          onClick={() =>
+                            publishClassMutation.mutate({
+                              classId: inspectingClass.id,
+                              status: "PUBLISHED",
+                            })
+                          }
+                        >
+                          Mở ghi danh
+                        </Button>
+                      )}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Ngày tạo:</span>
+                  <div className="font-mono text-[11px]">
+                    {classDetailData?.created_at
+                      ? new Date(classDetailData.created_at).toLocaleDateString(
+                          "vi-VN",
+                        )
+                      : "—"}
+                  </div>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-muted-foreground">Mô tả:</span>
+                  <div className="text-foreground mt-0.5">
+                    {classDetailData?.description || "Chưa có mô tả."}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Add Learner to Class */}
+            {inspectingClass && (
+              <div className="rounded-lg border p-3 space-y-2">
+                <Label className="text-xs font-semibold flex items-center gap-1.5">
+                  <UserPlus className="size-3.5 text-primary" />
+                  Thêm người học vào lớp
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Select value={enrollUserId} onValueChange={setEnrollUserId}>
+                    <SelectTrigger className="text-xs h-8 flex-1">
+                      <SelectValue placeholder="Chọn tài khoản người học..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(assignableUsersData?.items ?? []).map((u) => (
+                        <SelectItem key={u.id} value={u.id}>
+                          {u.full_name || u.email} ({u.email})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    size="sm"
+                    className="h-8 text-xs shrink-0"
+                    disabled={!enrollUserId || enrollUserMutation.isPending}
+                    onClick={() =>
+                      enrollUserMutation.mutate({
+                        classId: inspectingClass.id,
+                        studentId: enrollUserId,
+                      })
+                    }
+                  >
+                    {enrollUserMutation.isPending
+                      ? "Đang thêm..."
+                      : "Thêm vào lớp"}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="font-semibold text-foreground">
+                Người học đã ghi danh ({enrollmentsData?.items?.length ?? 0})
+              </div>
+              {isEnrollmentsLoading ? (
+                <Skeleton className="h-20 w-full" />
+              ) : (enrollmentsData?.items ?? []).length === 0 ? (
+                <div className="rounded-lg border p-4 text-center text-muted-foreground">
+                  Chưa có người học nào ghi danh vào lớp này.
+                </div>
+              ) : (
+                <div className="max-h-52 overflow-y-auto rounded-lg border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Người học</TableHead>
+                        <TableHead>Trạng thái</TableHead>
+                        <TableHead className="text-right">Thao tác</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(enrollmentsData?.items ?? []).map(
+                        (enr: EnrollmentResponse) => (
+                          <TableRow key={enr.id}>
+                            <TableCell>
+                              <div className="font-medium text-xs">
+                                {enr.student_name || "Người học"}
+                              </div>
+                              <div className="text-[11px] font-mono text-muted-foreground">
+                                {enr.student_email || enr.student_id}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <StatusBadge status={enr.status} />
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                                disabled={unenrollUserMutation.isPending}
+                                onClick={() =>
+                                  inspectingClass &&
+                                  unenrollUserMutation.mutate({
+                                    classId: inspectingClass.id,
+                                    studentId: enr.student_id,
+                                  })
+                                }
+                              >
+                                Gỡ
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ),
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setInspectingClass(null)}
+            >
+              Đóng
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 3. USER MANAGEMENT (/admin/users)                                         */
+/* ========================================================================= */
+
+function UserManagementSection() {
+  const queryClient = useQueryClient()
+  const [searchTerm, setSearchTerm] = useState("")
+  const [roleFilter, setRoleFilter] = useState<string>("ALL")
+  const [page, setPage] = useState<number>(1)
+  const [selectedUser, setSelectedUser] = useState<AdminUserItem | null>(null)
+  const [editRole, setEditRole] = useState<string>("USER")
+  const [editActive, setEditActive] = useState<boolean>(true)
+  const [isDetailOpen, setIsDetailOpen] = useState(false)
+
+  const {
+    data: usersResponse,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["adminUsers", page, searchTerm.trim(), roleFilter],
+    queryFn: () =>
+      AdminService.getUsers({
+        page,
+        pageSize: 20,
+        search: searchTerm.trim() || undefined,
+        role: roleFilter,
+      }),
+  })
+
+  const updateUserMutation = useMutation({
+    mutationFn: (params: {
+      userId: string
+      roles: string[]
+      is_active: boolean
+    }) =>
+      AdminService.updateUser(params.userId, {
+        roles: params.roles,
+        is_active: params.is_active,
+      }),
+    onSuccess: (updated) => {
+      toast.success(`Đã cập nhật tài khoản ${updated.email}`)
+      setSelectedUser(updated)
+      setIsDetailOpen(false)
+      queryClient.invalidateQueries({ queryKey: ["adminUsers"] })
+    },
+    onError: (err: unknown) => {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Không thể cập nhật tài khoản người dùng"
+      toast.error(msg)
+    },
+  })
+
+  const users = usersResponse?.items ?? []
+  const totalUsers = usersResponse?.total ?? 0
+  const totalPages = usersResponse?.total_pages ?? 1
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Người dùng"
+        description="Quản lý tài khoản người dùng và quyền hạn trên toàn nền tảng."
+        meta={`${totalUsers} Đã đăng ký`}
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => refetch()}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" aria-hidden="true" /> Làm mới
+          </Button>
+        }
+      />
+
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="flex flex-1 items-center gap-3">
+          <div className="relative flex-1 max-w-sm">
+            <Search
+              className="absolute left-2.5 top-2.5 size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              placeholder="Tìm người dùng theo tên hoặc email..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value)
+                setPage(1)
+              }}
+              className="pl-8 text-xs h-9"
+            />
+          </div>
+          <Select
+            value={roleFilter}
+            onValueChange={(value) => {
+              setRoleFilter(value)
+              setPage(1)
+            }}
+          >
+            <SelectTrigger className="w-[150px] text-xs h-9">
+              <SelectValue placeholder="Lọc theo vai trò" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Tất cả Vai trò</SelectItem>
+              <SelectItem value="ADMIN">ADMIN</SelectItem>
+              <SelectItem value="USER">USER</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="text-xs text-muted-foreground">
+          Hiển thị {users.length} / {totalUsers} tài khoản
+        </div>
+      </div>
+
+      <Card className="shadow-none">
+        <CardContent className="p-0">
+          {isLoading ? (
+            <div className="p-6 space-y-3">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : isError ? (
+            <div className="flex flex-col items-center justify-center p-10 text-center gap-3">
+              <AlertTriangle
+                className="size-8 text-destructive"
+                aria-hidden="true"
+              />
+              <div className="text-sm font-semibold">
+                Không thể tải danh sách người dùng
+              </div>
+              <p className="text-xs text-muted-foreground max-w-md">
+                {error instanceof Error
+                  ? error.message
+                  : "Không thể truy xuất danh bạ người dùng từ /api/v1/admin/users."}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Thử lại
+              </Button>
+            </div>
+          ) : users.length === 0 ? (
+            <div className="flex flex-col items-center justify-center p-10 text-center gap-2">
+              <Users
+                className="size-8 text-muted-foreground/50"
+                aria-hidden="true"
+              />
+              <div className="text-sm font-semibold">
+                Không có tài khoản nào khớp bộ lọc
+              </div>
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Người dùng</TableHead>
+                  <TableHead>Vai trò</TableHead>
+                  <TableHead>Quyền hạn</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead>Ngày đăng ký</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {users.map((u) => (
+                  <TableRow key={u.id}>
+                    <TableCell>
+                      <div className="font-semibold text-xs text-foreground">
+                        {u.full_name || "Người dùng chưa đặt tên"}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground font-mono">
+                        {u.email}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {u.roles.map((r) => (
+                          <Badge
+                            key={r}
+                            variant={r === "ADMIN" ? "default" : "secondary"}
+                            className="text-[10px] font-mono"
+                          >
+                            {r}
+                          </Badge>
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-xs text-muted-foreground font-mono">
+                        {(u.permissions ?? []).length} đã cấp
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        status={u.is_active ? "ACTIVE" : "DEACTIVATED"}
+                      />
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground font-mono">
+                      {new Date(u.created_at).toLocaleDateString("vi-VN")}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedUser(u)
+                          setEditRole(
+                            u.roles.includes("ADMIN") ? "ADMIN" : "USER",
+                          )
+                          setEditActive(u.is_active)
+                          setIsDetailOpen(true)
+                        }}
+                        className="h-7 px-2.5 text-xs"
+                      >
+                        Quản lý
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1 || isLoading}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="text-xs"
+          >
+            Trước
+          </Button>
+          <span className="text-xs text-muted-foreground font-mono">
+            Trang {page} / {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= totalPages || isLoading}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            className="text-xs"
+          >
+            Sau
+          </Button>
+        </div>
+      )}
+
+      <Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Quản lý Tài khoản Người dùng</DialogTitle>
+            <DialogDescription className="text-xs">
+              Cập nhật vai trò hệ thống (USER / ADMIN) hoặc trạng thái tài khoản
+            </DialogDescription>
+          </DialogHeader>
+          {selectedUser && (
+            <div className="space-y-4 py-2 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <span className="text-muted-foreground">Họ và tên:</span>
+                  <div className="font-semibold text-foreground">
+                    {selectedUser.full_name || "Người dùng chưa đặt tên"}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-muted-foreground">Email:</span>
+                  <div className="font-mono text-foreground truncate">
+                    {selectedUser.email}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs">Vai trò Hệ thống được gán</Label>
+                <Select value={editRole} onValueChange={setEditRole}>
+                  <SelectTrigger className="text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="USER">
+                      USER (Người dùng tiêu chuẩn)
+                    </SelectItem>
+                    <SelectItem value="ADMIN">
+                      ADMIN (Quản trị viên hệ thống)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <Checkbox
+                  id="edit-user-active"
+                  checked={editActive}
+                  onCheckedChange={(checked) => setEditActive(Boolean(checked))}
+                />
+                <Label htmlFor="edit-user-active" className="text-xs">
+                  Tài khoản hoạt động (Cho phép đăng nhập &amp; truy cập API)
+                </Label>
+              </div>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsDetailOpen(false)}
+            >
+              Hủy
+            </Button>
+            {selectedUser && (
+              <Button
+                size="sm"
+                disabled={updateUserMutation.isPending}
+                onClick={() =>
+                  updateUserMutation.mutate({
+                    userId: selectedUser.id,
+                    roles: [editRole],
+                    is_active: editActive,
+                  })
+                }
+              >
+                Lưu thay đổi
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 4. ROLES & PERMISSIONS (/admin/roles)                                     */
+/* ========================================================================= */
+
+function RoleMatrixSection() {
+  const queryClient = useQueryClient()
+  const {
+    data: rolesData,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<AdminRolesListResponse>({
+    queryKey: ["adminRoles"],
+    queryFn: () => AdminService.getRoles(),
+  })
+
+  const updatePermsMutation = useMutation({
+    mutationFn: (params: { roleName: string; permissions: string[] }) =>
+      AdminService.updateRolePermissions(params.roleName, params.permissions),
+    onSuccess: (updated) => {
+      toast.success(`Đã cập nhật quyền cho vai trò ${updated.name}`)
+      queryClient.invalidateQueries({ queryKey: ["adminRoles"] })
+      queryClient.invalidateQueries({ queryKey: ["currentUser"] })
+    },
+    onError: () => {
+      toast.error("Không thể cập nhật quyền của vai trò")
+    },
+  })
+
+  const roles = rolesData?.roles ?? []
+  const availablePermissions = rolesData?.available_permissions ?? []
+  const userRole = roles.find((r) => r.name === "USER")
+  const adminRole = roles.find((r) => r.name === "ADMIN")
+
+  const toggleUserPermission = (perm: string, checked: boolean) => {
+    if (!userRole) return
+    const current = new Set(userRole.permissions)
+    if (checked) {
+      current.add(perm)
+    } else {
+      current.delete(perm)
+    }
+    updatePermsMutation.mutate({
+      roleName: "USER",
+      permissions: Array.from(current),
+    })
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Vai trò & Phân quyền"
+        description="Quản lý quyền hạn backend được cấp cho hai vai trò hệ thống duy nhất: USER và ADMIN."
+        meta="2 Vai trò Hệ thống"
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => refetch()}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" aria-hidden="true" /> Làm mới
+          </Button>
+        }
+      />
+
+      <Card className="shadow-none">
+        <CardContent className="p-0">
+          {isLoading ? (
+            <div className="p-6 space-y-3">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : isError ? (
+            <div className="p-10 text-center space-y-3">
+              <AlertTriangle
+                className="size-8 text-destructive mx-auto"
+                aria-hidden="true"
+              />
+              <div className="text-sm font-semibold">
+                Không thể tải ma trận phân quyền vai trò
+              </div>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Thử lại
+              </Button>
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Mã Quyền hạn</TableHead>
+                  <TableHead className="text-center">
+                    Vai trò USER (Cấu hình linh hoạt)
+                  </TableHead>
+                  <TableHead className="text-center">
+                    Vai trò ADMIN (Toàn quyền)
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {availablePermissions.map((perm) => {
+                  const hasUserPerm =
+                    userRole?.permissions.includes(perm) ?? false
+                  const hasAdminPerm =
+                    adminRole?.permissions.includes(perm) ?? true
+                  return (
+                    <TableRow key={perm}>
+                      <TableCell className="font-mono text-xs font-medium">
+                        {perm}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <Checkbox
+                          checked={hasUserPerm}
+                          disabled={updatePermsMutation.isPending}
+                          onCheckedChange={(checked) =>
+                            toggleUserPermission(perm, Boolean(checked))
+                          }
+                          aria-label={`Cấp quyền ${perm} cho vai trò USER`}
+                        />
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {hasAdminPerm ? (
+                          <CheckCircle2
+                            className="size-4 text-success mx-auto"
+                            aria-label="Đã cấp"
+                          />
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            —
+                          </span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 5. COURSE MANAGEMENT (/admin/courses)                                     */
+/* ========================================================================= */
+
+function AdminCourseOversightSection() {
+  const queryClient = useQueryClient()
+  const [courseSearch, setCourseSearch] = useState("")
+  const [newTitle, setNewTitle] = useState("")
+  const [newDesc, setNewDesc] = useState("")
+
+  const { data: coursesData, isLoading } = useQuery({
+    queryKey: ["adminCoursesList"],
+    queryFn: async () => {
+      const res = await CoursesService.listCoursesApiV1CoursesGet({
+        query: { page: 1, page_size: 100 },
+      })
+      return res.data
+    },
+  })
+
+  const createCourseMutation = useMutation({
+    mutationFn: async () => {
+      const res = await CoursesService.createCourseApiV1CoursesPost({
+        body: {
+          title: newTitle.trim(),
+          description: newDesc.trim() || null,
+        },
+      })
+      return res.data
+    },
+    onSuccess: () => {
+      toast.success("Đã tạo khóa học thành công")
+      setNewTitle("")
+      setNewDesc("")
+      queryClient.invalidateQueries({ queryKey: ["adminCoursesList"] })
+    },
+    onError: () => {
+      toast.error("Không thể tạo khóa học")
+    },
+  })
+
+  const toggleCourseStatusMutation = useMutation({
+    mutationFn: async (params: {
+      courseId: string
+      nextStatus: "PUBLISHED" | "DRAFT"
+    }) => {
+      const res = await CoursesService.updateCourseApiV1CoursesCourseIdPatch({
+        path: { course_id: params.courseId },
+        body: { status: params.nextStatus },
+      })
+      return res.data
+    },
+    onSuccess: (updated) => {
+      toast.success(
+        updated.status === "PUBLISHED"
+          ? `Đã xuất bản khóa học "${updated.title}"`
+          : `Đã chuyển khóa học "${updated.title}" về bản nháp`,
+      )
+      queryClient.invalidateQueries({ queryKey: ["adminCoursesList"] })
+    },
+    onError: () => {
+      toast.error("Không thể cập nhật trạng thái khóa học")
+    },
+  })
+
+  const courses = coursesData?.items || []
+  const filtered = courses.filter(
+    (c: CourseResponse) =>
+      c.title.toLowerCase().includes(courseSearch.toLowerCase()) ||
+      c.description?.toLowerCase().includes(courseSearch.toLowerCase()),
+  )
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Quản lý Khóa học"
+        description="Khởi tạo giáo trình mới và giám sát các khóa học đã xuất bản hoặc bản nháp."
+        meta={`${courses.length} Khóa học`}
+      />
+
+      <Card className="shadow-none">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm font-semibold">
+            Tạo Khóa học mới
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-3">
+          <Input
+            placeholder="Tiêu đề khóa học..."
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            className="text-xs h-9"
+          />
+          <Input
+            placeholder="Mô tả khóa học..."
+            value={newDesc}
+            onChange={(e) => setNewDesc(e.target.value)}
+            className="text-xs h-9"
+          />
+          <Button
+            size="sm"
+            disabled={!newTitle.trim() || createCourseMutation.isPending}
+            onClick={() => createCourseMutation.mutate()}
+            className="text-xs h-9"
+          >
+            <Plus className="mr-1.5 size-3.5" aria-hidden="true" />
+            Tạo Khóa học
+          </Button>
+        </CardContent>
+      </Card>
+
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="relative w-full sm:w-80">
+          <Search
+            className="absolute left-2.5 top-2.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            placeholder="Tìm kiếm khóa học..."
+            value={courseSearch}
+            onChange={(e) => setCourseSearch(e.target.value)}
+            className="pl-8 text-xs h-9"
+          />
+        </div>
+        <div className="text-xs text-muted-foreground">
+          Hiển thị {filtered.length} / {courses.length} khóa học
+        </div>
+      </div>
+
+      <Card className="shadow-none">
+        <CardContent className="p-0">
+          {isLoading ? (
+            <div className="p-6 space-y-2">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tiêu đề Khóa học</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead>Ngày tạo</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((c: CourseResponse) => (
+                  <TableRow key={c.id}>
+                    <TableCell>
+                      <div className="font-semibold text-xs text-foreground">
+                        {c.title}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground truncate max-w-md">
+                        {c.description || "Chưa có mô tả"}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={c.status} />
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground font-mono">
+                      {new Date(c.created_at).toLocaleDateString("vi-VN")}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          variant={
+                            c.status === "PUBLISHED" ? "ghost" : "default"
+                          }
+                          size="sm"
+                          className="h-7 px-2.5 text-xs"
+                          disabled={toggleCourseStatusMutation.isPending}
+                          onClick={() =>
+                            toggleCourseStatusMutation.mutate({
+                              courseId: c.id,
+                              nextStatus:
+                                c.status === "PUBLISHED"
+                                  ? "DRAFT"
+                                  : "PUBLISHED",
+                            })
+                          }
+                        >
+                          {c.status === "PUBLISHED"
+                            ? "Chuyển nháp"
+                            : "Xuất bản"}
+                        </Button>
+                        <Link
+                          to="/user/courses/$courseId"
+                          params={{ courseId: c.id }}
+                        >
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2.5 text-xs gap-1"
+                          >
+                            Đề cương{" "}
+                            <ExternalLink
+                              className="size-3"
+                              aria-hidden="true"
+                            />
+                          </Button>
+                        </Link>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 6. LESSON & MATERIAL MANAGEMENT (/admin/lessons)                          */
+/* ========================================================================= */
+
+function AdminLessonsManagementSection() {
+  const { data: coursesData, isLoading } = useQuery({
+    queryKey: ["adminCoursesList"],
+    queryFn: async () => {
+      const res = await CoursesService.listCoursesApiV1CoursesGet({
+        query: { page: 1, page_size: 50 },
+      })
+      return res.data
+    },
+  })
+
+  const courses = coursesData?.items ?? []
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Quản lý Bài học & Tài liệu"
+        description="Quản lý bài học có cấu trúc, video bài giảng và tài liệu đọc của từng khóa học."
+      />
+      <Card className="shadow-none">
+        <CardContent className="p-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {isLoading ? (
+            <Skeleton className="h-20 w-full" />
+          ) : courses.length === 0 ? (
+            <div className="col-span-full text-center py-8 text-xs text-muted-foreground">
+              Chưa có khóa học nào. Hãy tạo khóa học trước khi thêm bài học.
+            </div>
+          ) : (
+            courses.map((c) => (
+              <div
+                key={c.id}
+                className="flex items-center justify-between rounded-lg border p-3.5"
+              >
+                <div className="min-w-0 pr-2 space-y-1">
+                  <div className="text-xs font-semibold truncate">
+                    {c.title}
+                  </div>
+                  <StatusBadge status={c.status} />
+                </div>
+                <Button variant="outline" size="sm" asChild className="text-xs">
+                  <Link
+                    to="/user/courses/$courseId"
+                    params={{ courseId: c.id }}
+                  >
+                    Mở Bài học
+                  </Link>
+                </Button>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 7. QUESTION BANK MANAGEMENT (/admin/question-bank)                        */
+/* ========================================================================= */
+
+function AdminQuestionBankSection() {
+  const { data: coursesData } = useQuery({
+    queryKey: ["adminCoursesList"],
+    queryFn: async () => {
+      const res = await CoursesService.listCoursesApiV1CoursesGet({
+        query: { page: 1, page_size: 50 },
+      })
+      return res.data
+    },
+  })
+  const firstCourseId = coursesData?.items?.[0]?.id ?? ""
+  const [selectedCourseId, setSelectedCourseId] = useState<string>("")
+  const activeCourseId = selectedCourseId || firstCourseId
+
+  const { data: questionsData, isLoading } = useQuery({
+    queryKey: ["adminQuestions", activeCourseId],
+    queryFn: async () => {
+      const res = await QuestionsService.listCourseQuestionsApiV1QuestionsGet({
+        query: { course_id: activeCourseId },
+      })
+      return res.data
+    },
+    enabled: Boolean(activeCourseId),
+  })
+
+  const questions: QuestionResponse[] = questionsData?.items ?? []
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Ngân hàng Câu hỏi"
+        description="Kiểm tra và quản lý câu hỏi đánh giá trắc nghiệm cho từng khóa học."
+        actions={
+          coursesData?.items && coursesData.items.length > 0 ? (
+            <Select value={activeCourseId} onValueChange={setSelectedCourseId}>
+              <SelectTrigger className="w-64 text-xs h-9">
+                <SelectValue placeholder="Chọn Khóa học" />
+              </SelectTrigger>
+              <SelectContent>
+                {coursesData.items.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : undefined
+        }
+      />
+
+      <Card className="shadow-none">
+        <CardContent className="p-0">
+          {isLoading ? (
+            <div className="p-6">
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : questions.length === 0 ? (
+            <div className="p-10 text-center text-xs text-muted-foreground">
+              Chưa có câu hỏi nào cho khóa học đã chọn.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Nội dung Câu hỏi</TableHead>
+                  <TableHead>Loại</TableHead>
+                  <TableHead>Độ khó</TableHead>
+                  <TableHead>Điểm</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {questions.map((q: QuestionResponse) => (
+                  <TableRow key={q.id}>
+                    <TableCell className="text-xs font-medium max-w-md truncate">
+                      {q.question_text}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-mono"
+                      >
+                        {q.question_type}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground font-mono">
+                      {q.difficulty}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {q.points}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 8. ASSESSMENTS MANAGEMENT (/admin/assessments)                            */
+/* ========================================================================= */
+
+function AdminAssessmentsSection() {
+  const { data: coursesData } = useQuery({
+    queryKey: ["adminCoursesList"],
+    queryFn: async () => {
+      const res = await CoursesService.listCoursesApiV1CoursesGet({
+        query: { page: 1, page_size: 50 },
+      })
+      return res.data
+    },
+  })
+  const firstCourseId = coursesData?.items?.[0]?.id ?? ""
+  const [selectedCourseId, setSelectedCourseId] = useState<string>("")
+  const activeCourseId = selectedCourseId || firstCourseId
+
+  const { data: assessmentsData, isLoading } = useQuery({
+    queryKey: ["adminAssessments", activeCourseId],
+    queryFn: async () => {
+      const res = await AssessmentsService.listAssessmentsApiV1AssessmentsGet({
+        query: { course_id: activeCourseId },
+      })
+      return res.data
+    },
+    enabled: Boolean(activeCourseId),
+  })
+
+  const assessments: StudentAssessmentResponse[] = assessmentsData?.items ?? []
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Bài kiểm tra & Đánh giá"
+        description="Giám sát các bài kiểm tra, bài thi giới hạn thời gian và trạng thái xuất bản trên các khóa học."
+        actions={
+          coursesData?.items && coursesData.items.length > 0 ? (
+            <Select value={activeCourseId} onValueChange={setSelectedCourseId}>
+              <SelectTrigger className="w-64 text-xs h-9">
+                <SelectValue placeholder="Chọn Khóa học" />
+              </SelectTrigger>
+              <SelectContent>
+                {coursesData.items.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : undefined
+        }
+      />
+
+      <Card className="shadow-none">
+        <CardContent className="p-0">
+          {isLoading ? (
+            <div className="p-6">
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : assessments.length === 0 ? (
+            <div className="p-10 text-center text-xs text-muted-foreground">
+              Chưa có bài kiểm tra nào được cấu hình cho khóa học đã chọn.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tiêu đề</TableHead>
+                  <TableHead>Loại</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {assessments.map((a: StudentAssessmentResponse) => (
+                  <TableRow key={a.id}>
+                    <TableCell className="text-xs font-semibold">
+                      {a.title}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-mono"
+                      >
+                        {a.assessment_type}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={a.status} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        asChild
+                        className="h-7 px-2.5 text-xs"
+                      >
+                        <Link
+                          to="/user/assessments/$assessmentId"
+                          params={{ assessmentId: a.id }}
+                        >
+                          Xem chi tiết
+                        </Link>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 9. PLATFORM ANALYTICS (/admin/analytics)                                  */
+/* ========================================================================= */
+
+function AdminPlatformAnalyticsSection() {
+  const { data: classes, isLoading } = useQuery<TeacherClassItem[]>({
+    queryKey: ["adminAllClasses"],
+    queryFn: async () => {
+      const data = await TeacherService.getClasses()
+      return Array.isArray(data) ? data : []
+    },
+  })
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Phân tích Toàn Nền tảng"
+        description="Mức độ thành thạo theo lớp học, tỷ lệ hoàn thành và thông tin lớp học trên toàn hệ thống."
+      />
+      <Card className="shadow-none">
+        <CardContent className="p-6">
+          {isLoading ? (
+            <Skeleton className="h-24 w-full" />
+          ) : (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold">
+                  {classes?.length ?? 0} Lớp học đang được theo dõi
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Xem chi tiết bản đồ nhiệt thành thạo kiến thức, danh sách tiến
+                  độ người học và chẩn đoán khó khăn.
+                </p>
+              </div>
+              <Button size="sm" asChild>
+                <Link to="/teacher">Mở Phân tích Lớp học</Link>
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 10. AI MONITORING (/admin/monitoring)                                     */
+/* ========================================================================= */
+
+function AdminMonitoringSection() {
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Giám sát Quan sát AI"
+        description="Giám sát thông số phiên thi bảo đảm quyền riêng tư và tín hiệu bất thường (Tín hiệu quan sát ≠ Kết luận gian lận)."
+      />
+      <Card className="shadow-none">
+        <CardContent className="p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="font-semibold text-sm">
+              Thông số Phiên thi Trực tiếp &amp; Cảnh báo
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Theo dõi các phiên làm bài kiểm tra đang diễn ra, trạng thái
+              chuyển đổi camera và tín hiệu mất tập trung trên tất cả các lớp
+              học.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/teacher">Mở Trình giám sát Phiên trực tiếp</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 11. AI CONFIGURATION (/admin/ai-configuration)                            */
+/* ========================================================================= */
+
+function AiConfigSection() {
+  const {
+    data: aiConfig,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<AdminAiPolicyConfigResponse>({
+    queryKey: ["adminAiConfig"],
+    queryFn: () => AdminService.getAiConfig(),
+  })
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Cấu hình AI"
+        description="Ngưỡng học tập thích ứng AI và giám sát quan sát đang hoạt động theo cấu hình khởi động."
+      />
+
+      {isLoading ? (
+        <div className="grid gap-6 md:grid-cols-2">
+          <Skeleton className="h-56 w-full" />
+          <Skeleton className="h-56 w-full" />
+        </div>
+      ) : isError ? (
+        <Card className="shadow-none">
+          <CardContent className="flex flex-col items-center justify-center p-10 text-center gap-3">
+            <AlertTriangle
+              className="size-8 text-destructive"
+              aria-hidden="true"
+            />
+            <div className="text-sm font-semibold">
+              Không thể tải cấu hình chính sách AI đang hoạt động
+            </div>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Thử lại
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-6 md:grid-cols-2">
+          <Card className="shadow-none">
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base font-semibold">
+                  Hiệu chỉnh Bộ máy Thích ứng
+                </CardTitle>
+                <Badge variant="outline" className="text-[10px] font-mono">
+                  Chính sách Khởi động
+                </Badge>
+              </div>
+              <CardDescription className="text-xs">
+                {aiConfig?.engine_mode}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              <div className="flex justify-between border-b pb-2">
+                <span className="text-muted-foreground">
+                  Ngưỡng Thành thạo Nâng cao
+                </span>
+                <span className="font-mono font-semibold">
+                  {aiConfig?.mastery_advanced_threshold_percent}%
+                </span>
+              </div>
+              <div className="flex justify-between border-b pb-2">
+                <span className="text-muted-foreground">
+                  Ngưỡng Thành thạo Trung bình
+                </span>
+                <span className="font-mono font-semibold">
+                  {aiConfig?.mastery_intermediate_threshold_percent}%
+                </span>
+              </div>
+              <div className="flex justify-between border-b pb-2">
+                <span className="text-muted-foreground">
+                  Ngưỡng Cần Bổ trợ / Khó khăn
+                </span>
+                <span className="font-mono font-semibold">
+                  {aiConfig?.struggle_score_threshold_percent}%
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">
+                  Chu kỳ suy giảm theo thời gian
+                </span>
+                <span className="font-mono font-semibold">
+                  {aiConfig?.recency_half_life_days} Ngày
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="shadow-none">
+            <CardHeader>
+              <CardTitle className="text-base font-semibold">
+                Giới hạn Giám sát Quan sát
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Ranh giới quyền riêng tư và chu kỳ gửi dữ liệu giám sát
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              <div className="flex justify-between border-b pb-2">
+                <span className="text-muted-foreground">
+                  Bất biến Chỉ Quan sát
+                </span>
+                <StatusBadge
+                  status={
+                    aiConfig?.observational_only_invariant
+                      ? "ACTIVE"
+                      : "DISABLED"
+                  }
+                />
+              </div>
+              <div className="flex justify-between border-b pb-2">
+                <span className="text-muted-foreground">
+                  Chu kỳ gửi tín hiệu
+                </span>
+                <span className="font-mono font-semibold">
+                  {aiConfig?.monitoring_telemetry_throttle_seconds}s
+                </span>
+              </div>
+              <div className="flex justify-between border-b pb-2">
+                <span className="text-muted-foreground">
+                  Ngưỡng cảnh báo vắng mặt
+                </span>
+                <span className="font-mono font-semibold">
+                  {aiConfig?.monitoring_face_absence_threshold_seconds}s
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Thời hạn lưu trữ</span>
+                <span className="font-mono font-semibold">
+                  {aiConfig?.monitoring_retention_days} Ngày
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 12. SYSTEM MONITORING (/admin/system)                                     */
+/* ========================================================================= */
+
+function SystemMonitoringSection() {
+  const {
+    data: healthData,
+    isLoading: isHealthLoading,
+    refetch: refetchHealth,
+  } = useQuery({
+    queryKey: ["adminHealth"],
+    queryFn: async () => {
+      const res = await HealthService.getHealthApiV1HealthGet()
+      return res.data
+    },
+  })
+
+  const {
+    data: readyData,
+    isLoading: isReadyLoading,
+    refetch: refetchReady,
+  } = useQuery<ReadyStatusResponse | null>({
+    queryKey: ["adminReady"],
+    queryFn: async () => {
+      try {
+        const res = await HealthService.getReadyReadyGet({
+          throwOnError: false,
+        })
+        return (res.data as ReadyStatusResponse | undefined) ?? null
+      } catch {
+        return null
+      }
+    },
+  })
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Giám sát Hệ thống"
+        description="Kiểm tra tình trạng hoạt động thời gian thực (/health) và mức độ sẵn sàng dịch vụ phụ thuộc (/ready)."
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              refetchHealth()
+              refetchReady()
+            }}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" aria-hidden="true" /> Kiểm tra lại
+          </Button>
+        }
+      />
+
+      <Card className="shadow-none">
+        <CardContent className="p-0">
+          {isHealthLoading || isReadyLoading ? (
+            <div className="p-6 space-y-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Thành phần</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead>Độ trễ đo được</TableHead>
+                  <TableHead>Ghi chú chẩn đoán</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(["application", "database", "redis", "storage"] as const).map(
+                  (key) => {
+                    const comp = readyData?.components?.[key]
+                    const statusVal =
+                      comp?.status ||
+                      (key === "application" ? healthData?.status : "UNKNOWN")
+                    const compLabels: Record<string, string> = {
+                      application: "Ứng dụng",
+                      database: "Cơ sở dữ liệu",
+                      redis: "Bộ nhớ đệm Redis",
+                      storage: "Lưu trữ tệp",
+                    }
+                    return (
+                      <TableRow key={key}>
+                        <TableCell className="font-semibold text-xs">
+                          {compLabels[key] || key}
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={statusVal} />
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">
+                          {typeof comp?.latency_ms === "number"
+                            ? `${comp.latency_ms.toFixed(2)} ms`
+                            : "Chưa có"}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {comp?.message || "Đã xác minh qua kiểm tra sẵn sàng"}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  },
+                )}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ========================================================================= */
+/* 13. AUDIT LOGS (/admin/audit-logs)                                        */
+/* ========================================================================= */
+
+function AuditLogsSection() {
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Nhật ký Kiểm tra"
+        description="Trạng thái ghi nhận nhật ký sự kiện bảo mật và quản trị trên toàn nền tảng."
+      />
+      <Card className="shadow-none">
+        <CardContent className="p-8 text-center space-y-2">
+          <Activity
+            className="size-8 text-muted-foreground/50 mx-auto"
+            aria-hidden="true"
+          />
+          <div className="text-sm font-semibold">
+            Luồng Nhật ký Kiểm tra Có cấu trúc Đang hoạt động
+          </div>
+          <p className="text-xs text-muted-foreground max-w-lg mx-auto">
+            Các sự kiện xác thực, cập nhật vai trò và phân quyền RBAC cùng mã
+            truy vết yêu cầu được ghi dưới dạng nhật ký JSON có cấu trúc tại{" "}
+            <span className="font-mono">backend/app/core/logging.py</span>.
+          </p>
+        </CardContent>
+      </Card>
+
+      <MissingEndpointNotice
+        title="Đặc tả API Truy vấn Nhật ký Kiểm tra Quản trị"
+        description="Điểm cuối truy vấn nhật ký kiểm tra theo tác nhân và khoảng thời gian chưa được cung cấp trên backend."
+        endpoint="/api/v1/admin/audit-logs"
+        method="GET"
+        expectedPayload="Không (Tham số truy vấn: page, page_size, actor, event_type)"
+        expectedResponse={`{\n  "items": [],\n  "total": 0\n}`}
+      />
+    </div>
+  )
+}
+
+export default AdminSuite

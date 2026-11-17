@@ -1,6 +1,7 @@
 /**
  * Administrative Governance frontend API client.
- * Provides typed methods for platform user directory queries and read-only AI policy inspection.
+ * Provides typed methods for platform user directory queries, role permission governance,
+ * and read-only AI policy inspection.
  */
 
 import { client } from "./client.gen"
@@ -10,6 +11,7 @@ export interface AdminUserItem {
   email: string
   full_name: string | null
   roles: string[]
+  permissions: string[]
   is_active: boolean
   is_verified: boolean
   created_at: string
@@ -22,6 +24,22 @@ export interface AdminUserListResponse {
   page: number
   page_size: number
   total_pages: number
+}
+
+export interface AdminUserUpdateRequest {
+  roles?: string[]
+  is_active?: boolean
+}
+
+export interface AdminRoleItem {
+  name: string
+  description: string | null
+  permissions: string[]
+}
+
+export interface AdminRolesListResponse {
+  roles: AdminRoleItem[]
+  available_permissions: string[]
 }
 
 export interface AdminAiPolicyConfigResponse {
@@ -68,6 +86,35 @@ export const AdminService = {
     return res.data
   },
 
+  async updateUser(
+    userId: string,
+    payload: AdminUserUpdateRequest,
+  ): Promise<AdminUserItem> {
+    const res = await client.instance.patch<AdminUserItem>(
+      `/api/v1/admin/users/${userId}`,
+      payload,
+    )
+    return res.data
+  },
+
+  async getRoles(): Promise<AdminRolesListResponse> {
+    const res = await client.instance.get<AdminRolesListResponse>(
+      "/api/v1/admin/roles",
+    )
+    return res.data
+  },
+
+  async updateRolePermissions(
+    roleName: string,
+    permissions: string[],
+  ): Promise<AdminRoleItem> {
+    const res = await client.instance.put<AdminRoleItem>(
+      `/api/v1/admin/roles/${encodeURIComponent(roleName)}/permissions`,
+      { permissions },
+    )
+    return res.data
+  },
+
   async getAiConfig(): Promise<AdminAiPolicyConfigResponse> {
     const res = await client.instance.get<AdminAiPolicyConfigResponse>(
       "/api/v1/admin/ai/config",
@@ -75,4 +122,3 @@ export const AdminService = {
     return res.data
   },
 }
-

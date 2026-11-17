@@ -22,11 +22,11 @@ import { PasswordInput } from "@/components/ui/password-input"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 
 const formSchema = z.object({
-  username: z.string().email({ message: "Invalid email address" }),
+  username: z.string().email({ message: "Địa chỉ email không hợp lệ" }),
   password: z
     .string()
-    .min(1, { message: "Password is required" })
-    .min(6, { message: "Password must be at least 6 characters" }),
+    .min(1, { message: "Vui lòng nhập mật khẩu" })
+    .min(6, { message: "Mật khẩu phải có ít nhất 6 ký tự" }),
 })
 
 type FormData = z.infer<typeof formSchema>
@@ -43,7 +43,7 @@ export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
       {
-        title: "Log In - AdaptiveLearn AI",
+        title: "Đăng nhập - AdaptiveLearn AI",
       },
     ],
   }),
@@ -74,7 +74,7 @@ function Login() {
           className="flex flex-col gap-6"
         >
           <div className="flex flex-col items-center gap-2 text-center">
-            <h1 className="text-2xl font-bold">Login to your account</h1>
+            <h1 className="text-2xl font-bold">Đăng nhập tài khoản</h1>
           </div>
 
           <div className="grid gap-4">
@@ -103,18 +103,18 @@ function Login() {
               render={({ field }) => (
                 <FormItem>
                   <div className="flex items-center">
-                    <FormLabel>Password</FormLabel>
+                    <FormLabel>Mật khẩu</FormLabel>
                     <RouterLink
                       to="/recover-password"
                       className="ml-auto text-sm underline-offset-4 hover:underline"
                     >
-                      Forgot your password?
+                      Quên mật khẩu?
                     </RouterLink>
                   </div>
                   <FormControl>
                     <PasswordInput
                       data-testid="password-input"
-                      placeholder="Password"
+                      placeholder="Nhập mật khẩu"
                       {...field}
                     />
                   </FormControl>
@@ -124,14 +124,14 @@ function Login() {
             />
 
             <LoadingButton type="submit" loading={loginMutation.isPending}>
-              Log In
+              Đăng nhập
             </LoadingButton>
           </div>
 
           <div className="text-center text-sm">
-            Don't have an account yet?{" "}
+            Chưa có tài khoản?{" "}
             <RouterLink to="/signup" className="underline underline-offset-4">
-              Sign up
+              Đăng ký ngay
             </RouterLink>
           </div>
         </form>

@@ -1,6 +1,7 @@
-"""Administrative API endpoints for user governance and AI policy inspection."""
+"""Administrative API endpoints for user governance, roles, and AI policy."""
 
 import math
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
@@ -10,12 +11,17 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.api.deps import get_current_user, require_roles
 from backend.app.core.config import Settings, get_settings
+from backend.app.core.errors import ForbiddenError, NotFoundError, ValidationError
 from backend.app.db.session import get_db_session
-from backend.app.models.auth import Role, SystemRole, User
+from backend.app.models.auth import Permission, Role, SystemPermission, SystemRole, User
 from backend.app.schemas.admin import (
     AdminAiPolicyConfigResponse,
+    AdminRoleItem,
+    AdminRolePermissionsUpdateRequest,
+    AdminRolesListResponse,
     AdminUserItem,
     AdminUserListResponse,
+    AdminUserUpdateRequest,
 )
 from backend.app.services.adaptive_policy import AdaptivePolicy
 
@@ -45,7 +51,7 @@ async def list_admin_users(
     ),
 ) -> AdminUserListResponse:
     """Return paginated directory of registered platform accounts for administrators."""
-    stmt = select(User).options(selectinload(User.roles))
+    stmt = select(User).options(selectinload(User.roles).selectinload(Role.permissions))
 
     if search and search.strip():
         term = f"%{search.strip()}%"
@@ -83,6 +89,156 @@ async def list_admin_users(
         page_size=page_size,
         total_pages=total_pages,
     )
+
+
+@router.patch(
+    "/users/{user_id}",
+    response_model=AdminUserItem,
+    status_code=status.HTTP_200_OK,
+    summary="Update a user's assigned system roles or active status",
+    dependencies=[Depends(require_roles(SystemRole.ADMIN))],
+)
+async def update_admin_user(
+    user_id: uuid.UUID,
+    payload: AdminUserUpdateRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AdminUserItem:
+    """Allow an administrator to update user roles (USER, ADMIN) or account status."""
+    stmt = (
+        select(User)
+        .options(selectinload(User.roles).selectinload(Role.permissions))
+        .where(User.id == user_id)
+    )
+    target_user = await db.scalar(stmt)
+    if target_user is None:
+        raise NotFoundError(message="Target user account not found")
+
+    # Prevent self-lockout
+    if target_user.id == current_user.id:
+        if payload.is_active is False:
+            raise ForbiddenError(
+                message="Administrators cannot deactivate their own active account",
+                code="SELF_DEACTIVATION_FORBIDDEN",
+            )
+        if payload.roles is not None and SystemRole.ADMIN.value not in payload.roles:
+            raise ForbiddenError(
+                message="Administrators cannot remove their own ADMIN role",
+                code="SELF_DEMOTION_FORBIDDEN",
+            )
+
+    if payload.roles is not None:
+        role_objs: list[Role] = []
+        for r_name in payload.roles:
+            r_obj = await db.scalar(
+                select(Role)
+                .options(selectinload(Role.permissions))
+                .where(Role.name == r_name)
+            )
+            if r_obj is None:
+                r_obj = Role(name=r_name, description=f"System role {r_name}")
+                db.add(r_obj)
+                await db.flush()
+            role_objs.append(r_obj)
+        target_user.roles = role_objs
+
+    if payload.is_active is not None:
+        target_user.is_active = payload.is_active
+
+    await db.commit()
+    reloaded = await db.scalar(
+        select(User)
+        .options(selectinload(User.roles).selectinload(Role.permissions))
+        .where(User.id == target_user.id)
+    )
+    return AdminUserItem.from_entity(reloaded or target_user)
+
+
+@router.get(
+    "/roles",
+    response_model=AdminRolesListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List the two system roles (USER, ADMIN) and their permission mappings",
+    dependencies=[Depends(require_roles(SystemRole.ADMIN))],
+)
+async def list_admin_roles(
+    _current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AdminRolesListResponse:
+    """Return all active system roles (USER, ADMIN) with assigned permissions."""
+    roles = list(
+        (
+            await db.scalars(
+                select(Role)
+                .options(selectinload(Role.permissions))
+                .where(Role.name.in_([SystemRole.USER.value, SystemRole.ADMIN.value]))
+                .order_by(Role.name.asc())
+            )
+        ).all()
+    )
+    return AdminRolesListResponse(
+        roles=[AdminRoleItem.from_entity(r) for r in roles],
+        available_permissions=sorted([p.value for p in SystemPermission]),
+    )
+
+
+@router.put(
+    "/roles/{role_name}/permissions",
+    response_model=AdminRoleItem,
+    status_code=status.HTTP_200_OK,
+    summary="Update backend permissions assigned to a system role",
+    dependencies=[Depends(require_roles(SystemRole.ADMIN))],
+)
+async def update_admin_role_permissions(
+    role_name: str,
+    payload: AdminRolePermissionsUpdateRequest,
+    _current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AdminRoleItem:
+    """Update the set of permissions granted to USER or ADMIN."""
+    normalized_name = role_name.strip().upper()
+    if normalized_name not in {SystemRole.USER.value, SystemRole.ADMIN.value}:
+        raise ValidationError(
+            message="Only USER and ADMIN roles exist in the system",
+        )
+
+    if (
+        normalized_name == SystemRole.ADMIN.value
+        and SystemPermission.SYSTEM_ADMIN.value not in payload.permissions
+    ):
+        raise ForbiddenError(
+            message="The ADMIN role must retain the system:admin permission",
+            code="ADMIN_PERMISSION_LOCKOUT_FORBIDDEN",
+        )
+
+    role = await db.scalar(
+        select(Role)
+        .options(selectinload(Role.permissions))
+        .where(Role.name == normalized_name)
+    )
+    if role is None:
+        raise NotFoundError(
+            message=f"Role '{normalized_name}' not found",
+        )
+
+    perm_objs: list[Permission] = []
+    for perm_name in payload.permissions:
+        p_obj = await db.scalar(select(Permission).where(Permission.name == perm_name))
+        if p_obj is None:
+            p_obj = Permission(
+                name=perm_name, description=f"Permission for {perm_name}"
+            )
+            db.add(p_obj)
+            await db.flush()
+        perm_objs.append(p_obj)
+
+    role.permissions = perm_objs
+    await db.commit()
+
+    reloaded = await db.scalar(
+        select(Role).options(selectinload(Role.permissions)).where(Role.id == role.id)
+    )
+    return AdminRoleItem.from_entity(reloaded or role)
 
 
 @router.get(

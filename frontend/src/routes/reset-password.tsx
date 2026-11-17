@@ -28,7 +28,7 @@ export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
       {
-        title: "Reset Password - AdaptiveLearn AI",
+        title: "Đặt lại mật khẩu - AdaptiveLearn AI",
       },
     ],
   }),
@@ -39,24 +39,24 @@ function ResetPassword() {
     <AuthLayout>
       <div className="flex flex-col gap-6">
         <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="text-2xl font-bold">Reset Password</h1>
+          <h1 className="text-2xl font-bold">Đặt lại mật khẩu</h1>
           <p className="text-sm text-muted-foreground">
-            Password reset via link is not supported
+            Không hỗ trợ đặt lại mật khẩu qua liên kết
           </p>
         </div>
 
         <Alert variant="destructive">
           <ShieldAlert className="h-4 w-4" />
-          <AlertTitle>Password reset not available</AlertTitle>
+          <AlertTitle>Chức năng đặt lại mật khẩu chưa khả dụng</AlertTitle>
           <AlertDescription>
-            Token-based password reset is not enabled for this platform. Please
-            contact your administrator to reset your password.
+            Tính năng đặt lại mật khẩu bằng mã xác thực chưa được kích hoạt. Vui
+            lòng liên hệ quản trị viên để được cấp lại mật khẩu.
           </AlertDescription>
         </Alert>
 
         <div className="text-center text-sm">
           <RouterLink to="/login" className="underline underline-offset-4">
-            Back to login
+            Quay lại đăng nhập
           </RouterLink>
         </div>
       </div>

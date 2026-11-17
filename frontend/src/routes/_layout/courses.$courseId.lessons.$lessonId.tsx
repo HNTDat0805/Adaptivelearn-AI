@@ -33,16 +33,19 @@ export const Route = createFileRoute(
   head: () => ({
     meta: [
       {
-        title: "Lesson Learning - AdaptiveLearn AI",
+        title: "Học bài giảng - AdaptiveLearn AI",
       },
     ],
   }),
 })
 
-function LessonLearningPage() {
-  const { courseId, lessonId } = useParams({
-    from: "/_layout/courses/$courseId/lessons/$lessonId",
-  })
+export function LessonLearningPage() {
+  const { courseId: routeCourseId, lessonId = "" } = useParams({
+    strict: false,
+  }) as {
+    courseId?: string
+    lessonId?: string
+  }
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
@@ -59,7 +62,10 @@ function LessonLearningPage() {
       })
       return res.data
     },
+    enabled: Boolean(lessonId),
   })
+
+  const courseId = routeCourseId || lesson?.course_id || ""
 
   // 2. Fetch all Course Lessons for Prev/Next sequence navigation
   const { data: lessonsData } = useQuery({
@@ -71,6 +77,7 @@ function LessonLearningPage() {
         })
       return res.data
     },
+    enabled: Boolean(courseId),
   })
 
   // Progress Toggle Mutation
@@ -88,8 +95,8 @@ function LessonLearningPage() {
     onSuccess: (data) => {
       showSuccessToast(
         data.is_completed
-          ? "Lesson marked as completed!"
-          : "Lesson marked as incomplete.",
+          ? "Đã đánh dấu hoàn thành bài học!"
+          : "Đã bỏ đánh dấu hoàn thành bài học.",
       )
       queryClient.invalidateQueries({ queryKey: ["lessonDetail", lessonId] })
       queryClient.invalidateQueries({ queryKey: ["courseProgress", courseId] })
@@ -98,7 +105,7 @@ function LessonLearningPage() {
       queryClient.invalidateQueries({ queryKey: ["studentHistory"] })
     },
     onError: () => {
-      showErrorToast("Failed to update lesson progress.")
+      showErrorToast("Không thể cập nhật tiến độ bài học.")
     },
   })
 
@@ -119,15 +126,14 @@ function LessonLearningPage() {
         <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
           <BookOpen className="size-8" />
         </div>
-        <h2 className="text-xl font-bold">Lesson Unavailable</h2>
+        <h2 className="text-xl font-bold">Bài học không khả dụng</h2>
         <p className="text-sm text-muted-foreground">
-          This lesson could not be loaded or you do not have permission to
-          access it.
+          Không thể tải nội dung bài học này hoặc bạn chưa có quyền truy cập.
         </p>
         <Link to="/courses/$courseId" params={{ courseId }}>
           <Button variant="outline" className="gap-2">
             <ArrowLeft className="size-4" />
-            Return to Course Syllabus
+            Quay lại Đề cương Khóa học
           </Button>
         </Link>
       </div>
@@ -157,7 +163,7 @@ function LessonLearningPage() {
           className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="size-3.5" />
-          Back to Course Overview
+          Quay lại Tổng quan Khóa học
         </Link>
 
         {/* Mark Completed Toggle */}
@@ -170,27 +176,34 @@ function LessonLearningPage() {
         >
           {isCompleted ? (
             <>
-              <CheckCircle2 className="size-4 text-emerald-500" />
-              Completed (Click to Undo)
+              <CheckCircle2
+                className="size-4 text-success"
+                aria-hidden="true"
+              />
+              Đã hoàn thành (Nhấn để hoàn tác)
             </>
           ) : (
             <>
-              <Circle className="size-4" />
-              Mark as Complete
+              <Circle className="size-4" aria-hidden="true" />
+              Đánh dấu Hoàn thành
             </>
           )}
         </Button>
       </div>
 
       {/* Lesson Header */}
-      <div className="space-y-2 border-b border-border/50 pb-6">
+      <div className="space-y-2 border-b border-border pb-6">
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-xs">
-            Lesson #{lesson.position}
+          <Badge variant="outline" className="text-xs font-mono">
+            Bài học #{lesson.position}
           </Badge>
           {isCompleted && (
-            <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30 text-xs gap-1">
-              <CheckCircle2 className="size-3" /> Completed
+            <Badge
+              variant="outline"
+              className="bg-success/12 text-success border-success/30 text-xs gap-1"
+            >
+              <CheckCircle2 className="size-3" aria-hidden="true" /> Đã hoàn
+              thành
             </Badge>
           )}
         </div>
@@ -204,7 +217,7 @@ function LessonLearningPage() {
         <div className="space-y-4">
           <h2 className="text-lg font-bold flex items-center gap-2">
             <VideoIcon className="size-5 text-primary" />
-            Video Lecture
+            Bài giảng Video
           </h2>
           {videos.map((vid) => (
             <Card
@@ -225,7 +238,7 @@ function LessonLearningPage() {
                     <PlayCircle className="size-12 mx-auto text-primary opacity-80" />
                     <p className="text-sm font-medium">{vid.title}</p>
                     <p className="text-xs">
-                      Video content player ({vid.storage_path})
+                      Trình phát video ({vid.storage_path})
                     </p>
                   </div>
                 )}
@@ -250,7 +263,7 @@ function LessonLearningPage() {
         <CardHeader className="pb-3 border-b border-border/40">
           <CardTitle className="text-base font-bold flex items-center gap-2">
             <FileText className="size-4 text-primary" />
-            Lesson Notes & Instructions
+            Nội dung &amp; Hướng dẫn Bài học
           </CardTitle>
         </CardHeader>
         <CardContent className="pt-6">
@@ -260,7 +273,7 @@ function LessonLearningPage() {
             </div>
           ) : (
             <p className="text-xs text-muted-foreground italic py-4">
-              No written notes or instructions attached to this lesson.
+              Chưa có ghi chú hoặc hướng dẫn đính kèm cho bài học này.
             </p>
           )}
         </CardContent>
@@ -271,7 +284,7 @@ function LessonLearningPage() {
         <div className="space-y-4">
           <h2 className="text-lg font-bold flex items-center gap-2">
             <Layers className="size-5 text-primary" />
-            Reading Materials & Attachments
+            Tài liệu Đọc &amp; Tệp đính kèm
           </h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {documents.map((doc) => (
@@ -289,14 +302,14 @@ function LessonLearningPage() {
                         {doc.title}
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        {doc.mime_type || "Document"}
+                        {doc.mime_type || "Tài liệu"}
                         {doc.file_size &&
                           ` • ${(doc.file_size / 1024).toFixed(1)} KB`}
                       </p>
                     </div>
                   </div>
                   <a
-                    href={`/api/v1/content/documents/${doc.id}/download`}
+                    href={`${import.meta.env.VITE_API_URL ?? ""}/api/v1/content/documents/${doc.id}/download`}
                     target="_blank"
                     rel="noreferrer"
                     className="shrink-0"
@@ -327,7 +340,7 @@ function LessonLearningPage() {
               <ArrowLeft className="size-4 shrink-0" />
               <div className="min-w-0 truncate">
                 <div className="text-[10px] text-muted-foreground uppercase">
-                  Previous Lesson
+                  Bài học trước
                 </div>
                 <div className="text-xs font-medium truncate">
                   {prevLesson.title}
@@ -342,7 +355,7 @@ function LessonLearningPage() {
         <div className="flex items-center justify-center gap-2">
           <Link to="/courses/$courseId" params={{ courseId }}>
             <Button variant="ghost" size="sm" className="text-xs">
-              View Syllabus
+              Xem Đề cương
             </Button>
           </Link>
         </div>
@@ -359,7 +372,7 @@ function LessonLearningPage() {
             >
               <div className="min-w-0 truncate">
                 <div className="text-[10px] text-muted-foreground uppercase">
-                  Next Lesson
+                  Bài học tiếp theo
                 </div>
                 <div className="text-xs font-medium truncate">
                   {nextLesson.title}
@@ -373,7 +386,7 @@ function LessonLearningPage() {
             <Link to="/courses/$courseId" params={{ courseId }}>
               <Button className="gap-2">
                 <CheckCircle2 className="size-4" />
-                Finish Course
+                Hoàn tất Khóa học
               </Button>
             </Link>
           </div>

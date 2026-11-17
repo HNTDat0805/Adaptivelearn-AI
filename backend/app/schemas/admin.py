@@ -3,9 +3,13 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import inspect as sa_inspect
 
-from backend.app.models.auth import User
+from backend.app.models.auth import Role, SystemPermission, SystemRole, User
+
+ALLOWED_ROLE_VALUES = {r.value for r in SystemRole}
+ALLOWED_PERMISSION_VALUES = {p.value for p in SystemPermission}
 
 
 class AdminUserItem(BaseModel):
@@ -17,6 +21,7 @@ class AdminUserItem(BaseModel):
     email: str
     full_name: str | None = None
     roles: list[str] = Field(default_factory=list)
+    permissions: list[str] = Field(default_factory=list)
     is_active: bool
     is_verified: bool
     created_at: datetime
@@ -26,11 +31,19 @@ class AdminUserItem(BaseModel):
     def from_entity(cls, user: User) -> "AdminUserItem":
         """Construct AdminUserItem safely from a SQLAlchemy User entity."""
         role_names = sorted({role.name for role in user.roles}) if user.roles else []
+        perm_set: set[str] = set()
+        if user.roles:
+            for role in user.roles:
+                role_state = sa_inspect(role, raiseerr=False)
+                if role_state is not None and "permissions" not in role_state.unloaded:
+                    for perm in role.permissions or []:
+                        perm_set.add(perm.name)
         return cls(
             id=user.id,
             email=user.email,
             full_name=user.full_name,
             roles=role_names,
+            permissions=sorted(perm_set),
             is_active=user.is_active,
             is_verified=user.is_verified,
             created_at=user.created_at,
@@ -46,6 +59,81 @@ class AdminUserListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class AdminUserUpdateRequest(BaseModel):
+    """Payload schema for administrative updates to user roles or active status."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    roles: list[str] | None = None
+    is_active: bool | None = None
+
+    @field_validator("roles")
+    @classmethod
+    def validate_roles(cls, v: list[str] | None) -> list[str] | None:
+        """Ensure only valid system roles (USER, ADMIN) are accepted."""
+        if v is None:
+            return None
+        if not v:
+            raise ValueError("At least one valid role (USER or ADMIN) must be assigned")
+        normalized: list[str] = []
+        for role_str in v:
+            upper_role = role_str.strip().upper()
+            if upper_role not in ALLOWED_ROLE_VALUES:
+                raise ValueError(
+                    f"Invalid system role '{role_str}'. "
+                    "Only USER and ADMIN are permitted."
+                )
+            if upper_role not in normalized:
+                normalized.append(upper_role)
+        return normalized
+
+
+class AdminRoleItem(BaseModel):
+    """Representation of a system role and its granted permissions."""
+
+    name: str
+    description: str | None = None
+    permissions: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def from_entity(cls, role: Role) -> "AdminRoleItem":
+        """Construct AdminRoleItem from a Role ORM entity."""
+        perms = sorted({p.name for p in role.permissions}) if role.permissions else []
+        return cls(
+            name=role.name,
+            description=role.description,
+            permissions=perms,
+        )
+
+
+class AdminRolesListResponse(BaseModel):
+    """Response listing system roles and the full permission catalog."""
+
+    roles: list[AdminRoleItem]
+    available_permissions: list[str]
+
+
+class AdminRolePermissionsUpdateRequest(BaseModel):
+    """Request payload to update permissions assigned to a system role."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    permissions: list[str]
+
+    @field_validator("permissions")
+    @classmethod
+    def validate_permissions(cls, v: list[str]) -> list[str]:
+        """Validate all requested permissions against SystemPermission."""
+        normalized: list[str] = []
+        for perm_str in v:
+            clean = perm_str.strip()
+            if clean not in ALLOWED_PERMISSION_VALUES:
+                raise ValueError(f"Unknown permission '{perm_str}'")
+            if clean not in normalized:
+                normalized.append(clean)
+        return sorted(normalized)
 
 
 class AdminAiPolicyConfigResponse(BaseModel):

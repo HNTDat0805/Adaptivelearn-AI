@@ -14,12 +14,21 @@ import { Toaster } from "./components/ui/sonner"
 import "./index.css"
 import { routeTree } from "./routeTree.gen"
 
+const apiBaseUrl = import.meta.env.VITE_API_URL ?? ""
+
 client.setConfig({
-  baseURL: import.meta.env.VITE_API_URL ?? "",
+  baseURL: apiBaseUrl,
   auth: () => localStorage.getItem("access_token") || "",
 })
 
+// Keep Axios internal context defaults in sync for direct client.instance callers
+// (client.setConfig reassigns instance.defaults by spread, leaving Axios's bound defaults stale)
+client.instance.defaults.baseURL = apiBaseUrl
+
 client.instance.interceptors.request.use((config) => {
+  if (apiBaseUrl && !config.baseURL && !config.url?.startsWith("http")) {
+    config.baseURL = apiBaseUrl
+  }
   const token = localStorage.getItem("access_token")
   if (token) {
     config.headers = config.headers || {}
@@ -29,12 +38,11 @@ client.instance.interceptors.request.use((config) => {
 })
 
 const handleApiError = (error: Error) => {
-  if (
-    error instanceof AxiosError &&
-    [401, 403].includes(error.response?.status ?? 0)
-  ) {
+  if (error instanceof AxiosError && error.response?.status === 401) {
     localStorage.removeItem("access_token")
-    window.location.href = "/login"
+    if (window.location.pathname !== "/login") {
+      window.location.href = "/login"
+    }
   }
 }
 const queryClient = new QueryClient({
@@ -55,7 +63,7 @@ declare module "@tanstack/react-router" {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme">
+    <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
         <Toaster richColors closeButton />

@@ -1,205 +1,213 @@
 import { expect, test } from "@playwright/test"
-import { firstSuperuser, firstSuperuserPassword } from "./config.ts"
-import { createUser } from "./utils/privateApi"
-import { randomEmail, randomPassword } from "./utils/random"
-import { logInUser } from "./utils/user"
 
-test("Admin page is accessible and shows correct title", async ({ page }) => {
-  await page.goto("/admin")
-  await expect(page.getByRole("heading", { name: "Users" })).toBeVisible()
-  await expect(
-    page.getByText("Manage user accounts and permissions"),
-  ).toBeVisible()
-})
+test.use({ storageState: { cookies: [], origins: [] } })
 
-test("Add User button is visible", async ({ page }) => {
-  await page.goto("/admin")
-  await expect(page.getByRole("button", { name: "Add User" })).toBeVisible()
-})
+test.describe("Admin Suite — Overview Dashboard & Class Management", () => {
+  const mockClasses = [
+    {
+      id: "44ec3be9-df85-44a7-8d88-4e5a34ac51a0",
+      name: "Class CS-501 Batch A",
+      course_id: "abe57a60-d6b3-4779-b35b-ff334ad1086f",
+      course_title: "Advanced Algorithmic Thinking",
+      status: "PUBLISHED",
+      student_count: 18,
+    },
+  ]
 
-test.describe("Admin user management", () => {
-  test("Create a new user successfully", async ({ page }) => {
-    await page.goto("/admin")
+  const mockCourses = {
+    items: [
+      {
+        id: "abe57a60-d6b3-4779-b35b-ff334ad1086f",
+        title: "Advanced Algorithmic Thinking",
+        description: "Comprehensive course on algorithms",
+        status: "PUBLISHED",
+        creator_id: "00000000-0000-0000-0000-000000000001",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ],
+    pagination: {
+      total: 1,
+      page: 1,
+      page_size: 100,
+      total_pages: 1,
+    },
+  }
 
-    const email = randomEmail()
-    const password = randomPassword()
-    const fullName = "Test User Admin"
+  const mockUsers = {
+    items: [
+      {
+        id: "00000000-0000-0000-0000-000000000001",
+        email: "admin@adaptivelearn.ai",
+        full_name: "System Administrator",
+        roles: ["ADMIN"],
+        permissions: ["system:admin"],
+        is_active: true,
+        is_verified: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ],
+    total: 1,
+    page: 1,
+    page_size: 20,
+    total_pages: 1,
+  }
 
-    await page.getByRole("button", { name: "Add User" }).click()
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("access_token", "test-admin-token")
+    })
 
-    await page.getByPlaceholder("Email").fill(email)
-    await page.getByPlaceholder("Full name").fill(fullName)
-    await page.getByPlaceholder("Password").first().fill(password)
-    await page.getByPlaceholder("Password").last().fill(password)
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "00000000-0000-0000-0000-000000000001",
+          email: "admin@adaptivelearn.ai",
+          full_name: "System Administrator",
+          is_active: true,
+          is_verified: true,
+          roles: ["ADMIN"],
+          permissions: ["system:admin"],
+          created_at: new Date().toISOString(),
+        }),
+      })
+    })
 
-    await page.getByRole("button", { name: "Save" }).click()
+    await page.route("**/api/v1/admin/users*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mockUsers),
+      })
+    })
 
-    await expect(page.getByText("User created successfully")).toBeVisible()
+    await page.route("**/api/v1/courses*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mockCourses),
+      })
+    })
 
-    await expect(page.getByRole("dialog")).not.toBeVisible()
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mockClasses),
+      })
+    })
 
-    const userRow = page.getByRole("row").filter({ hasText: email })
-    await expect(userRow).toBeVisible()
+    await page.route("**/api/v1/assessments*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: [] }),
+      })
+    })
+
+    await page.route("**/api/v1/admin/ai/config", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          mutable_at_runtime: false,
+          engine_mode: "Deterministic Rule & Bayesian Heuristic Engine",
+          gemini_enabled: false,
+          gemini_model: "gemini-2.5-flash",
+          mastery_advanced_threshold_percent: 85,
+          mastery_intermediate_threshold_percent: 65,
+          struggle_score_threshold_percent: 50,
+          high_struggle_score_threshold_percent: 35,
+          proficient_mastery_score: 0.85,
+          developing_mastery_score: 0.65,
+          struggling_mastery_score: 0.45,
+          recency_half_life_days: 30,
+          monitoring_retention_days: 90,
+          monitoring_telemetry_throttle_seconds: 2,
+          monitoring_face_absence_threshold_seconds: 10,
+          monitoring_attention_diverted_threshold_seconds: 15,
+          observational_only_invariant: true,
+        }),
+      })
+    })
   })
 
-  test("Create a superuser", async ({ page }) => {
-    await page.goto("/admin")
-
-    const email = randomEmail()
-    const password = randomPassword()
-
-    await page.getByRole("button", { name: "Add User" }).click()
-
-    await page.getByPlaceholder("Email").fill(email)
-    await page.getByPlaceholder("Password").first().fill(password)
-    await page.getByPlaceholder("Password").last().fill(password)
-    await page.getByLabel("Is superuser?").check()
-    await page.getByLabel("Is active?").check()
-
-    await page.getByRole("button", { name: "Save" }).click()
-
-    await expect(page.getByText("User created successfully")).toBeVisible()
-
-    await expect(page.getByRole("dialog")).not.toBeVisible()
-
-    const userRow = page.getByRole("row").filter({ hasText: email })
-    await expect(userRow.getByText("Superuser")).toBeVisible()
-  })
-
-  test("Edit a user successfully", async ({ page }) => {
-    await page.goto("/admin")
-
-    const email = randomEmail()
-    const password = randomPassword()
-    const originalName = "Original Name"
-    const updatedName = "Updated Name"
-
-    await page.getByRole("button", { name: "Add User" }).click()
-    await page.getByPlaceholder("Email").fill(email)
-    await page.getByPlaceholder("Full name").fill(originalName)
-    await page.getByPlaceholder("Password").first().fill(password)
-    await page.getByPlaceholder("Password").last().fill(password)
-    await page.getByRole("button", { name: "Save" }).click()
-
-    await expect(page.getByText("User created successfully")).toBeVisible()
-    await expect(page.getByRole("dialog")).not.toBeVisible()
-
-    const userRow = page.getByRole("row").filter({ hasText: email })
-    await userRow.getByRole("button").click()
-
-    await page.getByRole("menuitem", { name: "Edit User" }).click()
-
-    await page.getByPlaceholder("Full name").fill(updatedName)
-    await page.getByRole("button", { name: "Save" }).click()
-
-    await expect(page.getByText("User updated successfully")).toBeVisible()
-    await expect(page.getByText(updatedName)).toBeVisible()
-  })
-
-  test("Delete a user successfully", async ({ page }) => {
-    await page.goto("/admin")
-
-    const email = randomEmail()
-    const password = randomPassword()
-
-    await page.getByRole("button", { name: "Add User" }).click()
-    await page.getByPlaceholder("Email").fill(email)
-    await page.getByPlaceholder("Password").first().fill(password)
-    await page.getByPlaceholder("Password").last().fill(password)
-    await page.getByRole("button", { name: "Save" }).click()
-
-    await expect(page.getByText("User created successfully")).toBeVisible()
-
-    await expect(page.getByRole("dialog")).not.toBeVisible()
-
-    const userRow = page.getByRole("row").filter({ hasText: email })
-    await userRow.getByRole("button").click()
-
-    await page.getByRole("menuitem", { name: "Delete User" }).click()
-
-    await page.getByRole("button", { name: "Delete" }).click()
+  test("/admin/dashboard renders Overview KPIs, activity tables, and infrastructure status", async ({
+    page,
+  }) => {
+    await page.goto("/admin/dashboard")
 
     await expect(
-      page.getByText("The user was deleted successfully"),
+      page.getByRole("heading", { name: "Tổng quan", exact: true }),
     ).toBeVisible()
+    await expect(page.getByText("Người dùng đã đăng ký")).toBeVisible()
+    await expect(page.getByText("Tổng số Khóa học")).toBeVisible()
+    await expect(
+      page.getByText("Lớp học đang hoạt động", { exact: true }),
+    ).toBeVisible()
+    await expect(page.getByText("Bài kiểm tra đã xuất bản")).toBeVisible()
+    await expect(page.getByText("Hạ tầng & Độ sẵn sàng Dịch vụ")).toBeVisible()
+    await expect(page.getByText("Trạng thái Nền tảng AI")).toBeVisible()
+  })
+
+  test("/admin/classes renders Class Management interface and class data table", async ({
+    page,
+  }) => {
+    await page.goto("/admin/classes")
 
     await expect(
-      page.getByRole("row").filter({ hasText: email }),
-    ).not.toBeVisible()
-  })
-
-  test("Cancel user creation", async ({ page }) => {
-    await page.goto("/admin")
-
-    await page.getByRole("button", { name: "Add User" }).click()
-    await page.getByPlaceholder("Email").fill("test@example.com")
-
-    await page.getByRole("button", { name: "Cancel" }).click()
-
-    await expect(page.getByRole("dialog")).not.toBeVisible()
-  })
-
-  test("Email is required and must be valid", async ({ page }) => {
-    await page.goto("/admin")
-
-    await page.getByRole("button", { name: "Add User" }).click()
-
-    await page.getByPlaceholder("Email").fill("invalid-email")
-    await page.getByPlaceholder("Email").blur()
-
-    await expect(page.getByText("Invalid email address")).toBeVisible()
-  })
-
-  test("Password must be at least 8 characters", async ({ page }) => {
-    await page.goto("/admin")
-
-    await page.getByRole("button", { name: "Add User" }).click()
-
-    await page.getByPlaceholder("Email").fill(randomEmail())
-    await page.getByPlaceholder("Password").first().fill("short")
-    await page.getByPlaceholder("Password").last().fill("short")
-    await page.getByRole("button", { name: "Save" }).click()
-
+      page.getByRole("heading", { name: "Quản lý Lớp học" }),
+    ).toBeVisible()
+    await expect(page.getByText("Class CS-501 Batch A")).toBeVisible()
+    await expect(page.getByText("18 người học")).toBeVisible()
     await expect(
-      page.getByText("Password must be at least 8 characters"),
+      page.getByRole("button", { name: "Tạo lớp học" }),
     ).toBeVisible()
   })
 
-  test("Passwords must match", async ({ page }) => {
-    await page.goto("/admin")
+  test("/admin/classes displays diagnostic error state when backend fails", async ({
+    page,
+  }) => {
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Database connection timeout" }),
+      })
+    })
 
-    await page.getByRole("button", { name: "Add User" }).click()
-
-    await page.getByPlaceholder("Email").fill(randomEmail())
-    await page.getByPlaceholder("Password").first().fill(randomPassword())
-    await page.getByPlaceholder("Password").last().fill("different12345")
-    await page.getByPlaceholder("Password").last().blur()
-
-    await expect(page.getByText("The passwords don't match")).toBeVisible()
-  })
-})
-
-test.describe("Admin page access control", () => {
-  test.use({ storageState: { cookies: [], origins: [] } })
-
-  test("Non-superuser cannot access admin page", async ({ page }) => {
-    const email = randomEmail()
-    const password = randomPassword()
-
-    await createUser({ email, password })
-    await logInUser(page, email, password)
-
-    await page.goto("/admin")
-
-    await expect(page.getByRole("heading", { name: "Users" })).not.toBeVisible()
-    await expect(page).not.toHaveURL(/\/admin/)
+    await page.goto("/admin/classes")
+    await expect(page.getByTestId("admin-classes-error")).toBeVisible()
+    await expect(page.getByText("Không thể tải danh sách lớp")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Thử lại" })).toBeVisible()
   })
 
-  test("Superuser can access admin page", async ({ page }) => {
-    await logInUser(page, firstSuperuser, firstSuperuserPassword)
+  test("Non-admin USER visiting /admin/classes receives Access Denied state", async ({
+    page,
+  }) => {
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "00000000-0000-0000-0000-000000000002",
+          email: "user@adaptivelearn.ai",
+          full_name: "Standard User",
+          is_active: true,
+          is_verified: true,
+          roles: ["USER"],
+          permissions: ["profile:read", "course:read"],
+          created_at: new Date().toISOString(),
+        }),
+      })
+    })
 
-    await page.goto("/admin")
-
-    await expect(page.getByRole("heading", { name: "Users" })).toBeVisible()
+    await page.goto("/admin/classes")
+    await expect(
+      page.getByRole("heading", { name: "Truy cập bị từ chối" }),
+    ).toBeVisible()
   })
 })

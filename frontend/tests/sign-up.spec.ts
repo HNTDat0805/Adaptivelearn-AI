@@ -36,13 +36,13 @@ test("Inputs are visible, empty and editable", async ({ page }) => {
 test("Sign Up button is visible", async ({ page }) => {
   await page.goto("/signup")
 
-  await expect(page.getByRole("button", { name: "Sign Up" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Đăng ký" })).toBeVisible()
 })
 
 test("Log In link is visible", async ({ page }) => {
   await page.goto("/signup")
 
-  await expect(page.getByRole("link", { name: "Log In" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Đăng nhập" })).toBeVisible()
 })
 
 test("Sign up with valid name, email, and password", async ({ page }) => {
@@ -52,7 +52,7 @@ test("Sign up with valid name, email, and password", async ({ page }) => {
 
   await page.goto("/signup")
   await fillForm(page, full_name, email, password, password)
-  await page.getByRole("button", { name: "Sign Up" }).click()
+  await page.getByRole("button", { name: "Đăng ký" }).click()
 })
 
 test("Sign up with invalid email", async ({ page }) => {
@@ -65,9 +65,9 @@ test("Sign up with invalid email", async ({ page }) => {
     "changethis",
     "changethis",
   )
-  await page.getByRole("button", { name: "Sign Up" }).click()
+  await page.getByRole("button", { name: "Đăng ký" }).click()
 
-  await expect(page.getByText("Invalid email address")).toBeVisible()
+  await expect(page.getByText("Địa chỉ email không hợp lệ")).toBeVisible()
 })
 
 test("Sign up with existing email", async ({ page }) => {
@@ -78,13 +78,13 @@ test("Sign up with existing email", async ({ page }) => {
   await page.goto("/signup")
 
   await fillForm(page, fullName, email, password, password)
-  await page.getByRole("button", { name: "Sign Up" }).click()
+  await page.getByRole("button", { name: "Đăng ký" }).click()
   await expect(page).toHaveURL(/\/login$/)
 
   await page.goto("/signup")
 
   await fillForm(page, fullName, email, password, password)
-  await page.getByRole("button", { name: "Sign Up" }).click()
+  await page.getByRole("button", { name: "Đăng ký" }).click()
 
   await expect(
     page.getByText("The user with this email already exists in the system"),
@@ -99,11 +99,9 @@ test("Sign up with weak password", async ({ page }) => {
   await page.goto("/signup")
 
   await fillForm(page, fullName, email, password, password)
-  await page.getByRole("button", { name: "Sign Up" }).click()
+  await page.getByRole("button", { name: "Đăng ký" }).click()
 
-  await expect(
-    page.getByText("Password must be at least 8 characters"),
-  ).toBeVisible()
+  await expect(page.getByText("Mật khẩu phải có ít nhất 8 ký tự")).toBeVisible()
 })
 
 test("Sign up with mismatched passwords", async ({ page }) => {
@@ -115,9 +113,9 @@ test("Sign up with mismatched passwords", async ({ page }) => {
   await page.goto("/signup")
 
   await fillForm(page, fullName, email, password, password2)
-  await page.getByRole("button", { name: "Sign Up" }).click()
+  await page.getByRole("button", { name: "Đăng ký" }).click()
 
-  await expect(page.getByText("The passwords don't match")).toBeVisible()
+  await expect(page.getByText("Mật khẩu xác nhận không khớp")).toBeVisible()
 })
 
 test("Sign up with missing full name", async ({ page }) => {
@@ -128,9 +126,9 @@ test("Sign up with missing full name", async ({ page }) => {
   await page.goto("/signup")
 
   await fillForm(page, fullName, email, password, password)
-  await page.getByRole("button", { name: "Sign Up" }).click()
+  await page.getByRole("button", { name: "Đăng ký" }).click()
 
-  await expect(page.getByText("Full Name is required")).toBeVisible()
+  await expect(page.getByText("Vui lòng nhập họ và tên")).toBeVisible()
 })
 
 test("Sign up with missing email", async ({ page }) => {
@@ -141,9 +139,9 @@ test("Sign up with missing email", async ({ page }) => {
   await page.goto("/signup")
 
   await fillForm(page, fullName, email, password, password)
-  await page.getByRole("button", { name: "Sign Up" }).click()
+  await page.getByRole("button", { name: "Đăng ký" }).click()
 
-  await expect(page.getByText("Invalid email address")).toBeVisible()
+  await expect(page.getByText("Địa chỉ email không hợp lệ")).toBeVisible()
 })
 
 test("Sign up with missing password", async ({ page }) => {
@@ -154,7 +152,7 @@ test("Sign up with missing password", async ({ page }) => {
   await page.goto("/signup")
 
   await fillForm(page, fullName, email, password, password)
-  await page.getByRole("button", { name: "Sign Up" }).click()
+  await page.getByRole("button", { name: "Đăng ký" }).click()
 
-  await expect(page.getByText("Password is required")).toBeVisible()
+  await expect(page.getByText("Vui lòng nhập mật khẩu")).toBeVisible()
 })

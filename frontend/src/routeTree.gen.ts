@@ -10,26 +10,44 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as LayoutRouteImport } from './routes/_layout'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as RecoverPasswordRouteImport } from './routes/recover-password'
+import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
-import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
 import { Route as LayoutAnalyticsRouteImport } from './routes/_layout/analytics'
 import { Route as LayoutCoursesRouteImport } from './routes/_layout/courses'
 import { Route as LayoutHistoryRouteImport } from './routes/_layout/history'
 import { Route as LayoutItemsRouteImport } from './routes/_layout/items'
 import { Route as LayoutSettingsRouteImport } from './routes/_layout/settings'
 import { Route as LayoutTeacherRouteImport } from './routes/_layout/teacher'
+import { Route as LayoutAdminIndexRouteImport } from './routes/_layout/admin.index'
+import { Route as LayoutAdminSectionRouteImport } from './routes/_layout/admin.$section'
 import { Route as LayoutAssessmentsAssessmentIdRouteImport } from './routes/_layout/assessments.$assessmentId'
 import { Route as LayoutCoursesCourseIdRouteImport } from './routes/_layout/courses.$courseId'
+import { Route as LayoutUserAnalyticsRouteImport } from './routes/_layout/user.analytics'
+import { Route as LayoutUserAssignmentsRouteImport } from './routes/_layout/user.assignments'
+import { Route as LayoutUserDashboardRouteImport } from './routes/_layout/user.dashboard'
+import { Route as LayoutUserProfileRouteImport } from './routes/_layout/user.profile'
+import { Route as LayoutUserRecommendationsRouteImport } from './routes/_layout/user.recommendations'
+import { Route as LayoutUserAssessmentsIndexRouteImport } from './routes/_layout/user.assessments.index'
+import { Route as LayoutUserAssessmentsAssessmentIdRouteImport } from './routes/_layout/user.assessments.$assessmentId'
+import { Route as LayoutUserCoursesIndexRouteImport } from './routes/_layout/user.courses.index'
+import { Route as LayoutUserCoursesCourseIdRouteImport } from './routes/_layout/user.courses.$courseId'
+import { Route as LayoutUserLearnLessonIdRouteImport } from './routes/_layout/user.learn.$lessonId'
 import { Route as LayoutAssessmentsAssessmentIdAttemptAttemptIdRouteImport } from './routes/_layout/assessments.$assessmentId.attempt.$attemptId'
 import { Route as LayoutAssessmentsAssessmentIdResultAttemptIdRouteImport } from './routes/_layout/assessments.$assessmentId.result.$attemptId'
 import { Route as LayoutCoursesCourseIdLessonsLessonIdRouteImport } from './routes/_layout/courses.$courseId.lessons.$lessonId'
 
 const LayoutRoute = LayoutRouteImport.update({
   id: '/_layout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -40,6 +58,11 @@ const LoginRoute = LoginRouteImport.update({
 const RecoverPasswordRoute = RecoverPasswordRouteImport.update({
   id: '/recover-password',
   path: '/recover-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RegisterRoute = RegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -55,11 +78,6 @@ const SignupRoute = SignupRouteImport.update({
 const LayoutIndexRoute = LayoutIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => LayoutRoute,
-} as any)
-const LayoutAdminRoute = LayoutAdminRouteImport.update({
-  id: '/admin',
-  path: '/admin',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutAnalyticsRoute = LayoutAnalyticsRouteImport.update({
@@ -92,6 +110,16 @@ const LayoutTeacherRoute = LayoutTeacherRouteImport.update({
   path: '/teacher',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutAdminIndexRoute = LayoutAdminIndexRouteImport.update({
+  id: '/admin/',
+  path: '/admin/',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutAdminSectionRoute = LayoutAdminSectionRouteImport.update({
+  id: '/admin/$section',
+  path: '/admin/$section',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutAssessmentsAssessmentIdRoute =
   LayoutAssessmentsAssessmentIdRouteImport.update({
     id: '/assessments/$assessmentId',
@@ -102,6 +130,60 @@ const LayoutCoursesCourseIdRoute = LayoutCoursesCourseIdRouteImport.update({
   id: '/$courseId',
   path: '/$courseId',
   getParentRoute: () => LayoutCoursesRoute,
+} as any)
+const LayoutUserAnalyticsRoute = LayoutUserAnalyticsRouteImport.update({
+  id: '/user/analytics',
+  path: '/user/analytics',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutUserAssignmentsRoute = LayoutUserAssignmentsRouteImport.update({
+  id: '/user/assignments',
+  path: '/user/assignments',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutUserDashboardRoute = LayoutUserDashboardRouteImport.update({
+  id: '/user/dashboard',
+  path: '/user/dashboard',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutUserProfileRoute = LayoutUserProfileRouteImport.update({
+  id: '/user/profile',
+  path: '/user/profile',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutUserRecommendationsRoute =
+  LayoutUserRecommendationsRouteImport.update({
+    id: '/user/recommendations',
+    path: '/user/recommendations',
+    getParentRoute: () => LayoutRoute,
+  } as any)
+const LayoutUserAssessmentsIndexRoute =
+  LayoutUserAssessmentsIndexRouteImport.update({
+    id: '/user/assessments/',
+    path: '/user/assessments/',
+    getParentRoute: () => LayoutRoute,
+  } as any)
+const LayoutUserAssessmentsAssessmentIdRoute =
+  LayoutUserAssessmentsAssessmentIdRouteImport.update({
+    id: '/user/assessments/$assessmentId',
+    path: '/user/assessments/$assessmentId',
+    getParentRoute: () => LayoutRoute,
+  } as any)
+const LayoutUserCoursesIndexRoute = LayoutUserCoursesIndexRouteImport.update({
+  id: '/user/courses/',
+  path: '/user/courses/',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutUserCoursesCourseIdRoute =
+  LayoutUserCoursesCourseIdRouteImport.update({
+    id: '/user/courses/$courseId',
+    path: '/user/courses/$courseId',
+    getParentRoute: () => LayoutRoute,
+  } as any)
+const LayoutUserLearnLessonIdRoute = LayoutUserLearnLessonIdRouteImport.update({
+  id: '/user/learn/$lessonId',
+  path: '/user/learn/$lessonId',
+  getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute =
   LayoutAssessmentsAssessmentIdAttemptAttemptIdRouteImport.update({
@@ -124,29 +206,43 @@ const LayoutCoursesCourseIdLessonsLessonIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof LayoutIndexRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/recover-password': typeof RecoverPasswordRoute
+  '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/admin': typeof LayoutAdminRoute
   '/analytics': typeof LayoutAnalyticsRoute
   '/courses': typeof LayoutCoursesRouteWithChildren
   '/history': typeof LayoutHistoryRoute
   '/items': typeof LayoutItemsRoute
   '/settings': typeof LayoutSettingsRoute
   '/teacher': typeof LayoutTeacherRoute
+  '/admin/$section': typeof LayoutAdminSectionRoute
   '/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
   '/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
+  '/user/analytics': typeof LayoutUserAnalyticsRoute
+  '/user/assignments': typeof LayoutUserAssignmentsRoute
+  '/user/dashboard': typeof LayoutUserDashboardRoute
+  '/user/profile': typeof LayoutUserProfileRoute
+  '/user/recommendations': typeof LayoutUserRecommendationsRoute
+  '/admin/': typeof LayoutAdminIndexRoute
+  '/user/assessments/$assessmentId': typeof LayoutUserAssessmentsAssessmentIdRoute
+  '/user/courses/$courseId': typeof LayoutUserCoursesCourseIdRoute
+  '/user/learn/$lessonId': typeof LayoutUserLearnLessonIdRoute
+  '/user/assessments/': typeof LayoutUserAssessmentsIndexRoute
+  '/user/courses/': typeof LayoutUserCoursesIndexRoute
   '/assessments/$assessmentId/attempt/$attemptId': typeof LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute
   '/assessments/$assessmentId/result/$attemptId': typeof LayoutAssessmentsAssessmentIdResultAttemptIdRoute
   '/courses/$courseId/lessons/$lessonId': typeof LayoutCoursesCourseIdLessonsLessonIdRoute
 }
 export interface FileRoutesByTo {
+  '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/recover-password': typeof RecoverPasswordRoute
+  '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/admin': typeof LayoutAdminRoute
   '/analytics': typeof LayoutAnalyticsRoute
   '/courses': typeof LayoutCoursesRouteWithChildren
   '/history': typeof LayoutHistoryRoute
@@ -154,8 +250,20 @@ export interface FileRoutesByTo {
   '/settings': typeof LayoutSettingsRoute
   '/teacher': typeof LayoutTeacherRoute
   '/': typeof LayoutIndexRoute
+  '/admin/$section': typeof LayoutAdminSectionRoute
   '/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
   '/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
+  '/user/analytics': typeof LayoutUserAnalyticsRoute
+  '/user/assignments': typeof LayoutUserAssignmentsRoute
+  '/user/dashboard': typeof LayoutUserDashboardRoute
+  '/user/profile': typeof LayoutUserProfileRoute
+  '/user/recommendations': typeof LayoutUserRecommendationsRoute
+  '/admin': typeof LayoutAdminIndexRoute
+  '/user/assessments/$assessmentId': typeof LayoutUserAssessmentsAssessmentIdRoute
+  '/user/courses/$courseId': typeof LayoutUserCoursesCourseIdRoute
+  '/user/learn/$lessonId': typeof LayoutUserLearnLessonIdRoute
+  '/user/assessments': typeof LayoutUserAssessmentsIndexRoute
+  '/user/courses': typeof LayoutUserCoursesIndexRoute
   '/assessments/$assessmentId/attempt/$attemptId': typeof LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute
   '/assessments/$assessmentId/result/$attemptId': typeof LayoutAssessmentsAssessmentIdResultAttemptIdRoute
   '/courses/$courseId/lessons/$lessonId': typeof LayoutCoursesCourseIdLessonsLessonIdRoute
@@ -163,11 +271,12 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_layout': typeof LayoutRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/recover-password': typeof RecoverPasswordRoute
+  '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/_layout/admin': typeof LayoutAdminRoute
   '/_layout/analytics': typeof LayoutAnalyticsRoute
   '/_layout/courses': typeof LayoutCoursesRouteWithChildren
   '/_layout/history': typeof LayoutHistoryRoute
@@ -175,8 +284,20 @@ export interface FileRoutesById {
   '/_layout/settings': typeof LayoutSettingsRoute
   '/_layout/teacher': typeof LayoutTeacherRoute
   '/_layout/': typeof LayoutIndexRoute
+  '/_layout/admin/$section': typeof LayoutAdminSectionRoute
   '/_layout/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
   '/_layout/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
+  '/_layout/user/analytics': typeof LayoutUserAnalyticsRoute
+  '/_layout/user/assignments': typeof LayoutUserAssignmentsRoute
+  '/_layout/user/dashboard': typeof LayoutUserDashboardRoute
+  '/_layout/user/profile': typeof LayoutUserProfileRoute
+  '/_layout/user/recommendations': typeof LayoutUserRecommendationsRoute
+  '/_layout/admin/': typeof LayoutAdminIndexRoute
+  '/_layout/user/assessments/$assessmentId': typeof LayoutUserAssessmentsAssessmentIdRoute
+  '/_layout/user/courses/$courseId': typeof LayoutUserCoursesCourseIdRoute
+  '/_layout/user/learn/$lessonId': typeof LayoutUserLearnLessonIdRoute
+  '/_layout/user/assessments/': typeof LayoutUserAssessmentsIndexRoute
+  '/_layout/user/courses/': typeof LayoutUserCoursesIndexRoute
   '/_layout/assessments/$assessmentId/attempt/$attemptId': typeof LayoutAssessmentsAssessmentIdAttemptAttemptIdRoute
   '/_layout/assessments/$assessmentId/result/$attemptId': typeof LayoutAssessmentsAssessmentIdResultAttemptIdRoute
   '/_layout/courses/$courseId/lessons/$lessonId': typeof LayoutCoursesCourseIdLessonsLessonIdRoute
@@ -185,29 +306,43 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/forgot-password'
     | '/login'
     | '/recover-password'
+    | '/register'
     | '/reset-password'
     | '/signup'
-    | '/admin'
     | '/analytics'
     | '/courses'
     | '/history'
     | '/items'
     | '/settings'
     | '/teacher'
+    | '/admin/$section'
     | '/assessments/$assessmentId'
     | '/courses/$courseId'
+    | '/user/analytics'
+    | '/user/assignments'
+    | '/user/dashboard'
+    | '/user/profile'
+    | '/user/recommendations'
+    | '/admin/'
+    | '/user/assessments/$assessmentId'
+    | '/user/courses/$courseId'
+    | '/user/learn/$lessonId'
+    | '/user/assessments/'
+    | '/user/courses/'
     | '/assessments/$assessmentId/attempt/$attemptId'
     | '/assessments/$assessmentId/result/$attemptId'
     | '/courses/$courseId/lessons/$lessonId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/forgot-password'
     | '/login'
     | '/recover-password'
+    | '/register'
     | '/reset-password'
     | '/signup'
-    | '/admin'
     | '/analytics'
     | '/courses'
     | '/history'
@@ -215,19 +350,32 @@ export interface FileRouteTypes {
     | '/settings'
     | '/teacher'
     | '/'
+    | '/admin/$section'
     | '/assessments/$assessmentId'
     | '/courses/$courseId'
+    | '/user/analytics'
+    | '/user/assignments'
+    | '/user/dashboard'
+    | '/user/profile'
+    | '/user/recommendations'
+    | '/admin'
+    | '/user/assessments/$assessmentId'
+    | '/user/courses/$courseId'
+    | '/user/learn/$lessonId'
+    | '/user/assessments'
+    | '/user/courses'
     | '/assessments/$assessmentId/attempt/$attemptId'
     | '/assessments/$assessmentId/result/$attemptId'
     | '/courses/$courseId/lessons/$lessonId'
   id:
     | '__root__'
     | '/_layout'
+    | '/forgot-password'
     | '/login'
     | '/recover-password'
+    | '/register'
     | '/reset-password'
     | '/signup'
-    | '/_layout/admin'
     | '/_layout/analytics'
     | '/_layout/courses'
     | '/_layout/history'
@@ -235,8 +383,20 @@ export interface FileRouteTypes {
     | '/_layout/settings'
     | '/_layout/teacher'
     | '/_layout/'
+    | '/_layout/admin/$section'
     | '/_layout/assessments/$assessmentId'
     | '/_layout/courses/$courseId'
+    | '/_layout/user/analytics'
+    | '/_layout/user/assignments'
+    | '/_layout/user/dashboard'
+    | '/_layout/user/profile'
+    | '/_layout/user/recommendations'
+    | '/_layout/admin/'
+    | '/_layout/user/assessments/$assessmentId'
+    | '/_layout/user/courses/$courseId'
+    | '/_layout/user/learn/$lessonId'
+    | '/_layout/user/assessments/'
+    | '/_layout/user/courses/'
     | '/_layout/assessments/$assessmentId/attempt/$attemptId'
     | '/_layout/assessments/$assessmentId/result/$attemptId'
     | '/_layout/courses/$courseId/lessons/$lessonId'
@@ -244,8 +404,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   LayoutRoute: typeof LayoutRouteWithChildren
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginRoute: typeof LoginRoute
   RecoverPasswordRoute: typeof RecoverPasswordRoute
+  RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
 }
@@ -257,6 +419,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof LayoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -271,6 +440,13 @@ declare module '@tanstack/react-router' {
       path: '/recover-password'
       fullPath: '/recover-password'
       preLoaderRoute: typeof RecoverPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/register': {
+      id: '/register'
+      path: '/register'
+      fullPath: '/register'
+      preLoaderRoute: typeof RegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -292,13 +468,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof LayoutIndexRouteImport
-      parentRoute: typeof LayoutRoute
-    }
-    '/_layout/admin': {
-      id: '/_layout/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof LayoutAdminRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/analytics': {
@@ -343,6 +512,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutTeacherRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/admin/': {
+      id: '/_layout/admin/'
+      path: '/admin'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof LayoutAdminIndexRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/admin/$section': {
+      id: '/_layout/admin/$section'
+      path: '/admin/$section'
+      fullPath: '/admin/$section'
+      preLoaderRoute: typeof LayoutAdminSectionRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/assessments/$assessmentId': {
       id: '/_layout/assessments/$assessmentId'
       path: '/assessments/$assessmentId'
@@ -356,6 +539,76 @@ declare module '@tanstack/react-router' {
       fullPath: '/courses/$courseId'
       preLoaderRoute: typeof LayoutCoursesCourseIdRouteImport
       parentRoute: typeof LayoutCoursesRoute
+    }
+    '/_layout/user/analytics': {
+      id: '/_layout/user/analytics'
+      path: '/user/analytics'
+      fullPath: '/user/analytics'
+      preLoaderRoute: typeof LayoutUserAnalyticsRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/user/assignments': {
+      id: '/_layout/user/assignments'
+      path: '/user/assignments'
+      fullPath: '/user/assignments'
+      preLoaderRoute: typeof LayoutUserAssignmentsRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/user/dashboard': {
+      id: '/_layout/user/dashboard'
+      path: '/user/dashboard'
+      fullPath: '/user/dashboard'
+      preLoaderRoute: typeof LayoutUserDashboardRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/user/profile': {
+      id: '/_layout/user/profile'
+      path: '/user/profile'
+      fullPath: '/user/profile'
+      preLoaderRoute: typeof LayoutUserProfileRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/user/recommendations': {
+      id: '/_layout/user/recommendations'
+      path: '/user/recommendations'
+      fullPath: '/user/recommendations'
+      preLoaderRoute: typeof LayoutUserRecommendationsRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/user/assessments/': {
+      id: '/_layout/user/assessments/'
+      path: '/user/assessments'
+      fullPath: '/user/assessments/'
+      preLoaderRoute: typeof LayoutUserAssessmentsIndexRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/user/assessments/$assessmentId': {
+      id: '/_layout/user/assessments/$assessmentId'
+      path: '/user/assessments/$assessmentId'
+      fullPath: '/user/assessments/$assessmentId'
+      preLoaderRoute: typeof LayoutUserAssessmentsAssessmentIdRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/user/courses/': {
+      id: '/_layout/user/courses/'
+      path: '/user/courses'
+      fullPath: '/user/courses/'
+      preLoaderRoute: typeof LayoutUserCoursesIndexRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/user/courses/$courseId': {
+      id: '/_layout/user/courses/$courseId'
+      path: '/user/courses/$courseId'
+      fullPath: '/user/courses/$courseId'
+      preLoaderRoute: typeof LayoutUserCoursesCourseIdRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/user/learn/$lessonId': {
+      id: '/_layout/user/learn/$lessonId'
+      path: '/user/learn/$lessonId'
+      fullPath: '/user/learn/$lessonId'
+      preLoaderRoute: typeof LayoutUserLearnLessonIdRouteImport
+      parentRoute: typeof LayoutRoute
     }
     '/_layout/assessments/$assessmentId/attempt/$attemptId': {
       id: '/_layout/assessments/$assessmentId/attempt/$attemptId'
@@ -426,7 +679,6 @@ const LayoutAssessmentsAssessmentIdRouteWithChildren =
   )
 
 interface LayoutRouteChildren {
-  LayoutAdminRoute: typeof LayoutAdminRoute
   LayoutAnalyticsRoute: typeof LayoutAnalyticsRoute
   LayoutCoursesRoute: typeof LayoutCoursesRouteWithChildren
   LayoutHistoryRoute: typeof LayoutHistoryRoute
@@ -434,11 +686,22 @@ interface LayoutRouteChildren {
   LayoutSettingsRoute: typeof LayoutSettingsRoute
   LayoutTeacherRoute: typeof LayoutTeacherRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
+  LayoutAdminSectionRoute: typeof LayoutAdminSectionRoute
   LayoutAssessmentsAssessmentIdRoute: typeof LayoutAssessmentsAssessmentIdRouteWithChildren
+  LayoutUserAnalyticsRoute: typeof LayoutUserAnalyticsRoute
+  LayoutUserAssignmentsRoute: typeof LayoutUserAssignmentsRoute
+  LayoutUserDashboardRoute: typeof LayoutUserDashboardRoute
+  LayoutUserProfileRoute: typeof LayoutUserProfileRoute
+  LayoutUserRecommendationsRoute: typeof LayoutUserRecommendationsRoute
+  LayoutAdminIndexRoute: typeof LayoutAdminIndexRoute
+  LayoutUserAssessmentsAssessmentIdRoute: typeof LayoutUserAssessmentsAssessmentIdRoute
+  LayoutUserCoursesCourseIdRoute: typeof LayoutUserCoursesCourseIdRoute
+  LayoutUserLearnLessonIdRoute: typeof LayoutUserLearnLessonIdRoute
+  LayoutUserAssessmentsIndexRoute: typeof LayoutUserAssessmentsIndexRoute
+  LayoutUserCoursesIndexRoute: typeof LayoutUserCoursesIndexRoute
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
-  LayoutAdminRoute: LayoutAdminRoute,
   LayoutAnalyticsRoute: LayoutAnalyticsRoute,
   LayoutCoursesRoute: LayoutCoursesRouteWithChildren,
   LayoutHistoryRoute: LayoutHistoryRoute,
@@ -446,8 +709,21 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutSettingsRoute: LayoutSettingsRoute,
   LayoutTeacherRoute: LayoutTeacherRoute,
   LayoutIndexRoute: LayoutIndexRoute,
+  LayoutAdminSectionRoute: LayoutAdminSectionRoute,
   LayoutAssessmentsAssessmentIdRoute:
     LayoutAssessmentsAssessmentIdRouteWithChildren,
+  LayoutUserAnalyticsRoute: LayoutUserAnalyticsRoute,
+  LayoutUserAssignmentsRoute: LayoutUserAssignmentsRoute,
+  LayoutUserDashboardRoute: LayoutUserDashboardRoute,
+  LayoutUserProfileRoute: LayoutUserProfileRoute,
+  LayoutUserRecommendationsRoute: LayoutUserRecommendationsRoute,
+  LayoutAdminIndexRoute: LayoutAdminIndexRoute,
+  LayoutUserAssessmentsAssessmentIdRoute:
+    LayoutUserAssessmentsAssessmentIdRoute,
+  LayoutUserCoursesCourseIdRoute: LayoutUserCoursesCourseIdRoute,
+  LayoutUserLearnLessonIdRoute: LayoutUserLearnLessonIdRoute,
+  LayoutUserAssessmentsIndexRoute: LayoutUserAssessmentsIndexRoute,
+  LayoutUserCoursesIndexRoute: LayoutUserCoursesIndexRoute,
 }
 
 const LayoutRouteWithChildren =
@@ -455,8 +731,10 @@ const LayoutRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   LayoutRoute: LayoutRouteWithChildren,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   LoginRoute: LoginRoute,
   RecoverPasswordRoute: RecoverPasswordRoute,
+  RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
 }

@@ -32,7 +32,7 @@ export const Route = createFileRoute(
   head: () => ({
     meta: [
       {
-        title: "Active Assessment - AdaptiveLearn AI",
+        title: "Đang làm bài kiểm tra - AdaptiveLearn AI",
       },
     ],
   }),
@@ -120,7 +120,7 @@ function AssessmentRunnerPage() {
     onError: (err: any) => {
       showErrorToast(
         err?.response?.data?.detail ||
-          "Submission failed. Please check your answers and try again.",
+          "Nộp bài thất bại. Vui lòng kiểm tra lại câu trả lời và thử lại.",
       )
     },
   })
@@ -161,9 +161,9 @@ function AssessmentRunnerPage() {
         <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
           <AlertTriangle className="size-8" />
         </div>
-        <h2 className="text-xl font-bold">Attempt Unavailable</h2>
+        <h2 className="text-xl font-bold">Lượt làm bài không khả dụng</h2>
         <p className="text-sm text-muted-foreground">
-          This assessment attempt could not be found or has expired.
+          Không tìm thấy lượt làm bài này hoặc phiên làm bài đã hết hạn.
         </p>
         <Button
           onClick={() =>
@@ -174,7 +174,7 @@ function AssessmentRunnerPage() {
           }
           variant="outline"
         >
-          Back to Assessment
+          Quay lại Bài kiểm tra
         </Button>
       </div>
     )
@@ -193,14 +193,14 @@ function AssessmentRunnerPage() {
         <div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-primary uppercase tracking-wider">
-              Attempt #{attempt.attempt_number}
+              Lần làm bài #{attempt.attempt_number}
             </span>
             <Badge variant="outline" className="text-[10px]">
               {attempt.status}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Progress: {answeredCount} of {totalQuestions} answered
+            Tiến độ: Đã trả lời {answeredCount} / {totalQuestions} câu hỏi
           </p>
         </div>
 
@@ -210,7 +210,7 @@ function AssessmentRunnerPage() {
           className="gap-2 font-semibold shadow-xs"
         >
           <Send className="size-4" />
-          Submit Assessment
+          Nộp bài kiểm tra
         </Button>
       </div>
 
@@ -228,7 +228,7 @@ function AssessmentRunnerPage() {
       <div className="space-y-6">
         {questions.length === 0 ? (
           <Card className="border-dashed p-8 text-center text-muted-foreground text-sm">
-            No questions attached to this assessment attempt.
+            Chưa có câu hỏi nào trong lượt làm bài này.
           </Card>
         ) : (
           questions.map((q, qIndex) => {
@@ -243,10 +243,10 @@ function AssessmentRunnerPage() {
                 <CardHeader className="pb-3 border-b border-border/30">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-muted-foreground uppercase">
-                      Question {qIndex + 1}
+                      Câu hỏi {qIndex + 1}
                     </span>
                     <Badge variant="secondary" className="text-[10px]">
-                      {q.points} {q.points === 1 ? "pt" : "pts"}
+                      {q.points} điểm
                     </Badge>
                   </div>
                   <CardTitle className="text-base font-semibold leading-relaxed pt-1">
@@ -254,8 +254,8 @@ function AssessmentRunnerPage() {
                   </CardTitle>
                   <p className="text-[11px] text-muted-foreground">
                     {isMultiple
-                      ? "Select all that apply:"
-                      : "Select one option:"}
+                      ? "Chọn tất cả đáp án đúng:"
+                      : "Chọn một đáp án đúng:"}
                   </p>
                 </CardHeader>
 
@@ -305,7 +305,7 @@ function AssessmentRunnerPage() {
           className="gap-2 font-semibold shadow-sm"
         >
           <Send className="size-4" />
-          Finish & Submit Attempt
+          Hoàn tất &amp; Nộp bài
         </Button>
       </div>
 
@@ -313,22 +313,25 @@ function AssessmentRunnerPage() {
       <Dialog open={isSubmitConfirmOpen} onOpenChange={setIsSubmitConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Ready to submit your assessment?</DialogTitle>
+            <DialogTitle>Xác nhận nộp bài kiểm tra?</DialogTitle>
             <DialogDescription className="space-y-2 pt-2">
               <p>
-                You have answered {answeredCount} out of {totalQuestions}{" "}
-                questions.
+                Bạn đã trả lời {answeredCount} trên tổng số {totalQuestions} câu
+                hỏi.
               </p>
               {answeredCount < totalQuestions && (
-                <p className="text-amber-500 font-medium flex items-center gap-1.5">
-                  <AlertTriangle className="size-4 shrink-0" />
-                  Warning: You still have {totalQuestions - answeredCount}{" "}
-                  unanswered questions.
+                <p className="text-warning font-medium flex items-center gap-1.5">
+                  <AlertTriangle
+                    className="size-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Cảnh báo: Bạn vẫn còn {totalQuestions - answeredCount} câu hỏi
+                  chưa trả lời.
                 </p>
               )}
               <p className="text-xs text-muted-foreground">
-                Once submitted, your answers will be graded and recorded as an
-                evaluation attempt.
+                Sau khi nộp bài, đáp án của bạn sẽ được chấm điểm và lưu vào hệ
+                thống.
               </p>
             </DialogDescription>
           </DialogHeader>
@@ -337,14 +340,14 @@ function AssessmentRunnerPage() {
               variant="outline"
               onClick={() => setIsSubmitConfirmOpen(false)}
             >
-              Continue Working
+              Tiếp tục làm bài
             </Button>
             <Button
               onClick={() => submitMutation.mutate()}
               disabled={submitMutation.isPending}
               className="gap-2"
             >
-              {submitMutation.isPending ? "Submitting..." : "Confirm & Submit"}
+              {submitMutation.isPending ? "Đang nộp bài..." : "Xác nhận Nộp"}
             </Button>
           </DialogFooter>
         </DialogContent>

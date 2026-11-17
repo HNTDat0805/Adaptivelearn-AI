@@ -123,18 +123,18 @@ export function useCameraMonitoring({
         ) {
           resolvedCameraState = "camera_permission_denied"
           setErrorMessage(
-            "Camera permission was denied. Observational monitoring is disabled.",
+            "Quyền truy cập camera bị từ chối. Chức năng quan sát đang tắt.",
           )
         } else if (
           error.name === "NotFoundError" ||
           error.name === "DevicesNotFoundError"
         ) {
           resolvedCameraState = "camera_unavailable"
-          setErrorMessage("No camera hardware detected on this device.")
+          setErrorMessage("Không phát hiện phần cứng camera trên thiết bị này.")
         } else {
           resolvedCameraState = "camera_error"
           setErrorMessage(
-            error.message || "Failed to initialize camera sensor.",
+            error.message || "Không thể khởi tạo cảm biến camera.",
           )
         }
       }

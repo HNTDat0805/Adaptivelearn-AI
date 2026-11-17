@@ -34,6 +34,7 @@ from backend.app.models.course import (
 )
 from backend.app.repositories.course_repository import CourseRepository
 from backend.app.schemas.course import (
+    AvailableClassResponse,
     ClassCreate,
     ClassUpdate,
     CourseCreate,
@@ -273,7 +274,7 @@ class CourseService:
             teacher_id=teacher_id,
             name=payload.name,
             description=payload.description,
-            status=ClassStatus.DRAFT.value,
+            status=payload.status.value,
         )
         created = await self._repo.create_class(class_)
         logger.info(
@@ -330,6 +331,48 @@ class CourseService:
         items, total = await self._repo.list_classes_by_course(
             course_id, status=status_filter, page=page, page_size=page_size
         )
+        pages = math.ceil(total / page_size) if total > 0 else 0
+        pagination = PaginationMeta(
+            page=page, page_size=page_size, total=total, pages=pages
+        )
+        return items, pagination
+
+    async def list_available_classes(
+        self,
+        current_user: User,
+        *,
+        course_id: uuid.UUID | None = None,
+        search: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[AvailableClassResponse], PaginationMeta]:
+        """List open published classes under published courses for enrollment."""
+        classes, total, counts, enrolled_ids = await self._repo.list_available_classes(
+            student_id=current_user.id,
+            course_id=course_id,
+            search=search,
+            page=page,
+            page_size=page_size,
+        )
+        items = [
+            AvailableClassResponse(
+                id=c.id,
+                course_id=c.course_id,
+                course_title=c.course.title if c.course else "",
+                course_slug=c.course.slug if c.course else "",
+                course_description=c.course.description if c.course else None,
+                teacher_id=c.teacher_id,
+                teacher_name=c.teacher.full_name if c.teacher else None,
+                name=c.name,
+                description=c.description,
+                status=ClassStatus(c.status),
+                student_count=counts.get(c.id, 0),
+                is_enrolled=c.id in enrolled_ids,
+                created_at=c.created_at,
+                updated_at=c.updated_at,
+            )
+            for c in classes
+        ]
         pages = math.ceil(total / page_size) if total > 0 else 0
         pagination = PaginationMeta(
             page=page, page_size=page_size, total=total, pages=pages

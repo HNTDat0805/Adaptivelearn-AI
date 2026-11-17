@@ -1,14 +1,19 @@
 import { expect, test } from "@playwright/test"
 
 import {
+  getUserPermissions,
   getUserRoles,
+  hasAllPermissions,
+  hasAnyPermission,
   hasAnyRole,
+  hasPermission,
   hasRole,
   hasValidRole,
   isAdmin,
   isUser,
   isValidSystemRole,
   normalizeRole,
+  SystemPermission,
   SystemRole,
   type UserWithRoles,
 } from "../src/utils/roles"
@@ -140,5 +145,63 @@ test.describe("Frontend RBAC Role Matching Utilities (2-Role ADMIN / USER)", () 
     expect(hasRole(adminUser, "TEACHER")).toBe(false)
     expect(hasRole(adminUser, "")).toBe(false)
     expect(hasAnyRole(adminUser, ["SUPER_ADMIN", "GUEST"])).toBe(false)
+  })
+
+  test("Permission checks distinguish between USER permissions and ADMIN scope", () => {
+    const learnerOnlyUser: UserWithRoles = {
+      id: "00000000-0000-0000-0000-000000000010",
+      email: "learner@adaptivelearn.ai",
+      roles: ["USER"],
+      permissions: ["profile:read", "course:read", "assessment:submit"],
+    }
+
+    const authorUser: UserWithRoles = {
+      id: "00000000-0000-0000-0000-000000000011",
+      email: "author@adaptivelearn.ai",
+      roles: ["USER"],
+      permissions: [
+        "profile:read",
+        "course:read",
+        "course:create",
+        "student:read",
+      ],
+    }
+
+    expect(hasPermission(learnerOnlyUser, SystemPermission.COURSE_READ)).toBe(
+      true,
+    )
+    expect(hasPermission(learnerOnlyUser, SystemPermission.COURSE_CREATE)).toBe(
+      false,
+    )
+    expect(hasPermission(learnerOnlyUser, SystemPermission.SYSTEM_ADMIN)).toBe(
+      false,
+    )
+
+    expect(hasPermission(authorUser, SystemPermission.COURSE_CREATE)).toBe(true)
+    expect(
+      hasAnyPermission(authorUser, [
+        SystemPermission.STUDENT_READ,
+        SystemPermission.ASSESSMENT_GRADE,
+      ]),
+    ).toBe(true)
+    expect(
+      hasAllPermissions(authorUser, [
+        SystemPermission.COURSE_READ,
+        SystemPermission.COURSE_CREATE,
+      ]),
+    ).toBe(true)
+    expect(
+      hasAllPermissions(authorUser, [
+        SystemPermission.COURSE_CREATE,
+        SystemPermission.SYSTEM_ADMIN,
+      ]),
+    ).toBe(false)
+
+    // ADMIN automatically possesses all permissions
+    expect(hasPermission(adminUser, SystemPermission.SYSTEM_ADMIN)).toBe(true)
+    expect(hasPermission(adminUser, SystemPermission.COURSE_CREATE)).toBe(true)
+    expect(getUserPermissions(adminUser)).toContain(
+      SystemPermission.SYSTEM_ADMIN,
+    )
   })
 })

@@ -212,9 +212,55 @@ export interface TeacherStudentDetailResponse {
   interventions: TeacherInterventionItem[]
 }
 
+export interface AvailableClassItem {
+  id: string
+  course_id: string
+  course_title: string
+  course_slug: string
+  course_description: string | null
+  teacher_id: string
+  teacher_name: string | null
+  name: string
+  description: string | null
+  status: string
+  student_count: number
+  is_enrolled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface AvailableClassListResponse {
+  items: AvailableClassItem[]
+  pagination: {
+    page: number
+    page_size: number
+    total: number
+    pages: number
+  }
+}
+
 export const TeacherService = {
   async getClasses(): Promise<TeacherClassItem[]> {
     const res = await client.instance.get("/api/v1/teacher/classes")
+    return Array.isArray(res.data) ? res.data : []
+  },
+
+  async listAvailableClasses(params?: {
+    courseId?: string
+    search?: string
+    page?: number
+    pageSize?: number
+  }): Promise<AvailableClassListResponse> {
+    const query: Record<string, string | number> = {
+      page: params?.page ?? 1,
+      page_size: params?.pageSize ?? 50,
+    }
+    if (params?.courseId) query.course_id = params.courseId
+    if (params?.search && params.search.trim()) query.search = params.search.trim()
+    const res = await client.instance.get<AvailableClassListResponse>(
+      "/api/v1/classes",
+      { params: query },
+    )
     return res.data
   },
 

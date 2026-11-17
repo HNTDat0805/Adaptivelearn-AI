@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils"
 
 interface LogoProps {
   variant?: "full" | "icon" | "responsive"
+  tone?: "default" | "sidebar" | "inverted"
   className?: string
   asLink?: boolean
 }
@@ -17,48 +18,51 @@ export function AdaptiveLogoIcon({ className }: { className?: string }) {
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id="al-logo-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#0D9488" />
-          <stop offset="60%" stopColor="#0F766E" />
-          <stop offset="100%" stopColor="#047857" />
+        <linearGradient id="al-brand-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#176B68" />
+          <stop offset="100%" stopColor="#102F36" />
         </linearGradient>
-        <linearGradient id="al-logo-spark" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FBBF24" />
-          <stop offset="100%" stopColor="#D97706" />
+        <linearGradient id="al-brand-spark" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#53B8A5" />
+          <stop offset="100%" stopColor="#E8B86D" />
         </linearGradient>
       </defs>
-      {/* Rounded Squircle Background */}
-      <rect x="1" y="1" width="34" height="34" rx="9" fill="url(#al-logo-bg)" />
+      {/* Clean geometric squircle */}
+      <rect
+        x="1"
+        y="1"
+        width="34"
+        height="34"
+        rx="9"
+        fill="url(#al-brand-bg)"
+      />
       <rect
         x="1.5"
         y="1.5"
         width="33"
         height="33"
         rx="8.5"
-        stroke="white"
-        strokeOpacity="0.2"
+        stroke="#53B8A5"
+        strokeOpacity="0.35"
       />
-      {/* Stylized Learning Pathway / Open Book */}
+      {/* Open Book / Adaptive Knowledge Pathway */}
       <path
-        d="M9 25V13.8C9 12.8 9.8 12 10.8 12C14.2 12 16.5 13.5 18 15C19.5 13.5 21.8 12 25.2 12C26.2 12 27 12.8 27 13.8V25C24.4 23.4 20.6 23.2 18 25C15.4 23.2 11.6 23.4 9 25Z"
-        stroke="white"
-        strokeWidth="2.2"
+        d="M9.5 25V14.2C9.5 13.1 10.3 12.2 11.4 12.2C14.4 12.2 16.6 13.6 18 15.1C19.4 13.6 21.6 12.2 24.6 12.2C25.7 12.2 26.5 13.1 26.5 14.2V25C24 23.5 20.5 23.3 18 25C15.5 23.3 12 23.5 9.5 25Z"
+        stroke="#F4F5F0"
+        strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
         d="M18 15.5V24.5"
-        stroke="white"
-        strokeWidth="1.8"
+        stroke="#53B8A5"
+        strokeWidth="1.75"
         strokeLinecap="round"
       />
-      {/* AI Spark Star */}
-      <circle cx="18" cy="8.5" r="2.2" fill="url(#al-logo-spark)" />
+      {/* Refined AI Intelligence Spark Node */}
       <path
-        d="M18 5V6.2M18 10.8V12M14.5 8.5H15.7M20.3 8.5H21.5"
-        stroke="url(#al-logo-spark)"
-        strokeWidth="1.2"
-        strokeLinecap="round"
+        d="M18 5.2L18.9 7.6L21.3 8.5L18.9 9.4L18 11.8L17.1 9.4L14.7 8.5L17.1 7.6L18 5.2Z"
+        fill="url(#al-brand-spark)"
       />
     </svg>
   )
@@ -66,39 +70,49 @@ export function AdaptiveLogoIcon({ className }: { className?: string }) {
 
 export function Logo({
   variant = "full",
+  tone = "default",
   className,
   asLink = true,
 }: LogoProps) {
-  let content: React.ReactNode
+  const isLightText = tone === "sidebar" || tone === "inverted"
+  const primaryWordClass = isLightText
+    ? "text-sidebar-foreground"
+    : "text-foreground"
+  const secondaryWordClass = isLightText ? "text-brand-mint" : "text-primary"
+  const badgeClass = isLightText
+    ? "bg-brand-mint/20 text-brand-mint border border-brand-mint/35"
+    : "bg-ai-soft text-ai-accent border border-ai-accent/25"
 
-  if (variant === "icon") {
-    content = <AdaptiveLogoIcon className={className} />
-  } else if (variant === "responsive") {
-    content = (
+  const wordmark = (
+    <span
+      className={cn(
+        "font-bold tracking-tight text-[17px] flex items-center leading-none select-none",
+        primaryWordClass,
+        variant === "responsive" && "group-data-[collapsible=icon]:hidden",
+      )}
+    >
+      <span>Adaptive</span>
+      <span className={secondaryWordClass}>Learn</span>
+      <span
+        className={cn(
+          "ml-1.5 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider",
+          badgeClass,
+        )}
+      >
+        AI
+      </span>
+    </span>
+  )
+
+  const content =
+    variant === "icon" ? (
+      <AdaptiveLogoIcon className={className} />
+    ) : (
       <div className={cn("inline-flex items-center gap-2.5", className)}>
         <AdaptiveLogoIcon />
-        <span className="font-extrabold tracking-tight text-lg text-foreground flex items-center leading-none group-data-[collapsible=icon]:hidden select-none">
-          Adaptive<span className="text-teal-600 dark:text-teal-400">Learn</span>
-          <span className="ml-1.5 inline-flex items-center rounded-md bg-gradient-to-r from-teal-600 to-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider shadow-xs">
-            AI
-          </span>
-        </span>
+        {wordmark}
       </div>
     )
-  } else {
-    // variant === "full"
-    content = (
-      <div className={cn("inline-flex items-center gap-2.5", className)}>
-        <AdaptiveLogoIcon />
-        <span className="font-extrabold tracking-tight text-lg text-foreground flex items-center leading-none select-none">
-          Adaptive<span className="text-teal-600 dark:text-teal-400">Learn</span>
-          <span className="ml-1.5 inline-flex items-center rounded-md bg-gradient-to-r from-teal-600 to-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider shadow-xs">
-            AI
-          </span>
-        </span>
-      </div>
-    )
-  }
 
   if (!asLink) {
     return content

@@ -3259,6 +3259,10 @@ export type UserResponse = {
      */
     roles?: Array<string>;
     /**
+     * Permissions
+     */
+    permissions?: Array<string>;
+    /**
      * Created At
      */
     created_at: string;

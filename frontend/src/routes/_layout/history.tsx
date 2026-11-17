@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_layout/history")({
   head: () => ({
     meta: [
       {
-        title: "Learning History - AdaptiveLearn AI",
+        title: "Lịch sử Học tập - AdaptiveLearn AI",
       },
     ],
   }),
@@ -80,18 +80,18 @@ function LearningHistoryPage() {
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight flex items-center gap-2">
             <History className="size-7 text-primary" />
-            Learning History
+            Lịch sử Học tập
           </h1>
           <p className="text-sm text-muted-foreground">
-            Complete chronological record of accessed lessons and submitted
-            assessments.
+            Nhật ký đầy đủ theo thời gian các bài học đã xem và các bài kiểm tra
+            đã nộp.
           </p>
         </div>
 
         <div className="relative w-full sm:w-64">
           <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
           <Input
-            placeholder="Search records..."
+            placeholder="Tìm kiếm lịch sử..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-9 bg-card/60"
@@ -104,11 +104,11 @@ function LearningHistoryPage() {
         <TabsList className="bg-secondary/60 p-1">
           <TabsTrigger value="lessons" className="gap-2">
             <BookOpen className="size-4" />
-            Lessons Accessed ({lessons.length})
+            Bài học đã mở ({lessons.length})
           </TabsTrigger>
           <TabsTrigger value="assessments" className="gap-2">
             <Award className="size-4" />
-            Assessments Submitted ({assessments.length})
+            Bài kiểm tra đã nộp ({assessments.length})
           </TabsTrigger>
         </TabsList>
 
@@ -121,16 +121,16 @@ function LearningHistoryPage() {
                   <Clock className="size-6 text-muted-foreground" />
                 </div>
                 <h3 className="text-base font-semibold">
-                  No Lesson Activity Found
+                  Chưa có hoạt động bài học
                 </h3>
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                   {searchTerm
-                    ? "No records match your filter criteria."
-                    : "You haven't accessed any lessons yet. Enter a course to begin learning."}
+                    ? "Không có kết quả nào khớp với tiêu chí lọc."
+                    : "Bạn chưa mở bài học nào. Hãy vào một khóa học để bắt đầu."}
                 </p>
                 <div className="pt-2">
                   <Link to="/courses">
-                    <Button size="sm">Browse Courses</Button>
+                    <Button size="sm">Khám phá Khóa học</Button>
                   </Link>
                 </div>
               </CardContent>
@@ -156,20 +156,27 @@ function LearningHistoryPage() {
                           {item.lesson_title}
                         </Link>
                         {item.is_completed ? (
-                          <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30 text-[10px] gap-1 shrink-0">
-                            <CheckCircle2 className="size-3" /> Completed
+                          <Badge
+                            variant="outline"
+                            className="bg-success/12 text-success border-success/30 text-[10px] gap-1 shrink-0"
+                          >
+                            <CheckCircle2
+                              className="size-3"
+                              aria-hidden="true"
+                            />{" "}
+                            Đã hoàn thành
                           </Badge>
                         ) : (
                           <Badge
                             variant="outline"
                             className="text-[10px] text-muted-foreground shrink-0"
                           >
-                            Incomplete
+                            Chưa hoàn thành
                           </Badge>
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Course:{" "}
+                        Khóa học:{" "}
                         <span className="text-foreground font-medium">
                           {item.course_title}
                         </span>
@@ -177,17 +184,20 @@ function LearningHistoryPage() {
                       <div className="flex items-center gap-4 text-[11px] text-muted-foreground pt-0.5">
                         {item.last_accessed_at && (
                           <span className="flex items-center gap-1">
-                            <Calendar className="size-3" />
-                            Accessed:{" "}
+                            <Calendar className="size-3" aria-hidden="true" />
+                            Truy cập:{" "}
                             {new Date(
                               item.last_accessed_at,
                             ).toLocaleDateString()}
                           </span>
                         )}
                         {item.completed_at && (
-                          <span className="flex items-center gap-1 text-emerald-500">
-                            <CheckCircle2 className="size-3" />
-                            Finished:{" "}
+                          <span className="flex items-center gap-1 text-success">
+                            <CheckCircle2
+                              className="size-3"
+                              aria-hidden="true"
+                            />
+                            Hoàn thành:{" "}
                             {new Date(item.completed_at).toLocaleDateString()}
                           </span>
                         )}
@@ -207,7 +217,7 @@ function LearningHistoryPage() {
                           size="sm"
                           className="gap-1.5 text-xs"
                         >
-                          Open Lesson
+                          Mở bài học
                           <ExternalLink className="size-3" />
                         </Button>
                       </Link>
@@ -228,12 +238,12 @@ function LearningHistoryPage() {
                   <FileCheck2 className="size-6 text-muted-foreground" />
                 </div>
                 <h3 className="text-base font-semibold">
-                  No Assessments Recorded
+                  Chưa có bài kiểm tra nào
                 </h3>
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                   {searchTerm
-                    ? "No assessment records match your filter criteria."
-                    : "You haven't submitted any quizzes or exams yet."}
+                    ? "Không có kết quả kiểm tra nào phù hợp với bộ lọc."
+                    : "Bạn chưa nộp bài trắc nghiệm hay bài thi nào."}
                 </p>
               </CardContent>
             </Card>
@@ -254,26 +264,26 @@ function LearningHistoryPage() {
                           {att.assessment_type}
                         </Badge>
                         <Badge
+                          variant="outline"
                           className={
                             att.passed
-                              ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30 text-[10px]"
-                              : "bg-amber-500/15 text-amber-500 border-amber-500/30 text-[10px]"
+                              ? "bg-success/12 text-success border-success/30 text-[10px]"
+                              : "bg-warning/12 text-warning border-warning/30 text-[10px]"
                           }
                         >
-                          {att.passed ? "Passed" : "Graded"}
+                          {att.passed ? "Đạt" : "Đã chấm"}
                         </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Attempt #{att.attempt_number} • Score:{" "}
+                        Lần thi #{att.attempt_number} • Điểm:{" "}
                         <span className="font-bold text-foreground">
-                          {att.total_score} pts
+                          {att.total_score} điểm
                         </span>{" "}
                         ({att.percentage ?? 0}%)
                       </p>
                       {att.submitted_at && (
                         <p className="text-[11px] text-muted-foreground">
-                          Submitted on{" "}
-                          {new Date(att.submitted_at).toLocaleString()}
+                          Nộp lúc {new Date(att.submitted_at).toLocaleString()}
                         </p>
                       )}
                     </div>
@@ -291,8 +301,11 @@ function LearningHistoryPage() {
                           size="sm"
                           className="gap-1.5 text-xs"
                         >
-                          <CheckCircle2 className="size-3.5 text-emerald-500" />
-                          View Result
+                          <CheckCircle2
+                            className="size-3.5 text-success"
+                            aria-hidden="true"
+                          />
+                          Xem kết quả
                         </Button>
                       </Link>
                     </div>

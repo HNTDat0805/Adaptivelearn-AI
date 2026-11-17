@@ -76,7 +76,11 @@ async def register(
     hashed = hash_password(payload.password)
 
     # Fetch default USER role
-    role_stmt = select(Role).where(Role.name == SystemRole.USER.value)
+    role_stmt = (
+        select(Role)
+        .options(selectinload(Role.permissions))
+        .where(Role.name == SystemRole.USER.value)
+    )
     user_role = await db.scalar(role_stmt)
     if user_role is None:
         # Fallback creation if baseline migration has not run in test environment
@@ -102,7 +106,13 @@ async def register(
 
     try:
         await db.commit()
-        await db.refresh(new_user, ["roles"])
+        reloaded = await db.scalar(
+            select(User)
+            .options(selectinload(User.roles).selectinload(Role.permissions))
+            .where(User.id == new_user.id)
+        )
+        if reloaded is not None:
+            new_user = reloaded
     except IntegrityError as exc:
         await db.rollback()
         raise ConflictError(
@@ -128,10 +138,10 @@ async def login(
     """Authenticate credentials and issue JWT access and refresh token pair."""
     normalized_email = User.normalize_email(str(payload.email))
 
-    # Query user with eager-loaded roles
+    # Query user with eager-loaded roles and permissions
     stmt = (
         select(User)
-        .options(selectinload(User.roles))
+        .options(selectinload(User.roles).selectinload(Role.permissions))
         .where(User.email == normalized_email)
     )
     user = await db.scalar(stmt)

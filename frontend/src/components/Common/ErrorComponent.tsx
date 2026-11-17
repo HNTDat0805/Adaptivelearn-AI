@@ -10,17 +10,17 @@ const ErrorComponent = () => {
       <div className="flex items-center z-10">
         <div className="flex flex-col ml-4 items-center justify-center p-4">
           <span className="text-6xl md:text-8xl font-bold leading-none mb-4">
-            Error
+            Lỗi
           </span>
-          <span className="text-2xl font-bold mb-2">Oops!</span>
+          <span className="text-2xl font-bold mb-2">Rất tiếc!</span>
         </div>
       </div>
 
       <p className="text-lg text-muted-foreground mb-4 text-center z-10">
-        Something went wrong. Please try again.
+        Đã xảy ra sự cố ngoài ý muốn. Vui lòng thử lại.
       </p>
       <Link to="/">
-        <Button>Go Home</Button>
+        <Button>Về trang chủ</Button>
       </Link>
     </div>
   )

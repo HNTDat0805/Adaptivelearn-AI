@@ -34,16 +34,16 @@ export const Route = createFileRoute("/_layout/assessments/$assessmentId")({
   head: () => ({
     meta: [
       {
-        title: "Assessment - AdaptiveLearn AI",
+        title: "Bài kiểm tra - AdaptiveLearn AI",
       },
     ],
   }),
 })
 
-function AssessmentLaunchPage() {
-  const { assessmentId } = useParams({
-    from: "/_layout/assessments/$assessmentId",
-  })
+export function AssessmentLaunchPage() {
+  const { assessmentId = "" } = useParams({ strict: false }) as {
+    assessmentId?: string
+  }
   const navigate = useNavigate()
   const { showErrorToast } = useCustomToast()
 
@@ -100,7 +100,7 @@ function AssessmentLaunchPage() {
     onError: (err: any) => {
       showErrorToast(
         err?.response?.data?.detail ||
-          "Could not start assessment attempt. Attempt limit may be reached.",
+          "Không thể bắt đầu bài kiểm tra. Có thể bạn đã hết lượt làm bài.",
       )
     },
   })
@@ -121,15 +121,14 @@ function AssessmentLaunchPage() {
         <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
           <AlertCircle className="size-8" />
         </div>
-        <h2 className="text-xl font-bold">Assessment Not Found</h2>
+        <h2 className="text-xl font-bold">Không tìm thấy bài kiểm tra</h2>
         <p className="text-sm text-muted-foreground">
-          This assessment is unavailable or you do not have permission to view
-          it.
+          Bài kiểm tra này không khả dụng hoặc bạn không có quyền truy cập.
         </p>
         <Link to="/courses">
           <Button variant="outline" className="gap-2">
             <ArrowLeft className="size-4" />
-            Back to Courses
+            Quay lại Khóa học
           </Button>
         </Link>
       </div>
@@ -154,7 +153,7 @@ function AssessmentLaunchPage() {
           className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="size-3.5" />
-          Back to Course
+          Quay lại Khóa học
         </Link>
       </div>
 
@@ -183,33 +182,33 @@ function AssessmentLaunchPage() {
           <div className="flex items-center gap-3">
             <Clock className="size-5 text-primary" />
             <div>
-              <p className="text-xs text-muted-foreground">Time Limit</p>
+              <p className="text-xs text-muted-foreground">Thời gian làm bài</p>
               <p className="text-sm font-bold">
                 {assessment.time_limit_minutes
-                  ? `${assessment.time_limit_minutes} Minutes`
-                  : "No limit"}
+                  ? `${assessment.time_limit_minutes} phút`
+                  : "Không giới hạn"}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <RotateCcw className="size-5 text-amber-500" />
+            <RotateCcw className="size-5 text-warning" aria-hidden="true" />
             <div>
-              <p className="text-xs text-muted-foreground">Attempts Allowed</p>
+              <p className="text-xs text-muted-foreground">Số lượt cho phép</p>
               <p className="text-sm font-bold">
-                {usedAttempts} of {maxAttempts} used
+                Đã dùng {usedAttempts} / {maxAttempts}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <Award className="size-5 text-emerald-500" />
+            <Award className="size-5 text-success" aria-hidden="true" />
             <div>
-              <p className="text-xs text-muted-foreground">Passing Score</p>
+              <p className="text-xs text-muted-foreground">Điểm đạt yêu cầu</p>
               <p className="text-sm font-bold">
                 {assessment.passing_score_percentage
                   ? `${assessment.passing_score_percentage}%`
-                  : "None"}
+                  : "Không yêu cầu"}
               </p>
             </div>
           </div>
@@ -218,10 +217,10 @@ function AssessmentLaunchPage() {
         <CardFooter className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
             {inProgressAttempt
-              ? "You have an unfinished attempt in progress."
+              ? "Bạn đang có một lượt làm bài chưa hoàn tất."
               : canAttempt
-                ? "Ensure you have a stable connection before starting."
-                : "You have reached the maximum number of attempts."}
+                ? "Hãy đảm bảo kết nối mạng ổn định trước khi bắt đầu."
+                : "Bạn đã sử dụng hết số lượt làm bài tối đa."}
           </p>
 
           {inProgressAttempt ? (
@@ -235,7 +234,7 @@ function AssessmentLaunchPage() {
             >
               <Button className="w-full sm:w-auto gap-2 font-semibold">
                 <PlayCircle className="size-4" />
-                Resume In-Progress Attempt
+                Làm tiếp bài đang dở
               </Button>
             </Link>
           ) : (
@@ -246,8 +245,8 @@ function AssessmentLaunchPage() {
             >
               <PlayCircle className="size-4" />
               {startAttemptMutation.isPending
-                ? "Starting..."
-                : "Start Attempt Now"}
+                ? "Đang khởi tạo..."
+                : "Bắt đầu Làm bài"}
             </Button>
           )}
         </CardFooter>
@@ -256,12 +255,12 @@ function AssessmentLaunchPage() {
       {/* Prior Attempts List */}
       <div className="space-y-4">
         <h2 className="text-lg font-bold tracking-tight">
-          Your Previous Attempts
+          Lịch sử Làm bài của bạn
         </h2>
 
         {attempts.length === 0 ? (
           <Card className="border-dashed p-6 text-center text-muted-foreground text-xs">
-            No attempts recorded yet for this assessment.
+            Chưa có lượt làm bài nào cho bài kiểm tra này.
           </Card>
         ) : (
           <div className="space-y-3">
@@ -273,13 +272,13 @@ function AssessmentLaunchPage() {
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-semibold">
-                      Attempt #{att.attempt_number}
+                      Lần #{att.attempt_number}
                     </span>
                     <Badge
                       variant="secondary"
                       className={
                         att.status === "GRADED"
-                          ? "text-[10px] text-emerald-500 bg-emerald-500/10"
+                          ? "text-[10px] text-success bg-success/12 border-success/25"
                           : "text-[10px]"
                       }
                     >
@@ -287,14 +286,14 @@ function AssessmentLaunchPage() {
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Started: {new Date(att.started_at).toLocaleString()}
+                    Bắt đầu: {new Date(att.started_at).toLocaleString()}
                     {att.result?.total_score !== null &&
                       att.result?.total_score !== undefined && (
                         <>
                           {" "}
-                          • Score:{" "}
+                          • Điểm:{" "}
                           <span className="font-bold text-foreground">
-                            {att.result.total_score} pts
+                            {att.result.total_score} điểm
                           </span>
                         </>
                       )}
@@ -315,8 +314,11 @@ function AssessmentLaunchPage() {
                         size="sm"
                         className="text-xs gap-1.5"
                       >
-                        <CheckCircle2 className="size-3.5 text-emerald-500" />
-                        View Results
+                        <CheckCircle2
+                          className="size-3.5 text-success"
+                          aria-hidden="true"
+                        />
+                        Xem Kết quả
                       </Button>
                     </Link>
                   ) : (
@@ -329,7 +331,7 @@ function AssessmentLaunchPage() {
                     >
                       <Button size="sm" className="text-xs gap-1.5">
                         <PlayCircle className="size-3.5" />
-                        Continue
+                        Tiếp tục
                       </Button>
                     </Link>
                   )}

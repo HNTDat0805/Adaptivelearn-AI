@@ -923,3 +923,75 @@ async def test_teacher_granularity_ownership_checks(
         json={"title": "Hacked Doc"},
     )
     assert patch_d.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_list_available_classes_for_enrollment(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify GET /api/v1/classes returns only published classes of published courses."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+
+    # Draft course with published class should NOT be discoverable
+    draft_c = (
+        await client.post(
+            "/api/v1/courses", headers=t1_headers, json={"title": "Hidden Draft Course"}
+        )
+    ).json()
+    await client.post(
+        f"/api/v1/courses/{draft_c['id']}/classes",
+        headers=t1_headers,
+        json={"name": "Hidden Class", "status": "PUBLISHED"},
+    )
+
+    # Published course with one DRAFT class and one PUBLISHED class
+    pub_c = (
+        await client.post(
+            "/api/v1/courses", headers=t1_headers, json={"title": "Open Python Course"}
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/courses/{pub_c['id']}", headers=t1_headers, json={"status": "PUBLISHED"}
+    )
+    await client.post(
+        f"/api/v1/courses/{pub_c['id']}/classes",
+        headers=t1_headers,
+        json={"name": "Draft Python Class"},
+    )
+    open_cls = (
+        await client.post(
+            f"/api/v1/courses/{pub_c['id']}/classes",
+            headers=t1_headers,
+            json={"name": "Open Python Cohort A", "status": "PUBLISHED"},
+        )
+    ).json()
+    assert open_cls["status"] == "PUBLISHED"
+
+    list_res = await client.get(
+        "/api/v1/classes", headers=s1_headers, params={"search": "Open Python"}
+    )
+    assert list_res.status_code == 200
+    items = list_res.json()["items"]
+    assert len(items) == 1
+    assert items[0]["id"] == open_cls["id"]
+    assert items[0]["course_title"] == "Open Python Course"
+    assert items[0]["is_enrolled"] is False
+
+    # Enroll student1 and verify is_enrolled & student_count update
+    enroll_res = await client.post(
+        f"/api/v1/classes/{open_cls['id']}/enrollments", headers=s1_headers, json={}
+    )
+    assert enroll_res.status_code == 201
+
+    list_after = await client.get(
+        "/api/v1/classes", headers=s1_headers, params={"course_id": pub_c["id"]}
+    )
+    assert list_after.status_code == 200
+    updated_items = list_after.json()["items"]
+    assert len(updated_items) == 1
+    assert updated_items[0]["is_enrolled"] is True
+    assert updated_items[0]["student_count"] == 1

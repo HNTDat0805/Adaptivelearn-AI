@@ -43,10 +43,8 @@ test.describe("Teacher Intelligence Hub — Core Workflow & States", () => {
 
     await page.goto("/teacher")
     await expect(page.getByTestId("teacher-error")).toBeVisible()
-    await expect(
-      page.getByText("Unable to Load Class Intelligence"),
-    ).toBeVisible()
-    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible()
+    await expect(page.getByText("Không thể tải Dữ liệu Lớp học")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Thử lại" })).toBeVisible()
   })
 
   test("Displays empty state when teacher has no classes assigned", async ({
@@ -62,7 +60,7 @@ test.describe("Teacher Intelligence Hub — Core Workflow & States", () => {
 
     await page.goto("/teacher")
     await expect(page.getByTestId("teacher-empty-classes")).toBeVisible()
-    await expect(page.getByText("No Classes Assigned")).toBeVisible()
+    await expect(page.getByText("Chưa có Lớp học được phân công")).toBeVisible()
   })
 
   test("Renders teacher dashboard with KPIs and realtime status indicator", async ({
@@ -184,24 +182,24 @@ test.describe("Teacher Intelligence Hub — Core Workflow & States", () => {
 
     // Verify main header and KPIs
     await expect(
-      page.getByRole("heading", { name: "Teacher Intelligence Hub" }),
+      page.getByRole("heading", { name: "Trung tâm Quản lý Lớp học" }),
     ).toBeVisible()
-    await expect(page.getByText("Enrolled Students")).toBeVisible()
+    await expect(page.getByText("Người học đã ghi danh")).toBeVisible()
     await expect(page.getByText("24", { exact: true })).toBeVisible()
-    await expect(page.getByText("Learning Today")).toBeVisible()
-    await expect(page.getByText("Active Alerts")).toBeVisible()
+    await expect(page.getByText("Đang học Hôm nay")).toBeVisible()
+    await expect(page.getByText("Cảnh báo Đang mở")).toBeVisible()
 
     // Realtime connection indicator / Polling Mode fallback
     await expect(
-      page.getByText(/Live Stream Active|Polling Mode/),
+      page.getByText(/Luồng trực tiếp Hoạt động|Chế độ Cập nhật định kỳ/),
     ).toBeVisible()
 
     // Verify alert item is visible
     await expect(page.getByText("Learning struggle: Jane Doe")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Xác nhận" })).toBeVisible()
     await expect(
-      page.getByRole("button", { name: "Acknowledge" }),
+      page.getByRole("button", { name: "Đánh dấu đã xử lý" }),
     ).toBeVisible()
-    await expect(page.getByRole("button", { name: "Resolve" })).toBeVisible()
   })
 
   test("Allows acknowledging and resolving alerts via modal dialog", async ({
@@ -312,15 +310,15 @@ test.describe("Teacher Intelligence Hub — Core Workflow & States", () => {
     await expect(page.getByText("Alert: Jane Doe")).toBeVisible()
 
     // Open Resolve Dialog
-    await page.getByRole("button", { name: "Resolve" }).click()
+    await page.getByRole("button", { name: "Đánh dấu đã xử lý" }).click()
     await expect(
-      page.getByRole("heading", { name: "Resolve Alert" }),
+      page.getByRole("heading", { name: "Xử lý Cảnh báo" }),
     ).toBeVisible()
 
     // Fill resolution note and confirm
     await page
-      .getByPlaceholder("Document pedagogical resolution...")
+      .getByPlaceholder("VD: Đã trao đổi trực tiếp chương 3 với người học.")
       .fill("Addressed during office hours")
-    await page.getByRole("button", { name: "Confirm Resolution" }).click()
+    await page.getByRole("button", { name: "Xác nhận Xử lý" }).click()
   })
 })

@@ -13,10 +13,10 @@ const PendingItems = () => (
     <TableHeader>
       <TableRow>
         <TableHead>ID</TableHead>
-        <TableHead>Title</TableHead>
-        <TableHead>Description</TableHead>
+        <TableHead>Tiêu đề</TableHead>
+        <TableHead>Mô tả</TableHead>
         <TableHead>
-          <span className="sr-only">Actions</span>
+          <span className="sr-only">Thao tác</span>
         </TableHead>
       </TableRow>
     </TableHeader>

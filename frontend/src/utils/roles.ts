@@ -1,6 +1,7 @@
 /**
- * Role-Based Access Control (RBAC) frontend utility.
+ * Role-Based Access Control (RBAC) and Permission frontend utility.
  * Authoritative role definitions match backend SystemRole (ADMIN and USER).
+ * Authoritative permission definitions match backend SystemPermission.
  */
 
 export const SystemRole = {
@@ -12,12 +13,53 @@ export type SystemRoleType = (typeof SystemRole)[keyof typeof SystemRole]
 
 export type RoleInput = SystemRoleType | string
 
+export const SystemPermission = {
+  // Profile
+  PROFILE_READ: "profile:read",
+  PROFILE_UPDATE: "profile:update",
+
+  // Course management
+  COURSE_READ: "course:read",
+  COURSE_CREATE: "course:create",
+  COURSE_UPDATE: "course:update",
+  COURSE_DELETE: "course:delete",
+
+  // Lesson management
+  LESSON_READ: "lesson:read",
+  LESSON_CREATE: "lesson:create",
+  LESSON_UPDATE: "lesson:update",
+  LESSON_DELETE: "lesson:delete",
+
+  // Assessment management
+  ASSESSMENT_READ: "assessment:read",
+  ASSESSMENT_SUBMIT: "assessment:submit",
+  ASSESSMENT_CREATE: "assessment:create",
+  ASSESSMENT_UPDATE: "assessment:update",
+  ASSESSMENT_GRADE: "assessment:grade",
+
+  // Analytics & Educator view
+  STUDENT_READ: "student:read",
+  ANALYTICS_READ: "analytics:read",
+  ANALYTICS_EXPORT: "analytics:export",
+
+  // Administration
+  USER_READ: "user:read",
+  USER_MANAGE: "user:manage",
+  SYSTEM_ADMIN: "system:admin",
+} as const
+
+export type SystemPermissionType =
+  (typeof SystemPermission)[keyof typeof SystemPermission]
+
+export type PermissionInput = SystemPermissionType | string
+
 /**
- * Minimal user interface required for role checks.
+ * Minimal user interface required for role and permission checks.
  * Compatible with UserResponse from @/client and useAuth user state.
  */
 export interface UserWithRoles {
   roles?: Array<string> | null
+  permissions?: Array<string> | null
   [key: string]: unknown
 }
 
@@ -55,10 +97,6 @@ export function getUserRoles(
 
 /**
  * Checks if a user has a specific role (case-insensitive, fail-closed).
- *
- * @param user - User object containing a roles array, or null/undefined
- * @param role - Target role to check (e.g. "USER", "ADMIN", SystemRole.USER)
- * @returns boolean - True if user possesses the role, false otherwise
  */
 export function hasRole(
   user: UserWithRoles | null | undefined,
@@ -76,10 +114,6 @@ export function hasRole(
 
 /**
  * Checks if a user has at least one of the specified roles (OR logic).
- *
- * @param user - User object containing a roles array, or null/undefined
- * @param roles - Array of target roles to match against
- * @returns boolean - True if user possesses at least one valid role, false otherwise
  */
 export function hasAnyRole(
   user: UserWithRoles | null | undefined,
@@ -120,10 +154,106 @@ export function isAdmin(user: UserWithRoles | null | undefined): boolean {
 }
 
 /**
- * Convenience helper: checks if user holds any valid platform role (USER or ADMIN).
+ * Convenience helper: checks if user has any valid system role (USER or ADMIN).
  */
-export function hasValidRole(
-  user: UserWithRoles | null | undefined,
-): boolean {
+export function hasValidRole(user: UserWithRoles | null | undefined): boolean {
   return hasAnyRole(user, [SystemRole.USER, SystemRole.ADMIN])
+}
+
+/**
+ * Normalizes a permission string to lowercase trimmed format.
+ */
+export function normalizePermission(permission: unknown): string {
+  if (typeof permission !== "string") {
+    return ""
+  }
+  return permission.trim().toLowerCase()
+}
+
+/**
+ * Safely extracts backend-granted permissions from a user object.
+ * ADMIN users automatically possess all system permissions.
+ */
+export function getUserPermissions(
+  user: UserWithRoles | null | undefined,
+): string[] {
+  if (!user) {
+    return []
+  }
+  if (isAdmin(user)) {
+    return Object.values(SystemPermission)
+  }
+  if (!Array.isArray(user.permissions)) {
+    return []
+  }
+  return Array.from(
+    new Set(user.permissions.map(normalizePermission).filter(Boolean)),
+  )
+}
+
+/**
+ * Checks if a user possesses a specific backend permission (or is ADMIN).
+ */
+export function hasPermission(
+  user: UserWithRoles | null | undefined,
+  permission: PermissionInput,
+): boolean {
+  if (!user) {
+    return false
+  }
+  const normalizedTarget = normalizePermission(permission)
+  if (!normalizedTarget) {
+    return false
+  }
+  if (isAdmin(user)) {
+    return true
+  }
+  if (!Array.isArray(user.permissions) || user.permissions.length === 0) {
+    return false
+  }
+  return user.permissions.some(
+    (p) => normalizePermission(p) === normalizedTarget,
+  )
+}
+
+/**
+ * Checks if a user possesses at least one of the specified permissions (or is ADMIN).
+ */
+export function hasAnyPermission(
+  user: UserWithRoles | null | undefined,
+  permissions: ReadonlyArray<PermissionInput>,
+): boolean {
+  if (!user || !Array.isArray(permissions) || permissions.length === 0) {
+    return false
+  }
+  const targets = permissions.map(normalizePermission).filter(Boolean)
+  if (targets.length === 0) {
+    return false
+  }
+  if (isAdmin(user)) {
+    return true
+  }
+  const userPermSet = new Set(getUserPermissions(user))
+  return targets.some((t) => userPermSet.has(t))
+}
+
+/**
+ * Checks if a user possesses ALL specified permissions (or is ADMIN).
+ */
+export function hasAllPermissions(
+  user: UserWithRoles | null | undefined,
+  permissions: ReadonlyArray<PermissionInput>,
+): boolean {
+  if (!user || !Array.isArray(permissions) || permissions.length === 0) {
+    return false
+  }
+  const targets = permissions.map(normalizePermission).filter(Boolean)
+  if (targets.length === 0) {
+    return false
+  }
+  if (isAdmin(user)) {
+    return true
+  }
+  const userPermSet = new Set(getUserPermissions(user))
+  return targets.every((t) => userPermSet.has(t))
 }

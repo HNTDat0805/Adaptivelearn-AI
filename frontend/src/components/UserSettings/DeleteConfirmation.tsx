@@ -12,10 +12,10 @@ const DeleteConfirmation = () => {
     <div className="max-w-md mt-3">
       <Alert variant="destructive">
         <ShieldAlert className="h-4 w-4" />
-        <AlertTitle>Account deletion not available</AlertTitle>
+        <AlertTitle>Không thể tự xóa tài khoản</AlertTitle>
         <AlertDescription>
-          Self-service account deletion is not currently supported. Please
-          contact your administrator if you wish to remove your account.
+          Chức năng tự xóa tài khoản hiện chưa được hỗ trợ. Vui lòng liên hệ
+          quản trị viên nếu bạn muốn gỡ bỏ tài khoản.
         </AlertDescription>
       </Alert>
     </div>

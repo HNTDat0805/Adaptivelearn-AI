@@ -19,36 +19,37 @@ export const Route = createFileRoute("/recover-password")({
   head: () => ({
     meta: [
       {
-        title: "Recover Password - AdaptiveLearn AI",
+        title: "Khôi phục mật khẩu - AdaptiveLearn AI",
       },
     ],
   }),
 })
 
-function RecoverPassword() {
+export function RecoverPassword() {
   return (
     <AuthLayout>
       <div className="flex flex-col gap-6">
         <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="text-2xl font-bold">Password Recovery</h1>
+          <h1 className="text-2xl font-bold">Khôi phục mật khẩu</h1>
           <p className="text-sm text-muted-foreground">
-            Contact your administrator to reset your password
+            Vui lòng liên hệ quản trị viên để đặt lại mật khẩu của bạn
           </p>
         </div>
 
         <Alert>
           <MailCheck className="h-4 w-4" />
-          <AlertTitle>Self-service recovery not available</AlertTitle>
+          <AlertTitle>Chức năng tự khôi phục chưa khả dụng</AlertTitle>
           <AlertDescription>
-            Automated password recovery is not enabled for this platform. Please
-            contact your administrator to have your password reset.
+            Tính năng khôi phục mật khẩu tự động hiện chưa được bật trên hệ
+            thống. Vui lòng liên hệ quản trị viên để được hỗ trợ đặt lại mật
+            khẩu.
           </AlertDescription>
         </Alert>
 
         <div className="text-center text-sm">
-          Remember your password?{" "}
+          Đã nhớ mật khẩu?{" "}
           <RouterLink to="/login" className="underline underline-offset-4">
-            Log in
+            Đăng nhập
           </RouterLink>
         </div>
       </div>

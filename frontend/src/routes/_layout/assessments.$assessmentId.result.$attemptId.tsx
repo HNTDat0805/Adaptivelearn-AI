@@ -32,7 +32,7 @@ export const Route = createFileRoute(
   head: () => ({
     meta: [
       {
-        title: "Assessment Results - AdaptiveLearn AI",
+        title: "Kết quả Đánh giá - AdaptiveLearn AI",
       },
     ],
   }),
@@ -90,12 +90,12 @@ function AssessmentResultPage() {
         <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
           <AlertCircle className="size-8" />
         </div>
-        <h2 className="text-xl font-bold">Results Unavailable</h2>
+        <h2 className="text-xl font-bold">Không thể tải kết quả</h2>
         <p className="text-sm text-muted-foreground">
-          The evaluation results for this attempt could not be loaded.
+          Không thể tải kết quả chấm điểm cho lượt làm bài này.
         </p>
         <Link to="/assessments/$assessmentId" params={{ assessmentId }}>
-          <Button variant="outline">Back to Assessment</Button>
+          <Button variant="outline">Quay lại Bài kiểm tra</Button>
         </Link>
       </div>
     )
@@ -114,70 +114,72 @@ function AssessmentResultPage() {
           className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="size-3.5" />
-          Back to Assessment Overview
+          Quay lại Tổng quan Bài kiểm tra
         </Link>
       </div>
 
       {/* Hero Result Banner */}
       <Card
-        className={`relative overflow-hidden border ${
-          isPassed
-            ? "border-emerald-500/30 bg-linear-to-b from-emerald-500/10 via-card to-card"
-            : "border-amber-500/30 bg-linear-to-b from-amber-500/10 via-card to-card"
-        } backdrop-blur-sm shadow-md`}
+        className={`overflow-hidden border bg-card shadow-none ${
+          isPassed ? "border-success/40" : "border-warning/40"
+        }`}
       >
         <CardHeader className="text-center pb-2">
-          <div className="mx-auto mb-2 flex size-14 items-center justify-center rounded-full bg-background shadow-xs">
+          <div className="mx-auto mb-2 flex size-14 items-center justify-center rounded-full bg-muted border border-border">
             {isPassed ? (
-              <CheckCircle2 className="size-8 text-emerald-500" />
+              <CheckCircle2
+                className="size-8 text-success"
+                aria-hidden="true"
+              />
             ) : (
-              <XCircle className="size-8 text-amber-500" />
+              <XCircle className="size-8 text-warning" aria-hidden="true" />
             )}
           </div>
           <Badge
+            variant="outline"
             className={`mx-auto text-xs px-3 py-1 font-bold ${
               isPassed
-                ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30"
-                : "bg-amber-500/15 text-amber-500 border-amber-500/30"
+                ? "bg-success/12 text-success border-success/30"
+                : "bg-warning/12 text-warning border-warning/30"
             }`}
           >
-            {isPassed ? "Assessment Passed" : "Needs Review"}
+            {isPassed ? "Đạt yêu cầu" : "Cần ôn tập"}
           </Badge>
           <CardTitle className="text-2xl md:text-3xl font-extrabold tracking-tight mt-2">
-            Assessment Completed
+            Hoàn thành Bài kiểm tra
           </CardTitle>
           <CardDescription className="text-sm">
-            Graded on{" "}
+            Chấm điểm lúc{" "}
             <span className="font-semibold text-foreground">
-              {new Date(result.graded_at).toLocaleString()}
+              {new Date(result.graded_at).toLocaleString("vi-VN")}
             </span>
           </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-6 pt-4">
           {/* Score breakdown metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 rounded-xl border border-border/50 bg-secondary/30 p-4 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 rounded-xl border border-border bg-muted/35 p-4 text-center">
             <div>
-              <p className="text-xs text-muted-foreground">Score</p>
-              <p className="text-2xl font-black text-foreground">
+              <p className="text-xs text-muted-foreground">Điểm số</p>
+              <p className="text-2xl font-mono font-bold text-foreground tabular-nums">
                 {result.total_score} / {result.max_score}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Percentage</p>
-              <p className="text-2xl font-black text-foreground">
+              <p className="text-xs text-muted-foreground">Tỷ lệ</p>
+              <p className="text-2xl font-mono font-bold text-foreground tabular-nums">
                 {percentage}%
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Correct</p>
-              <p className="text-2xl font-black text-emerald-500">
+              <p className="text-xs text-muted-foreground">Câu đúng</p>
+              <p className="text-2xl font-mono font-bold text-success tabular-nums">
                 {result.correct_count}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Incorrect</p>
-              <p className="text-2xl font-black text-rose-500">
+              <p className="text-xs text-muted-foreground">Câu sai</p>
+              <p className="text-2xl font-mono font-bold text-danger tabular-nums">
                 {result.incorrect_count}
               </p>
             </div>
@@ -185,13 +187,15 @@ function AssessmentResultPage() {
 
           <div className="space-y-2">
             <div className="flex justify-between text-xs text-muted-foreground">
-              <span>Performance</span>
-              <span className="font-bold text-foreground">{percentage}%</span>
+              <span>Hiệu suất làm bài</span>
+              <span className="font-mono font-bold text-foreground tabular-nums">
+                {percentage}%
+              </span>
             </div>
             <Progress
               value={percentage}
               className="h-3"
-              indicatorClassName={isPassed ? "bg-emerald-500" : "bg-amber-500"}
+              indicatorClassName={isPassed ? "bg-success" : "bg-brand-amber"}
             />
           </div>
         </CardContent>
@@ -204,20 +208,20 @@ function AssessmentResultPage() {
             >
               <Button className="gap-2 font-medium">
                 <BookOpen className="size-4" />
-                Return to Course Syllabus
+                Quay lại Đề cương Khóa học
               </Button>
             </Link>
           )}
           <Link to="/assessments/$assessmentId" params={{ assessmentId }}>
             <Button variant="outline" className="gap-2">
               <RotateCcw className="size-4" />
-              Retake / View Attempts
+              Làm lại / Xem các lượt làm
             </Button>
           </Link>
           <Link to="/">
             <Button variant="ghost" className="gap-2 text-xs">
               <Home className="size-3.5" />
-              Dashboard
+              Bảng điều khiển
             </Button>
           </Link>
         </CardFooter>
@@ -226,11 +230,10 @@ function AssessmentResultPage() {
       {/* Summary note */}
       <Card className="border-border/60 bg-card/60 backdrop-blur-xs p-6 text-center space-y-2">
         <FileCheck2 className="size-6 text-primary mx-auto" />
-        <h4 className="font-semibold text-sm">Grading Completed</h4>
+        <h4 className="font-semibold text-sm">Đã hoàn tất chấm điểm</h4>
         <p className="text-xs text-muted-foreground max-w-md mx-auto">
-          Your attempt answers have been evaluated and recorded by the
-          assessment system. You can return to your course syllabus to continue
-          learning.
+          Câu trả lời của bạn đã được hệ thống kiểm tra đánh giá và lưu kết quả.
+          Bạn có thể quay lại đề cương khóa học để tiếp tục học tập.
         </p>
       </Card>
     </div>
