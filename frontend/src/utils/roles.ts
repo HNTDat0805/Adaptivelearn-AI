@@ -11,6 +11,11 @@ export const SystemRole = {
 
 export type SystemRoleType = (typeof SystemRole)[keyof typeof SystemRole]
 
+export const ALLOWED_SYSTEM_ROLES: readonly SystemRoleType[] = [
+  SystemRole.USER,
+  SystemRole.ADMIN,
+]
+
 export type RoleInput = SystemRoleType | string
 
 export const SystemPermission = {
@@ -58,9 +63,10 @@ export type PermissionInput = SystemPermissionType | string
  * Compatible with UserResponse from @/client and useAuth user state.
  */
 export interface UserWithRoles {
-  roles?: Array<string> | null
-  permissions?: Array<string> | null
-  [key: string]: unknown
+  id?: string
+  email?: string
+  roles?: ReadonlyArray<string> | null
+  permissions?: ReadonlyArray<string> | null
 }
 
 /**
@@ -79,7 +85,7 @@ export function normalizeRole(role: unknown): string {
  */
 export function isValidSystemRole(role: unknown): role is SystemRoleType {
   const normalized = normalizeRole(role)
-  return Object.values(SystemRole).includes(normalized as SystemRoleType)
+  return ALLOWED_SYSTEM_ROLES.includes(normalized as SystemRoleType)
 }
 
 /**

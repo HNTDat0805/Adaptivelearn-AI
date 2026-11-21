@@ -10,6 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.core.authorization import (
+    SystemPermission,
+    SystemRole,
+    has_all_permissions,
+    has_any_role,
+    validate_permission_name,
+    validate_role_name,
+)
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
     AuthenticationError,
@@ -26,7 +34,7 @@ from backend.app.core.security import (
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
 from backend.app.infrastructure.storage import get_storage_service
-from backend.app.models.auth import Role, SystemPermission, SystemRole, User
+from backend.app.models.auth import Role, User
 from backend.app.services.adaptive_service import AdaptiveService
 from backend.app.services.analytics_service import AnalyticsService
 from backend.app.services.assessment_service import AssessmentService
@@ -152,15 +160,14 @@ def require_roles(
     Returns:
         A dependency callable resolving to the authorized User.
     """
-    allowed_role_names = {
-        role.value if isinstance(role, SystemRole) else str(role) for role in roles
-    }
+    if not roles:
+        raise ValueError("At least one valid system role must be specified")
+    validated_roles = tuple(validate_role_name(role) for role in roles)
 
     def role_dependency(
         current_user: Annotated[User, Depends(get_current_user)],
     ) -> User:
-        user_role_names = {role.name for role in current_user.roles}
-        if not allowed_role_names.intersection(user_role_names):
+        if not has_any_role(current_user, *validated_roles):
             raise ForbiddenError(
                 message="User does not possess the required role for this action",
                 code="FORBIDDEN_ROLE",
@@ -181,20 +188,16 @@ def require_permissions(
     Returns:
         A dependency callable resolving to the authorized User.
     """
-    required_permission_names = {
-        perm.value if isinstance(perm, SystemPermission) else str(perm)
-        for perm in permissions
-    }
+    if not permissions:
+        raise ValueError("At least one valid system permission must be specified")
+    validated_permissions = tuple(
+        validate_permission_name(permission) for permission in permissions
+    )
 
     def permission_dependency(
         current_user: Annotated[User, Depends(get_current_user)],
     ) -> User:
-        user_permissions = {
-            permission.name
-            for role in current_user.roles
-            for permission in role.permissions
-        }
-        if not required_permission_names.issubset(user_permissions):
+        if not has_all_permissions(current_user, *validated_permissions):
             raise ForbiddenError(
                 message="User lacks required permissions to perform this action",
                 code="FORBIDDEN_PERMISSION",
@@ -202,6 +205,10 @@ def require_permissions(
         return current_user
 
     return permission_dependency
+
+
+require_admin = require_roles(SystemRole.ADMIN)
+require_authenticated_role = require_roles(SystemRole.USER, SystemRole.ADMIN)
 
 
 def get_course_service(
@@ -237,9 +244,10 @@ def get_adaptive_service(
 def get_monitoring_service(
     db: Annotated[AsyncSession, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
+    redis_svc: Annotated[RedisService, Depends(get_redis_service)],
 ) -> MonitoringService:
-    """FastAPI dependency providing MonitoringService with DB and settings."""
-    return MonitoringService(session=db, settings=settings)
+    """FastAPI dependency providing MonitoringService with DB, settings, and Redis."""
+    return MonitoringService(session=db, settings=settings, redis_svc=redis_svc)
 
 
 def get_teacher_service(

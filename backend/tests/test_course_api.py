@@ -931,7 +931,7 @@ async def test_list_available_classes_for_enrollment(
         AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
     ],
 ) -> None:
-    """Verify GET /api/v1/classes returns only published classes of published courses."""
+    """Verify GET /api/v1/classes returns only published classes of active courses."""
     client, _, _, tokens = course_client
     t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
     s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
@@ -955,7 +955,9 @@ async def test_list_available_classes_for_enrollment(
         )
     ).json()
     await client.patch(
-        f"/api/v1/courses/{pub_c['id']}", headers=t1_headers, json={"status": "PUBLISHED"}
+        f"/api/v1/courses/{pub_c['id']}",
+        headers=t1_headers,
+        json={"status": "PUBLISHED"},
     )
     await client.post(
         f"/api/v1/courses/{pub_c['id']}/classes",

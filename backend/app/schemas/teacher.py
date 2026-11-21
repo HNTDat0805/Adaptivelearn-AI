@@ -317,6 +317,46 @@ class LiveSessionMonitoringItem(BaseModel):
         default="NORMAL",
         description="Objective indicator: 'NORMAL' or 'REVIEW_SUGGESTED'",
     )
+    observation_status: str = Field(
+        default="NORMAL_OBSERVATION",
+        description=(
+            "Objective tier: 'NORMAL_OBSERVATION', 'OBSERVATION_REQUIRES_ATTENTION', "
+            "'INSUFFICIENT_OBSERVATION_DATA', or 'MONITORING_UNAVAILABLE'"
+        ),
+    )
+    average_confidence: float | None = None
+    multiple_faces_count: int = 0
+    head_direction_changes: int = 0
+    off_screen_gaze_seconds: float = 0.0
+    latest_gemini_status: str | None = None
+    latest_gemini_summary: str | None = None
+
+
+class ClassMonitoringSessionItem(BaseModel):
+    """Monitoring session summary (live or historical) within a class cohort."""
+
+    session_id: uuid.UUID
+    attempt_id: uuid.UUID
+    student_id: uuid.UUID
+    student_name: str
+    student_email: str
+    assessment_id: uuid.UUID
+    assessment_title: str
+    status: str
+    camera_state: str
+    started_at: datetime
+    stopped_at: datetime | None = None
+    total_signals: int = 0
+    anomalies_count: int = 0
+    observation_status: str = "INSUFFICIENT_OBSERVATION_DATA"
+    observation_data_quality: str = "INSUFFICIENT"
+    average_confidence: float | None = None
+    multiple_faces_count: int = 0
+    head_direction_changes: int = 0
+    off_screen_gaze_seconds: float = 0.0
+    latest_gemini_status: str | None = None
+    latest_gemini_summary: str | None = None
+    latest_gemini_analyzed_at: datetime | None = None
 
 
 class LiveMonitoringResponse(BaseModel):

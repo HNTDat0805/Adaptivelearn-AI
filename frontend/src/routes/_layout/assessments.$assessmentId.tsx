@@ -2,6 +2,8 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import {
   createFileRoute,
   Link,
+  Outlet,
+  useChildMatches,
   useNavigate,
   useParams,
 } from "@tanstack/react-router"
@@ -29,8 +31,16 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import useCustomToast from "@/hooks/useCustomToast"
 
+function AssessmentRouteShell() {
+  const childMatches = useChildMatches()
+  if (childMatches.length > 0) {
+    return <Outlet />
+  }
+  return <AssessmentLaunchPage />
+}
+
 export const Route = createFileRoute("/_layout/assessments/$assessmentId")({
-  component: AssessmentLaunchPage,
+  component: AssessmentRouteShell,
   head: () => ({
     meta: [
       {
@@ -219,7 +229,7 @@ export function AssessmentLaunchPage() {
             {inProgressAttempt
               ? "Bạn đang có một lượt làm bài chưa hoàn tất."
               : canAttempt
-                ? "Hãy đảm bảo kết nối mạng ổn định trước khi bắt đầu."
+                ? "Hãy đảm bảo kết nối mạng ổn định trước khi bắt đầu. Nếu kích hoạt giám sát camera, dữ liệu hình ảnh chỉ được MediaPipe xử lý cục bộ trên trình duyệt khi bạn cho phép."
                 : "Bạn đã sử dụng hết số lượt làm bài tối đa."}
           </p>
 

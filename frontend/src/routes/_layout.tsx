@@ -34,7 +34,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
-import { getInitials } from "@/utils"
+import { getInitials, SystemRole } from "@/utils"
 
 export const Route = createFileRoute("/_layout")({
   component: Layout,
@@ -233,7 +233,8 @@ function Layout() {
                 variant="outline"
                 className="gap-1 font-mono font-semibold text-[11px] border-primary/30 bg-primary/10 text-primary"
               >
-                <ShieldCheck className="size-3" aria-hidden="true" /> ADMIN
+                <ShieldCheck className="size-3" aria-hidden="true" />{" "}
+                {SystemRole.ADMIN}
               </Badge>
             ) : isUser ? (
               <Badge
@@ -241,7 +242,7 @@ function Layout() {
                 className="gap-1 font-mono font-medium text-[11px] text-muted-foreground border-border"
               >
                 <BookOpen className="size-3 text-primary" aria-hidden="true" />{" "}
-                USER
+                {SystemRole.USER}
               </Badge>
             ) : null}
 

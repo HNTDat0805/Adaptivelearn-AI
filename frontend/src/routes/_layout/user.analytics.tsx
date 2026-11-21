@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router"
-import StudentAnalyticsPage from "./analytics"
+import LearningAnalyticsPage from "./analytics"
 
 export const Route = createFileRoute("/_layout/user/analytics")({
-  component: StudentAnalyticsPage,
+  component: LearningAnalyticsPage,
   head: () => ({
     meta: [
       {

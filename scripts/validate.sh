@@ -77,7 +77,22 @@ fi
 echo ""
 echo "--> 7. Running automated test suite (pytest)..."
 uv run pytest -v
-echo "    [OK] All automated tests passed."
+echo "    [OK] All automated backend tests passed."
+
+if command -v bun &> /dev/null; then
+    echo ""
+    echo "--> 8. Running Frontend quality gates (Bun, MediaPipe sync, Biome, TypeScript, Unit tests, Build)..."
+    (
+        cd frontend
+        bun install --frozen-lockfile
+        bun run sync:mediapipe
+        bunx biome check ./
+        bunx tsc -p tsconfig.build.json --noEmit
+        bunx playwright test tests/rbac-roles.spec.ts tests/monitoring-unit.spec.ts --project=unit
+        bun run build
+    )
+    echo "    [OK] All Frontend quality gates passed."
+fi
 
 echo ""
 echo "================================================================================"

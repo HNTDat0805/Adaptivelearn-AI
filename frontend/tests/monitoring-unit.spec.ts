@@ -1,0 +1,340 @@
+import { expect, test } from "@playwright/test"
+import {
+  getDefaultMediaPipeConfig,
+  mergeServerMonitoringConfig,
+} from "../src/lib/monitoring/config"
+import {
+  classifyHeadDirection,
+  createInitialEvaluationState,
+  estimateApproximateGaze,
+  evaluateFaceFrame,
+  extractHeadPoseFromLandmarks,
+  extractHeadPoseFromMatrix,
+  MediaPipeFaceMonitor,
+} from "../src/lib/monitoring/mediapipeEngine"
+
+function buildSyntheticFaceLandmarks(overrides?: {
+  noseX?: number
+  noseY?: number
+  visibility?: number
+  includeIris?: boolean
+  irisOffsetX?: number
+}) {
+  const total = overrides?.includeIris === false ? 468 : 478
+  const landmarks = Array.from({ length: total }, () => ({
+    x: 0.5,
+    y: 0.5,
+    z: 0,
+    visibility: overrides?.visibility ?? 0.95,
+    presence: overrides?.visibility ?? 0.95,
+  }))
+  // Eye corners & forehead/chin/nose reference points
+  const vis = overrides?.visibility ?? 0.95
+  landmarks[1] = {
+    x: overrides?.noseX ?? 0.5,
+    y: overrides?.noseY ?? 0.5,
+    z: -0.05,
+    visibility: vis,
+    presence: vis,
+  }
+  landmarks[33] = { x: 0.4, y: 0.45, z: 0, visibility: vis, presence: vis }
+  landmarks[133] = { x: 0.46, y: 0.45, z: 0, visibility: vis, presence: vis }
+  landmarks[362] = { x: 0.54, y: 0.45, z: 0, visibility: vis, presence: vis }
+  landmarks[263] = { x: 0.6, y: 0.45, z: 0, visibility: vis, presence: vis }
+  landmarks[10] = { x: 0.5, y: 0.3, z: 0, visibility: vis, presence: vis }
+  landmarks[152] = { x: 0.5, y: 0.7, z: 0, visibility: vis, presence: vis }
+
+  if (total >= 478) {
+    const offset = overrides?.irisOffsetX ?? 0
+    landmarks[468] = {
+      x: 0.43 + offset,
+      y: 0.45,
+      z: 0,
+      visibility: 0.95,
+      presence: 0.95,
+    }
+    landmarks[473] = {
+      x: 0.57 + offset,
+      y: 0.45,
+      z: 0,
+      visibility: 0.95,
+      presence: 0.95,
+    }
+  }
+  return landmarks
+}
+
+test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
+  test("detects zero faces -> NO_FACE_DETECTED", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const state = createInitialEvaluationState()
+    state.lastPresenceKind = "SINGLE"
+
+    const { nextState, events } = evaluateFaceFrame(
+      { faceLandmarks: [] },
+      state,
+      10000,
+      cfg,
+    )
+    expect(nextState.faceCount).toBe(0)
+    expect(nextState.faceStable).toBe(false)
+    expect(events.map((e) => e.signal_type)).toContain("NO_FACE_DETECTED")
+  })
+
+  test("detects multiple faces -> MULTIPLE_FACES_DETECTED", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const state = createInitialEvaluationState()
+    const face = buildSyntheticFaceLandmarks()
+
+    const { nextState, events } = evaluateFaceFrame(
+      { faceLandmarks: [face, face] },
+      state,
+      10000,
+      cfg,
+    )
+    expect(nextState.faceCount).toBe(2)
+    expect(events.map((e) => e.signal_type)).toContain(
+      "MULTIPLE_FACES_DETECTED",
+    )
+  })
+
+  test("flags low detection confidence -> LOW_DETECTION_CONFIDENCE", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const state = createInitialEvaluationState()
+    const weakFace = buildSyntheticFaceLandmarks({ visibility: 0.2 })
+
+    const { nextState, events } = evaluateFaceFrame(
+      { faceLandmarks: [weakFace] },
+      state,
+      10000,
+      cfg,
+    )
+    expect(nextState.lastPresenceKind).toBe("LOW_CONFIDENCE")
+    expect(events.map((e) => e.signal_type)).toContain(
+      "LOW_DETECTION_CONFIDENCE",
+    )
+  })
+
+  test("detects single face -> FACE_PRESENT and tracks stability + HEAD_DIRECTION_CHANGED", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    let state = createInitialEvaluationState()
+
+    // Forward frame 1 -> emits FACE_PRESENT
+    const forwardFace = buildSyntheticFaceLandmarks({ noseX: 0.5 })
+    const res1 = evaluateFaceFrame(
+      { faceLandmarks: [forwardFace] },
+      state,
+      10000,
+      cfg,
+    )
+    state = res1.nextState
+    expect(res1.nextState.faceCount).toBe(1)
+    expect(res1.nextState.headDirection).toBe("forward")
+    expect(res1.events.map((e) => e.signal_type)).toContain("FACE_PRESENT")
+
+    // Frames 2 & 3 -> faceStable becomes true
+    state = evaluateFaceFrame(
+      { faceLandmarks: [forwardFace] },
+      state,
+      10500,
+      cfg,
+    ).nextState
+    state = evaluateFaceFrame(
+      { faceLandmarks: [forwardFace] },
+      state,
+      11000,
+      cfg,
+    ).nextState
+    expect(state.faceStable).toBe(true)
+
+    // Turn head right -> emits HEAD_DIRECTION_CHANGED
+    const rightFace = buildSyntheticFaceLandmarks({ noseX: 0.61 })
+    const resTurn = evaluateFaceFrame(
+      { faceLandmarks: [rightFace] },
+      state,
+      12000,
+      cfg,
+    )
+    expect(resTurn.nextState.headDirection).toBe("right")
+    expect(resTurn.events.map((e) => e.signal_type)).toContain(
+      "HEAD_DIRECTION_CHANGED",
+    )
+  })
+
+  test("extracts Euler angles from 4x4 matrix and classifies head pose directions", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    const pose = extractHeadPoseFromMatrix(identity)
+    expect(pose).not.toBeNull()
+    expect(classifyHeadDirection(pose, cfg)).toBe("forward")
+
+    // Yaw rotation ~35 deg right (column-major)
+    const rad = (35 * Math.PI) / 180
+    const rotated = [
+      Math.cos(rad),
+      0,
+      -Math.sin(rad),
+      0,
+      0,
+      1,
+      0,
+      0,
+      Math.sin(rad),
+      0,
+      Math.cos(rad),
+      0,
+      0,
+      0,
+      0,
+      1,
+    ]
+    const yawPose = extractHeadPoseFromMatrix(rotated)
+    expect(yawPose?.yawDegrees).toBeGreaterThan(25)
+    expect(classifyHeadDirection(yawPose, cfg)).toBe("right")
+
+    const upFace = buildSyntheticFaceLandmarks({ noseY: 0.32 })
+    const upPose = extractHeadPoseFromLandmarks(upFace)
+    expect(classifyHeadDirection(upPose, cfg)).toBe("up")
+  })
+
+  test("handles gaze estimation and unavailable eyes gracefully", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const noIrisFace = buildSyntheticFaceLandmarks({ includeIris: false })
+    const unavailable = estimateApproximateGaze(
+      noIrisFace,
+      undefined,
+      null,
+      cfg,
+    )
+    expect(unavailable.available).toBe(false)
+
+    const extremeBlendshapes = {
+      headIndex: 0,
+      headName: "default",
+      categories: [
+        {
+          categoryName: "eyeLookOutLeft",
+          score: 0.8,
+          index: 0,
+          displayName: "",
+        },
+        {
+          categoryName: "eyeLookInRight",
+          score: 0.75,
+          index: 1,
+          displayName: "",
+        },
+      ],
+    }
+    const offScreen = estimateApproximateGaze(
+      noIrisFace,
+      extremeBlendshapes,
+      { yawDegrees: 0, pitchDegrees: 0, rollDegrees: 0 },
+      cfg,
+    )
+    expect(offScreen.available).toBe(true)
+    expect(offScreen.offScreenLikely).toBe(true)
+
+    const forwardBlendshapes = {
+      headIndex: 0,
+      headName: "default",
+      categories: [
+        {
+          categoryName: "eyeLookOutLeft",
+          score: 0.02,
+          index: 0,
+          displayName: "",
+        },
+        {
+          categoryName: "eyeLookInRight",
+          score: 0.02,
+          index: 1,
+          displayName: "",
+        },
+      ],
+    }
+    let state = createInitialEvaluationState()
+    const offFrame = evaluateFaceFrame(
+      {
+        faceLandmarks: [noIrisFace],
+        faceBlendshapes: [extremeBlendshapes],
+      },
+      state,
+      10000,
+      cfg,
+    )
+    state = offFrame.nextState
+    expect(offFrame.events.map((e) => e.signal_type)).toContain(
+      "POSSIBLE_OFF_SCREEN_GAZE",
+    )
+    const backFrame = evaluateFaceFrame(
+      {
+        faceLandmarks: [noIrisFace],
+        faceBlendshapes: [forwardBlendshapes],
+      },
+      state,
+      11000,
+      cfg,
+    )
+    expect(backFrame.events.map((e) => e.signal_type)).toContain("GAZE_FORWARD")
+  })
+
+  test("computes high confidence for real FaceLandmarker WASM landmarks with visibility=0 and flags clipped faces", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const realWasmLandmarks = buildSyntheticFaceLandmarks().map((lm) => ({
+      x: lm.x,
+      y: lm.y,
+      z: lm.z,
+      visibility: 0,
+    }))
+
+    const state = createInitialEvaluationState()
+    const okRes = evaluateFaceFrame(
+      { faceLandmarks: [realWasmLandmarks] },
+      state,
+      10000,
+      cfg,
+    )
+    expect(okRes.nextState.lastPresenceKind).toBe("SINGLE")
+    expect(okRes.nextState.confidence).toBeGreaterThanOrEqual(0.85)
+    expect(okRes.events.map((e) => e.signal_type)).toContain("FACE_PRESENT")
+    expect(okRes.events.map((e) => e.signal_type)).not.toContain(
+      "LOW_DETECTION_CONFIDENCE",
+    )
+
+    // Tiny / severely clipped landmarks (visibility=0, presence=undefined) flag low confidence
+    const tinyClipped = realWasmLandmarks.map((lm, idx) =>
+      idx === 33 || idx === 263 || idx === 10 || idx === 152 || idx === 1
+        ? { ...lm, x: 0.99, y: 1.08 }
+        : lm,
+    )
+    const clippedRes = evaluateFaceFrame(
+      { faceLandmarks: [tinyClipped] },
+      createInitialEvaluationState(),
+      11000,
+      cfg,
+    )
+    expect(clippedRes.nextState.lastPresenceKind).toBe("LOW_CONFIDENCE")
+    expect(clippedRes.events.map((e) => e.signal_type)).toContain(
+      "LOW_DETECTION_CONFIDENCE",
+    )
+  })
+
+  test("merges server config thresholds and cleans up monitor resources on dispose", () => {
+    const base = getDefaultMediaPipeConfig()
+    const merged = mergeServerMonitoringConfig(base, {
+      processing_fps: 3,
+      confidence_threshold: 0.65,
+      head_yaw_threshold_degrees: 28,
+    })
+    expect(merged.processingFps).toBe(3)
+    expect(merged.minFaceDetectionConfidence).toBe(0.65)
+    expect(merged.headYawThresholdDegrees).toBe(28)
+
+    const monitor = new MediaPipeFaceMonitor(merged)
+    monitor.pause()
+    monitor.resume()
+    monitor.dispose()
+    expect(monitor.getActiveFps()).toBe(3)
+  })
+})

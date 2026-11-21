@@ -7,9 +7,10 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.authorization import SystemRole, has_role
 from backend.app.core.errors import DatabaseError, ForbiddenError, NotFoundError
 from backend.app.core.logging import get_logger
-from backend.app.models.auth import SystemRole, User
+from backend.app.models.auth import User
 from backend.app.repositories.adaptive_repository import AdaptiveRepository
 from backend.app.schemas.adaptive import (
     AdaptiveDecision,
@@ -42,10 +43,6 @@ class AdaptiveService:
     # ------------------------------------------------------------------
     # Authorization
     # ------------------------------------------------------------------
-    @staticmethod
-    def _has_role(user: User, role: SystemRole) -> bool:
-        return any(r.name == role.value for r in user.roles)
-
     async def _resolve_course_scope(
         self,
         requester: User,
@@ -60,11 +57,11 @@ class AdaptiveService:
         """
         if requester.id == student_id:
             visible = await self._repo.get_enrolled_course_ids(student_id)
-        elif self._has_role(requester, SystemRole.ADMIN):
+        elif has_role(requester, SystemRole.ADMIN):
             if not await self._repo.student_exists(student_id):
                 raise NotFoundError(message="Student not found")
             visible = await self._repo.get_enrolled_course_ids(student_id)
-        elif self._has_role(requester, SystemRole.USER):
+        elif has_role(requester, SystemRole.USER):
             visible = await self._repo.get_teacher_scoped_course_ids(
                 requester.id, student_id
             )

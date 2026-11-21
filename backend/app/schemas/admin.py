@@ -4,12 +4,17 @@ import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import inspect as sa_inspect
 
-from backend.app.models.auth import Role, SystemPermission, SystemRole, User
+from backend.app.core.authorization import (
+    ALLOWED_SYSTEM_PERMISSIONS,
+    ALLOWED_SYSTEM_ROLES,
+    get_user_permission_names,
+    get_user_role_names,
+)
+from backend.app.models.auth import Role, User
 
-ALLOWED_ROLE_VALUES = {r.value for r in SystemRole}
-ALLOWED_PERMISSION_VALUES = {p.value for p in SystemPermission}
+ALLOWED_ROLE_VALUES = ALLOWED_SYSTEM_ROLES
+ALLOWED_PERMISSION_VALUES = ALLOWED_SYSTEM_PERMISSIONS
 
 
 class AdminUserItem(BaseModel):
@@ -30,20 +35,12 @@ class AdminUserItem(BaseModel):
     @classmethod
     def from_entity(cls, user: User) -> "AdminUserItem":
         """Construct AdminUserItem safely from a SQLAlchemy User entity."""
-        role_names = sorted({role.name for role in user.roles}) if user.roles else []
-        perm_set: set[str] = set()
-        if user.roles:
-            for role in user.roles:
-                role_state = sa_inspect(role, raiseerr=False)
-                if role_state is not None and "permissions" not in role_state.unloaded:
-                    for perm in role.permissions or []:
-                        perm_set.add(perm.name)
         return cls(
             id=user.id,
             email=user.email,
             full_name=user.full_name,
-            roles=role_names,
-            permissions=sorted(perm_set),
+            roles=sorted(get_user_role_names(user)),
+            permissions=sorted(get_user_permission_names(user)),
             is_active=user.is_active,
             is_verified=user.is_verified,
             created_at=user.created_at,
@@ -143,6 +140,12 @@ class AdminAiPolicyConfigResponse(BaseModel):
     engine_mode: str
     gemini_enabled: bool
     gemini_model: str
+    gemini_analysis_enabled: bool = False
+    gemini_request_timeout_seconds: float = 10.0
+    gemini_analysis_interval_seconds: float = 60.0
+    gemini_max_input_size_bytes: int = 32768
+    mediapipe_enabled: bool = True
+    mediapipe_processing_fps: float = 2.0
     mastery_advanced_threshold_percent: float
     mastery_intermediate_threshold_percent: float
     struggle_score_threshold_percent: float

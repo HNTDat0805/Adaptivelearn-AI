@@ -2,56 +2,12 @@
 
 import uuid
 from datetime import datetime
-from enum import StrEnum
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from backend.app.core.authorization import SystemPermission, SystemRole
 from backend.app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-
-
-class SystemRole(StrEnum):
-    """Standard system role identifiers."""
-
-    USER = "USER"
-    ADMIN = "ADMIN"
-
-
-class SystemPermission(StrEnum):
-    """Baseline permission catalog for fine-grained authorization."""
-
-    # Profile
-    PROFILE_READ = "profile:read"
-    PROFILE_UPDATE = "profile:update"
-
-    # Course management
-    COURSE_READ = "course:read"
-    COURSE_CREATE = "course:create"
-    COURSE_UPDATE = "course:update"
-    COURSE_DELETE = "course:delete"
-
-    # Lesson management
-    LESSON_READ = "lesson:read"
-    LESSON_CREATE = "lesson:create"
-    LESSON_UPDATE = "lesson:update"
-    LESSON_DELETE = "lesson:delete"
-
-    # Assessment management
-    ASSESSMENT_READ = "assessment:read"
-    ASSESSMENT_SUBMIT = "assessment:submit"
-    ASSESSMENT_CREATE = "assessment:create"
-    ASSESSMENT_UPDATE = "assessment:update"
-    ASSESSMENT_GRADE = "assessment:grade"
-
-    # Analytics & Educator view
-    STUDENT_READ = "student:read"
-    ANALYTICS_READ = "analytics:read"
-    ANALYTICS_EXPORT = "analytics:export"
-
-    # Administration
-    USER_READ = "user:read"
-    USER_MANAGE = "user:manage"
-    SYSTEM_ADMIN = "system:admin"
 
 
 class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -234,3 +190,14 @@ class RolePermission(Base):
         back_populates="role_permissions",
         overlaps="permissions,roles",
     )
+
+
+__all__ = [
+    "Permission",
+    "Role",
+    "RolePermission",
+    "SystemPermission",
+    "SystemRole",
+    "User",
+    "UserRole",
+]

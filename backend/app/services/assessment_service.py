@@ -7,6 +7,14 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.authorization import (
+    assert_class_ownership,
+    assert_course_ownership,
+    can_manage_assessment,
+    can_manage_class,
+    can_manage_course,
+    is_admin,
+)
 from backend.app.core.errors import (
     ConflictError,
     ForbiddenError,
@@ -28,7 +36,7 @@ from backend.app.models.assessment import (
     QuestionStatus,
     QuestionType,
 )
-from backend.app.models.auth import SystemRole, User
+from backend.app.models.auth import User
 from backend.app.models.course import Class, Course, EnrollmentStatus
 from backend.app.repositories.assessment_repository import AssessmentRepository
 from backend.app.repositories.course_repository import CourseRepository
@@ -73,19 +81,11 @@ class AssessmentService:
 
     def _is_admin(self, user: User) -> bool:
         """Check if user has system administrator privileges."""
-        return any(role.name == SystemRole.ADMIN.value for role in user.roles)
+        return is_admin(user)
 
     def is_assessment_instructor(self, assessment: Assessment, user: User) -> bool:
         """Check if user is admin, creator, course creator, or class teacher."""
-        if self._is_admin(user):
-            return True
-        if assessment.creator_id == user.id:
-            return True
-        if assessment.course and assessment.course.creator_id == user.id:
-            return True
-        if assessment.class_ and assessment.class_.teacher_id == user.id:
-            return True
-        return False
+        return can_manage_assessment(user, assessment)
 
     async def is_scope_instructor(
         self,
@@ -95,39 +95,33 @@ class AssessmentService:
         class_id: uuid.UUID | None = None,
     ) -> bool:
         """Check if user is admin or owns/teaches the target course or class scope."""
-        if self._is_admin(user):
+        if is_admin(user):
             return True
         if class_id is not None:
             class_ = await self._course_repo.get_class_by_id(class_id)
-            if class_ is not None and (
-                class_.teacher_id == user.id
-                or (class_.course and class_.course.creator_id == user.id)
-            ):
+            if can_manage_class(user, class_):
                 return True
         if course_id is not None:
             course = await self._course_repo.get_course_by_id(course_id)
-            if course is not None and course.creator_id == user.id:
+            if can_manage_course(user, course):
                 return True
         return False
 
     def _check_course_ownership(self, course: Course, user: User) -> None:
         """Assert that user is course owner or system admin."""
-        if not self._is_admin(user) and course.creator_id != user.id:
-            raise ForbiddenError(
-                message="You do not have permission to manage course assessments",
-                code="COURSE_ACCESS_DENIED",
-            )
+        assert_course_ownership(
+            course,
+            user,
+            message="You do not have permission to manage course assessments",
+        )
 
     def _check_class_ownership(self, class_: Class, user: User) -> None:
         """Assert that user is assigned teacher of class, course creator, or admin."""
-        if not self._is_admin(user):
-            if class_.teacher_id != user.id and class_.course.creator_id != user.id:
-                raise ForbiddenError(
-                    message=(
-                        "You do not have permission to manage this class assessment"
-                    ),
-                    code="CLASS_ACCESS_DENIED",
-                )
+        assert_class_ownership(
+            class_,
+            user,
+            message="You do not have permission to manage this class assessment",
+        )
 
     # ==========================================================================
     # QUESTION BANK USE-CASES

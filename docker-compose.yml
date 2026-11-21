@@ -62,6 +62,8 @@ services:
       - DATABASE_URL=${DOCKER_DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-adaptivelearn}}
       - REDIS_URL=${DOCKER_REDIS_URL:-redis://redis:6379/0}
       - STORAGE_LOCAL_ROOT=/app/storage_data
+      - GEMINI_ENABLED=${GEMINI_ENABLED:-false}
+      - GEMINI_ANALYSIS_ENABLED=${GEMINI_ANALYSIS_ENABLED:-false}
     volumes:
       - storage_data:/app/storage_data
     healthcheck:
@@ -87,6 +89,12 @@ services:
     environment:
       - VITE_API_URL=${VITE_API_URL:-http://localhost:${BACKEND_PORT:-8000}}
       - VITE_PORT=5173
+      - VITE_MEDIAPIPE_ENABLED=${VITE_MEDIAPIPE_ENABLED:-true}
+      - VITE_MEDIAPIPE_MODEL_PATH=${VITE_MEDIAPIPE_MODEL_PATH:-/models/face_landmarker.task}
+      - VITE_MEDIAPIPE_WASM_PATH=${VITE_MEDIAPIPE_WASM_PATH:-/mediapipe/wasm}
+      - VITE_MEDIAPIPE_FPS=${VITE_MEDIAPIPE_FPS:-2}
+      - VITE_MEDIAPIPE_MIN_FPS=${VITE_MEDIAPIPE_MIN_FPS:-0.5}
+      - VITE_MEDIAPIPE_MODEL_VERSION=${VITE_MEDIAPIPE_MODEL_VERSION:-face_landmarker_float16_v1}
     volumes:
       - ./frontend:/app
       - /app/node_modules

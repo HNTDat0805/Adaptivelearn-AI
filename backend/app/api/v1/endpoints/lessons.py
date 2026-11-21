@@ -8,9 +8,10 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
-    require_roles,
+    require_authenticated_role,
 )
-from backend.app.models.auth import SystemRole, User
+from backend.app.core.authorization import can_manage_course, is_admin
+from backend.app.models.auth import User
 from backend.app.schemas.course import (
     DocumentCreate,
     DocumentResponse,
@@ -43,8 +44,10 @@ async def get_lesson(
     """Retrieve instructional lesson details including attached media."""
     lesson = await service.get_lesson(lesson_id, current_user)
     resp = LessonDetailResponse.model_validate(lesson)
-    is_course_manager = service._is_admin(current_user) or (
-        lesson.course is not None and lesson.course.creator_id == current_user.id
+    is_course_manager = (
+        can_manage_course(current_user, lesson.course)
+        if lesson.course is not None
+        else is_admin(current_user)
     )
     if not is_course_manager:
         progress = await service.record_lesson_progress(lesson_id, current_user)
@@ -84,7 +87,7 @@ async def update_lesson_progress(
     response_model=LessonResponse,
     status_code=status.HTTP_200_OK,
     summary="Update lesson content",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def update_lesson(
     lesson_id: uuid.UUID,
@@ -101,7 +104,7 @@ async def update_lesson(
     "/{lesson_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a lesson",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def delete_lesson(
     lesson_id: uuid.UUID,
@@ -122,7 +125,7 @@ async def delete_lesson(
     response_model=VideoResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Attach video metadata to lesson",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def create_video(
     lesson_id: uuid.UUID,
@@ -140,7 +143,7 @@ async def create_video(
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register document metadata for lesson",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def register_document_metadata(
     lesson_id: uuid.UUID,
@@ -160,7 +163,7 @@ async def register_document_metadata(
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Upload document file to lesson",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def upload_document(
     lesson_id: uuid.UUID,

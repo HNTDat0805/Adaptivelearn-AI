@@ -4,8 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -p tsconfig.build.json && vite build",
+    "dev": "bun scripts/sync-mediapipe-assets.mjs && vite",
+    "sync:mediapipe": "bun scripts/sync-mediapipe-assets.mjs",
+    "build": "bun scripts/sync-mediapipe-assets.mjs && tsc -p tsconfig.build.json && vite build",
     "lint": "biome check --write --unsafe --no-errors-on-unmatched --files-ignore-unknown=true ./",
     "preview": "vite preview",
     "generate-client": "openapi-ts",
@@ -14,6 +15,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^5.7.1",
+    "@mediapipe/tasks-vision": "^1.2.3",
     "@radix-ui/react-avatar": "^1.2.6",
     "@radix-ui/react-checkbox": "^1.3.11",
     "@radix-ui/react-dialog": "^1.1.23",

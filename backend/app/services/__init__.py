@@ -14,6 +14,11 @@ from backend.app.services.monitoring import (
     GazeAttentionDetector,
     MonitoringService,
 )
+from backend.app.services.teacher_realtime import (
+    TeacherRealtimeManager,
+    teacher_realtime_manager,
+)
+from backend.app.services.teacher_service import TeacherService
 
 __all__ = [
     "AdaptiveService",
@@ -22,6 +27,9 @@ __all__ = [
     "CourseService",
     "GradingService",
     "MonitoringService",
+    "TeacherRealtimeManager",
+    "TeacherService",
+    "teacher_realtime_manager",
     "BaseMonitoringDetector",
     "CameraStateDetector",
     "FacePresenceDetector",

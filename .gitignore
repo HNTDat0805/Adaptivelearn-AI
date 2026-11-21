@@ -51,6 +51,9 @@ playwright-report/
 
 # Node & Frontend (if applicable)
 node_modules/
+!frontend/src/lib/
+!frontend/src/lib/**
+frontend/public/mediapipe/
 frontend/dist/
 backend/app/frontend/
 frontend/.env

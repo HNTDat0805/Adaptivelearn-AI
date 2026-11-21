@@ -107,7 +107,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; "
                 "img-src 'self' data: https:; "
-                "script-src 'self'; "
+                "script-src 'self' 'wasm-unsafe-eval'; "
+                "worker-src 'self' blob:; "
                 "style-src 'self' 'unsafe-inline'; "
                 "font-src 'self' data:; "
                 "connect-src 'self' ws: wss:; "

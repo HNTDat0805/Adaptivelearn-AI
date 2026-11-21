@@ -137,54 +137,49 @@ graph TD
 ```
 
 ### 4.1. Monitoring Architecture Boundaries
-The monitoring architecture is structured into discrete tiers to maintain separation between client-side optical sensing and backend telemetry aggregation:
+The monitoring architecture is structured into discrete tiers to maintain strict privacy separation between on-device optical sensing, deterministic backend aggregation, and non-PII Gemini reasoning:
 
 ```mermaid
 graph TD
-    subgraph Client["Client Sensing Boundary"]
-        Hardware["Webcam & DOM Events"] --> Telemetry["1. Client Telemetry (State, Blur, Focus)"]
-        Hardware -.-> OpticalInference["2. Client Optical Inference (Deferred)"]
+    subgraph Client["Client Sensing Boundary (Explicit Student Consent)"]
+        Hardware["Webcam Stream & DOM Focus"] --> Telemetry["1. Client Telemetry (State, Blur, Focus)"]
+        Hardware --> OpticalInference["2. Client MediaPipe FaceLandmarker (Local WASM + .task Model)"]
     end
 
     subgraph Transport["Secure Realtime Transport"]
-        Telemetry --> IngestAPI["REST / WebSocket Transport (Pre-Handshake Auth)"]
-        OpticalInference -.-> IngestAPI
+        Telemetry --> IngestAPI["REST / WebSocket Transport (Pre-Handshake Auth + Deduplication)"]
+        OpticalInference --> IngestAPI
     end
 
-    subgraph Backend["Backend Signal Processing & Audit Trail"]
-        IngestAPI --> Normalizer["3. Signal Normalization (Detectors)"]
-        Normalizer --> Aggregator["4. Anomaly Aggregation (Absence, Dropout)"]
-        Aggregator --> Persistence["5. Observation Persistence (PostgreSQL Audit Log)"]
+    subgraph Backend["Backend Signal Processing, Aggregation & Gemini Intelligence"]
+        IngestAPI --> Normalizer["3. Signal Normalization & Detectors"]
+        Normalizer --> Aggregator["4. EventAggregationService (Bounded Intervals & Quality)"]
+        Aggregator --> Persistence["5. PostgreSQL Audit Trail (Session / Signal / Aggregate / AuditLog)"]
+        Persistence -.-> GeminiAI["6. GeminiMonitoringAnalyzer (Anonymized JSON Only, Circuit Breaker)"]
+        GeminiAI --> HumanReview["7. Teacher / Admin Review Panel (Human Sole Authority)"]
     end
-
-    style OpticalInference stroke-dasharray: 5 5;
 ```
 
 > [!IMPORTANT]
 > **Architectural Boundary Note**:
-> The backend monitoring service does **not** itself constitute a computer-vision inference engine. The backend provides signal normalization, confidence bounding, anomaly aggregation, and secure audit persistence for signals originating from the client sensing boundary.
+> Raw video frames and facial landmark coordinates remain strictly inside the student's browser memory during local MediaPipe inference and are **never** uploaded to the backend or Google Gemini API. The backend persists only non-biometric observational telemetry, deterministic `MonitoringAggregate` time windows, and optional anonymized `GeminiAnalysis` summaries requested/reviewed by authorized educators or admins.
 
 #### Capability Implementation Status
 - **Implemented**:
-  - Client telemetry (webcam lifecycle: `camera_available`, `camera_stream_started`, `camera_stream_stopped`, `camera_unavailable`, `camera_permission_denied`; browser focus: `TAB_SWITCH`, `WINDOW_BLUR`, `WINDOW_FOCUS`).
-  - Pre-handshake WebSocket authorization (`WS_1008_POLICY_VIOLATION` before `websocket.accept()`).
-  - Backend detector normalization pipeline (`CameraStateDetector`, `BrowserFocusDetector`, confidence bounding).
-  - Anomaly aggregator for cross-signal patterns (`ANOMALY_SUSTAINED_ABSENCE`, `ANOMALY_CAMERA_DROPOUT`, `ANOMALY_MULTIPLE_PERSONS`).
-  - Relational schema, migrations, and audit persistence (`MonitoringSession`, `ObservationSignal`).
-- **Supported**:
-  - Telemetry contracts and schemas for optical signals (`FACE_PRESENT`, `FACE_ABSENT`, `MULTIPLE_FACES`, `FACE_DETECTION_UNCERTAIN`, `GAZE_FORWARD`, `ATTENTION_DIVERTED`, `ATTENTION_UNCERTAIN`).
-- **Abstraction**:
-  - Backend detector base interfaces (`BaseMonitoringDetector`, `FacePresenceDetector`, `GazeAttentionDetector`) that normalize external confidence ratings and classify low-confidence readings into `*_UNCERTAIN` signals.
-- **Deferred (Pending Dependency/Model Approval)**:
-  - On-device client-side optical inference runtime. Camera stream activity alone is strictly recorded as hardware state (`CAMERA_STATE_CHANGED`) and must never be conflated with face detection inference (`FACE_PRESENT`).
+  - **Layer 1 — Client-Side Computer Vision (`frontend/src/lib/monitoring/`)**: `@mediapipe/tasks-vision` `FaceLandmarker` loaded from same-origin static assets (`/mediapipe/wasm/` and `/models/face_landmarker.task` with integrity `manifest.json`), explicit student consent before camera initialization, adaptive FPS throttling on visibility/CPU pressure, face presence (`FACE_PRESENT`, `NO_FACE_DETECTED`), multi-face detection (`MULTIPLE_FACES_DETECTED`), Euler head-pose classification (`HEAD_DIRECTION_CHANGED`), uncalibrated approximate off-screen gaze (`POSSIBLE_OFF_SCREEN_GAZE`), camera obstruction/low-confidence flagging (`LOW_DETECTION_CONFIDENCE`), hardware loss (`CAMERA_UNAVAILABLE`), pause/resume/stop controls, and strict `MediaStream`/detector cleanup on unmount.
+  - **Layer 2 — Telemetry Pipeline & Resilience (`backend/app/services/monitoring/`)**: `client_event_id` deduplication (`uq_obs_signals_session_client_event_id`), Redis-backed session ingest rate limiting (`429` backpressure with graceful fallback), timestamp drift validation, 64 KB WebSocket payload limit, pre-handshake JWT WebSocket authorization (`WS_1008_POLICY_VIOLATION`), detector normalization, and cross-signal anomaly synthesis (`ANOMALY_SUSTAINED_ABSENCE`, `ANOMALY_CAMERA_DROPOUT`, `ANOMALY_MULTIPLE_PERSONS`, `ANOMALY_REPEATED_STATE`).
+  - **Deterministic Aggregation & Gemini Analysis (`aggregator.py`, `gemini_client.py`)**: `EventAggregationService` computes capped active-window intervals without fabricating unmeasured gaps, classifies `ObservationDataQuality` (`HIGH`/`MEDIUM`/`LOW`/`INSUFFICIENT`) and `ObservationStatus`, and feeds anonymized, bounded (`GEMINI_MAX_INPUT_SIZE`) JSON payloads to Google Gemini `generateContent` (`responseMimeType: application/json`) with bounded retries, timeout containment, circuit breaker protection, and Pydantic validation rejecting accusatory language.
+  - **Governance, Config & Auditability**: Hierarchical `MonitoringConfiguration` (GLOBAL and CLASS scopes), immutable `MonitoringAuditLog` for every session/analysis/config/purge action, and configurable retention cleanup (`retention_expires_at`).
 
 ### 4.2. Signal Taxonomy
-1. `CAMERA_STATE_CHANGED`: Physical webcam toggle, permission revocation, or stream lifecycle events (`camera_stream_started`, `camera_stream_stopped`, `camera_unavailable`, `camera_permission_denied`, `camera_error`).
-2. `FACE_ABSENT`: Student face absent in viewport for sustained duration ($> 10\text{s}$) when optical inference is active.
-3. `ATTENTION_DIVERTED`: Sustained facial pose orientation deviated from viewport ($> 15\text{s}$) when optical inference is active.
-4. `MULTIPLE_FACES`: Secondary face visible in the viewport when optical inference is active.
-5. `WINDOW_BLUR` / `WINDOW_FOCUS` / `TAB_SWITCH`: Browser Page Visibility API and window focus listeners indicating loss of exam window focus.
-6. `ANOMALY_*`: Aggregated anomaly signals synthesized strictly for human educator review.
+1. `CAMERA_STATE_CHANGED` & `CAMERA_UNAVAILABLE`: Physical webcam toggle, permission revocation, obstruction, or stream lifecycle events (`camera_stream_started`, `camera_stream_stopped`, `camera_unavailable`, `camera_permission_denied`, `camera_error`).
+2. `FACE_PRESENT` / `NO_FACE_DETECTED` (alias `FACE_ABSENT`): Frame-level presence transitions and bounded heartbeats emitted only when optical inference is actively running with sufficient confidence.
+3. `MULTIPLE_FACES_DETECTED` (alias `MULTIPLE_FACES`): More than one face landmark set detected within the camera frame.
+4. `HEAD_DIRECTION_CHANGED`: Coarse Euler yaw/pitch bucket transitions (`forward`, `left`, `right`, `up`, `down`) extracted from facial transformation matrix or key landmarks.
+5. `POSSIBLE_OFF_SCREEN_GAZE` (alias `ATTENTION_DIVERTED`): **Uncalibrated, approximate** blendshape/iris offset indicator; subject to seating angle, eyeglasses, and camera placement limitations.
+6. `LOW_DETECTION_CONFIDENCE` / `FACE_DETECTION_UNCERTAIN` / `ATTENTION_UNCERTAIN`: Low landmark visibility/presence confidence caused by poor lighting, occlusions, or rapid motion.
+7. `WINDOW_BLUR` / `WINDOW_FOCUS` / `TAB_SWITCH`: Browser Page Visibility API and window focus listeners indicating exam viewport focus shifts.
+8. `ANOMALY_*`: Aggregated anomaly signals (`ANOMALY_SUSTAINED_ABSENCE`, `ANOMALY_CAMERA_DROPOUT`, `ANOMALY_MULTIPLE_PERSONS`, `ANOMALY_REPEATED_STATE`) synthesized strictly for human educator review.
 
 ### 4.3. Invariant Rules for Monitoring Signals
 - **Observation Signal $\neq$ Cheating Verdict**: A `FACE_ABSENT` or `TAB_SWITCH` event may occur due to technical camera glitches, dropped frames, poor lighting, or dropping a pencil. The system **never** accuses or penalizes students automatically.

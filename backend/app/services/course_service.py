@@ -8,6 +8,11 @@ from pathlib import Path
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.authorization import (
+    assert_class_ownership,
+    assert_course_ownership,
+    is_admin,
+)
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
     ConflictError,
@@ -17,7 +22,7 @@ from backend.app.core.errors import (
 )
 from backend.app.core.logging import get_logger
 from backend.app.infrastructure.storage.base import StorageService
-from backend.app.models.auth import SystemRole, User
+from backend.app.models.auth import User
 from backend.app.models.course import (
     Class,
     ClassStatus,
@@ -82,24 +87,15 @@ class CourseService:
 
     def _is_admin(self, user: User) -> bool:
         """Check if user has system administrator privileges."""
-        return any(role.name == SystemRole.ADMIN.value for role in user.roles)
+        return is_admin(user)
 
     def _check_course_ownership(self, course: Course, user: User) -> None:
         """Assert that user is course owner or system admin."""
-        if not self._is_admin(user) and course.creator_id != user.id:
-            raise ForbiddenError(
-                message="You do not have permission to modify this course",
-                code="COURSE_ACCESS_DENIED",
-            )
+        assert_course_ownership(course, user)
 
     def _check_class_ownership(self, class_: Class, user: User) -> None:
         """Assert that user is class teacher, course owner, or admin."""
-        if not self._is_admin(user):
-            if class_.teacher_id != user.id and class_.course.creator_id != user.id:
-                raise ForbiddenError(
-                    message="You do not have permission to manage this class",
-                    code="CLASS_ACCESS_DENIED",
-                )
+        assert_class_ownership(class_, user)
 
     # ==========================================================================
     # COURSE DOMAIN USE-CASES

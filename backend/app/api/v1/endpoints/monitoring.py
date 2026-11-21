@@ -1,6 +1,7 @@
 """API endpoints for Phase 9 AI Observational Monitoring.
 
-Implements REST lifecycle endpoints (start, batch ingest, detail, summary, stop)
+Implements REST lifecycle endpoints (start, pause, resume, batch ingest,
+detail, summary, aggregate, Gemini analysis, config, retention purge, stop)
 and real-time WebSocket telemetry transport with strict auth and IDOR security.
 Invariant Rule: Observational telemetry only. No automated cheating determinations.
 """
@@ -25,8 +26,11 @@ from backend.app.api.deps import (
     get_current_user,
     get_jwt_service,
     get_monitoring_service,
+    require_admin,
 )
+from backend.app.core.authorization import is_admin
 from backend.app.core.config import Settings, get_settings
+from backend.app.core.errors import AppException
 from backend.app.core.security import (
     JWTService,
     TokenType,
@@ -34,21 +38,33 @@ from backend.app.core.security import (
 )
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
-from backend.app.models.auth import SystemRole, User
+from backend.app.models.auth import User
 from backend.app.schemas.monitoring import (
+    GeminiAnalysisRequest,
+    GeminiAnalysisResponse,
+    MonitoringAggregateResponse,
+    MonitoringAuditLogResponse,
+    MonitoringConfigurationResponse,
+    MonitoringConfigurationUpdate,
+    MonitoringSessionAnalysesResponse,
     MonitoringSessionCreate,
     MonitoringSessionDetailResponse,
+    MonitoringSessionPause,
     MonitoringSessionResponse,
+    MonitoringSessionResume,
     MonitoringSessionStop,
     MonitoringSummaryResponse,
     ObservationSignalBatchCreate,
     ObservationSignalResponse,
+    RetentionPurgeResponse,
 )
 from backend.app.services.monitoring.service import MonitoringService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+MAX_WS_MESSAGE_BYTES = 65536
 
 
 @router.post(
@@ -73,6 +89,48 @@ async def start_monitoring_session(
 
 
 @router.post(
+    "/sessions/{session_id}/pause",
+    response_model=MonitoringSessionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Pause active monitoring session",
+)
+async def pause_monitoring_session(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+    payload: MonitoringSessionPause | None = None,
+) -> MonitoringSessionResponse:
+    """Pauses an active monitoring session cleanly."""
+    session = await monitoring_service.pause_session(
+        session_id=session_id,
+        student_id=current_user.id,
+        reason=payload.reason if payload else None,
+    )
+    return MonitoringSessionResponse.model_validate(session)
+
+
+@router.post(
+    "/sessions/{session_id}/resume",
+    response_model=MonitoringSessionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Resume paused monitoring session",
+)
+async def resume_monitoring_session(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+    payload: MonitoringSessionResume | None = None,
+) -> MonitoringSessionResponse:
+    """Resumes a paused monitoring session and updates paused duration."""
+    session = await monitoring_service.resume_session(
+        session_id=session_id,
+        student_id=current_user.id,
+        camera_state=payload.camera_state if payload else None,
+    )
+    return MonitoringSessionResponse.model_validate(session)
+
+
+@router.post(
     "/sessions/{session_id}/signals",
     response_model=list[ObservationSignalResponse],
     status_code=status.HTTP_200_OK,
@@ -84,7 +142,7 @@ async def ingest_observation_signals(
     current_user: Annotated[User, Depends(get_current_user)],
     monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
 ) -> list[ObservationSignalResponse]:
-    """Ingests a throttled batch of signals and synthesizes anomalies."""
+    """Ingests a throttled, deduplicated batch of signals and synthesizes anomalies."""
     signals = await monitoring_service.ingest_batch(
         session_id=session_id,
         student_id=current_user.id,
@@ -105,13 +163,10 @@ async def get_monitoring_session(
     monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
 ) -> MonitoringSessionDetailResponse:
     """Retrieves session state and recent telemetry with IDOR authorization."""
-    is_privileged = any(
-        role.name == SystemRole.ADMIN.value for role in current_user.roles
-    )
     return await monitoring_service.get_session_detail(
         session_id=session_id,
         user_id=current_user.id,
-        is_privileged=is_privileged,
+        is_privileged=is_admin(current_user),
     )
 
 
@@ -126,14 +181,70 @@ async def get_monitoring_summary(
     current_user: Annotated[User, Depends(get_current_user)],
     monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
 ) -> MonitoringSummaryResponse:
-    """Retrieves signal breakdown and observational anomalies for human review."""
-    is_privileged = any(
-        role.name == SystemRole.ADMIN.value for role in current_user.roles
-    )
+    """Retrieves signal breakdown, aggregate metrics, and Gemini summary."""
     return await monitoring_service.get_session_summary(
         session_id=session_id,
         user_id=current_user.id,
-        is_privileged=is_privileged,
+        is_privileged=is_admin(current_user),
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/aggregate",
+    response_model=MonitoringAggregateResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Compute and retrieve session observational aggregate",
+)
+async def get_monitoring_aggregate(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+) -> MonitoringAggregateResponse:
+    """Computes aggregated duration, presence, gaze, and quality metrics."""
+    return await monitoring_service.compute_and_get_aggregate(
+        session_id=session_id,
+        user_id=current_user.id,
+        is_privileged=is_admin(current_user),
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/analyze",
+    response_model=GeminiAnalysisResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Trigger Gemini AI observational analysis on session telemetry",
+)
+async def analyze_monitoring_session(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+    payload: GeminiAnalysisRequest | None = None,
+) -> GeminiAnalysisResponse:
+    """Runs Gemini AI temporal analysis for an authorized instructor or admin."""
+    return await monitoring_service.analyze_session_with_gemini(
+        session_id=session_id,
+        actor_user_id=current_user.id,
+        is_privileged=is_admin(current_user),
+        force=payload.force if payload else False,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/analyses",
+    response_model=MonitoringSessionAnalysesResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List Gemini AI monitoring analyses and aggregate for a session",
+)
+async def list_monitoring_session_analyses(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+) -> MonitoringSessionAnalysesResponse:
+    """Retrieves latest aggregate and Gemini analysis history for teacher review."""
+    return await monitoring_service.list_session_analyses(
+        session_id=session_id,
+        user_id=current_user.id,
+        is_privileged=is_admin(current_user),
     )
 
 
@@ -156,6 +267,77 @@ async def stop_monitoring_session(
         reason=payload.reason,
     )
     return MonitoringSessionResponse.model_validate(session)
+
+
+@router.get(
+    "/config",
+    response_model=MonitoringConfigurationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Retrieve effective client and backend monitoring thresholds",
+)
+async def get_monitoring_configuration(
+    _current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+    class_id: uuid.UUID | None = Query(default=None),
+) -> MonitoringConfigurationResponse:
+    """Returns centralized non-secret MediaPipe and monitoring thresholds."""
+    return await monitoring_service.get_effective_config(class_id=class_id)
+
+
+@router.put(
+    "/config",
+    response_model=MonitoringConfigurationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update centralized monitoring configuration (ADMIN only)",
+    dependencies=[Depends(require_admin)],
+)
+async def update_monitoring_configuration(
+    payload: MonitoringConfigurationUpdate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+) -> MonitoringConfigurationResponse:
+    """Updates GLOBAL or per-class monitoring thresholds (ADMIN only)."""
+    return await monitoring_service.update_config(
+        payload=payload,
+        actor_user_id=current_user.id,
+    )
+
+
+@router.post(
+    "/retention/purge",
+    response_model=RetentionPurgeResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Purge expired non-active monitoring sessions (ADMIN only)",
+    dependencies=[Depends(require_admin)],
+)
+async def purge_expired_monitoring_data(
+    current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+) -> RetentionPurgeResponse:
+    """Applies data retention policy by removing expired monitoring telemetry."""
+    return await monitoring_service.purge_expired_data(actor_user_id=current_user.id)
+
+
+@router.get(
+    "/audit-logs",
+    response_model=list[MonitoringAuditLogResponse],
+    status_code=status.HTTP_200_OK,
+    summary="List monitoring access and governance audit logs (ADMIN only)",
+    dependencies=[Depends(require_admin)],
+)
+async def list_monitoring_audit_logs(
+    _current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+    session_id: uuid.UUID | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> list[MonitoringAuditLogResponse]:
+    """Retrieves audit trail entries for monitoring data accesses."""
+    return await monitoring_service.list_audit_logs(
+        session_id=session_id,
+        limit=limit,
+        offset=offset,
+    )
 
 
 # ==============================================================================
@@ -189,7 +371,6 @@ async def monitoring_websocket_stream(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # Verify student exists and is active
     user_stmt = select(User).where(User.id == user_id, User.is_active.is_(True))
     student = await db.scalar(user_stmt)
     if not student:
@@ -200,7 +381,9 @@ async def monitoring_websocket_stream(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    monitoring_service = MonitoringService(session=db, settings=settings)
+    monitoring_service = MonitoringService(
+        session=db, settings=settings, redis_svc=redis_svc
+    )
 
     # 2. Authorize session ownership and active state BEFORE accepting connection
     try:
@@ -232,9 +415,19 @@ async def monitoring_websocket_stream(
     try:
         while True:
             data = await websocket.receive_text()
+            if len(data.encode("utf-8")) > MAX_WS_MESSAGE_BYTES:
+                await websocket.send_json(
+                    {
+                        "status": "warning",
+                        "message": (
+                            "Signal packet exceeds maximum allowed "
+                            "WebSocket message size."
+                        ),
+                    }
+                )
+                continue
             try:
                 packet = json.loads(data)
-                # Packet can be a single signal or a batch of signals
                 if isinstance(packet, dict) and "signals" in packet:
                     batch = ObservationSignalBatchCreate.model_validate(packet)
                 elif isinstance(packet, list):
@@ -254,8 +447,24 @@ async def monitoring_websocket_stream(
                         "ingested_count": len(saved),
                     }
                 )
+            except AppException as e:
+                logger.warning(
+                    "monitoring_ws_packet_rejected",
+                    extra={
+                        "session_id": str(session_id),
+                        "code": e.code,
+                        "status_code": e.status_code,
+                    },
+                )
+                ws_status = "rate_limited" if e.status_code == 429 else "rejected"
+                await websocket.send_json(
+                    {
+                        "status": ws_status,
+                        "code": e.code,
+                        "message": e.message,
+                    }
+                )
             except Exception as e:
-                # Graceful degradation: discard malformed packet without disconnect
                 logger.warning(
                     "monitoring_ws_packet_parse_error",
                     extra={"session_id": str(session_id), "error": str(e)},

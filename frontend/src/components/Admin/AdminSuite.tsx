@@ -40,6 +40,7 @@ import {
   AdminService,
   type AdminUserItem,
 } from "@/client/adminService"
+import { MonitoringService } from "@/client/monitoringService"
 import { type TeacherClassItem, TeacherService } from "@/client/teacherService"
 import { MissingEndpointNotice } from "@/components/Common/MissingEndpointNotice"
 import {
@@ -89,6 +90,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import useAuth from "@/hooks/useAuth"
+import { hasRole, normalizeRole, SystemRole } from "@/utils"
 
 interface ReadyStatusResponse {
   status: string
@@ -157,7 +159,9 @@ export function AdminSuite({ section = "dashboard" }: { section?: string }) {
         <p className="text-sm text-muted-foreground">
           Bạn không có quyền quản trị viên. Quản trị hệ thống, điều hành nền
           tảng và nhật ký kiểm tra yêu cầu vai trò{" "}
-          <span className="font-mono font-semibold text-foreground">ADMIN</span>
+          <span className="font-mono font-semibold text-foreground">
+            {SystemRole.ADMIN}
+          </span>
           .
         </p>
         <Link to="/user/dashboard">
@@ -192,7 +196,6 @@ export function AdminSuite({ section = "dashboard" }: { section?: string }) {
       return <SystemMonitoringSection />
     case "audit-logs":
       return <AuditLogsSection />
-    case "dashboard":
     default:
       return <AdminOverviewDashboard />
   }
@@ -465,7 +468,11 @@ function AdminOverviewDashboard() {
                           {u.roles.map((r) => (
                             <Badge
                               key={r}
-                              variant={r === "ADMIN" ? "default" : "secondary"}
+                              variant={
+                                normalizeRole(r) === SystemRole.ADMIN
+                                  ? "default"
+                                  : "secondary"
+                              }
                               className="text-[10px] font-mono"
                             >
                               {r}
@@ -1723,7 +1730,7 @@ function UserManagementSection() {
   const [roleFilter, setRoleFilter] = useState<string>("ALL")
   const [page, setPage] = useState<number>(1)
   const [selectedUser, setSelectedUser] = useState<AdminUserItem | null>(null)
-  const [editRole, setEditRole] = useState<string>("USER")
+  const [editRole, setEditRole] = useState<string>(SystemRole.USER)
   const [editActive, setEditActive] = useState<boolean>(true)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
 
@@ -1820,8 +1827,10 @@ function UserManagementSection() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Tất cả Vai trò</SelectItem>
-              <SelectItem value="ADMIN">ADMIN</SelectItem>
-              <SelectItem value="USER">USER</SelectItem>
+              <SelectItem value={SystemRole.ADMIN}>
+                {SystemRole.ADMIN}
+              </SelectItem>
+              <SelectItem value={SystemRole.USER}>{SystemRole.USER}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -1894,7 +1903,11 @@ function UserManagementSection() {
                         {u.roles.map((r) => (
                           <Badge
                             key={r}
-                            variant={r === "ADMIN" ? "default" : "secondary"}
+                            variant={
+                              normalizeRole(r) === SystemRole.ADMIN
+                                ? "default"
+                                : "secondary"
+                            }
                             className="text-[10px] font-mono"
                           >
                             {r}
@@ -1922,7 +1935,9 @@ function UserManagementSection() {
                         onClick={() => {
                           setSelectedUser(u)
                           setEditRole(
-                            u.roles.includes("ADMIN") ? "ADMIN" : "USER",
+                            hasRole(u, SystemRole.ADMIN)
+                              ? SystemRole.ADMIN
+                              : SystemRole.USER,
                           )
                           setEditActive(u.is_active)
                           setIsDetailOpen(true)
@@ -1998,11 +2013,11 @@ function UserManagementSection() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="USER">
-                      USER (Người dùng tiêu chuẩn)
+                    <SelectItem value={SystemRole.USER}>
+                      {SystemRole.USER} (Người dùng tiêu chuẩn)
                     </SelectItem>
-                    <SelectItem value="ADMIN">
-                      ADMIN (Quản trị viên hệ thống)
+                    <SelectItem value={SystemRole.ADMIN}>
+                      {SystemRole.ADMIN} (Quản trị viên hệ thống)
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -2081,8 +2096,10 @@ function RoleMatrixSection() {
 
   const roles = rolesData?.roles ?? []
   const availablePermissions = rolesData?.available_permissions ?? []
-  const userRole = roles.find((r) => r.name === "USER")
-  const adminRole = roles.find((r) => r.name === "ADMIN")
+  const userRole = roles.find((r) => normalizeRole(r.name) === SystemRole.USER)
+  const adminRole = roles.find(
+    (r) => normalizeRole(r.name) === SystemRole.ADMIN,
+  )
 
   const toggleUserPermission = (perm: string, checked: boolean) => {
     if (!userRole) return
@@ -2093,7 +2110,7 @@ function RoleMatrixSection() {
       current.delete(perm)
     }
     updatePermsMutation.mutate({
-      roleName: "USER",
+      roleName: SystemRole.USER,
       permissions: Array.from(current),
     })
   }
@@ -2741,22 +2758,27 @@ function AdminPlatformAnalyticsSection() {
 /* ========================================================================= */
 
 function AdminMonitoringSection() {
+  const { data: monConfig } = useQuery({
+    queryKey: ["adminMonitoringConfig"],
+    queryFn: () => MonitoringService.getConfig(),
+  })
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Giám sát Quan sát AI"
-        description="Giám sát thông số phiên thi bảo đảm quyền riêng tư và tín hiệu bất thường (Tín hiệu quan sát ≠ Kết luận gian lận)."
+        title="Giám sát Quan sát AI (MediaPipe + Gemini)"
+        description="Giám sát thông số phiên thi bảo đảm quyền riêng tư, xử lý thị giác máy tính cục bộ và phân tích chuỗi tín hiệu không kết luận gian lận (Tín hiệu quan sát ≠ Kết luận gian lận)."
       />
       <Card className="shadow-none">
         <CardContent className="p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="font-semibold text-sm">
-              Thông số Phiên thi Trực tiếp &amp; Cảnh báo
+              Thông số Phiên thi Trực tiếp, Timeline &amp; Phân tích Gemini AI
             </div>
             <p className="text-xs text-muted-foreground">
-              Theo dõi các phiên làm bài kiểm tra đang diễn ra, trạng thái
-              chuyển đổi camera và tín hiệu mất tập trung trên tất cả các lớp
-              học.
+              Theo dõi các phiên làm bài kiểm tra đang diễn ra, dòng thời gian
+              hiện diện khuôn mặt từ MediaPipe và khuyến nghị hỗ trợ từ Gemini
+              trên tất cả các lớp học.
             </p>
           </div>
           <Button variant="outline" size="sm" asChild>
@@ -2764,6 +2786,44 @@ function AdminMonitoringSection() {
           </Button>
         </CardContent>
       </Card>
+
+      {monConfig && (
+        <div className="grid gap-4 sm:grid-cols-3 text-xs">
+          <Card className="p-4 space-y-1 shadow-none">
+            <div className="text-muted-foreground">MediaPipe Cục bộ</div>
+            <div className="font-bold text-sm">
+              {monConfig.mediapipe_enabled ? "Đang bật" : "Đang tắt"} (
+              {monConfig.processing_fps} FPS)
+            </div>
+            <div className="text-[11px] text-muted-foreground font-mono">
+              Yaw: ±{monConfig.head_yaw_threshold_degrees}° • Pitch: ±
+              {monConfig.head_pitch_threshold_degrees}°
+            </div>
+          </Card>
+          <Card className="p-4 space-y-1 shadow-none">
+            <div className="text-muted-foreground">Phân tích Gemini AI</div>
+            <div className="font-bold text-sm">
+              {monConfig.gemini_analysis_enabled
+                ? "Đang bật"
+                : "Tắt / Chưa cấu hình key"}
+            </div>
+            <div className="text-[11px] text-muted-foreground font-mono">
+              Chu kỳ phân tích: {monConfig.gemini_analysis_interval_seconds}s
+            </div>
+          </Card>
+          <Card className="p-4 space-y-1 shadow-none">
+            <div className="text-muted-foreground">
+              Chính sách Lưu trữ &amp; Quyền riêng tư
+            </div>
+            <div className="font-bold text-sm">
+              Tự động hết hạn sau {monConfig.retention_days} ngày
+            </div>
+            <div className="text-[11px] text-muted-foreground">
+              Không lưu video thô hoặc mẫu sinh trắc học
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   )
 }
@@ -2898,6 +2958,23 @@ function AiConfigSection() {
                 </span>
                 <span className="font-mono font-semibold">
                   {aiConfig?.monitoring_face_absence_threshold_seconds}s
+                </span>
+              </div>
+              <div className="flex justify-between border-b pb-2">
+                <span className="text-muted-foreground">MediaPipe CV</span>
+                <span className="font-mono font-semibold">
+                  {aiConfig?.mediapipe_enabled === false ? "Tắt" : "Bật"} (
+                  {aiConfig?.mediapipe_processing_fps ?? 2} FPS)
+                </span>
+              </div>
+              <div className="flex justify-between border-b pb-2">
+                <span className="text-muted-foreground">
+                  Gemini Phân tích Quan sát
+                </span>
+                <span className="font-mono font-semibold">
+                  {aiConfig?.gemini_analysis_enabled ? "Bật" : "Tắt"} • Timeout{" "}
+                  {aiConfig?.gemini_request_timeout_seconds ?? 10}s • Max{" "}
+                  {aiConfig?.gemini_max_input_size_bytes ?? 32768}B
                 </span>
               </div>
               <div className="flex justify-between">

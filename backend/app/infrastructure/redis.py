@@ -88,6 +88,15 @@ class InMemoryRedisClient:
             return -1
         return max(0, int(round(expires_at - time.monotonic())))
 
+    async def incr(self, key: str) -> int:
+        self._purge_if_expired(key)
+        entry = self._store.get(key)
+        expires_at = entry[1] if entry is not None else None
+        current_val = int(entry[0]) if entry is not None else 0
+        next_val = current_val + 1
+        self._store[key] = (str(next_val), expires_at)
+        return next_val
+
     async def ping(self) -> bool:
         return True
 
@@ -265,6 +274,17 @@ class RedisService:
             logger.warning("Redis TTL failed for key '%s': %s", key, exc)
             if self.fallback_on_error and not raise_on_error:
                 return -2
+            raise
+
+    async def incr(self, key: str, *, raise_on_error: bool = False) -> int | None:
+        """Atomically increment an integer key in Redis with graceful fallback."""
+        try:
+            res = await self.client.incr(key)
+            return int(res)
+        except (RedisError, TimeoutError, OSError, ValueError) as exc:
+            logger.warning("Redis INCR failed for key '%s': %s", key, exc)
+            if self.fallback_on_error and not raise_on_error:
+                return None
             raise
 
     async def ping(self) -> bool:

@@ -6,9 +6,10 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.authorization import can_manage_course
 from backend.app.core.errors import ForbiddenError, NotFoundError
 from backend.app.models.assessment import AttemptStatus
-from backend.app.models.auth import SystemRole, User
+from backend.app.models.auth import User
 from backend.app.repositories.analytics_repository import AnalyticsRepository
 from backend.app.schemas.analytics import (
     AccuracyAnalytics,
@@ -452,9 +453,7 @@ class AnalyticsService:
         is_enrolled = await self._repo.is_student_enrolled_in_course(
             student_id=student_id, course_id=course_id
         )
-        is_admin = any(r.name == SystemRole.ADMIN.value for r in current_user.roles)
-        is_course_owner = course.creator_id == current_user.id
-        if not is_enrolled and not is_admin and not is_course_owner:
+        if not is_enrolled and not can_manage_course(current_user, course):
             raise ForbiddenError(
                 message="You do not have access to analytics for this course",
                 code="FORBIDDEN_COURSE_ANALYTICS",

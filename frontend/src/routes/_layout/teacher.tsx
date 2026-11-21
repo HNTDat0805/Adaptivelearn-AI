@@ -37,6 +37,7 @@ import {
   TeacherService,
   type TeacherStudentDetailResponse,
 } from "@/client/teacherService"
+import { MonitoringIntelligencePanel } from "@/components/monitoring/MonitoringIntelligencePanel"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -101,7 +102,7 @@ export const Route = createFileRoute("/_layout/teacher")({
 })
 
 function TeacherDashboardPage() {
-  const { user: currentUser, isUserLoading, hasValidRole } = useAuth()
+  const { user: currentUser, isUserLoading, isAdmin, hasValidRole } = useAuth()
   const queryClient = useQueryClient()
 
   // State
@@ -117,6 +118,12 @@ function TeacherDashboardPage() {
   const [selectedStudentDetail, setSelectedStudentDetail] =
     useState<TeacherStudentDetailResponse | null>(null)
   const [detailSheetOpen, setDetailSheetOpen] = useState(false)
+  const [monitoringDetailSession, setMonitoringDetailSession] = useState<{
+    sessionId: string
+    studentName: string
+    assessmentTitle: string
+  } | null>(null)
+  const [monitoringDetailOpen, setMonitoringDetailOpen] = useState(false)
   const [resolveAlertId, setResolveAlertId] = useState<string | null>(null)
   const [resolveNotes, setResolveNotes] = useState("")
   const [resolveDialogOpen, setResolveDialogOpen] = useState(false)
@@ -225,6 +232,13 @@ function TeacherDashboardPage() {
     refetchInterval: 15000, // Background polling fallback
   })
 
+  // 5b. Fetch All Class Monitoring Sessions (live + completed + Gemini summaries)
+  const { data: classMonitoringSessions = [] } = useQuery({
+    queryKey: ["teacherClassMonitoringSessions", selectedClassId],
+    queryFn: () => TeacherService.getClassMonitoringSessions(selectedClassId),
+    enabled: !!selectedClassId && activeTab === "monitoring",
+  })
+
   // 6. Fetch Class Analytics
   const { data: analytics } = useQuery({
     queryKey: ["teacherAnalytics", selectedClassId],
@@ -269,8 +283,7 @@ function TeacherDashboardPage() {
 
   const availableCourses = teacherCoursesData?.items || []
   const manageableCourses = availableCourses.filter(
-    (c) =>
-      currentUser?.roles?.includes("ADMIN") || c.creator_id === currentUser?.id,
+    (c) => isAdmin || c.creator_id === currentUser?.id,
   )
 
   // 9. Fetch Question Bank for Current Course
@@ -1399,6 +1412,22 @@ function TeacherDashboardPage() {
                           Bất thường: {session.recent_anomalies_count}
                         </span>
                       </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full mt-2 h-7 text-xs gap-1.5"
+                        onClick={() => {
+                          setMonitoringDetailSession({
+                            sessionId: session.session_id,
+                            studentName: session.student_name,
+                            assessmentTitle: session.assessment_title,
+                          })
+                          setMonitoringDetailOpen(true)
+                        }}
+                      >
+                        <Sparkles className="size-3" /> Xem phân tích AI &amp;
+                        Timeline
+                      </Button>
                     </Card>
                   ))}
                 </div>
@@ -1804,8 +1833,7 @@ function TeacherDashboardPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardFooter className="pt-0 flex gap-2">
-                  {(currentUser?.roles?.includes("ADMIN") ||
-                    c.creator_id === currentUser?.id) && (
+                  {(isAdmin || c.creator_id === currentUser?.id) && (
                     <Button
                       variant={c.status === "PUBLISHED" ? "ghost" : "default"}
                       size="sm"
@@ -2109,15 +2137,33 @@ function TeacherDashboardPage() {
                     )}
                   </div>
 
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full text-xs"
-                    onClick={() => handleOpenStudentDetail(session.student_id)}
-                  >
-                    <Eye className="size-3.5 mr-1.5" /> Kiểm tra Dữ liệu Người
-                    học
-                  </Button>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1 text-xs"
+                      onClick={() =>
+                        handleOpenStudentDetail(session.student_id)
+                      }
+                    >
+                      <Eye className="size-3.5 mr-1.5" /> Hồ sơ Người học
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="flex-1 text-xs gap-1.5"
+                      onClick={() => {
+                        setMonitoringDetailSession({
+                          sessionId: session.session_id,
+                          studentName: session.student_name,
+                          assessmentTitle: session.assessment_title,
+                        })
+                        setMonitoringDetailOpen(true)
+                      }}
+                    >
+                      <Sparkles className="size-3.5" /> Phân tích AI &amp;
+                      Timeline
+                    </Button>
+                  </div>
                 </Card>
               ))
             ) : (
@@ -2131,6 +2177,116 @@ function TeacherDashboardPage() {
                   camera trực tiếp và thông số quan sát sẽ hiển thị theo thời
                   gian thực tại đây.
                 </p>
+              </Card>
+            )}
+          </div>
+
+          {/* Historical & Completed Monitoring Sessions + Gemini Intelligence */}
+          <div className="space-y-3 pt-2">
+            <div>
+              <h3 className="text-base font-semibold flex items-center gap-2">
+                <Sparkles className="size-4 text-primary" aria-hidden="true" />
+                Lịch sử Phiên Giám sát &amp; Phân tích Gemini AI (
+                {classMonitoringSessions.length})
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Tổng hợp tín hiệu MediaPipe theo phiên thi, phân loại quan sát
+                khách quan và khuyến nghị hỗ trợ từ Gemini AI.
+              </p>
+            </div>
+
+            {classMonitoringSessions.length > 0 ? (
+              <div className="grid gap-3 md:grid-cols-2">
+                {classMonitoringSessions.map((sess) => (
+                  <Card
+                    key={sess.session_id}
+                    className="p-4 space-y-2.5 border-border/80"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-sm text-foreground">
+                          {sess.student_name}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {sess.assessment_title} •{" "}
+                          {new Date(sess.started_at).toLocaleString("vi-VN")}
+                        </div>
+                      </div>
+                      <Badge
+                        variant={
+                          sess.observation_status ===
+                          "OBSERVATION_REQUIRES_ATTENTION"
+                            ? "outline"
+                            : sess.observation_status ===
+                                "MONITORING_UNAVAILABLE"
+                              ? "destructive"
+                              : "secondary"
+                        }
+                        className="text-[10px]"
+                      >
+                        {sess.observation_status === "NORMAL_OBSERVATION"
+                          ? "Quan sát bình thường"
+                          : sess.observation_status ===
+                              "OBSERVATION_REQUIRES_ATTENTION"
+                            ? "Quan sát cần chú ý"
+                            : sess.observation_status ===
+                                "MONITORING_UNAVAILABLE"
+                              ? "Giám sát không khả dụng"
+                              : "Thiếu dữ liệu quan sát"}
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 rounded bg-muted/50 p-2 text-[11px]">
+                      <div>
+                        <span className="text-muted-foreground">Tín hiệu:</span>{" "}
+                        <strong className="font-mono">
+                          {sess.total_signals}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">
+                          Nhiều mặt:
+                        </span>{" "}
+                        <strong className="font-mono">
+                          {sess.multiple_faces_count}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Gemini:</span>{" "}
+                        <strong className="font-mono">
+                          {sess.latest_gemini_status || "Chưa chạy"}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {sess.latest_gemini_summary && (
+                      <p className="text-xs text-muted-foreground line-clamp-2">
+                        {sess.latest_gemini_summary}
+                      </p>
+                    )}
+
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="w-full h-8 text-xs gap-1.5"
+                      onClick={() => {
+                        setMonitoringDetailSession({
+                          sessionId: sess.session_id,
+                          studentName: sess.student_name,
+                          assessmentTitle: sess.assessment_title,
+                        })
+                        setMonitoringDetailOpen(true)
+                      }}
+                    >
+                      <Sparkles className="size-3.5 text-primary" />
+                      Mở Chi tiết Timeline &amp; Gemini AI
+                    </Button>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <Card className="p-6 text-center text-xs text-muted-foreground">
+                Chưa có phiên giám sát nào được ghi nhận cho lớp học này.
               </Card>
             )}
           </div>
@@ -2262,9 +2418,28 @@ function TeacherDashboardPage() {
                               Tín hiệu: {sess.total_signals}
                             </div>
                           </div>
-                          <Badge variant="outline">
-                            {sess.anomalies_detected.length} dấu hiệu quan sát
-                          </Badge>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline">
+                              {sess.anomalies_detected.length} dấu hiệu quan sát
+                            </Badge>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 text-xs gap-1"
+                              onClick={() => {
+                                setMonitoringDetailSession({
+                                  sessionId: sess.session_id,
+                                  studentName:
+                                    selectedStudentDetail.student_name,
+                                  assessmentTitle:
+                                    selectedStudentDetail.class_name,
+                                })
+                                setMonitoringDetailOpen(true)
+                              }}
+                            >
+                              <Sparkles className="size-3" /> Phân tích
+                            </Button>
+                          </div>
                         </div>
                       ))}
                   </div>
@@ -2275,6 +2450,31 @@ function TeacherDashboardPage() {
                 )}
               </div>
             </div>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* ============================================================== */}
+      {/* AI MONITORING SESSION INTELLIGENCE SHEET                       */}
+      {/* ============================================================== */}
+      <Sheet open={monitoringDetailOpen} onOpenChange={setMonitoringDetailOpen}>
+        <SheetContent className="w-full sm:max-w-2xl overflow-y-auto">
+          <SheetHeader className="pb-4">
+            <SheetTitle className="flex items-center gap-2">
+              <Sparkles className="size-5 text-primary" aria-hidden="true" />
+              Chi tiết Giám sát Quan sát &amp; Phân tích Gemini AI
+            </SheetTitle>
+            <SheetDescription>
+              Dữ liệu quan sát chỉ dùng để hỗ trợ đánh giá khách quan, không kết
+              luận gian lận tự động.
+            </SheetDescription>
+          </SheetHeader>
+          {monitoringDetailSession && (
+            <MonitoringIntelligencePanel
+              sessionId={monitoringDetailSession.sessionId}
+              studentName={monitoringDetailSession.studentName}
+              assessmentTitle={monitoringDetailSession.assessmentTitle}
+            />
           )}
         </SheetContent>
       </Sheet>

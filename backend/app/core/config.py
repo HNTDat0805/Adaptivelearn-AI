@@ -120,12 +120,19 @@ class Settings(BaseSettings):
         """Check whether initial standard user credentials are configured."""
         return bool(self.FIRST_USER and self.FIRST_USER_PASSWORD)
 
-    # Phase 8: Gemini AI Backend Configuration
+    # Phase 8 / Phase 9: Gemini AI Backend Configuration
     GEMINI_ENABLED: bool = False
     GEMINI_API_KEY: SecretStr | None = Field(default=None, repr=False)
     GEMINI_MODEL: str = "gemini-2.5-flash"
     GEMINI_TIMEOUT_SECONDS: float = 10.0
+    GEMINI_REQUEST_TIMEOUT: float | None = None
     GEMINI_MAX_RETRIES: int = 2
+    GEMINI_ANALYSIS_ENABLED: bool = False
+    GEMINI_ANALYSIS_INTERVAL: float = 60.0
+    GEMINI_MAX_INPUT_SIZE: int = 32768
+    GEMINI_API_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
+    GEMINI_CIRCUIT_BREAKER_THRESHOLD: int = 5
+    GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS: float = 60.0
 
     @property
     def gemini_api_key_unmasked(self) -> str | None:
@@ -133,6 +140,20 @@ class Settings(BaseSettings):
         if self.GEMINI_API_KEY is None:
             return None
         return self.GEMINI_API_KEY.get_secret_value()
+
+    @property
+    def gemini_request_timeout_resolved(self) -> float:
+        """Resolve effective Gemini API request timeout in seconds."""
+        if self.GEMINI_REQUEST_TIMEOUT is not None:
+            return self.GEMINI_REQUEST_TIMEOUT
+        return self.GEMINI_TIMEOUT_SECONDS
+
+    @property
+    def is_gemini_monitoring_enabled(self) -> bool:
+        """Return whether Gemini monitoring analysis is enabled."""
+        if "GEMINI_ANALYSIS_ENABLED" in self.model_fields_set:
+            return self.GEMINI_ANALYSIS_ENABLED
+        return self.GEMINI_ENABLED
 
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
@@ -158,6 +179,14 @@ class Settings(BaseSettings):
     MONITORING_RETENTION_DAYS: int = 90
     MONITORING_MAX_SIGNALS_PER_BATCH: int = 100
     MONITORING_STREAM_HEARTBEAT_TIMEOUT_SECONDS: float = 30.0
+    MONITORING_INGEST_RATE_LIMIT_PER_MINUTE: int = 120
+    MONITORING_MAX_TIMESTAMP_DRIFT_SECONDS: float = 300.0
+    MONITORING_LOW_CONFIDENCE_RATIO_THRESHOLD: float = 0.4
+    MONITORING_MIN_SIGNALS_FOR_SUFFICIENT_DATA: int = 3
+    MONITORING_MEDIAPIPE_ENABLED: bool = True
+    MONITORING_MEDIAPIPE_FPS: float = 2.0
+    MONITORING_HEAD_YAW_THRESHOLD_DEGREES: float = 22.0
+    MONITORING_HEAD_PITCH_THRESHOLD_DEGREES: float = 20.0
 
     # Phase 10: Teacher Intelligence Configuration
     TEACHER_ALERT_DEDUP_WINDOW_MINUTES: int = 30
@@ -253,7 +282,7 @@ class Settings(BaseSettings):
                     f"at least 12 characters when APP_ENV='{self.APP_ENV}'."
                 )
 
-            if self.GEMINI_ENABLED:
+            if self.GEMINI_ENABLED or self.GEMINI_ANALYSIS_ENABLED:
                 if (
                     self.GEMINI_API_KEY is None
                     or not self.GEMINI_API_KEY.get_secret_value().strip()
@@ -364,11 +393,64 @@ class Settings(BaseSettings):
         if self.GEMINI_TIMEOUT_SECONDS <= 0:
             raise ValueError("GEMINI_TIMEOUT_SECONDS must be greater than 0.")
 
+        if self.GEMINI_REQUEST_TIMEOUT is not None and self.GEMINI_REQUEST_TIMEOUT <= 0:
+            raise ValueError("GEMINI_REQUEST_TIMEOUT must be greater than 0.")
+
         if self.GEMINI_MAX_RETRIES < 0:
             raise ValueError("GEMINI_MAX_RETRIES must be greater than or equal to 0.")
 
+        if self.GEMINI_ANALYSIS_INTERVAL <= 0:
+            raise ValueError("GEMINI_ANALYSIS_INTERVAL must be greater than 0.")
+
+        if self.GEMINI_MAX_INPUT_SIZE < 1024:
+            raise ValueError("GEMINI_MAX_INPUT_SIZE must be at least 1024 bytes.")
+
+        if not self.GEMINI_API_BASE_URL or not self.GEMINI_API_BASE_URL.strip():
+            raise ValueError("GEMINI_API_BASE_URL must not be empty.")
+
+        if self.GEMINI_CIRCUIT_BREAKER_THRESHOLD < 1:
+            raise ValueError("GEMINI_CIRCUIT_BREAKER_THRESHOLD must be at least 1.")
+
+        if self.GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS <= 0:
+            raise ValueError(
+                "GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS must be greater than 0."
+            )
+
         if not self.GEMINI_MODEL or not self.GEMINI_MODEL.strip():
             raise ValueError("GEMINI_MODEL must not be empty.")
+
+        if self.MONITORING_INGEST_RATE_LIMIT_PER_MINUTE <= 0:
+            raise ValueError(
+                "MONITORING_INGEST_RATE_LIMIT_PER_MINUTE must be greater than 0."
+            )
+
+        if self.MONITORING_MAX_TIMESTAMP_DRIFT_SECONDS <= 0:
+            raise ValueError(
+                "MONITORING_MAX_TIMESTAMP_DRIFT_SECONDS must be greater than 0."
+            )
+
+        if not (0.0 <= self.MONITORING_LOW_CONFIDENCE_RATIO_THRESHOLD <= 1.0):
+            raise ValueError(
+                "MONITORING_LOW_CONFIDENCE_RATIO_THRESHOLD must be between 0.0 and 1.0."
+            )
+
+        if self.MONITORING_MIN_SIGNALS_FOR_SUFFICIENT_DATA < 1:
+            raise ValueError(
+                "MONITORING_MIN_SIGNALS_FOR_SUFFICIENT_DATA must be at least 1."
+            )
+
+        if not (0.2 <= self.MONITORING_MEDIAPIPE_FPS <= 15.0):
+            raise ValueError("MONITORING_MEDIAPIPE_FPS must be between 0.2 and 15.0.")
+
+        if not (5.0 <= self.MONITORING_HEAD_YAW_THRESHOLD_DEGREES <= 75.0):
+            raise ValueError(
+                "MONITORING_HEAD_YAW_THRESHOLD_DEGREES must be between 5.0 and 75.0."
+            )
+
+        if not (5.0 <= self.MONITORING_HEAD_PITCH_THRESHOLD_DEGREES <= 75.0):
+            raise ValueError(
+                "MONITORING_HEAD_PITCH_THRESHOLD_DEGREES must be between 5.0 and 75.0."
+            )
 
         return self
 

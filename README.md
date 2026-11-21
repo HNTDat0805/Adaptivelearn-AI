@@ -179,7 +179,7 @@ graph TD
 | **Edge Gateway** | [Caddy 2.10](https://caddyserver.com) | Reverse proxy, automatic TLS, static SPA serving |
 | **Python Package Manager** | [uv](https://github.com/astral-sh/uv) | Deterministic resolution via `uv.lock` |
 | **Frontend Package Manager**| [Bun](https://bun.sh) | Fast runtime & dependency locking via `bun.lock` |
-| **Testing & Quality** | [pytest](https://pytest.org), [Ruff](https://astral.sh/ruff), [Mypy](https://mypy-lang.org) | Static analysis, strict typing, 321 automated tests |
+| **Testing & Quality** | [pytest](https://pytest.org), [Ruff](https://astral.sh/ruff), [Mypy](https://mypy-lang.org) | Static analysis, strict typing, 378 backend automated tests |
 | **CI/CD** | [GitHub Actions](https://github.com/features/actions) | Lint, type-check, test, Docker build, release gating |
 
 ---
@@ -195,7 +195,7 @@ Adaptivelearn-AI/
 ├── backend/
 │   ├── app/
 │   │   ├── api/                # HTTP & WebSocket transport layer (v1 endpoints, dependencies)
-│   │   ├── core/               # Typed configuration, security, logging, error handling
+│   │   ├── core/               # Typed configuration, authorization policy, security, logging, errors
 │   │   ├── db/                 # Async session management, declarative base, Alembic migrations
 │   │   ├── infrastructure/     # Redis client and pluggable storage adapters (Local, S3)
 │   │   ├── models/             # SQLAlchemy 2.0 declarative database entities
@@ -203,7 +203,7 @@ Adaptivelearn-AI/
 │   │   ├── schemas/            # Pydantic request, response, and error envelope schemas
 │   │   ├── services/           # Domain business logic (Adaptive, Monitoring, Analytics, Teacher)
 │   │   └── main.py             # FastAPI application factory & lifespan management
-│   └── tests/                  # 321 automated tests (unit, integration, config, deployment)
+│   └── tests/                  # 378 backend automated tests (unit, integration, RBAC, deployment)
 ├── deploy/                     # Production & Staging release orchestration
 │   ├── env/
 │   │   └── release.env.example # Production environment configuration template
@@ -333,7 +333,7 @@ This single command executes all required verification gates:
 3. `uv run ruff check .`: Executes code linter and security checks.
 4. `uv run mypy backend/app`: Performs strict static type checking.
 5. Migration validation: Verifies forward and rollback migration integrity.
-6. Full test suite: Executes all 321 automated backend tests.
+6. Full test suite: Executes all 378 automated backend tests.
 7. Frontend build: Builds the production SPA bundle via Bun and Vite.
 8. Docker validation: Validates release compose configurations and Dockerfile syntax.
 
@@ -360,7 +360,7 @@ uv run pytest -v
 AdaptiveLearn AI maintains a comprehensive automated test suite covering unit behavior, database persistence, asynchronous flows, and security constraints:
 
 ```bash
-# Run entire test suite (321 tests)
+# Run entire test suite (378 backend tests)
 uv run pytest -v
 
 # Run targeted test suites
@@ -431,7 +431,7 @@ For complete operational runbooks and disaster recovery procedures, consult [DEP
 AdaptiveLearn AI utilizes GitHub Actions for continuous integration and delivery:
 
 * **Continuous Integration (`.github/workflows/ci.yml`)**:
-  Triggered on every push and pull request to `main`. Executes lockfile verification, Ruff linting, Mypy type-checking, the complete 321-test Pytest suite, Alembic migration paths, Vite production build, and Docker build validations.
+  Triggered on every push and pull request to `main`. Executes lockfile verification, Ruff linting, Mypy type-checking, the complete 378-test backend Pytest suite, Alembic migration paths, Vite production build, and Docker build validations.
 * **Continuous Delivery (`.github/workflows/cd.yml`)**:
   Triggered on version tags (`v*.*.*`). Builds immutable OCI container images with pinned Git commit metadata, publishes artifacts to GitHub Container Registry (`ghcr.io`), executes staging deployment with smoke verification, and awaits gated approval before production deployment.
 

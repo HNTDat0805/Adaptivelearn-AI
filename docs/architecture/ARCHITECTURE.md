@@ -107,7 +107,7 @@ Domain Models & Base Schemas (Pure Entities & Contracts)
    - Adapters for secondary services: PostgreSQL database connection pool (`session.py`), Redis connection pool (`redis.py`), and Object Storage providers (`storage/`).
    - Implements health checks and graceful degradation (ADR-6, ADR-7).
 5. **Cross-Cutting Core (`backend/app/core/`)**:
-   - Centralized typed configuration (`config.py`), security primitives (`security.py`), error handling and exception shields (`errors.py`), structured logging (`logging.py`), and middleware (`middleware.py`).
+   - Centralized typed configuration (`config.py`), single authoritative 2-role RBAC and ownership policy (`authorization.py`), security primitives (`security.py`), error handling and exception shields (`errors.py`), structured logging (`logging.py`), and middleware (`middleware.py`).
 
 ---
 
@@ -222,35 +222,41 @@ sequenceDiagram
     API-->>Student: Delivers Realtime Adaptive Guidance Widget Data
 ```
 
-### 4.5. Observational Monitoring Telemetry Flow (`Implemented`)
+### 4.5. Observational Monitoring Telemetry & Gemini Analysis Flow (`Implemented`)
 ```mermaid
 sequenceDiagram
-    participant Browser as Student Web Browser
+    participant Browser as Student Browser (MediaPipe WASM)
     participant API as FastAPI Monitoring Router
     participant Svc as MonitoringService
-    participant Detectors as Detector Pipeline & Aggregator
-    participant DB as PostgreSQL (monitoring_sessions / observation_signals)
+    participant Agg as Detectors & EventAggregationService
+    participant Gemini as GeminiMonitoringAnalyzer
+    participant DB as PostgreSQL (Sessions / Signals / Aggregates / Analyses / Audit)
     
     Browser->>API: POST /api/v1/monitoring/sessions { attempt_id, camera_state }
     API->>Svc: start_session(attempt_id, student_id)
-    Svc->>DB: Persists MonitoringSession (Status: ACTIVE)
+    Svc->>DB: Persists MonitoringSession (Status: ACTIVE, retention_expires_at)
     API-->>Browser: 201 Created { session_id }
     
     Browser->>API: WS /api/v1/monitoring/ws/{session_id}?token=<jwt>
     API->>Svc: validate_session_ownership(session_id, student_id)
     alt Session Valid & Active
         API->>Browser: websocket.accept()
-        loop During Exam
-            Browser->>API: Sends Packet { signals: [ { signal_type, signal_value, confidence } ] }
-            API->>Svc: ingest_batch(session_id, signals)
-            Svc->>Detectors: Normalizes signals (Camera, Face, Gaze, Focus)
-            Detectors->>Detectors: Evaluates anomalies (Sustained Absence, Dropout)
-            Svc->>DB: Batch inserts ObservationSignal records
+        loop During Exam (On-device MediaPipe + Focus)
+            Browser->>API: Sends Batch { signals: [ { signal_type, client_event_id, confidence } ] }
+            API->>Svc: ingest_batch(session_id, signals) [rate-limited & deduplicated]
+            Svc->>Agg: Normalizes signals & synthesizes anomalies
+            Svc->>DB: Inserts deduplicated ObservationSignal rows
             API-->>Browser: ACK { status: "acknowledged", ingested_count: N }
         end
     else Unauthorized or Foreign Session
         API->>Browser: websocket.close(code=1008 Policy Violation)
     end
+
+    Note over Browser,DB: Teacher/Admin triggers or views post-session summary & AI report
+    API->>Svc: compute_and_get_aggregate / analyze_session_with_gemini
+    Svc->>Agg: Builds bounded MonitoringAggregate timeline & quality status
+    Svc->>Gemini: Sends PII-free anonymized JSON (circuit-breaker + timeout guarded)
+    Svc->>DB: Saves GeminiAnalysis + immutable MonitoringAuditLog
 ```
 
 ---
@@ -296,6 +302,11 @@ erDiagram
     assessment_attempts ||--o{ monitoring_sessions : "monitored"
     users ||--o{ monitoring_sessions : "undertakes (student)"
     monitoring_sessions ||--o{ observation_signals : "contains"
+    monitoring_sessions ||--o{ monitoring_aggregates : "summarizes"
+    monitoring_sessions ||--o{ gemini_analyses : "analyzes"
+    monitoring_aggregates ||--o{ gemini_analyses : "informs"
+    classes ||--o{ monitoring_configurations : "configures"
+    monitoring_sessions ||--o{ monitoring_audit_logs : "audits"
 ```
 
 ### 5.3. Relational Schemas by Domain
@@ -319,8 +330,12 @@ erDiagram
 - `assessment_results`: Graded results (`total_score`, `max_score`, `accuracy_percent`, `passed`).
 
 #### Observational Monitoring (`backend/app/models/monitoring.py`)
-- `monitoring_sessions`: Tracks exam monitoring session lifecycle, `camera_state`, client metadata, timestamps.
-- `observation_signals`: Time-series observational events (`CAMERA_STATE_CHANGED`, `TAB_SWITCH`, `WINDOW_BLUR`, `WINDOW_FOCUS`, `ANOMALY_SUSTAINED_ABSENCE`, `ANOMALY_CAMERA_DROPOUT`).
+- `monitoring_sessions`: Tracks exam monitoring session lifecycle (`ACTIVE`, `PAUSED`, `STOPPED`, `EXPIRED`), `paused_at`, `resumed_at`, `total_paused_seconds`, `retention_expires_at`, `camera_state`, client metadata, and timestamps.
+- `observation_signals`: Time-series observational events (`CAMERA_STATE_CHANGED`, `CAMERA_UNAVAILABLE`, `FACE_PRESENT`, `NO_FACE_DETECTED`, `MULTIPLE_FACES_DETECTED`, `HEAD_DIRECTION_CHANGED`, `POSSIBLE_OFF_SCREEN_GAZE`, `LOW_DETECTION_CONFIDENCE`, `TAB_SWITCH`, `WINDOW_BLUR`, `WINDOW_FOCUS`, `ANOMALY_*`) with unique `client_event_id` deduplication per session (`uq_obs_signals_session_client_event_id`).
+- `monitoring_aggregates`: Deterministic windowed summary metrics (`total_monitoring_duration_seconds`, `face_presence_duration_seconds`, `no_face_duration_seconds`, `multiple_face_occurrences`, `head_direction_changes`, `possible_off_screen_gaze_duration_seconds`, `average_detection_confidence`, `camera_availability_ratio`, `observation_data_quality`, `observation_status`, `timeline_segments`).
+- `gemini_analyses`: Persisted Gemini AI structured analyses (`status`, `model_name`, `prompt_version`, `input_payload_bytes`, PII-free `input_snapshot`, `analysis_summary`, `structured_output`, `observation_status`, `retry_count`, `latency_ms`).
+- `monitoring_configurations`: Centralized `GLOBAL` and per-`CLASS` sampling/threshold configuration managed via Admin/Teacher APIs.
+- `monitoring_audit_logs`: Immutable audit log recording view, config, Gemini trigger, pause/resume, and retention purge actions.
 - Invariant: Non-biometric telemetry only. No raw video, frames, or facial templates.
 
 ### 5.4. Database Migration History (Alembic)
@@ -333,6 +348,7 @@ Baseline migrations in `backend/app/db/migrations/versions/`:
 - `0006_ai_monitoring_system.py`: Monitoring sessions and observation signals.
 - `0007_teacher_intelligence.py`: Teacher alerts and intervention audit logs.
 - `0008_refactor_rbac_two_roles.py`: Refactors RBAC to strictly `ADMIN` and `USER` roles, migrating legacy `STUDENT` and `TEACHER` assignments to `USER` with full deduplication.
+- `0009_mediapipe_gemini_monitoring.py`: Adds pause/resume/retention columns on `monitoring_sessions`, `client_event_id` deduplication on `observation_signals`, and creates `monitoring_aggregates`, `gemini_analyses`, `monitoring_configurations`, and `monitoring_audit_logs`.
 
 ---
 
@@ -373,45 +389,56 @@ All error responses (4xx and 5xx) strictly follow:
 | **Auth** | `POST` | `/api/v1/auth/refresh` | Public | Refresh expired access token using refresh token. |
 | **Auth** | `POST` | `/api/v1/auth/logout` | Authenticated | Revoke current token `jti` in Redis blacklist. |
 | **Auth** | `GET` | `/api/v1/auth/me` | Authenticated | Return profile, roles (`USER`, `ADMIN`), and permissions of current user. |
-| **Admin** | `GET` | `/api/v1/admin/users` | `ADMIN` | List platform users with search, role filtering, and pagination. |
+| **Admin** | `GET` | `/api/v1/admin/users` | `ADMIN` | List platform users with search, strict `USER`/`ADMIN` role filtering, and pagination. |
+| **Admin** | `PATCH` | `/api/v1/admin/users/{user_id}` | `ADMIN` | Update target user's `USER`/`ADMIN` role assignment or active status (with self-lockout protection). |
+| **Admin** | `GET` | `/api/v1/admin/roles` | `ADMIN` | Inspect active system roles (`USER`, `ADMIN`) and their assigned permissions. |
+| **Admin** | `PUT` | `/api/v1/admin/roles/{role_name}/permissions` | `ADMIN` | Update permissions granted to `USER` or `ADMIN` (retaining `system:admin` on `ADMIN`). |
 | **Admin** | `GET` | `/api/v1/admin/ai/config` | `ADMIN` | Inspect active startup-configured AI adaptive and monitoring policies. |
-| **Courses** | `GET` | `/api/v1/courses` | Authenticated | List published courses with pagination (`limit`, `offset`). |
+| **Courses** | `GET` | `/api/v1/courses` | Authenticated | List published courses with pagination (`page`, `page_size`). |
 | **Courses** | `POST` | `/api/v1/courses` | `USER` / `ADMIN` | Create new course curriculum (sets caller as `creator_id`). |
-| **Courses** | `GET` | `/api/v1/courses/{id}` | Authenticated | Fetch course syllabus and content. |
-| **Courses** | `PUT` | `/api/v1/courses/{id}` | Course Owner / `ADMIN` | Update owned course details. |
-| **Classes** | `POST` | `/api/v1/classes` | Course Owner / `ADMIN` | Create class section with unique invite token code. |
-| **Classes** | `POST` | `/api/v1/classes/{id}/enroll` | `USER` / `ADMIN` | Enroll current user into class via code. |
-| **Content** | `POST` | `/api/v1/lessons` | Course Owner / `ADMIN` | Add lesson to owned course hierarchy. |
-| **Content** | `POST` | `/api/v1/content/upload` | Course Owner / `ADMIN` | Upload binary asset (video/document) with size validation. |
-| **Assessment**| `GET` | `/api/v1/questions` | Course Owner / `ADMIN` | Query question bank with topic filters. |
-| **Assessment**| `POST` | `/api/v1/questions` | Course Owner / `ADMIN` | Author new question with options. |
-| **Assessment**| `POST` | `/api/v1/assessments` | Course Owner / `ADMIN` | Create assessment configuration for owned course. |
-| **Assessment**| `POST` | `/api/v1/assessments/{id}/publish` | Course Owner / `ADMIN` | Publish assessment and freeze question snapshots. |
-| **Assessment**| `POST` | `/api/v1/assessments/{id}/launch` | Enrolled `USER` / `ADMIN` | Launch assessment attempt; starts timer. |
-| **Assessment**| `POST` | `/api/v1/attempts/{id}/answers` | Attempt Owner | Upsert attempt answer options. |
-| **Assessment**| `POST` | `/api/v1/attempts/{id}/submit` | Attempt Owner | Submit attempt; triggers automated grading. |
-| **Assessment**| `GET` | `/api/v1/attempts/{id}/result` | Attempt Owner / Instructor / `ADMIN` | Retrieve attempt scorecard and question review. |
-| **Student** | `GET` | `/api/v1/student/dashboard` | `USER` / `ADMIN` | Enrolled courses, upcoming exams, recent progress. |
-| **Student** | `GET` | `/api/v1/student/enrollments` | `USER` / `ADMIN` | Enrolled classes and completion percentages. |
-| **Student** | `GET` | `/api/v1/student/courses/{cid}/lessons/{lid}` | Enrolled `USER` / Owner / `ADMIN` | Fetch lesson content (verifies class enrollment or course ownership). |
-| **Student** | `POST` | `/api/v1/student/lessons/{id}/progress` | Enrolled `USER` / `ADMIN` | Record lesson completion status and progress percentage. |
+| **Courses** | `GET` | `/api/v1/courses/{course_id}` | Authenticated | Fetch course syllabus and content. |
+| **Courses** | `PATCH` | `/api/v1/courses/{course_id}` | Course Owner / `ADMIN` | Update owned course details or publication status. |
+| **Courses** | `DELETE` | `/api/v1/courses/{course_id}` | Course Owner / `ADMIN` | Delete owned course and cascaded resources. |
+| **Classes** | `GET` | `/api/v1/classes` | Authenticated | List open published classes available for enrollment. |
+| **Classes** | `POST` | `/api/v1/courses/{course_id}/classes` | Course Owner / `ADMIN` | Create class cohort with invite code for an owned course. |
+| **Classes** | `POST` | `/api/v1/classes/{class_id}/enrollments` | `USER` / `ADMIN` | Enroll learner into class (self via code or instructor/admin). |
+| **Content** | `POST` | `/api/v1/courses/{course_id}/lessons` | Course Owner / `ADMIN` | Add lesson module to owned course syllabus. |
+| **Content** | `POST` | `/api/v1/lessons/{lesson_id}/documents/upload` | Course Owner / `ADMIN` | Upload binary document asset with size and extension validation. |
+| **Assessment**| `GET` | `/api/v1/questions/course/{course_id}` | Course Owner / `ADMIN` | Query question bank for an owned course. |
+| **Assessment**| `POST` | `/api/v1/questions` | Course Owner / `ADMIN` | Author new question with answer options. |
+| **Assessment**| `POST` | `/api/v1/assessments` | Course Owner / `ADMIN` | Create assessment configuration for owned course/class. |
+| **Assessment**| `PATCH` | `/api/v1/assessments/{assessment_id}` | Course Owner / `ADMIN` | Update assessment configuration and publication status. |
+| **Assessment**| `POST` | `/api/v1/assessments/{assessment_id}/attempts` | Enrolled `USER` / `ADMIN` | Start assessment attempt and freeze sanitized question snapshot. |
+| **Assessment**| `POST` | `/api/v1/attempts/{attempt_id}/submit` | Attempt Owner | Submit completed attempt answers; triggers automated grading. |
+| **Assessment**| `GET` | `/api/v1/attempts/{attempt_id}/result` | Attempt Owner / Instructor / `ADMIN` | Retrieve attempt scorecard and question review. |
+| **Student** | `GET` | `/api/v1/student/dashboard` | `USER` / `ADMIN` | Enrolled courses, completed metrics, and recent learning activity. |
+| **Student** | `GET` | `/api/v1/classes/enrollments/me` | `USER` / `ADMIN` | Enrolled classes for authenticated user. |
+| **Student** | `GET` | `/api/v1/lessons/{lesson_id}` | Enrolled `USER` / Owner / `ADMIN` | Fetch lesson detail and media (verifies enrollment or course ownership). |
+| **Student** | `POST` | `/api/v1/lessons/{lesson_id}/progress` | Enrolled `USER` / `ADMIN` | Record or toggle lesson completion status. |
 | **Student** | `GET` | `/api/v1/student/history` | `USER` / `ADMIN` | Chronological learning and assessment event timeline. |
 | **Analytics** | `GET` | `/api/v1/student/analytics` | `USER` / `ADMIN` | Performance metrics (Score, Accuracy, Response Time, Mastery). |
-| **Analytics** | `GET` | `/api/v1/student/analytics/{course_id}` | Enrolled `USER` / Instructor / `ADMIN` | Scoped course performance analytics. |
-| **Adaptive** | `POST` | `/api/v1/adaptive/evaluate` | `USER` / `ADMIN` | Evaluate learner mastery, difficulty calibration, pacing. |
-| **Adaptive** | `GET` | `/api/v1/adaptive/recommendations` | `USER` / `ADMIN` | Returns next-best lesson and targeted remediation exercises. |
-| **Adaptive** | `GET` | `/api/v1/adaptive/topics/{id}/status` | `USER` / `ADMIN` | Topic-level mastery percentage and status badge. |
+| **Analytics** | `GET` | `/api/v1/student/courses/{course_id}/analytics` | Enrolled `USER` / Instructor / `ADMIN` | Scoped course performance analytics. |
+| **Adaptive** | `POST` | `/api/v1/adaptive/me/evaluate` | `USER` / `ADMIN` | Evaluate learner mastery, difficulty calibration, pacing. |
+| **Adaptive** | `GET` | `/api/v1/adaptive/me/recommendations` | `USER` / `ADMIN` | Returns next-best lesson and targeted remediation exercises. |
+| **Adaptive** | `GET` | `/api/v1/adaptive/me/topics/{topic_id}` | `USER` / `ADMIN` | Topic-level mastery percentage and adaptive status badge. |
 | **Monitoring**| `POST` | `/api/v1/monitoring/sessions` | Attempt Owner / `ADMIN` | Register active exam monitoring session with camera status. |
-| **Monitoring**| `GET` | `/api/v1/monitoring/sessions/{id}` | Session Owner / Instructor / `ADMIN` | Query session status, duration, telemetry counts. |
-| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{id}/stop` | Session Owner / Instructor / `ADMIN` | Conclude monitoring session. |
-| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{id}/signals` | Session Owner / `ADMIN` | Batch ingest telemetry signals. |
-| **Monitoring**| `GET` | `/api/v1/monitoring/attempts/{id}/summary` | Attempt Owner / Instructor / `ADMIN` | Summary audit report of session anomalies. |
-| **Monitoring**| `WS` | `/api/v1/monitoring/ws/{id}?token={jwt}` | Session Owner / `ADMIN` | Realtime WebSocket telemetry streaming (Pre-handshake auth). |
+| **Monitoring**| `GET` | `/api/v1/monitoring/sessions/{session_id}` | Session Owner / Instructor / `ADMIN` | Query session status, duration, telemetry counts. |
+| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{session_id}/pause` | Session Owner | Pause active monitoring session cleanly. |
+| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{session_id}/resume` | Session Owner | Resume paused monitoring session. |
+| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{session_id}/stop` | Session Owner | Conclude monitoring session. |
+| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{session_id}/signals` | Session Owner | Batch ingest telemetry signals. |
+| **Monitoring**| `GET` | `/api/v1/monitoring/sessions/{session_id}/aggregate` | Session Owner / Instructor / `ADMIN` | Compute and retrieve session observational aggregate metrics. |
+| **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{session_id}/analyze` | Session Owner / Instructor / `ADMIN` | Trigger Gemini observational summary analysis. |
+| **Monitoring**| `GET` | `/api/v1/monitoring/sessions/{session_id}/analyses` | Session Owner / Instructor / `ADMIN` | List Gemini observational analyses for session. |
+| **Monitoring**| `GET` / `PUT` | `/api/v1/monitoring/config` | Authenticated / `ADMIN` (`PUT`) | Retrieve effective monitoring config or update global/class thresholds. |
+| **Monitoring**| `POST` | `/api/v1/monitoring/retention/purge` | `ADMIN` | Purge expired non-active monitoring telemetry records. |
+| **Monitoring**| `GET` | `/api/v1/monitoring/audit-logs` | `ADMIN` | List immutable monitoring access and governance audit logs. |
+| **Monitoring**| `WS` | `/api/v1/monitoring/ws/{session_id}?token={jwt}` | Session Owner | Realtime WebSocket telemetry streaming (Pre-handshake auth). |
 | **Teacher** | `GET` | `/api/v1/teacher/classes` | Class Instructor / `ADMIN` | List classes taught by current user (or all classes for `ADMIN`). |
-| **Teacher** | `GET` | `/api/v1/teacher/classes/{id}/live` | Class Instructor / `ADMIN` | Real-time session telemetry monitor for class cohort. |
+| **Teacher** | `GET` | `/api/v1/teacher/classes/{class_id}/live` | Class Instructor / `ADMIN` | Real-time session telemetry monitor for class cohort. |
 | **Teacher** | `GET` | `/api/v1/teacher/alerts` | Class Instructor / `ADMIN` | Filterable anomaly alert feed for owned classes. |
 | **Teacher** | `POST` | `/api/v1/teacher/interventions` | Class Instructor / `ADMIN` | Dispatch guidance, remediation, or extensions. |
-| **Teacher** | `GET` | `/api/v1/teacher/classes/{id}/analytics` | Class Instructor / `ADMIN` | Class cohort mastery heatmaps and performance metrics. |
+| **Teacher** | `GET` | `/api/v1/teacher/classes/{class_id}/analytics` | Class Instructor / `ADMIN` | Class cohort mastery heatmaps and performance metrics. |
 
 ---
 

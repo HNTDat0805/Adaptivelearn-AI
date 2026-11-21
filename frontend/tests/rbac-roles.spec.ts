@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import {
+  ALLOWED_SYSTEM_ROLES,
   getUserPermissions,
   getUserRoles,
   hasAllPermissions,
@@ -46,6 +47,7 @@ test.describe("Frontend RBAC Role Matching Utilities (2-Role ADMIN / USER)", () 
   test("SystemRole defines strictly USER and ADMIN", () => {
     expect(Object.keys(SystemRole).sort()).toEqual(["ADMIN", "USER"])
     expect(Object.values(SystemRole).sort()).toEqual(["ADMIN", "USER"])
+    expect([...ALLOWED_SYSTEM_ROLES].sort()).toEqual(["ADMIN", "USER"])
   })
 
   test("normalizeRole trims and converts to uppercase safely", () => {

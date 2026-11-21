@@ -50,6 +50,7 @@ function AssessmentRunnerPage() {
     Record<string, string[]>
   >({})
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false)
+  const [monitoringConsent, setMonitoringConsent] = useState(false)
 
   // 1. Fetch Attempt & Question Snapshots
   const {
@@ -66,18 +67,30 @@ function AssessmentRunnerPage() {
     },
   })
 
-  // Camera & Sensor Observational Monitoring
+  // Camera & MediaPipe CV Observational Monitoring (requires explicit consent)
   const {
+    sessionStatus,
     cameraState,
     isStreaming,
+    isPaused,
+    mediaPipeStatus,
+    modelInitError,
+    faceCount,
+    headDirection,
+    confidence,
+    currentFps,
+    offlineQueueSize,
     videoRef,
     signalsCount,
     lastAnomaly,
     errorMessage: cameraErrorMessage,
+    pauseMonitoring,
+    resumeMonitoring,
     stopMonitoring,
   } = useCameraMonitoring({
     attemptId: attempt?.id,
     enabled: attempt?.status === "IN_PROGRESS",
+    userConsent: monitoringConsent,
   })
 
   // If already submitted or graded, redirect straight to result
@@ -222,6 +235,23 @@ function AssessmentRunnerPage() {
         signalsCount={signalsCount}
         lastAnomaly={lastAnomaly}
         errorMessage={cameraErrorMessage}
+        sessionStatus={sessionStatus}
+        isPaused={isPaused}
+        mediaPipeStatus={mediaPipeStatus}
+        modelInitError={modelInitError}
+        faceCount={faceCount}
+        headDirection={headDirection}
+        confidence={confidence}
+        currentFps={currentFps}
+        offlineQueueSize={offlineQueueSize}
+        userConsent={monitoringConsent}
+        onConsentChange={setMonitoringConsent}
+        onPause={() => void pauseMonitoring()}
+        onResume={() => void resumeMonitoring()}
+        onStop={() => {
+          void stopMonitoring()
+          setMonitoringConsent(false)
+        }}
       />
 
       {/* Questions List */}

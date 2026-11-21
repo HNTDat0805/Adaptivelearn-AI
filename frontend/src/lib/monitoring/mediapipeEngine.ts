@@ -1,0 +1,830 @@
+/**
+ * Client-side MediaPipe FaceLandmarker computer vision engine (Layer 1).
+ *
+ * Performs real-time, local-only observational face presence, facial landmark,
+ * approximate head pose, and uncalibrated off-screen gaze estimation.
+ *
+ * Strict Privacy & Ethical Invariants:
+ * - Zero raw frames or images are transmitted or persisted.
+ * - Zero facial identity recognition or emotion classification.
+ * - Gaze estimation is explicitly labeled as an uncalibrated approximation.
+ * - Observation events never assert cheating or dishonesty.
+ */
+
+import type {
+  Classifications,
+  FaceLandmarker,
+  FaceLandmarkerResult,
+  NormalizedLandmark,
+} from "@mediapipe/tasks-vision"
+import type { MediaPipeMonitoringConfig } from "./config"
+
+export type HeadDirection = "forward" | "left" | "right" | "up" | "down"
+
+export interface HeadPoseAngles {
+  yawDegrees: number
+  pitchDegrees: number
+  rollDegrees: number
+}
+
+export interface GazeEstimate {
+  available: boolean
+  offScreenLikely: boolean
+  horizontalRatio: number | null
+  verticalRatio: number | null
+  reason?: string
+}
+
+export interface ObservationEventPayload {
+  signal_type: string
+  signal_value?: string
+  confidence: number
+  timestamp: string
+  source: string
+  client_event_id: string
+  signal_metadata?: Record<string, unknown>
+}
+
+export interface FrameEvaluationState {
+  faceCount: number
+  faceStable: boolean
+  stableFramesCount: number
+  headDirection: HeadDirection
+  headPose: HeadPoseAngles | null
+  gazeEstimate: GazeEstimate
+  confidence: number
+  lastPresenceKind: "NONE" | "SINGLE" | "MULTIPLE" | "LOW_CONFIDENCE"
+  noFaceStartedAtMs: number | null
+  offScreenStartedAtMs: number | null
+  lastFacePresentEmitAtMs: number
+  lastNoFaceEmitAtMs: number
+  lastMultiFaceEmitAtMs: number
+  lastOffScreenEmitAtMs: number
+  lastLowConfEmitAtMs: number
+}
+
+export function createInitialEvaluationState(): FrameEvaluationState {
+  return {
+    faceCount: 0,
+    faceStable: false,
+    stableFramesCount: 0,
+    headDirection: "forward",
+    headPose: null,
+    gazeEstimate: {
+      available: false,
+      offScreenLikely: false,
+      horizontalRatio: null,
+      verticalRatio: null,
+    },
+    confidence: 0,
+    lastPresenceKind: "NONE",
+    noFaceStartedAtMs: null,
+    offScreenStartedAtMs: null,
+    lastFacePresentEmitAtMs: 0,
+    lastNoFaceEmitAtMs: 0,
+    lastMultiFaceEmitAtMs: 0,
+    lastOffScreenEmitAtMs: 0,
+    lastLowConfEmitAtMs: 0,
+  }
+}
+
+export function generateClientEventId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID()
+  }
+  return `evt-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+/**
+ * Extract Euler head pose angles (degrees) from MediaPipe 4x4 column-major
+ * facial transformation matrix.
+ */
+export function extractHeadPoseFromMatrix(
+  matrixData: ArrayLike<number>,
+): HeadPoseAngles | null {
+  if (!matrixData || matrixData.length < 12) return null
+  // Column-major 4x4 rotation upper-left 3x3:
+  // m00=0, m10=1, m20=2, m01=4, m11=5, m21=6, m02=8, m12=9, m22=10
+  const m00 = matrixData[0]
+  const m10 = matrixData[1]
+  const m20 = matrixData[2]
+  const m21 = matrixData[6]
+  const m22 = matrixData[10]
+
+  const radToDeg = 180 / Math.PI
+  const sy = Math.sqrt(m00 * m00 + m10 * m10)
+  const singular = sy < 1e-6
+
+  let pitchRad: number
+  let yawRad: number
+  let rollRad: number
+
+  if (!singular) {
+    pitchRad = Math.atan2(m21, m22)
+    yawRad = Math.atan2(-m20, sy)
+    rollRad = Math.atan2(m10, m00)
+  } else {
+    pitchRad = Math.atan2(-matrixData[9], matrixData[5])
+    yawRad = Math.atan2(-m20, sy)
+    rollRad = 0
+  }
+
+  return {
+    yawDegrees: Number((yawRad * radToDeg).toFixed(2)),
+    pitchDegrees: Number((pitchRad * radToDeg).toFixed(2)),
+    rollDegrees: Number((rollRad * radToDeg).toFixed(2)),
+  }
+}
+
+/**
+ * Geometric fallback for head pose estimation from core facial landmarks
+ * (nose tip=1, left cheek/eye outer=33, right eye outer=263, forehead=10, chin=152).
+ */
+export function extractHeadPoseFromLandmarks(
+  landmarks: readonly NormalizedLandmark[],
+): HeadPoseAngles | null {
+  if (!landmarks || landmarks.length < 264) return null
+  const nose = landmarks[1]
+  const leftEye = landmarks[33]
+  const rightEye = landmarks[263]
+  const top = landmarks[10]
+  const chin = landmarks[152]
+  if (!nose || !leftEye || !rightEye || !top || !chin) return null
+
+  const eyeSpan = Math.max(0.01, Math.abs(rightEye.x - leftEye.x))
+  const eyeMidX = (leftEye.x + rightEye.x) / 2
+  const yawNormalized = (nose.x - eyeMidX) / (eyeSpan * 0.5)
+  const yawDegrees = Number(
+    (Math.max(-1.5, Math.min(1.5, yawNormalized)) * 45).toFixed(2),
+  )
+
+  const faceHeight = Math.max(0.01, Math.abs(chin.y - top.y))
+  const faceMidY = (top.y + chin.y) / 2
+  const pitchNormalized = (nose.y - faceMidY) / (faceHeight * 0.5)
+  const pitchDegrees = Number(
+    (Math.max(-1.5, Math.min(1.5, pitchNormalized)) * 40).toFixed(2),
+  )
+
+  const rollRad = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x)
+  const rollDegrees = Number(((rollRad * 180) / Math.PI).toFixed(2))
+
+  return { yawDegrees, pitchDegrees, rollDegrees }
+}
+
+export function classifyHeadDirection(
+  angles: HeadPoseAngles | null,
+  config: MediaPipeMonitoringConfig,
+): HeadDirection {
+  if (!angles) return "forward"
+  if (angles.yawDegrees <= -config.headYawThresholdDegrees) return "left"
+  if (angles.yawDegrees >= config.headYawThresholdDegrees) return "right"
+  if (angles.pitchDegrees >= config.headPitchThresholdDegrees) return "down"
+  if (angles.pitchDegrees <= -config.headPitchThresholdDegrees) return "up"
+  return "forward"
+}
+
+/**
+ * Estimate uncalibrated approximate gaze direction using blendshapes or iris landmarks.
+ * Returns available=false when eyes are not reliably detectable.
+ */
+export function estimateApproximateGaze(
+  landmarks: readonly NormalizedLandmark[],
+  blendshapes: Classifications | undefined,
+  headAngles: HeadPoseAngles | null,
+  config: MediaPipeMonitoringConfig,
+): GazeEstimate {
+  // Prefer ARKit eyeLook blendshapes if emitted by FaceLandmarker
+  if (blendshapes?.categories && blendshapes.categories.length > 0) {
+    const map = new Map<string, number>()
+    for (const c of blendshapes.categories) {
+      map.set(c.categoryName, c.score)
+    }
+    const lookOutLeft = map.get("eyeLookOutLeft") ?? 0
+    const lookInLeft = map.get("eyeLookInLeft") ?? 0
+    const lookOutRight = map.get("eyeLookOutRight") ?? 0
+    const lookInRight = map.get("eyeLookInRight") ?? 0
+    const lookUp =
+      ((map.get("eyeLookUpLeft") ?? 0) + (map.get("eyeLookUpRight") ?? 0)) / 2
+    const lookDown =
+      ((map.get("eyeLookDownLeft") ?? 0) + (map.get("eyeLookDownRight") ?? 0)) /
+      2
+    const blinkAvg =
+      ((map.get("eyeBlinkLeft") ?? 0) + (map.get("eyeBlinkRight") ?? 0)) / 2
+
+    if (blinkAvg > 0.75) {
+      return {
+        available: false,
+        offScreenLikely: false,
+        horizontalRatio: null,
+        verticalRatio: null,
+        reason: "eyes_closed_or_blinking",
+      }
+    }
+
+    const horizMagnitude = Math.max(
+      (lookOutLeft + lookInRight) / 2,
+      (lookInLeft + lookOutRight) / 2,
+    )
+    const vertMagnitude = Math.max(lookUp, lookDown)
+    const headDiverted =
+      headAngles !== null &&
+      (Math.abs(headAngles.yawDegrees) >= config.headYawThresholdDegrees ||
+        Math.abs(headAngles.pitchDegrees) >= config.headPitchThresholdDegrees)
+
+    const offScreenLikely =
+      horizMagnitude >= config.offScreenGazeThresholdRatio + 0.15 ||
+      vertMagnitude >= config.offScreenGazeThresholdRatio + 0.2 ||
+      headDiverted
+
+    return {
+      available: true,
+      offScreenLikely,
+      horizontalRatio: Number(horizMagnitude.toFixed(3)),
+      verticalRatio: Number(vertMagnitude.toFixed(3)),
+    }
+  }
+
+  // Fallback: MediaPipe iris landmarks (468..477) within eye corners
+  if (landmarks.length >= 478) {
+    const leftOuter = landmarks[33]
+    const leftInner = landmarks[133]
+    const leftIris = landmarks[468]
+    const rightInner = landmarks[362]
+    const rightOuter = landmarks[263]
+    const rightIris = landmarks[473]
+
+    if (
+      leftOuter &&
+      leftInner &&
+      leftIris &&
+      rightInner &&
+      rightOuter &&
+      rightIris
+    ) {
+      const leftWidth = Math.max(0.005, Math.abs(leftInner.x - leftOuter.x))
+      const rightWidth = Math.max(0.005, Math.abs(rightOuter.x - rightInner.x))
+      const leftRatio = Math.abs((leftIris.x - leftOuter.x) / leftWidth - 0.5)
+      const rightRatio = Math.abs(
+        (rightIris.x - rightInner.x) / rightWidth - 0.5,
+      )
+      const avgOffset = (leftRatio + rightRatio) / 2
+      const offScreenLikely = avgOffset >= config.offScreenGazeThresholdRatio
+      return {
+        available: true,
+        offScreenLikely,
+        horizontalRatio: Number(avgOffset.toFixed(3)),
+        verticalRatio: null,
+      }
+    }
+  }
+
+  return {
+    available: false,
+    offScreenLikely: false,
+    horizontalRatio: null,
+    verticalRatio: null,
+    reason: "eye_landmarks_unavailable",
+  }
+}
+
+export function computeLandmarkConfidence(
+  landmarks: readonly NormalizedLandmark[],
+): number {
+  if (!landmarks || landmarks.length === 0) return 0
+  const keyIndices = [1, 33, 133, 263, 362, 10, 152]
+  const keyLandmarks = keyIndices
+    .map((idx) => landmarks[idx])
+    .filter((lm): lm is NormalizedLandmark => Boolean(lm))
+  if (keyLandmarks.length === 0) return 0.75
+
+  // Pose/synthetic fixtures may supply explicit presence or non-zero visibility.
+  // MediaPipe FaceLandmarker WASM omits presence and sets visibility=0 on real faces,
+  // so only treat visibility/presence as explicit when populated beyond that default.
+  const hasExplicitScores = keyLandmarks.some(
+    (lm) =>
+      typeof lm.presence === "number" ||
+      (typeof lm.visibility === "number" && lm.visibility > 0),
+  )
+
+  if (hasExplicitScores) {
+    const scores: number[] = []
+    for (const lm of keyLandmarks) {
+      const vis = typeof lm.visibility === "number" ? lm.visibility : 0.9
+      const pres = typeof lm.presence === "number" ? lm.presence : 0.9
+      const inBounds =
+        lm.x >= 0 && lm.x <= 1 && lm.y >= 0 && lm.y <= 1 ? 1.0 : 0.4
+      scores.push(Math.max(0, Math.min(1, ((vis + pres) / 2) * inBounds)))
+    }
+    const avg = scores.reduce((a, b) => a + b, 0) / scores.length
+    return Number(Math.max(0.0, Math.min(1.0, avg)).toFixed(3))
+  }
+
+  let inBoundsCount = 0
+  for (const lm of keyLandmarks) {
+    if (
+      Number.isFinite(lm.x) &&
+      Number.isFinite(lm.y) &&
+      lm.x >= 0 &&
+      lm.x <= 1 &&
+      lm.y >= 0 &&
+      lm.y <= 1
+    ) {
+      inBoundsCount += 1
+    }
+  }
+  const inBoundsRatio = inBoundsCount / keyLandmarks.length
+  const leftEye = landmarks[33]
+  const rightEye = landmarks[263]
+  const top = landmarks[10]
+  const chin = landmarks[152]
+  const eyeSpan = leftEye && rightEye ? Math.abs(rightEye.x - leftEye.x) : 0
+  const faceHeight = top && chin ? Math.abs(chin.y - top.y) : 0
+  const completeness = landmarks.length >= 468 ? 1.0 : 0.7
+  const scaleFactor =
+    eyeSpan >= 0.06 && faceHeight >= 0.1
+      ? 1.0
+      : eyeSpan >= 0.03 && faceHeight >= 0.05
+        ? 0.7
+        : 0.35
+  const boundsFactor = inBoundsRatio >= 0.85 ? 0.92 : inBoundsRatio * 0.85
+  return Number(
+    Math.max(
+      0.0,
+      Math.min(0.96, completeness * scaleFactor * boundsFactor),
+    ).toFixed(3),
+  )
+}
+
+/**
+ * Evaluate a single MediaPipe FaceLandmarkerResult against previous state and
+ * emit bounded, structured observational events without over-emitting duplicates.
+ */
+export function evaluateFaceFrame(
+  result: Partial<FaceLandmarkerResult> | null | undefined,
+  prev: FrameEvaluationState,
+  nowMs: number,
+  config: MediaPipeMonitoringConfig,
+): { nextState: FrameEvaluationState; events: ObservationEventPayload[] } {
+  const events: ObservationEventPayload[] = []
+  const tsIso = new Date(nowMs).toISOString()
+  const faces = result?.faceLandmarks ?? []
+  const faceCount = faces.length
+  const next: FrameEvaluationState = { ...prev, faceCount }
+
+  const makeEvent = (
+    signal_type: string,
+    confidence: number,
+    signal_value?: string,
+    signal_metadata?: Record<string, unknown>,
+  ): ObservationEventPayload => ({
+    signal_type,
+    signal_value,
+    confidence,
+    timestamp: tsIso,
+    source: "mediapipe_face_landmarker",
+    client_event_id: generateClientEventId(),
+    signal_metadata: {
+      model_version: config.modelVersion,
+      ...signal_metadata,
+    },
+  })
+
+  // Case 1: Zero faces detected
+  if (faceCount === 0) {
+    next.stableFramesCount = 0
+    next.faceStable = false
+    next.headPose = null
+    next.offScreenStartedAtMs = null
+    next.confidence = 0.9
+    if (next.noFaceStartedAtMs === null) {
+      next.noFaceStartedAtMs = nowMs
+    }
+    const shouldEmitNoFace =
+      prev.lastPresenceKind !== "NONE" ||
+      nowMs - prev.lastNoFaceEmitAtMs >= config.heartbeatIntervalMs
+    if (shouldEmitNoFace) {
+      events.push(
+        makeEvent("NO_FACE_DETECTED", 0.9, "no_face_in_frame", {
+          face_count: 0,
+        }),
+      )
+      next.lastNoFaceEmitAtMs = nowMs
+    }
+    next.lastPresenceKind = "NONE"
+    return { nextState: next, events }
+  }
+
+  next.noFaceStartedAtMs = null
+
+  // Case 2: Multiple faces detected
+  if (faceCount > 1) {
+    const conf = computeLandmarkConfidence(faces[0])
+    next.stableFramesCount = 0
+    next.faceStable = false
+    next.confidence = conf
+    const shouldEmitMulti =
+      prev.lastPresenceKind !== "MULTIPLE" ||
+      nowMs - prev.lastMultiFaceEmitAtMs >= config.heartbeatIntervalMs
+    if (shouldEmitMulti) {
+      events.push(
+        makeEvent(
+          "MULTIPLE_FACES_DETECTED",
+          Math.max(conf, config.minFaceDetectionConfidence),
+          `face_count_${faceCount}`,
+          { face_count: faceCount },
+        ),
+      )
+      next.lastMultiFaceEmitAtMs = nowMs
+    }
+    next.lastPresenceKind = "MULTIPLE"
+    return { nextState: next, events }
+  }
+
+  // Case 3: Exactly one face detected -> extract landmarks, pose, confidence, gaze
+  const primaryLandmarks = faces[0]
+  const confidence = computeLandmarkConfidence(primaryLandmarks)
+  next.confidence = confidence
+
+  if (confidence < config.minFaceDetectionConfidence) {
+    next.stableFramesCount = 0
+    next.faceStable = false
+    if (
+      prev.lastPresenceKind !== "LOW_CONFIDENCE" ||
+      nowMs - prev.lastLowConfEmitAtMs >= config.heartbeatIntervalMs
+    ) {
+      events.push(
+        makeEvent(
+          "LOW_DETECTION_CONFIDENCE",
+          confidence,
+          "low_landmark_confidence",
+          {
+            face_count: 1,
+            threshold: config.minFaceDetectionConfidence,
+          },
+        ),
+      )
+      next.lastLowConfEmitAtMs = nowMs
+    }
+    next.lastPresenceKind = "LOW_CONFIDENCE"
+    return { nextState: next, events }
+  }
+
+  next.stableFramesCount = prev.stableFramesCount + 1
+  next.faceStable = next.stableFramesCount >= 3
+
+  const matrix = result?.facialTransformationMatrixes?.[0]
+  const pose =
+    (matrix?.data ? extractHeadPoseFromMatrix(matrix.data) : null) ||
+    extractHeadPoseFromLandmarks(primaryLandmarks)
+  const headDirection = classifyHeadDirection(pose, config)
+  const gazeEstimate = estimateApproximateGaze(
+    primaryLandmarks,
+    result?.faceBlendshapes?.[0],
+    pose,
+    config,
+  )
+
+  next.headPose = pose
+  next.headDirection = headDirection
+  next.gazeEstimate = gazeEstimate
+
+  // Emit FACE_PRESENT on transition or periodic heartbeat
+  const shouldEmitPresent =
+    prev.lastPresenceKind !== "SINGLE" ||
+    nowMs - prev.lastFacePresentEmitAtMs >= config.heartbeatIntervalMs
+  if (shouldEmitPresent) {
+    events.push(
+      makeEvent("FACE_PRESENT", confidence, "face_detected", {
+        face_count: 1,
+        face_stable: next.faceStable,
+        head_direction: headDirection,
+      }),
+    )
+    next.lastFacePresentEmitAtMs = nowMs
+  }
+  next.lastPresenceKind = "SINGLE"
+
+  // Emit HEAD_DIRECTION_CHANGED whenever classification transitions
+  if (
+    prev.lastPresenceKind === "SINGLE" &&
+    prev.headDirection !== headDirection
+  ) {
+    events.push(
+      makeEvent("HEAD_DIRECTION_CHANGED", confidence, headDirection, {
+        previous_direction: prev.headDirection,
+        head_direction: headDirection,
+        yaw_deg: pose?.yawDegrees ?? null,
+        pitch_deg: pose?.pitchDegrees ?? null,
+        roll_deg: pose?.rollDegrees ?? null,
+      }),
+    )
+  }
+
+  // Emit POSSIBLE_OFF_SCREEN_GAZE when uncalibrated estimate persists or transitions
+  if (gazeEstimate.available && gazeEstimate.offScreenLikely) {
+    if (next.offScreenStartedAtMs === null) {
+      next.offScreenStartedAtMs = nowMs
+    }
+    const elapsedOffMs = nowMs - next.offScreenStartedAtMs
+    const isPeriodic =
+      nowMs - prev.lastOffScreenEmitAtMs >=
+      Math.min(config.heartbeatIntervalMs, 5000)
+    if (
+      prev.offScreenStartedAtMs === null ||
+      (elapsedOffMs >= 1000 && isPeriodic)
+    ) {
+      events.push(
+        makeEvent(
+          "POSSIBLE_OFF_SCREEN_GAZE",
+          Number((confidence * 0.85).toFixed(3)),
+          `approximate_${headDirection}`,
+          {
+            calibrated: false,
+            head_direction: headDirection,
+            horizontal_ratio: gazeEstimate.horizontalRatio,
+            vertical_ratio: gazeEstimate.verticalRatio,
+          },
+        ),
+      )
+      next.lastOffScreenEmitAtMs = nowMs
+    }
+  } else {
+    if (prev.offScreenStartedAtMs !== null && gazeEstimate.available) {
+      events.push(
+        makeEvent("GAZE_FORWARD", confidence, "gaze_returned_on_screen", {
+          calibrated: false,
+          head_direction: headDirection,
+          horizontal_ratio: gazeEstimate.horizontalRatio,
+          vertical_ratio: gazeEstimate.verticalRatio,
+        }),
+      )
+    }
+    next.offScreenStartedAtMs = null
+  }
+
+  return { nextState: next, events }
+}
+
+/**
+ * Evaluate pixel brightness/variance on a downsampled 32x24 video frame to
+ * detect covered lenses or dead black camera feeds cleanly.
+ */
+export function isFrameOccluded(
+  video: HTMLVideoElement,
+  scratchCanvas: HTMLCanvasElement | null,
+  config: MediaPipeMonitoringConfig,
+): boolean {
+  if (!scratchCanvas || video.readyState < 2 || video.videoWidth === 0) {
+    return false
+  }
+  const ctx = scratchCanvas.getContext("2d", { willReadFrequently: true })
+  if (!ctx) return false
+  scratchCanvas.width = 32
+  scratchCanvas.height = 24
+  ctx.drawImage(video, 0, 0, 32, 24)
+  const pixels = ctx.getImageData(0, 0, 32, 24).data
+  const total = 32 * 24
+  let sum = 0
+  let sumSq = 0
+  for (let i = 0; i < pixels.length; i += 4) {
+    const luma =
+      0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]
+    sum += luma
+    sumSq += luma * luma
+  }
+  const mean = sum / total
+  const variance = Math.max(0, sumSq / total - mean * mean)
+  return (
+    mean < config.darkFrameMeanThreshold &&
+    variance < config.darkFrameVarianceThreshold
+  )
+}
+
+export class MediaPipeFaceMonitor {
+  private landmarker: FaceLandmarker | null = null
+  private loopTimer: ReturnType<typeof setTimeout> | null = null
+  private running = false
+  private paused = false
+  private currentFps: number
+  private evalState: FrameEvaluationState = createInitialEvaluationState()
+  private scratchCanvas: HTMLCanvasElement | null = null
+  private occludedConsecutiveCount = 0
+  private lastOccludedEmitAtMs = 0
+  private lastVideoTimestampMs = 0
+  private consecutiveErrors = 0
+
+  constructor(private config: MediaPipeMonitoringConfig) {
+    this.currentFps = config.processingFps
+  }
+
+  updateConfig(nextConfig: MediaPipeMonitoringConfig): void {
+    this.config = nextConfig
+    this.currentFps = Math.max(nextConfig.minFps, nextConfig.processingFps)
+  }
+
+  getActiveFps(): number {
+    return this.currentFps
+  }
+
+  async init(): Promise<void> {
+    if (this.landmarker) return
+
+    // Pre-verify model binary URL so SPA HTML fallbacks are caught explicitly
+    const headCheck = await fetch(this.config.modelAssetPath, {
+      method: "HEAD",
+    })
+    const contentType = headCheck.headers.get("content-type") || ""
+    if (!headCheck.ok || contentType.includes("text/html")) {
+      throw new Error(
+        `MediaPipe model asset unavailable at ${this.config.modelAssetPath} (status=${headCheck.status}).`,
+      )
+    }
+
+    const visionModule = await import("@mediapipe/tasks-vision")
+    const filesetResolver = await visionModule.FilesetResolver.forVisionTasks(
+      this.config.wasmBasePath,
+    )
+
+    try {
+      this.landmarker = await visionModule.FaceLandmarker.createFromOptions(
+        filesetResolver,
+        {
+          baseOptions: {
+            modelAssetPath: this.config.modelAssetPath,
+            delegate: "GPU",
+          },
+          runningMode: "VIDEO",
+          numFaces: this.config.maxFacesToDetect,
+          minFaceDetectionConfidence: this.config.minFaceDetectionConfidence,
+          minFacePresenceConfidence: this.config.minFacePresenceConfidence,
+          minTrackingConfidence: this.config.minTrackingConfidence,
+          outputFaceBlendshapes: true,
+          outputFacialTransformationMatrixes: true,
+        },
+      )
+    } catch {
+      // Fallback to CPU delegate on weak or headless WebGL devices
+      this.landmarker = await visionModule.FaceLandmarker.createFromOptions(
+        filesetResolver,
+        {
+          baseOptions: {
+            modelAssetPath: this.config.modelAssetPath,
+            delegate: "CPU",
+          },
+          runningMode: "VIDEO",
+          numFaces: this.config.maxFacesToDetect,
+          minFaceDetectionConfidence: this.config.minFaceDetectionConfidence,
+          minFacePresenceConfidence: this.config.minFacePresenceConfidence,
+          minTrackingConfidence: this.config.minTrackingConfidence,
+          outputFaceBlendshapes: true,
+          outputFacialTransformationMatrixes: true,
+        },
+      )
+    }
+
+    if (typeof document !== "undefined") {
+      this.scratchCanvas = document.createElement("canvas")
+    }
+  }
+
+  start(
+    videoElement: HTMLVideoElement,
+    onEvents: (events: ObservationEventPayload[]) => void,
+    onSnapshot: (snapshot: FrameEvaluationState, fps: number) => void,
+    onFatalError?: (err: unknown) => void,
+  ): void {
+    if (this.running) return
+    this.running = true
+    this.paused = false
+    this.consecutiveErrors = 0
+
+    const step = () => {
+      if (!this.running) return
+      const nowMs = Date.now()
+
+      if (
+        !this.paused &&
+        this.landmarker &&
+        videoElement.readyState >= 2 &&
+        videoElement.videoWidth > 0 &&
+        (typeof document === "undefined" || !document.hidden)
+      ) {
+        try {
+          const occluded = isFrameOccluded(
+            videoElement,
+            this.scratchCanvas,
+            this.config,
+          )
+          if (occluded) {
+            this.occludedConsecutiveCount += 1
+            if (
+              this.occludedConsecutiveCount >= 2 &&
+              nowMs - this.lastOccludedEmitAtMs >=
+                this.config.heartbeatIntervalMs
+            ) {
+              this.lastOccludedEmitAtMs = nowMs
+              onEvents([
+                {
+                  signal_type: "CAMERA_UNAVAILABLE",
+                  signal_value: "camera_occluded_or_dark",
+                  confidence: 0.9,
+                  timestamp: new Date(nowMs).toISOString(),
+                  source: "mediapipe_face_landmarker",
+                  client_event_id: generateClientEventId(),
+                  signal_metadata: {
+                    occluded_frames: this.occludedConsecutiveCount,
+                  },
+                },
+              ])
+            }
+            this.consecutiveErrors = 0
+          } else {
+            this.occludedConsecutiveCount = 0
+            const perfStart = performance.now()
+            const videoTs = Math.max(
+              this.lastVideoTimestampMs + 1,
+              Math.round(perfStart),
+            )
+            this.lastVideoTimestampMs = videoTs
+            const result = this.landmarker.detectForVideo(videoElement, videoTs)
+            const inferenceMs = performance.now() - perfStart
+            this.consecutiveErrors = 0
+
+            // Adaptive FPS shedding for weak devices without blocking UI thread
+            if (
+              inferenceMs > this.config.maxInferenceTimeMs &&
+              this.currentFps > this.config.minFps
+            ) {
+              this.currentFps = Math.max(
+                this.config.minFps,
+                Number((this.currentFps * 0.75).toFixed(2)),
+              )
+            }
+
+            const { nextState, events } = evaluateFaceFrame(
+              result,
+              this.evalState,
+              nowMs,
+              this.config,
+            )
+            this.evalState = nextState
+            onSnapshot(nextState, this.currentFps)
+            if (events.length > 0) {
+              onEvents(events)
+            }
+          }
+        } catch (err) {
+          this.consecutiveErrors += 1
+          if (this.consecutiveErrors >= 5) {
+            this.dispose()
+            onFatalError?.(err)
+            return
+          }
+        }
+      }
+
+      const delayMs = Math.max(
+        100,
+        Math.round(1000 / Math.max(0.2, this.currentFps)),
+      )
+      this.loopTimer = setTimeout(step, delayMs)
+    }
+
+    const initialDelay = Math.max(
+      100,
+      Math.round(1000 / Math.max(0.2, this.currentFps)),
+    )
+    this.loopTimer = setTimeout(step, initialDelay)
+  }
+
+  pause(): void {
+    this.paused = true
+  }
+
+  resume(): void {
+    this.paused = false
+  }
+
+  dispose(): void {
+    this.running = false
+    this.paused = false
+    this.lastVideoTimestampMs = 0
+    this.consecutiveErrors = 0
+    if (this.loopTimer) {
+      clearTimeout(this.loopTimer)
+      this.loopTimer = null
+    }
+    if (this.landmarker) {
+      try {
+        this.landmarker.close()
+      } catch {
+        // Ignore WASM teardown noise on unmount
+      }
+      this.landmarker = null
+    }
+    this.scratchCanvas = null
+  }
+}

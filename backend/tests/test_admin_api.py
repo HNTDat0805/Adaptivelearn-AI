@@ -200,6 +200,33 @@ async def test_admin_users_list_search_role_filter_and_pagination(
         "maria.student@adaptivelearn.ai",
     }
 
+    # Case-insensitive valid filters & ALL pass
+    res_users_lower = await client.get(
+        "/api/v1/admin/users",
+        params={"role": "user"},
+        headers=headers,
+    )
+    assert res_users_lower.status_code == 200
+    assert res_users_lower.json()["total"] == 3
+
+    res_all_filter = await client.get(
+        "/api/v1/admin/users",
+        params={"role": "ALL"},
+        headers=headers,
+    )
+    assert res_all_filter.status_code == 200
+    assert res_all_filter.json()["total"] == 4
+
+    # Legacy or unknown role filters rejected with 422 VALIDATION_ERROR
+    for legacy_filter in ("TEACHER", "STUDENT", "SUPER_ADMIN"):
+        res_invalid_filter = await client.get(
+            "/api/v1/admin/users",
+            params={"role": legacy_filter},
+            headers=headers,
+        )
+        assert res_invalid_filter.status_code == 422
+        assert res_invalid_filter.json()["error"]["code"] == "VALIDATION_ERROR"
+
     # 4. Pagination
     res_page1 = await client.get(
         "/api/v1/admin/users",

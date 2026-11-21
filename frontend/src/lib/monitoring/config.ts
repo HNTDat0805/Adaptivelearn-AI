@@ -1,0 +1,155 @@
+/**
+ * Centralized configuration for client-side MediaPipe FaceLandmarker monitoring.
+ * Reads public environment overrides (import.meta.env.VITE_MEDIAPIPE_*) and
+ * supports merging centralized backend /api/v1/monitoring/config thresholds.
+ */
+
+export interface MediaPipeMonitoringConfig {
+  enabled: boolean
+  modelAssetPath: string
+  wasmBasePath: string
+  modelVersion: string
+  processingFps: number
+  minFps: number
+  maxInferenceTimeMs: number
+  minFaceDetectionConfidence: number
+  minFacePresenceConfidence: number
+  minTrackingConfidence: number
+  maxFacesToDetect: number
+  headYawThresholdDegrees: number
+  headPitchThresholdDegrees: number
+  offScreenGazeThresholdRatio: number
+  offScreenSustainedMs: number
+  noFaceSustainedMs: number
+  darkFrameVarianceThreshold: number
+  darkFrameMeanThreshold: number
+  heartbeatIntervalMs: number
+}
+
+export interface ServerMonitoringConfigDTO {
+  mediapipe_enabled: boolean
+  processing_fps: number
+  face_absence_threshold_seconds: number
+  off_screen_gaze_threshold_seconds: number
+  head_yaw_threshold_degrees: number
+  head_pitch_threshold_degrees: number
+  confidence_threshold: number
+  gemini_analysis_enabled: boolean
+  gemini_analysis_interval_seconds: number
+  retention_days: number
+}
+
+function readEnvString(key: string, fallback: string): string {
+  try {
+    const env = (import.meta as { env?: Record<string, string | undefined> })
+      .env
+    const val = env?.[key]
+    return val?.trim() ? val.trim() : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function readEnvNumber(
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const raw = readEnvString(key, "")
+  if (!raw) return fallback
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.max(min, Math.min(max, parsed))
+}
+
+function readEnvBoolean(key: string, fallback: boolean): boolean {
+  const raw = readEnvString(key, "").toLowerCase()
+  if (raw === "true" || raw === "1") return true
+  if (raw === "false" || raw === "0") return false
+  return fallback
+}
+
+export function getDefaultMediaPipeConfig(): MediaPipeMonitoringConfig {
+  return {
+    enabled: readEnvBoolean("VITE_MEDIAPIPE_ENABLED", true),
+    modelAssetPath: readEnvString(
+      "VITE_MEDIAPIPE_MODEL_PATH",
+      "/models/face_landmarker.task",
+    ),
+    wasmBasePath: readEnvString("VITE_MEDIAPIPE_WASM_PATH", "/mediapipe/wasm"),
+    modelVersion: readEnvString(
+      "VITE_MEDIAPIPE_MODEL_VERSION",
+      "face_landmarker_float16_v1",
+    ),
+    processingFps: readEnvNumber("VITE_MEDIAPIPE_FPS", 2, 0.2, 15),
+    minFps: readEnvNumber("VITE_MEDIAPIPE_MIN_FPS", 0.5, 0.2, 5),
+    maxInferenceTimeMs: readEnvNumber(
+      "VITE_MEDIAPIPE_MAX_INFERENCE_MS",
+      180,
+      30,
+      2000,
+    ),
+    minFaceDetectionConfidence: readEnvNumber(
+      "VITE_MEDIAPIPE_MIN_CONFIDENCE",
+      0.5,
+      0.1,
+      0.99,
+    ),
+    minFacePresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+    maxFacesToDetect: 4,
+    headYawThresholdDegrees: readEnvNumber(
+      "VITE_MEDIAPIPE_HEAD_YAW_DEG",
+      22,
+      5,
+      75,
+    ),
+    headPitchThresholdDegrees: readEnvNumber(
+      "VITE_MEDIAPIPE_HEAD_PITCH_DEG",
+      20,
+      5,
+      75,
+    ),
+    offScreenGazeThresholdRatio: 0.32,
+    offScreenSustainedMs: 4000,
+    noFaceSustainedMs: 3000,
+    darkFrameVarianceThreshold: 12,
+    darkFrameMeanThreshold: 10,
+    heartbeatIntervalMs: 10000,
+  }
+}
+
+export function mergeServerMonitoringConfig(
+  base: MediaPipeMonitoringConfig,
+  serverCfg?: Partial<ServerMonitoringConfigDTO> | null,
+): MediaPipeMonitoringConfig {
+  if (!serverCfg) return base
+  return {
+    ...base,
+    enabled: serverCfg.mediapipe_enabled ?? base.enabled,
+    processingFps: serverCfg.processing_fps
+      ? Math.max(base.minFps, Math.min(15, serverCfg.processing_fps))
+      : base.processingFps,
+    minFaceDetectionConfidence:
+      typeof serverCfg.confidence_threshold === "number"
+        ? Math.max(0.1, Math.min(0.99, serverCfg.confidence_threshold))
+        : base.minFaceDetectionConfidence,
+    headYawThresholdDegrees:
+      typeof serverCfg.head_yaw_threshold_degrees === "number"
+        ? serverCfg.head_yaw_threshold_degrees
+        : base.headYawThresholdDegrees,
+    headPitchThresholdDegrees:
+      typeof serverCfg.head_pitch_threshold_degrees === "number"
+        ? serverCfg.head_pitch_threshold_degrees
+        : base.headPitchThresholdDegrees,
+    noFaceSustainedMs:
+      typeof serverCfg.face_absence_threshold_seconds === "number"
+        ? Math.max(1000, serverCfg.face_absence_threshold_seconds * 1000)
+        : base.noFaceSustainedMs,
+    offScreenSustainedMs:
+      typeof serverCfg.off_screen_gaze_threshold_seconds === "number"
+        ? Math.max(1000, serverCfg.off_screen_gaze_threshold_seconds * 1000)
+        : base.offScreenSustainedMs,
+  }
+}

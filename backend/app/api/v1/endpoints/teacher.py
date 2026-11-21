@@ -28,8 +28,9 @@ from backend.app.api.deps import (
     get_current_user,
     get_jwt_service,
     get_teacher_service,
-    require_roles,
+    require_authenticated_role,
 )
+from backend.app.core.authorization import has_authenticated_role
 from backend.app.core.errors import ForbiddenError, NotFoundError
 from backend.app.core.security import (
     JWTService,
@@ -38,11 +39,12 @@ from backend.app.core.security import (
 )
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
-from backend.app.models.auth import SystemRole, User
+from backend.app.models.auth import User
 from backend.app.schemas.teacher import (
     AlertAcknowledgeRequest,
     AlertResolveRequest,
     ClassAnalyticsResponse,
+    ClassMonitoringSessionItem,
     LiveSessionMonitoringItem,
     StudentStatusListResponse,
     TeacherAlertResponse,
@@ -66,7 +68,7 @@ router = APIRouter()
     response_model=list[TeacherClassItem],
     status_code=status.HTTP_200_OK,
     summary="List classes accessible to the teacher",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def list_teacher_classes(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -81,7 +83,7 @@ async def list_teacher_classes(
     response_model=TeacherDashboardSummary,
     status_code=status.HTTP_200_OK,
     summary="Get teacher class overview dashboard metrics",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def get_class_dashboard(
     class_id: uuid.UUID,
@@ -100,7 +102,7 @@ async def get_class_dashboard(
     response_model=StudentStatusListResponse,
     status_code=status.HTTP_200_OK,
     summary="Get paginated student roster with intelligence signals",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def get_class_students(
     class_id: uuid.UUID,
@@ -125,7 +127,7 @@ async def get_class_students(
     response_model=TeacherStudentDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Get comprehensive diagnostic details for a specific student",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def get_student_detail(
     class_id: uuid.UUID,
@@ -146,7 +148,7 @@ async def get_student_detail(
     response_model=ClassAnalyticsResponse,
     status_code=status.HTTP_200_OK,
     summary="Get aggregated class-level analytics",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def get_class_analytics(
     class_id: uuid.UUID,
@@ -165,7 +167,7 @@ async def get_class_analytics(
     response_model=list[LiveSessionMonitoringItem],
     status_code=status.HTTP_200_OK,
     summary="Get live exam monitoring telemetry for the class",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def get_live_monitoring(
     class_id: uuid.UUID,
@@ -180,11 +182,32 @@ async def get_live_monitoring(
 
 
 @router.get(
+    "/classes/{class_id}/monitoring-sessions",
+    response_model=list[ClassMonitoringSessionItem],
+    status_code=status.HTTP_200_OK,
+    summary="List live and historical monitoring sessions for a class",
+    dependencies=[Depends(require_authenticated_role)],
+)
+async def list_class_monitoring_sessions(
+    class_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[TeacherService, Depends(get_teacher_service)],
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[ClassMonitoringSessionItem]:
+    """List monitoring sessions with aggregated metrics and Gemini summaries."""
+    return await service.get_class_monitoring_sessions(
+        user=current_user,
+        class_id=class_id,
+        limit=limit,
+    )
+
+
+@router.get(
     "/alerts",
     response_model=TeacherAlertsListResponse,
     status_code=status.HTTP_200_OK,
     summary="List teacher alerts with optional status/severity filters",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def list_alerts(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -211,7 +234,7 @@ async def list_alerts(
     response_model=list[TeacherAlertResponse],
     status_code=status.HTTP_200_OK,
     summary="Trigger rule-based alert evaluation and deduplication",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def evaluate_class_alerts(
     class_id: uuid.UUID,
@@ -230,7 +253,7 @@ async def evaluate_class_alerts(
     response_model=TeacherAlertResponse,
     status_code=status.HTTP_200_OK,
     summary="Acknowledge an active alert",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def acknowledge_alert(
     alert_id: uuid.UUID,
@@ -252,7 +275,7 @@ async def acknowledge_alert(
     response_model=TeacherAlertResponse,
     status_code=status.HTTP_200_OK,
     summary="Resolve an alert with resolution notes",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def resolve_alert(
     alert_id: uuid.UUID,
@@ -273,7 +296,7 @@ async def resolve_alert(
     response_model=TeacherInterventionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Record a teacher pedagogical intervention",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def create_intervention(
     payload: TeacherInterventionCreate,
@@ -292,7 +315,7 @@ async def create_intervention(
     response_model=list[TeacherInterventionResponse],
     status_code=status.HTTP_200_OK,
     summary="List intervention audit history for a class or student",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def list_interventions(
     class_id: uuid.UUID,
@@ -356,11 +379,7 @@ async def teacher_realtime_websocket(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    is_authorized_role = any(
-        role.name in (SystemRole.USER.value, SystemRole.ADMIN.value)
-        for role in user.roles
-    )
-    if not is_authorized_role:
+    if not has_authenticated_role(user):
         logger.warning(
             "teacher_ws_rejected_forbidden_role", extra={"user_id": str(user_id)}
         )

@@ -23,6 +23,7 @@ from backend.app.models.teacher import (
 from backend.app.repositories.teacher_repository import TeacherRepository
 from backend.app.schemas.teacher import (
     ClassAnalyticsResponse,
+    ClassMonitoringSessionItem,
     LiveSessionMonitoringItem,
     StudentStatusItem,
     StudentStatusListResponse,
@@ -177,6 +178,20 @@ class TeacherService:
         await self.repo.verify_teacher_class_access(user, class_id)
         sessions = await self.repo.get_live_monitoring_sessions(class_id)
         return [LiveSessionMonitoringItem.model_validate(s) for s in sessions]
+
+    async def get_class_monitoring_sessions(
+        self,
+        user: User,
+        class_id: uuid.UUID,
+        *,
+        limit: int = 50,
+    ) -> list[ClassMonitoringSessionItem]:
+        """Fetch live and completed monitoring sessions scoped to class_id."""
+        await self.repo.verify_teacher_class_access(user, class_id)
+        sessions = await self.repo.get_class_monitoring_sessions(
+            class_id=class_id, limit=limit
+        )
+        return [ClassMonitoringSessionItem.model_validate(s) for s in sessions]
 
     async def list_alerts(
         self,

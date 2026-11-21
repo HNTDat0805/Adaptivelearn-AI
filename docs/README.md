@@ -120,4 +120,4 @@ When modifying documentation or resolving architectural questions, refer to the 
 
 - **Completed Phases**: Phases 01 through 12 are fully verified `DONE` with 12/12 Quality Gates passed.
 - **Active Release Stack**: Phase 12 (Deployment & Release) verified with automated Docker orchestration, staging/production environment isolation, CI/CD pipelines, one-shot migrations, non-destructive backup/restore, rollback strategies, and smoke tests.
-- **Test Suite**: 321 passing automated tests across backend services, configuration validation, deployment safeguards, and endpoints.
+- **Test Suite**: 378 passing automated backend tests across services, RBAC authorization policies, configuration validation, deployment safeguards, and endpoints (plus 18 Playwright frontend RBAC/CV unit tests).

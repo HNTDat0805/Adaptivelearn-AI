@@ -38,9 +38,16 @@ from backend.app.models.course import (
 )
 from backend.app.models.monitoring import (
     CameraState,
+    GeminiAnalysis,
+    GeminiAnalysisStatus,
+    MonitoringAggregate,
+    MonitoringAuditLog,
+    MonitoringConfiguration,
     MonitoringSession,
     MonitoringSessionStatus,
+    ObservationDataQuality,
     ObservationSignal,
+    ObservationStatus,
     SignalType,
 )
 from backend.app.models.teacher import (
@@ -91,9 +98,16 @@ __all__ = [
     # AI Observational Monitoring
     "MonitoringSession",
     "ObservationSignal",
+    "MonitoringAggregate",
+    "GeminiAnalysis",
+    "MonitoringConfiguration",
+    "MonitoringAuditLog",
     "MonitoringSessionStatus",
     "CameraState",
     "SignalType",
+    "ObservationDataQuality",
+    "ObservationStatus",
+    "GeminiAnalysisStatus",
     # Teacher Intelligence
     "TeacherAlert",
     "TeacherIntervention",

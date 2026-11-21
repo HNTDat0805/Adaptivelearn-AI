@@ -35,7 +35,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import useAuth from "@/hooks/useAuth"
 
 export const Route = createFileRoute("/_layout/")({
-  component: StudentDashboard,
+  component: LearningDashboardPage,
   head: () => ({
     meta: [
       {
@@ -45,7 +45,7 @@ export const Route = createFileRoute("/_layout/")({
   }),
 })
 
-function StudentDashboard() {
+function LearningDashboardPage() {
   const { user } = useAuth()
 
   const {
@@ -461,4 +461,4 @@ function StudentDashboard() {
     </div>
   )
 }
-export default StudentDashboard
+export default LearningDashboardPage

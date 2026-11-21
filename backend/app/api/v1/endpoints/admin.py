@@ -9,11 +9,18 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.api.deps import get_current_user, require_roles
+from backend.app.api.deps import get_current_user, require_admin
+from backend.app.core.authorization import (
+    ALLOWED_SYSTEM_ROLES,
+    SystemPermission,
+    SystemRole,
+    is_valid_role,
+    normalize_role_name,
+)
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import ForbiddenError, NotFoundError, ValidationError
 from backend.app.db.session import get_db_session
-from backend.app.models.auth import Permission, Role, SystemPermission, SystemRole, User
+from backend.app.models.auth import Permission, Role, User
 from backend.app.schemas.admin import (
     AdminAiPolicyConfigResponse,
     AdminRoleItem,
@@ -33,7 +40,7 @@ router = APIRouter()
     response_model=AdminUserListResponse,
     status_code=status.HTTP_200_OK,
     summary="List platform users with search, role filtering, and pagination",
-    dependencies=[Depends(require_roles(SystemRole.ADMIN))],
+    dependencies=[Depends(require_admin)],
 )
 async def list_admin_users(
     _current_user: Annotated[User, Depends(get_current_user)],
@@ -63,7 +70,14 @@ async def list_admin_users(
         )
 
     if role and role.strip() and role.strip().upper() != "ALL":
-        normalized_role = role.strip().upper()
+        normalized_role = normalize_role_name(role)
+        if not is_valid_role(normalized_role):
+            raise ValidationError(
+                message=(
+                    f"Invalid role filter '{role}'. "
+                    "Only USER and ADMIN roles exist in the system."
+                ),
+            )
         stmt = stmt.join(User.roles).where(Role.name == normalized_role).distinct()
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
@@ -96,7 +110,7 @@ async def list_admin_users(
     response_model=AdminUserItem,
     status_code=status.HTTP_200_OK,
     summary="Update a user's assigned system roles or active status",
-    dependencies=[Depends(require_roles(SystemRole.ADMIN))],
+    dependencies=[Depends(require_admin)],
 )
 async def update_admin_user(
     user_id: uuid.UUID,
@@ -159,7 +173,7 @@ async def update_admin_user(
     response_model=AdminRolesListResponse,
     status_code=status.HTTP_200_OK,
     summary="List the two system roles (USER, ADMIN) and their permission mappings",
-    dependencies=[Depends(require_roles(SystemRole.ADMIN))],
+    dependencies=[Depends(require_admin)],
 )
 async def list_admin_roles(
     _current_user: Annotated[User, Depends(get_current_user)],
@@ -171,7 +185,7 @@ async def list_admin_roles(
             await db.scalars(
                 select(Role)
                 .options(selectinload(Role.permissions))
-                .where(Role.name.in_([SystemRole.USER.value, SystemRole.ADMIN.value]))
+                .where(Role.name.in_(sorted(ALLOWED_SYSTEM_ROLES)))
                 .order_by(Role.name.asc())
             )
         ).all()
@@ -187,7 +201,7 @@ async def list_admin_roles(
     response_model=AdminRoleItem,
     status_code=status.HTTP_200_OK,
     summary="Update backend permissions assigned to a system role",
-    dependencies=[Depends(require_roles(SystemRole.ADMIN))],
+    dependencies=[Depends(require_admin)],
 )
 async def update_admin_role_permissions(
     role_name: str,
@@ -196,8 +210,8 @@ async def update_admin_role_permissions(
     db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AdminRoleItem:
     """Update the set of permissions granted to USER or ADMIN."""
-    normalized_name = role_name.strip().upper()
-    if normalized_name not in {SystemRole.USER.value, SystemRole.ADMIN.value}:
+    normalized_name = normalize_role_name(role_name)
+    if not is_valid_role(normalized_name):
         raise ValidationError(
             message="Only USER and ADMIN roles exist in the system",
         )
@@ -246,7 +260,7 @@ async def update_admin_role_permissions(
     response_model=AdminAiPolicyConfigResponse,
     status_code=status.HTTP_200_OK,
     summary="Inspect active startup-configured AI adaptive and monitoring policies",
-    dependencies=[Depends(require_roles(SystemRole.ADMIN))],
+    dependencies=[Depends(require_admin)],
 )
 async def get_admin_ai_config(
     _current_user: Annotated[User, Depends(get_current_user)],
@@ -256,7 +270,7 @@ async def get_admin_ai_config(
     policy = AdaptivePolicy()
     engine_mode = (
         f"Hybrid Deterministic + Gemini ({settings.GEMINI_MODEL})"
-        if settings.GEMINI_ENABLED
+        if settings.is_gemini_monitoring_enabled
         else "Deterministic Rule & Bayesian Heuristic Engine"
     )
     return AdminAiPolicyConfigResponse(
@@ -264,6 +278,12 @@ async def get_admin_ai_config(
         engine_mode=engine_mode,
         gemini_enabled=settings.GEMINI_ENABLED,
         gemini_model=settings.GEMINI_MODEL,
+        gemini_analysis_enabled=settings.is_gemini_monitoring_enabled,
+        gemini_request_timeout_seconds=settings.gemini_request_timeout_resolved,
+        gemini_analysis_interval_seconds=settings.GEMINI_ANALYSIS_INTERVAL,
+        gemini_max_input_size_bytes=settings.GEMINI_MAX_INPUT_SIZE,
+        mediapipe_enabled=settings.MONITORING_MEDIAPIPE_ENABLED,
+        mediapipe_processing_fps=settings.MONITORING_MEDIAPIPE_FPS,
         mastery_advanced_threshold_percent=settings.TEACHER_MASTERY_ADVANCED_THRESHOLD,
         mastery_intermediate_threshold_percent=settings.TEACHER_MASTERY_INTERMEDIATE_THRESHOLD,
         struggle_score_threshold_percent=settings.TEACHER_STRUGGLE_SCORE_THRESHOLD,

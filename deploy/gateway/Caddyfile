@@ -71,6 +71,20 @@
 		}
 	}
 
+	# Versioned local MediaPipe assets & model binaries (explicit 404 when missing,
+	# never return SPA index.html for missing binary/wasm assets).
+	handle /models/* {
+		root * /srv
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
+
+	handle /mediapipe/* {
+		root * /srv
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
+
 	# Content-hashed build assets: long-lived cache, and a missing file is a real
 	# 404 (never the HTML shell served under a script/style URL).
 	handle /assets/* {

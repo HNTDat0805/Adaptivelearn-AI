@@ -8,9 +8,9 @@ from fastapi import APIRouter, Depends, Query, status
 from backend.app.api.deps import (
     get_assessment_service,
     get_current_user,
-    require_roles,
+    require_authenticated_role,
 )
-from backend.app.models.auth import SystemRole, User
+from backend.app.models.auth import User
 from backend.app.schemas.assessment import (
     AssessmentCreate,
     AssessmentListResponse,
@@ -41,7 +41,7 @@ router = APIRouter()
     response_model=AssessmentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create an assessment",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def create_assessment(
     payload: AssessmentCreate,
@@ -112,7 +112,7 @@ async def get_assessment(
     response_model=AssessmentResponse,
     status_code=status.HTTP_200_OK,
     summary="Update assessment configuration",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def update_assessment(
     assessment_id: uuid.UUID,
@@ -129,7 +129,7 @@ async def update_assessment(
     "/{assessment_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete an assessment",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def delete_assessment(
     assessment_id: uuid.UUID,
@@ -150,7 +150,7 @@ async def delete_assessment(
     response_model=AssessmentQuestionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Attach question snapshot to assessment",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def add_question_to_assessment(
     assessment_id: uuid.UUID,
@@ -169,7 +169,7 @@ async def add_question_to_assessment(
     "/{assessment_id}/questions/{question_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove question from assessment",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def remove_question_from_assessment(
     assessment_id: uuid.UUID,

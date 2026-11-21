@@ -23,6 +23,7 @@ from pydantic import (
 )
 from redis.exceptions import RedisError
 
+from backend.app.core.authorization import ALLOWED_SYSTEM_ROLES
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
     InvalidTokenError,
@@ -40,8 +41,6 @@ logger = logging.getLogger(__name__)
 # Denial-of-Service (DoS) and memory exhaustion from pathological inputs.
 # Excessively long inputs are rejected immediately and never silently truncated.
 MAX_PASSWORD_BYTES: Final[int] = 4096
-
-ALLOWED_SYSTEM_ROLES: Final[frozenset[str]] = frozenset({"USER", "ADMIN"})
 
 
 class TokenType(StrEnum):
@@ -536,6 +535,8 @@ DUMMY_PASSWORD_HASH: Final[str] = (
 
 
 __all__ = [
+    # Role whitelist (imported from centralized authorization module)
+    "ALLOWED_SYSTEM_ROLES",
     # Password security
     "DUMMY_PASSWORD_HASH",
     "MAX_PASSWORD_BYTES",

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import useAuth from "@/hooks/useAuth"
+import { normalizeRole, SystemRole } from "@/utils"
 
 function SessionAndPermissionsInfo() {
   const { user: currentUser, permissions, isAdmin } = useAuth()
@@ -39,10 +40,14 @@ function SessionAndPermissionsInfo() {
               {(currentUser.roles ?? []).map((role) => (
                 <Badge
                   key={role}
-                  variant={role === "ADMIN" ? "destructive" : "outline"}
+                  variant={
+                    normalizeRole(role) === SystemRole.ADMIN
+                      ? "destructive"
+                      : "outline"
+                  }
                   className="gap-1 font-mono text-xs"
                 >
-                  {role === "ADMIN" ? (
+                  {normalizeRole(role) === SystemRole.ADMIN ? (
                     <ShieldCheck className="size-3" />
                   ) : (
                     <UserCheck className="size-3 text-primary" />

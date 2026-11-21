@@ -39,7 +39,7 @@ export default defineConfig({
   projects: [
     {
       name: 'unit',
-      testMatch: /.*rbac.*\.ts/,
+      testMatch: /.*(rbac|monitoring-unit).*\.ts/,
     },
     { name: 'setup', testMatch: /.*\.setup\.ts/ },
 

@@ -18,6 +18,10 @@ class CameraStateDetector(BaseMonitoringDetector):
     """Processes, validates, and normalizes webcam hardware lifecycle telemetry."""
 
     VALID_CAMERA_STATES = {state.value for state in CameraState}
+    SUPPORTED_SIGNALS = {
+        SignalType.CAMERA_STATE_CHANGED.value,
+        SignalType.CAMERA_UNAVAILABLE.value,
+    }
 
     def __init__(self, settings: Settings | None = None) -> None:
         self._settings = settings or get_settings()
@@ -27,12 +31,23 @@ class CameraStateDetector(BaseMonitoringDetector):
         return "CameraStateDetector"
 
     def is_supported(self, signal_type: str) -> bool:
-        return signal_type == SignalType.CAMERA_STATE_CHANGED.value
+        return signal_type in self.SUPPORTED_SIGNALS
 
     def process_signal(
         self, signal: ObservationSignalCreate
     ) -> ObservationSignalCreate | None:
         if not self.is_supported(signal.signal_type):
+            return signal
+
+        if signal.signal_type == SignalType.CAMERA_UNAVAILABLE.value:
+            raw_state = (signal.signal_value or "").strip().lower()
+            signal.signal_value = (
+                raw_state
+                if raw_state in self.VALID_CAMERA_STATES
+                else CameraState.CAMERA_UNAVAILABLE.value
+            )
+            signal.confidence = max(0.0, min(1.0, float(signal.confidence)))
+            signal.source = "camera_state_detector"
             return signal
 
         raw_state = (signal.signal_value or "").strip().lower()
@@ -55,8 +70,11 @@ class FacePresenceDetector(BaseMonitoringDetector):
     SUPPORTED_SIGNALS = {
         SignalType.FACE_PRESENT.value,
         SignalType.FACE_ABSENT.value,
+        SignalType.NO_FACE_DETECTED.value,
         SignalType.MULTIPLE_FACES.value,
+        SignalType.MULTIPLE_FACES_DETECTED.value,
         SignalType.FACE_DETECTION_UNCERTAIN.value,
+        SignalType.LOW_DETECTION_CONFIDENCE.value,
     }
 
     def __init__(self, settings: Settings | None = None) -> None:
@@ -79,6 +97,11 @@ class FacePresenceDetector(BaseMonitoringDetector):
         clamped_confidence = max(0.0, min(1.0, float(signal.confidence)))
         signal.confidence = clamped_confidence
 
+        if signal.signal_type == SignalType.LOW_DETECTION_CONFIDENCE.value:
+            signal.signal_value = signal.signal_value or "low_detection_confidence"
+            signal.source = "face_presence_detector"
+            return signal
+
         # If detection confidence is below the configured threshold, flag as uncertain
         if (
             clamped_confidence < self._settings.MONITORING_CONFIDENCE_THRESHOLD
@@ -92,16 +115,19 @@ class FacePresenceDetector(BaseMonitoringDetector):
 
 
 class GazeAttentionDetector(BaseMonitoringDetector):
-    """Processes approximate gaze and facial orientation telemetry.
+    """Processes approximate head pose and uncalibrated gaze telemetry.
 
-    Ethical Contract: Normalizes directional gaze signals (e.g. forward, looking away)
-    without asserting psychological distraction or cheating intent.
+    Ethical Contract: Normalizes directional pose/gaze signals (e.g. forward,
+    looking_left, off_screen_estimate) without asserting cheating intent or
+    claiming calibrated precision eye-tracking.
     """
 
     SUPPORTED_SIGNALS = {
         SignalType.GAZE_FORWARD.value,
         SignalType.ATTENTION_DIVERTED.value,
         SignalType.ATTENTION_UNCERTAIN.value,
+        SignalType.HEAD_DIRECTION_CHANGED.value,
+        SignalType.POSSIBLE_OFF_SCREEN_GAZE.value,
     }
 
     def __init__(self, settings: Settings | None = None) -> None:
@@ -169,6 +195,19 @@ class AnomalyAggregator:
     Does NOT assert guilt or execute disciplinary actions.
     """
 
+    ABSENCE_SIGNALS = {
+        SignalType.FACE_ABSENT.value,
+        SignalType.NO_FACE_DETECTED.value,
+    }
+    MULTI_FACE_SIGNALS = {
+        SignalType.MULTIPLE_FACES.value,
+        SignalType.MULTIPLE_FACES_DETECTED.value,
+    }
+    OFF_SCREEN_SIGNALS = {
+        SignalType.ATTENTION_DIVERTED.value,
+        SignalType.POSSIBLE_OFF_SCREEN_GAZE.value,
+    }
+
     def __init__(self, settings: Settings | None = None) -> None:
         self._settings = settings or get_settings()
 
@@ -181,7 +220,6 @@ class AnomalyAggregator:
         if not recent_signals:
             return anomalies
 
-        # Sort incoming signals by timestamp
         sorted_signals = sorted(recent_signals, key=lambda s: s.timestamp)
 
         # 1. Evaluate Sustained Face Absence
@@ -189,13 +227,14 @@ class AnomalyAggregator:
         last_absence_start: datetime | None = None
 
         for sig in sorted_signals:
-            if sig.signal_type == SignalType.FACE_ABSENT.value:
+            if sig.signal_type in self.ABSENCE_SIGNALS:
                 if last_absence_start is None:
                     last_absence_start = sig.timestamp
                 else:
-                    absence_duration += (
-                        sig.timestamp - last_absence_start
-                    ).total_seconds()
+                    absence_duration += max(
+                        0.0,
+                        (sig.timestamp - last_absence_start).total_seconds(),
+                    )
                     last_absence_start = sig.timestamp
             else:
                 last_absence_start = None
@@ -216,7 +255,7 @@ class AnomalyAggregator:
         multiple_faces_signals = [
             s
             for s in sorted_signals
-            if s.signal_type == SignalType.MULTIPLE_FACES.value
+            if s.signal_type in self.MULTI_FACE_SIGNALS
             and s.confidence >= self._settings.MONITORING_CONFIDENCE_THRESHOLD
         ]
         if multiple_faces_signals:
@@ -231,9 +270,22 @@ class AnomalyAggregator:
                 )
             )
 
-        # 3. Evaluate Unexpected Camera Dropout
+        # 3. Evaluate Unexpected Camera Dropout / Unavailable Camera
         for sig in sorted_signals:
-            if sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value:
+            if sig.signal_type == SignalType.CAMERA_UNAVAILABLE.value:
+                anomalies.append(
+                    ObservationSignalCreate(
+                        signal_type=SignalType.ANOMALY_CAMERA_DROPOUT.value,
+                        signal_value=f"camera_unavailable_{sig.signal_value or 'lost'}",
+                        confidence=sig.confidence,
+                        timestamp=sig.timestamp,
+                        source="anomaly_aggregator",
+                        signal_metadata={
+                            "camera_state": sig.signal_value or "unavailable"
+                        },
+                    )
+                )
+            elif sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value:
                 val = (sig.signal_value or "").lower()
                 if val in (
                     CameraState.CAMERA_UNAVAILABLE.value,
@@ -250,5 +302,38 @@ class AnomalyAggregator:
                             signal_metadata={"camera_state": val},
                         )
                     )
+
+        # 4. Evaluate Sustained Off-Screen Gaze Estimate (Observational only)
+        off_screen_duration = 0.0
+        last_off_screen: datetime | None = None
+        for sig in sorted_signals:
+            if sig.signal_type in self.OFF_SCREEN_SIGNALS:
+                if last_off_screen is None:
+                    last_off_screen = sig.timestamp
+                else:
+                    off_screen_duration += max(
+                        0.0,
+                        (sig.timestamp - last_off_screen).total_seconds(),
+                    )
+                    last_off_screen = sig.timestamp
+            elif sig.signal_type == SignalType.GAZE_FORWARD.value:
+                last_off_screen = None
+
+        if (
+            off_screen_duration
+            >= self._settings.MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS
+        ):
+            anomalies.append(
+                ObservationSignalCreate(
+                    signal_type=SignalType.ANOMALY_REPEATED_STATE.value,
+                    signal_value=(
+                        f"off_screen_gaze_estimate_{round(off_screen_duration, 1)}s"
+                    ),
+                    confidence=0.8,
+                    timestamp=sorted_signals[-1].timestamp,
+                    source="anomaly_aggregator",
+                    signal_metadata={"duration_seconds": off_screen_duration},
+                )
+            )
 
         return anomalies

@@ -8,14 +8,14 @@ from fastapi import APIRouter, Depends, Query, status
 from backend.app.api.deps import (
     get_assessment_service,
     get_current_user,
-    require_roles,
+    require_authenticated_role,
 )
 from backend.app.models.assessment import (
     QuestionDifficulty,
     QuestionStatus,
     QuestionType,
 )
-from backend.app.models.auth import SystemRole, User
+from backend.app.models.auth import User
 from backend.app.schemas.assessment import (
     QuestionCreate,
     QuestionListResponse,
@@ -32,7 +32,7 @@ router = APIRouter()
     response_model=QuestionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create question in Question Bank",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def create_question(
     payload: QuestionCreate,
@@ -49,14 +49,14 @@ async def create_question(
     response_model=QuestionListResponse,
     status_code=status.HTTP_200_OK,
     summary="List questions in Course Question Bank",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 @router.get(
     "/course/{course_id}",
     response_model=QuestionListResponse,
     status_code=status.HTTP_200_OK,
     summary="List questions in Course Question Bank by path",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def list_course_questions(
     course_id: uuid.UUID,
@@ -89,7 +89,7 @@ async def list_course_questions(
     response_model=QuestionResponse,
     status_code=status.HTTP_200_OK,
     summary="Get Question Bank item details",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def get_question(
     question_id: uuid.UUID,
@@ -106,7 +106,7 @@ async def get_question(
     response_model=QuestionResponse,
     status_code=status.HTTP_200_OK,
     summary="Update Question Bank item",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def update_question(
     question_id: uuid.UUID,
@@ -123,7 +123,7 @@ async def update_question(
     "/{question_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete Question Bank item",
-    dependencies=[Depends(require_roles(SystemRole.USER, SystemRole.ADMIN))],
+    dependencies=[Depends(require_authenticated_role)],
 )
 async def delete_question(
     question_id: uuid.UUID,

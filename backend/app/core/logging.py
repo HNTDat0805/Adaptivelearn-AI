@@ -11,7 +11,7 @@ request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 SENSITIVE_KEY_PATTERN = re.compile(
     r"(?i)\b(password|secret|token|authorization|access_token|refresh_token|"
-    r"api_key|private_key)\b\s*[=:]\s*['\"]?([^'\"\s,;]+)",
+    r"api_key|private_key|x-goog-api-key)\b\s*[=:]\s*['\"]?([^'\"\s,;]+)",
 )
 JWT_PATTERN = re.compile(
     r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"

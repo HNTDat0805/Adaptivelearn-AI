@@ -4,10 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.core.authorization import SystemRole, has_role
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.logging import get_logger
 from backend.app.core.security import hash_password, verify_password
-from backend.app.models.auth import Role, SystemRole, User
+from backend.app.models.auth import Role, User
 
 logger = get_logger(__name__)
 
@@ -53,9 +54,7 @@ async def init_initial_superuser(
             logger.info(
                 "Updated password for initial superuser '%s'.", normalized_email
             )
-        if admin_role is not None and not any(
-            r.name == SystemRole.ADMIN.value for r in existing_user.roles
-        ):
+        if admin_role is not None and not has_role(existing_user, SystemRole.ADMIN):
             existing_user.roles.append(admin_role)
             updated = True
         if updated:
@@ -123,9 +122,7 @@ async def init_initial_user(
             existing_user.password_hash = hash_password(cfg.FIRST_USER_PASSWORD)
             updated = True
             logger.info("Updated password for initial user '%s'.", normalized_email)
-        if user_role is not None and not any(
-            r.name == SystemRole.USER.value for r in existing_user.roles
-        ):
+        if user_role is not None and not has_role(existing_user, SystemRole.USER):
             existing_user.roles.append(user_role)
             updated = True
         if updated:
@@ -154,3 +151,6 @@ async def init_initial_user(
     await db.refresh(standard_user)
     logger.info("Successfully created initial user '%s'.", normalized_email)
     return standard_user
+
+
+init_initial_admin = init_initial_superuser

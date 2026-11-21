@@ -40,7 +40,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 export const Route = createFileRoute("/_layout/analytics")({
-  component: StudentAnalyticsPage,
+  component: LearningAnalyticsPage,
   head: () => ({
     meta: [
       {
@@ -115,7 +115,7 @@ function getMasteryBadge(level: string) {
   }
 }
 
-function StudentAnalyticsPage() {
+function LearningAnalyticsPage() {
   const [timeRange, setTimeRange] = useState<TimeRangeOption>("all")
 
   const { data: analytics, isLoading } = useQuery({
@@ -936,4 +936,4 @@ function StudentAnalyticsPage() {
     </div>
   )
 }
-export default StudentAnalyticsPage
+export default LearningAnalyticsPage

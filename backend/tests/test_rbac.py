@@ -4,6 +4,7 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import jwt
 import pytest
@@ -22,7 +23,29 @@ from backend.app.api.deps import (
     require_permissions,
     require_roles,
 )
+from backend.app.core.authorization import (
+    ADMIN_PERMISSIONS,
+    ALLOWED_SYSTEM_PERMISSIONS,
+    ALLOWED_SYSTEM_ROLES,
+    DEFAULT_USER_PERMISSIONS,
+    assert_class_ownership,
+    assert_course_ownership,
+    can_manage_assessment,
+    can_manage_class,
+    can_manage_course,
+    has_any_role,
+    has_authenticated_role,
+    has_role,
+    is_admin,
+    is_standard_user,
+    is_valid_permission,
+    is_valid_role,
+    normalize_role_name,
+    validate_permission_name,
+    validate_role_name,
+)
 from backend.app.core.config import Settings, get_settings
+from backend.app.core.errors import ForbiddenError
 from backend.app.core.security import TokenType, hash_password
 from backend.app.db.base import Base
 from backend.app.db.session import get_db_session
@@ -35,6 +58,13 @@ from backend.app.models.auth import (
     SystemRole,
     User,
 )
+from backend.app.models.course import (
+    Class,
+    ClassStatus,
+    Course,
+    CourseStatus,
+)
+from backend.app.repositories.teacher_repository import TeacherRepository
 
 # Test-only router for evaluating authorization dependencies
 rbac_test_router = APIRouter(prefix="/test-rbac", tags=["test-rbac"])
@@ -577,3 +607,158 @@ async def test_privilege_escalation_prevention_via_tampered_role_claims(
     )
     assert res.status_code == 403
     assert res.json()["error"]["code"] == "FORBIDDEN_ROLE"
+
+
+def test_centralized_authorization_policies_and_fail_fast_validation() -> None:
+    """Verify canonical 2-role constants, helpers, and ownership checks."""
+    assert ALLOWED_SYSTEM_ROLES == frozenset({"USER", "ADMIN"})
+    assert len(ALLOWED_SYSTEM_PERMISSIONS) == len(SystemPermission)
+    assert ADMIN_PERMISSIONS == frozenset(SystemPermission)
+    assert {
+        SystemPermission.USER_READ,
+        SystemPermission.USER_MANAGE,
+        SystemPermission.SYSTEM_ADMIN,
+    }.isdisjoint(DEFAULT_USER_PERMISSIONS)
+
+    assert normalize_role_name("  user ") == "USER"
+    assert normalize_role_name(SystemRole.ADMIN) == "ADMIN"
+    assert is_valid_role("user") is True
+    assert is_valid_role("ADMIN") is True
+    for invalid_role in (
+        "STUDENT",
+        "TEACHER",
+        "SUPER_ADMIN",
+        "MODERATOR",
+        "INSTRUCTOR",
+        "GUEST",
+        "",
+    ):
+        assert is_valid_role(invalid_role) is False
+        with pytest.raises(ValueError):
+            validate_role_name(invalid_role)
+
+    assert is_valid_permission("course:read") is True
+    assert is_valid_permission("legacy:perm") is False
+    with pytest.raises(ValueError):
+        validate_permission_name("legacy:perm")
+
+    with pytest.raises(ValueError):
+        require_roles()
+    with pytest.raises(ValueError):
+        require_roles("STUDENT")
+    with pytest.raises(ValueError):
+        require_roles("TEACHER")
+    with pytest.raises(ValueError):
+        require_roles("SUPER_ADMIN")
+    with pytest.raises(ValueError):
+        require_permissions()
+    with pytest.raises(ValueError):
+        require_permissions("legacy:perm")
+
+    owner_id = uuid.uuid4()
+    other_id = uuid.uuid4()
+    standard = SimpleNamespace(
+        id=owner_id,
+        roles=[SimpleNamespace(name="USER", permissions=[])],
+        is_superuser=True,
+    )
+    other_user = SimpleNamespace(
+        id=other_id,
+        roles=[SimpleNamespace(name="USER", permissions=[])],
+        is_superuser=True,
+    )
+    admin = SimpleNamespace(
+        id=uuid.uuid4(),
+        roles=[SimpleNamespace(name="ADMIN", permissions=[])],
+    )
+
+    # Implicit is_superuser attribute must NEVER grant ADMIN role
+    assert is_admin(standard) is False
+    assert is_standard_user(standard) is True
+    assert has_authenticated_role(standard) is True
+    assert has_role(standard, "TEACHER") is False
+    assert has_any_role(standard, "TEACHER", "STUDENT") is False
+    assert is_admin(admin) is True
+
+    course = SimpleNamespace(creator_id=owner_id)
+    cls = SimpleNamespace(teacher_id=owner_id, course=course)
+    assessment = SimpleNamespace(creator_id=owner_id, course=course, class_=cls)
+
+    assert can_manage_course(standard, course) is True
+    assert can_manage_course(other_user, course) is False
+    assert can_manage_course(admin, course) is True
+    assert can_manage_class(other_user, cls) is False
+    assert can_manage_class(admin, cls) is True
+    assert can_manage_assessment(other_user, assessment) is False
+    assert can_manage_assessment(admin, assessment) is True
+
+    assert_course_ownership(course, standard)
+    assert_class_ownership(cls, standard)
+    with pytest.raises(ForbiddenError):
+        assert_course_ownership(course, other_user)
+    with pytest.raises(ForbiddenError):
+        assert_class_ownership(cls, other_user)
+
+
+@pytest.mark.asyncio
+async def test_teacher_repository_ignores_implicit_is_superuser_attribute(
+    rbac_client: tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings],
+) -> None:
+    """Ensure TeacherRepository relies strictly on ADMIN role, never is_superuser."""
+    _, session_factory, settings = rbac_client
+
+    async with session_factory() as session:
+        role_user = await session.scalar(
+            select(Role).where(Role.name == SystemRole.USER.value)
+        )
+        assert role_user is not None
+
+        owner = User(
+            email="owner@adaptivelearn.ai",
+            password_hash=hash_password("ValidPassword123!"),
+            full_name="Course Owner",
+            is_active=True,
+        )
+        owner.roles.append(role_user)
+        other = User(
+            email="nonadmin_spoof@adaptivelearn.ai",
+            password_hash=hash_password("ValidPassword123!"),
+            full_name="Standard User With Attribute",
+            is_active=True,
+        )
+        other.roles.append(role_user)
+        session.add_all([owner, other])
+        await session.flush()
+
+        course = Course(
+            title="RBAC Security Course",
+            slug="rbac-security-course",
+            status=CourseStatus.PUBLISHED.value,
+            creator_id=owner.id,
+        )
+        session.add(course)
+        await session.flush()
+
+        cls = Class(
+            name="RBAC Security Class",
+            course_id=course.id,
+            teacher_id=owner.id,
+            status=ClassStatus.PUBLISHED.value,
+        )
+        session.add(cls)
+        await session.commit()
+
+        # Simulate legacy/spoofed implicit flag on a non-admin USER
+        other.is_superuser = True  # type: ignore[attr-defined]
+        repo = TeacherRepository(session=session, settings=settings)
+
+        with pytest.raises(ForbiddenError):
+            await repo.verify_teacher_class_access(other, cls.id)
+
+        assert await repo.get_teacher_classes(other) == []
+        alerts, total = await repo.get_alerts_for_teacher(other)
+        assert alerts == []
+        assert total == 0
+
+        verified = await repo.verify_teacher_class_access(owner, cls.id)
+        assert verified.id == cls.id

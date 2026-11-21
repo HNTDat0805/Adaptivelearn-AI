@@ -29,10 +29,10 @@
 
 ## 2. AUTHORIZATION & RBAC CONTROLS
 
-The platform enforces a **strict 2-role RBAC system (`USER` and `ADMIN`)** combined with **Resource-Level Ownership and Membership validation**:
+The platform enforces a **strict 2-role RBAC system (`USER` and `ADMIN`)** combined with **Resource-Level Ownership and Membership validation**, centrally defined in [`backend/app/core/authorization.py`](../../backend/app/core/authorization.py) (`SystemRole`, `SystemPermission`, `ALLOWED_SYSTEM_ROLES`, `DEFAULT_USER_PERMISSIONS`, `is_admin`, `has_role`, `can_manage_*`, and `assert_*_ownership`):
 - **`ADMIN`**: System administrator with full platform governance (`/api/v1/admin/*`) and unrestricted access across all courses, classes, assessments, analytics, and monitoring resources.
-- **`USER`**: Standard authenticated platform user. Business capabilities (learning vs. teaching/authoring) are governed by resource ownership (`Course.creator_id`, `Class.teacher_id`, `Assessment.creator_id`) and enrollment (`Enrollment.student_id`), never by client-supplied role flags.
-- **Strict Role Whitelist**: Any JWT carrying legacy or unknown roles outside `{"USER", "ADMIN"}` (such as `"STUDENT"` or `"TEACHER"`) is rejected at token verification time with `401 INVALID_TOKEN`.
+- **`USER`**: Standard authenticated platform user. Business capabilities (learning vs. teaching/authoring) are governed by explicit RBAC permissions (`DEFAULT_USER_PERMISSIONS`), resource ownership (`Course.creator_id`, `Class.teacher_id`, `Assessment.creator_id`), and enrollment (`Enrollment.student_id`), never by client-supplied role flags or implicit attributes such as `is_superuser`.
+- **Strict Role Whitelist**: Any JWT, admin filter, or role update carrying legacy or unknown roles outside `{"USER", "ADMIN"}` (such as `"STUDENT"`, `"TEACHER"`, `"SUPER_ADMIN"`, `"INSTRUCTOR"`, or `"GUEST"`) is rejected fail-closed (`401 INVALID_TOKEN` or `422 VALIDATION_ERROR`).
 
 ```text
 [RBAC & RESOURCE AUTHORIZATION MATRIX]
@@ -96,9 +96,10 @@ AdaptiveLearn AI adheres strictly to the **Data Minimization Principle**: we col
 | **Raw Camera Frames** | Ephemeral browser video stream | **Processed in-memory on client or discarded immediately**. Zero permanent raw video storage. | Client browser runtime only. |
 
 ### 4.2. Monitoring Telemetry Ethical Guardrails
-- **Clear Notice**: Students are explicitly notified before entering an assessment that requires observational telemetry.
-- **No Automated Sanctions**: Monitoring telemetry serves purely as human review markers; algorithms are technically prohibited from altering grades or concluding fraud.
-- **Audit Logging**: Every access to student monitoring logs by teachers or administrators generates an immutable entry in the audit log.
+- **Clear Notice & Explicit Consent**: Students are explicitly notified and must consent before client-side MediaPipe optical sensing activates the webcam; sessions support user/educator pause, resume, and immediate resource disposal.
+- **No Automated Sanctions**: Monitoring telemetry and Gemini observational summaries serve purely as human review markers; algorithms are technically prohibited from altering grades or concluding fraud (enforced in Pydantic response validation).
+- **Zero-PII Gemini Minimization**: Requests sent to the Gemini API strip emails, student names, and IP addresses, transmitting only anonymized session UUIDs, duration/ratio aggregates, and discrete event counts within `GEMINI_MAX_INPUT_SIZE`.
+- **Audit Logging & Retention**: Every session lifecycle transition, teacher/admin inspection, Gemini trigger, configuration update, and retention purge creates an immutable `MonitoringAuditLog` record, and expired sessions are pruned via `retention_expires_at`.
 
 ---
 
@@ -115,7 +116,7 @@ AdaptiveLearn AI adheres strictly to the **Data Minimization Principle**: we col
 - `Referrer-Policy: strict-origin-when-cross-origin` preserves user privacy on outbound links.
 - `Permissions-Policy: camera=(self), microphone=(), geolocation=()` restricts hardware access strictly to same-origin cameras for proctoring.
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` enforced in staging/production or HTTPS requests.
-- `Content-Security-Policy`: Restricts resource sources to `'self'` and authorized assets.
+- `Content-Security-Policy`: Restricts resource sources to `'self'` plus `'wasm-unsafe-eval'` (`script-src`) and `blob:` (`worker-src`) required strictly by local self-hosted MediaPipe WASM WebWorkers (no third-party CDN script origins).
 
 ### 5.3. Request Size Bounding & DoS Mitigation
 - `RequestSizeLimitMiddleware` intercepts requests exceeding `MAX_REQUEST_BODY_SIZE_BYTES` (default: 10 MB) with `HTTP 413 Payload Too Large`.
@@ -129,7 +130,7 @@ AdaptiveLearn AI adheres strictly to the **Data Minimization Principle**: we col
 
 ### 5.5. Log Sanitization & Sensitive Data Redaction
 - `SensitiveDataFilter` automatically scans all log messages and arguments via compiled regex patterns.
-- Automatically redacts passwords, tokens, API keys, and JWT string signatures (`[REDACTED]`, `[REDACTED_JWT]`) before output to stdout.
+- Automatically redacts passwords, tokens, `x-goog-api-key` headers, Gemini API keys, and JWT string signatures (`[REDACTED]`, `[REDACTED_JWT]`) before output to stdout.
 
 ### 5.6. AI Failure Isolation & Graceful Fallback
 - Adaptive learning engine computations are isolated with deterministic error containment.

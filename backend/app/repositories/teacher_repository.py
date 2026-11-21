@@ -17,6 +17,7 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.core.authorization import is_admin
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import ForbiddenError, NotFoundError
 from backend.app.models.assessment import (
@@ -25,7 +26,7 @@ from backend.app.models.assessment import (
     AssessmentResult,
     AttemptStatus,
 )
-from backend.app.models.auth import SystemRole, User
+from backend.app.models.auth import User
 from backend.app.models.course import (
     Class,
     Enrollment,
@@ -37,7 +38,9 @@ from backend.app.models.course import (
 from backend.app.models.monitoring import (
     MonitoringSession,
     MonitoringSessionStatus,
+    ObservationDataQuality,
     ObservationSignal,
+    ObservationStatus,
 )
 from backend.app.models.teacher import (
     AlertSeverity,
@@ -45,6 +48,7 @@ from backend.app.models.teacher import (
     TeacherAlert,
     TeacherIntervention,
 )
+from backend.app.services.monitoring.aggregator import EventAggregationService
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
@@ -74,14 +78,11 @@ class TeacherRepository:
     ) -> Class:
         """Verify that user is authorized to manage the specified class.
 
-        Admins have platform-wide access; Teachers must own the class.
+        Admins have platform-wide access; standard users (USER) must be the
+        assigned class instructor (teacher_id).
         Raises NotFoundError if class does not exist.
-        Raises ForbiddenError if teacher does not teach this class.
+        Raises ForbiddenError if user does not teach this class.
         """
-        is_admin = any(
-            r.name == SystemRole.ADMIN.value for r in getattr(user, "roles", [])
-        ) or getattr(user, "is_superuser", False)
-
         stmt = (
             select(Class)
             .where(Class.id == class_id)
@@ -91,7 +92,7 @@ class TeacherRepository:
         if not cls:
             raise NotFoundError(message=f"Class {class_id} not found")
 
-        if not is_admin and cls.teacher_id != user.id:
+        if not is_admin(user) and cls.teacher_id != user.id:
             raise ForbiddenError(
                 message="You are not authorized to access this class",
                 code="TEACHER_CLASS_ACCESS_DENIED",
@@ -103,12 +104,8 @@ class TeacherRepository:
         user: User,
     ) -> list[dict[str, Any]]:
         """Fetch all classes accessible to teacher with course info and count."""
-        is_admin = any(
-            r.name == SystemRole.ADMIN.value for r in getattr(user, "roles", [])
-        ) or getattr(user, "is_superuser", False)
-
         stmt = select(Class).options(selectinload(Class.course))
-        if not is_admin:
+        if not is_admin(user):
             stmt = stmt.where(Class.teacher_id == user.id)
         stmt = stmt.order_by(Class.created_at.desc())
 
@@ -740,11 +737,16 @@ class TeacherRepository:
         monitoring_stmt = (
             select(MonitoringSession)
             .where(MonitoringSession.student_id == student_id)
-            .options(selectinload(MonitoringSession.signals))
+            .options(
+                selectinload(MonitoringSession.signals),
+                selectinload(MonitoringSession.aggregates),
+                selectinload(MonitoringSession.gemini_analyses),
+            )
             .order_by(MonitoringSession.started_at.desc())
             .limit(5)
         )
         sessions = list((await self._session.scalars(monitoring_stmt)).all())
+        aggregator = EventAggregationService(self._settings)
         session_summaries = []
         for s in sessions:
             anomalies = [
@@ -752,6 +754,10 @@ class TeacherRepository:
                 for sig in s.signals
                 if sig.signal_type and sig.signal_type.startswith("ANOMALY_")
             ]
+            latest_agg = s.aggregates[-1] if s.aggregates else None
+            if latest_agg is None and s.signals:
+                latest_agg = aggregator.build_aggregate(s, list(s.signals))
+            latest_gem = s.gemini_analyses[-1] if s.gemini_analyses else None
             session_summaries.append(
                 {
                     "session_id": str(s.id),
@@ -762,6 +768,18 @@ class TeacherRepository:
                     "ended_at": s.stopped_at.isoformat() if s.stopped_at else None,
                     "total_signals": len(s.signals),
                     "anomalies_detected": anomalies,
+                    "observation_status": (
+                        latest_agg.observation_status
+                        if latest_agg
+                        else ObservationStatus.INSUFFICIENT_OBSERVATION_DATA.value
+                    ),
+                    "average_confidence": (
+                        latest_agg.average_detection_confidence if latest_agg else None
+                    ),
+                    "latest_gemini_status": latest_gem.status if latest_gem else None,
+                    "latest_gemini_summary": (
+                        latest_gem.analysis_summary if latest_gem else None
+                    ),
                 }
             )
 
@@ -1145,16 +1163,12 @@ class TeacherRepository:
         page_size: int = 20,
     ) -> tuple[list[TeacherAlert], int]:
         """Fetch alerts for classes taught by teacher with filtering and pagination."""
-        is_admin = any(
-            r.name == SystemRole.ADMIN.value for r in getattr(user, "roles", [])
-        ) or getattr(user, "is_superuser", False)
-
         stmt = select(TeacherAlert).options(
             selectinload(TeacherAlert.student),
             selectinload(TeacherAlert.class_),
         )
 
-        if not is_admin:
+        if not is_admin(user):
             # Scope to classes taught by this teacher
             stmt = stmt.join(Class, TeacherAlert.class_id == Class.id).where(
                 Class.teacher_id == user.id
@@ -1395,7 +1409,17 @@ class TeacherRepository:
             .where(
                 Enrollment.class_id == class_id,
                 Enrollment.status == EnrollmentStatus.ACTIVE.value,
-                MonitoringSession.status == MonitoringSessionStatus.ACTIVE.value,
+                or_(
+                    Assessment.class_id == class_id,
+                    Assessment.class_id.is_(None),
+                ),
+                Assessment.course_id == target_class.course_id,
+                MonitoringSession.status.in_(
+                    [
+                        MonitoringSessionStatus.ACTIVE.value,
+                        MonitoringSessionStatus.PAUSED.value,
+                    ]
+                ),
                 AssessmentAttempt.status == AttemptStatus.IN_PROGRESS.value,
             )
             .options(
@@ -1404,13 +1428,20 @@ class TeacherRepository:
                     AssessmentAttempt.assessment
                 ),
                 selectinload(MonitoringSession.signals),
+                selectinload(MonitoringSession.aggregates),
+                selectinload(MonitoringSession.gemini_analyses),
             )
             .order_by(MonitoringSession.started_at.desc())
         )
         sessions = list((await self._session.scalars(stmt)).all())
+        aggregator = EventAggregationService(self._settings)
 
         live_items = []
+        seen_ids: set[uuid.UUID] = set()
         for s in sessions:
+            if s.id in seen_ids:
+                continue
+            seen_ids.add(s.id)
             student_name = s.student.full_name if s.student else "Student"
             assessment_title = (
                 s.attempt.assessment.title
@@ -1418,7 +1449,6 @@ class TeacherRepository:
                 else "Assessment"
             )
 
-            # Count recent anomaly signals
             anomalies = [
                 sig
                 for sig in s.signals
@@ -1426,11 +1456,20 @@ class TeacherRepository:
             ]
             latest_sig = s.signals[-1].signal_type if s.signals else None
 
-            # Attention indicator: purely objective observational marker
+            latest_agg = s.aggregates[-1] if s.aggregates else None
+            if latest_agg is None and s.signals:
+                latest_agg = aggregator.build_aggregate(s, list(s.signals))
+            latest_gem = s.gemini_analyses[-1] if s.gemini_analyses else None
+
             attention_status = (
                 "REVIEW_SUGGESTED"
                 if len(anomalies) >= self._settings.TEACHER_MONITORING_ANOMALY_THRESHOLD
                 or s.camera_state == "camera_unavailable"
+                or (
+                    latest_agg is not None
+                    and latest_agg.observation_status
+                    == ObservationStatus.OBSERVATION_REQUIRES_ATTENTION.value
+                )
                 else "NORMAL"
             )
 
@@ -1450,7 +1489,151 @@ class TeacherRepository:
                     "recent_anomalies_count": len(anomalies),
                     "latest_signal_type": latest_sig,
                     "attention_status": attention_status,
+                    "observation_status": (
+                        latest_agg.observation_status
+                        if latest_agg
+                        else ObservationStatus.NORMAL_OBSERVATION.value
+                    ),
+                    "average_confidence": (
+                        latest_agg.average_detection_confidence if latest_agg else None
+                    ),
+                    "multiple_faces_count": (
+                        latest_agg.multiple_face_occurrences if latest_agg else 0
+                    ),
+                    "head_direction_changes": (
+                        latest_agg.head_direction_changes if latest_agg else 0
+                    ),
+                    "off_screen_gaze_seconds": (
+                        latest_agg.possible_off_screen_gaze_duration_seconds
+                        if latest_agg
+                        else 0.0
+                    ),
+                    "latest_gemini_status": latest_gem.status if latest_gem else None,
+                    "latest_gemini_summary": (
+                        latest_gem.analysis_summary if latest_gem else None
+                    ),
                 }
             )
 
         return live_items
+
+    async def get_class_monitoring_sessions(
+        self,
+        class_id: uuid.UUID,
+        *,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """List recent monitoring sessions (live and completed) for a class cohort."""
+        target_class = await self._session.scalar(
+            select(Class).where(Class.id == class_id)
+        )
+        if not target_class:
+            raise NotFoundError(message=f"Class {class_id} not found")
+
+        stmt = (
+            select(MonitoringSession)
+            .join(
+                AssessmentAttempt, MonitoringSession.attempt_id == AssessmentAttempt.id
+            )
+            .join(Assessment, AssessmentAttempt.assessment_id == Assessment.id)
+            .join(Enrollment, Enrollment.student_id == MonitoringSession.student_id)
+            .where(
+                Enrollment.class_id == class_id,
+                Enrollment.status == EnrollmentStatus.ACTIVE.value,
+                or_(
+                    Assessment.class_id == class_id,
+                    Assessment.class_id.is_(None),
+                ),
+                Assessment.course_id == target_class.course_id,
+            )
+            .options(
+                selectinload(MonitoringSession.student),
+                selectinload(MonitoringSession.attempt).selectinload(
+                    AssessmentAttempt.assessment
+                ),
+                selectinload(MonitoringSession.signals),
+                selectinload(MonitoringSession.aggregates),
+                selectinload(MonitoringSession.gemini_analyses),
+            )
+            .order_by(MonitoringSession.started_at.desc())
+            .limit(limit)
+        )
+        sessions = list((await self._session.scalars(stmt)).all())
+        aggregator = EventAggregationService(self._settings)
+
+        items: list[dict[str, Any]] = []
+        seen_ids: set[uuid.UUID] = set()
+        for s in sessions:
+            if s.id in seen_ids:
+                continue
+            seen_ids.add(s.id)
+            student_name = (
+                s.student.full_name or s.student.email if s.student else "Student"
+            )
+            student_email = s.student.email if s.student else ""
+            assessment_title = (
+                s.attempt.assessment.title
+                if s.attempt and s.attempt.assessment
+                else "Assessment"
+            )
+            anomalies = [
+                sig
+                for sig in s.signals
+                if sig.signal_type and sig.signal_type.startswith("ANOMALY_")
+            ]
+            latest_agg = s.aggregates[-1] if s.aggregates else None
+            if latest_agg is None and s.signals:
+                latest_agg = aggregator.build_aggregate(s, list(s.signals))
+            latest_gem = s.gemini_analyses[-1] if s.gemini_analyses else None
+
+            items.append(
+                {
+                    "session_id": s.id,
+                    "attempt_id": s.attempt_id,
+                    "student_id": s.student_id,
+                    "student_name": student_name,
+                    "student_email": student_email,
+                    "assessment_id": (
+                        s.attempt.assessment_id if s.attempt else s.attempt_id
+                    ),
+                    "assessment_title": assessment_title,
+                    "status": s.status,
+                    "camera_state": s.camera_state,
+                    "started_at": s.started_at,
+                    "stopped_at": s.stopped_at,
+                    "total_signals": len(s.signals),
+                    "anomalies_count": len(anomalies),
+                    "observation_status": (
+                        latest_agg.observation_status
+                        if latest_agg
+                        else ObservationStatus.INSUFFICIENT_OBSERVATION_DATA.value
+                    ),
+                    "observation_data_quality": (
+                        latest_agg.observation_data_quality
+                        if latest_agg
+                        else ObservationDataQuality.INSUFFICIENT.value
+                    ),
+                    "average_confidence": (
+                        latest_agg.average_detection_confidence if latest_agg else None
+                    ),
+                    "multiple_faces_count": (
+                        latest_agg.multiple_face_occurrences if latest_agg else 0
+                    ),
+                    "head_direction_changes": (
+                        latest_agg.head_direction_changes if latest_agg else 0
+                    ),
+                    "off_screen_gaze_seconds": (
+                        latest_agg.possible_off_screen_gaze_duration_seconds
+                        if latest_agg
+                        else 0.0
+                    ),
+                    "latest_gemini_status": latest_gem.status if latest_gem else None,
+                    "latest_gemini_summary": (
+                        latest_gem.analysis_summary if latest_gem else None
+                    ),
+                    "latest_gemini_analyzed_at": (
+                        latest_gem.analyzed_at if latest_gem else None
+                    ),
+                }
+            )
+        return items

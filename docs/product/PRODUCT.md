@@ -102,11 +102,12 @@ graph TD
 - **Backend Aggregation**: Evaluates sliding window signals to synthesize anomaly indicators (`ANOMALY_SUSTAINED_ABSENCE`, `ANOMALY_CAMERA_DROPOUT`).
 - **Ethical Boundary**: Strictly observational. Automated accusations, penalties, or attempt cancellations are technically forbidden.
 
-### 3.6. Teacher Intelligence (`Planned`)
-- **Real-Time Session Monitor**: Live dashboard displaying student assessment status with color-coded observational telemetry indicators.
-- **Early Warning Risk Indicators**: Identifies learners falling behind due to declining performance or missed milestones.
-- **Class Mastery Heatmaps**: Aggregated visualization of topic comprehension across entire classes.
-- **Intervention Dispatcher**: Workflows enabling teachers to send targeted guidance, assign remediation, or extend assessment deadlines.
+### 3.6. Teacher Intelligence (`Implemented`)
+- **Authorization Model**: Available to `USER` accounts who are assigned as class instructors (`Class.teacher_id == user.id`) and platform `ADMIN` users, without requiring a separate `TEACHER` role.
+- **Real-Time Session Monitor**: Live dashboard displaying student assessment status with observational telemetry indicators and class-scoped WebSocket streaming.
+- **Early Warning Risk Indicators**: Rule-based risk detection (`inactivity`, `struggle`, and observational monitoring signals) with alert lifecycle triage (`acknowledge`, `resolve`) and deduplication.
+- **Class Mastery Analytics**: Aggregated visualization of topic comprehension, score distributions, and engagement metrics across entire classes.
+- **Intervention Dispatcher**: Workflows enabling class instructors to document targeted pedagogical interventions and remediation guidance.
 
 ---
 

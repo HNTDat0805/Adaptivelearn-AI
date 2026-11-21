@@ -114,6 +114,38 @@ export interface LiveSessionMonitoringItem {
   recent_anomalies_count: number
   latest_signal_type: string | null
   attention_status: "NORMAL" | "REVIEW_SUGGESTED"
+  observation_status?: string
+  average_confidence?: number | null
+  multiple_faces_count?: number
+  head_direction_changes?: number
+  off_screen_gaze_seconds?: number
+  latest_gemini_status?: string | null
+  latest_gemini_summary?: string | null
+}
+
+export interface ClassMonitoringSessionItem {
+  session_id: string
+  attempt_id: string
+  student_id: string
+  student_name: string
+  student_email: string
+  assessment_id: string
+  assessment_title: string
+  status: string
+  camera_state: string
+  started_at: string
+  stopped_at: string | null
+  total_signals: number
+  anomalies_count: number
+  observation_status: string
+  observation_data_quality: string
+  average_confidence: number | null
+  multiple_faces_count: number
+  head_direction_changes: number
+  off_screen_gaze_seconds: number
+  latest_gemini_status: string | null
+  latest_gemini_summary: string | null
+  latest_gemini_analyzed_at: string | null
 }
 
 export interface ClassAnalyticsResponse {
@@ -301,6 +333,17 @@ export const TeacherService = {
   async getLiveMonitoring(classId: string): Promise<LiveSessionMonitoringItem[]> {
     const res = await client.instance.get(`/api/v1/teacher/classes/${classId}/live`)
     return res.data
+  },
+
+  async getClassMonitoringSessions(
+    classId: string,
+    limit = 50,
+  ): Promise<ClassMonitoringSessionItem[]> {
+    const res = await client.instance.get<ClassMonitoringSessionItem[]>(
+      `/api/v1/teacher/classes/${classId}/monitoring-sessions`,
+      { params: { limit } },
+    )
+    return Array.isArray(res.data) ? res.data : []
   },
 
   async getAlerts(
