@@ -2,7 +2,7 @@
 
 ## 1. Environment & Validity Classification
 
-- **Executed At:** `2026-11-23 07:08:46 UTC`
+- **Executed At:** `2026-11-23 07:50:22 UTC` (Post-C4 single-checkout Lua rate-limit optimization; baseline pre-optimization run was `2026-11-23 07:08:46 UTC`)
 - **Host OS / Python:** `Windows 11` / `Python 3.14.9`
 - **Database Engine:** `PostgreSQL 16 (127.0.0.1:55432)`
 - **Redis Store:** `External Redis (127.0.0.1:56379)`
@@ -28,34 +28,34 @@
 
 | Scenario | Sessions | Workers | Sent | Success | FailSess | FailMsg | Throughput (msg/s) | p50 (ms) | p95 (ms) | p99 (ms) | Event p95 (ms) | Dup Obs | Dup Evt | Leakage | Client CPU (%) | Client Mem (MB) | Server RSS (MB) | SLA |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|
-| **Scenario A** (Normal Load (100 concurrent sessions @ 1 bundle/s)) | 100 | 2 | 400 | 400 | 0 | 0 | 95.29 | 21.83 | 63.63 | 89.92 | 385.42 | 0 | 0 | 0 | 16.0 | 11.03 | 293.64 | **PASS** |
-| **Scenario B** (Burst Load (Ramp 50 -> 100 concurrent sessions)) | 100 | 2 | 400 | 400 | 0 | 0 | 94.14 | 16.8 | 118.08 | 181.82 | 608.57 | 0 | 0 | 0 | 12.9 | 8.54 | 293.1 | **PASS** |
-| **Scenario C** (Stress Load (150 concurrent sessions)) | 150 | 2 | 600 | 600 | 0 | 0 | 140.69 | 13.63 | 30.39 | 44.54 | 168.49 | 0 | 0 | 0 | 17.2 | 12.48 | 301.7 | **PASS** |
-| **Scenario D** (Network disconnect, multi-worker reconnect & duplicate retry) | 5 | 2 | 25 | 25 | 0 | 0 | 39.03 | 29.3 | 60.79 | 65.66 | 120.07 | 0 | 0 | 0 | 12.2 | 1.19 | 269.18 | **PASS** |
-| **Scenario E** (Constrained client fallback (occlusion & visibility)) | 3 | 2 | 9 | 9 | 0 | 0 | 17.5 | 20.92 | 34.01 | 34.01 | 113.77 | 0 | 0 | 0 | 18.2 | 12.72 | 267.13 | **PASS** |
-| **Scenario F** (Redis outage fallback to in-process buckets) | 3 | 2 | 9 | 9 | 0 | 0 | 9.88 | 50.45 | 67.85 | 67.85 | N/A (unmeasurable) | 0 | 0 | 0 | 12.0 | 12.2 | 267.53 | **PASS** |
+| **Scenario A** (Normal Load (100 concurrent sessions @ 1 bundle/s)) | 100 | 2 | 400 | 400 | 0 | 0 | 97.89 | 11.72 | 24.14 | 30.47 | 126.29 | 0 | 0 | 0 | 10.7 | 11.02 | 293.4 | **PASS** |
+| **Scenario B** (Burst Load (Ramp 50 -> 100 concurrent sessions)) | 100 | 2 | 400 | 400 | 0 | 0 | 95.74 | 10.43 | 13.47 | 24.5 | 94.58 | 0 | 0 | 0 | 9.3 | 8.47 | 293.15 | **PASS** |
+| **Scenario C** (Stress Load (150 concurrent sessions)) | 150 | 2 | 600 | 600 | 0 | 0 | 140.87 | 10.78 | 17.0 | 31.06 | 138.12 | 0 | 0 | 0 | 18.0 | 12.48 | 301.68 | **PASS** |
+| **Scenario D** (Network disconnect, multi-worker reconnect & duplicate retry) | 5 | 2 | 25 | 25 | 0 | 0 | 46.27 | 27.53 | 61.02 | 63.99 | 107.91 | 0 | 0 | 0 | 20.2 | 1.19 | 269.91 | **PASS** |
+| **Scenario E** (Constrained client fallback (occlusion & visibility)) | 3 | 2 | 9 | 9 | 0 | 0 | 18.76 | 24.31 | 50.54 | 50.54 | 104.93 | 0 | 0 | 0 | 16.3 | 12.73 | 268.03 | **PASS** |
+| **Scenario F** (Redis outage fallback to in-process buckets) | 3 | 2 | 9 | 9 | 0 | 0 | 21.74 | 22.92 | 51.9 | 51.9 | N/A (unmeasurable) | 0 | 0 | 0 | 11.3 | 12.2 | 267.89 | **PASS** |
 
 ## 3. DB/Redis Pool Utilization & Per-Stage Latency Breakdown
 
 | Scenario | DB Pool (Out/Cap) | DB Sat (%) | Handshake Acq p95 (ms) | Ingest Acq p95 (ms) | Runtime Phys Conn (All/Ingest) | Pre-Ping (Cnt/p95 ms) | FOR UPDATE p95/Max (ms) | Temporal Q p95/Max (ms) | Persist p95/Max (ms) | Commit p95/Max (ms) | Tx p95/Max (ms) | Deadlocks |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Scenario A** | 20/60 | 33.3 | 0.02 | 0.02 | 0/0 | 0/0.0 | 14.07/38.14 | 20.18/34.37 | 10.87/42.11 | 13.14/19.98 | 53.04/267.89 | 0 |
-| **Scenario B** | 20/60 | 33.3 | 0.01 | 0.02 | 0/0 | 0/0.0 | 27.99/74.0 | 25.21/35.58 | 18.84/47.44 | 21.61/44.56 | 62.03/199.53 | 0 |
-| **Scenario C** | 20/60 | 33.3 | 0.01 | 0.01 | 0/0 | 0/0.0 | 5.92/14.22 | 8.7/11.53 | 4.66/23.29 | 7.73/15.61 | 26.01/215.28 | 0 |
-| **Scenario D** | 20/60 | 33.3 | 0.0 | 0.01 | 0/0 | 0/0.0 | 11.14/11.79 | 7.5/8.97 | 10.77/10.77 | 9.35/9.9 | 46.77/145.53 | 0 |
-| **Scenario E** | 20/60 | 33.3 | 0.0 | 0.01 | 0/0 | 0/0.0 | 5.0/5.0 | 5.27/5.27 | 4.88/4.88 | 7.06/7.06 | 137.86/143.88 | 0 |
-| **Scenario F** | 20/60 | 33.3 | 0.0 | 0.03 | 0/0 | 0/0.0 | 16.7/16.7 | 9.48/10.6 | 7.85/7.85 | 6.79/6.79 | 257.54/261.47 | 0 |
+| **Scenario A** | 20/60 | 33.3 | 0.01 | 0.01 | 0/0 | 0/0.0 | 4.82/12.04 | 8.11/12.41 | 3.16/11.26 | 6.89/11.6 | 18.53/154.36 | 0 |
+| **Scenario B** | 20/60 | 33.3 | 0.01 | 0.01 | 0/0 | 0/0.0 | 2.56/7.36 | 4.93/10.9 | 1.78/11.7 | 4.7/8.26 | 17.26/149.25 | 0 |
+| **Scenario C** | 20/60 | 33.3 | 0.01 | 0.01 | 0/0 | 0/0.0 | 3.67/10.23 | 6.38/10.76 | 2.25/15.53 | 5.98/10.53 | 15.62/164.02 | 0 |
+| **Scenario D** | 20/60 | 33.3 | 0.0 | 0.01 | 0/0 | 0/0.0 | 8.3/8.31 | 7.99/11.91 | 6.63/6.63 | 9.45/12.28 | 49.18/132.62 | 0 |
+| **Scenario E** | 20/60 | 33.3 | 0.0 | 0.01 | 0/0 | 0/0.0 | 7.07/7.07 | 7.07/7.07 | 9.73/9.73 | 8.65/8.65 | 117.93/144.33 | 0 |
+| **Scenario F** | 20/60 | 33.3 | 0.0 | 0.01 | 0/0 | 0/0.0 | 4.83/4.83 | 5.88/8.09 | 7.93/7.93 | 6.16/6.16 | 77.83/79.08 | 0 |
 
 ## 3B. Redis Headroom & Connection Telemetry
 
 | Scenario | Redis Pool (InUse/Cap) | Redis Sat (%) | Wait p95 (ms) | Op p95 (ms) | Op p99 (ms) | Pool Timeouts | Connected Clients / Maxclients |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **Scenario A** | 100/100 | 100.0 | 345.89 | 459.97 | 495.45 | 0 | 101/10000 |
-| **Scenario B** | 100/100 | 100.0 | 219.42 | 308.39 | 336.31 | 0 | 101/10000 |
-| **Scenario C** | 100/100 | 100.0 | 268.65 | 336.95 | 363.71 | 0 | 101/10000 |
-| **Scenario D** | 3/100 | 3.0 | 10.48 | 145.42 | 149.17 | 0 | 6/10000 |
-| **Scenario E** | 1/100 | 1.0 | 10.21 | 144.04 | 144.04 | 0 | 4/10000 |
-| **Scenario F** | 2/100 | 2.0 | 19.84 | 273.8 | 273.8 | 0 | 4/10000 |
+| **Scenario A** | 99/100 | 99.0 | 184.07 | 274.26 | 292.93 | 0 | 101/10000 |
+| **Scenario B** | 100/100 | 100.0 | 195.35 | 268.84 | 290.27 | 0 | 101/10000 |
+| **Scenario C** | 100/100 | 100.0 | 215.02 | 268.93 | 310.2 | 0 | 101/10000 |
+| **Scenario D** | 3/100 | 3.0 | 7.25 | 104.24 | 133.45 | 0 | 6/10000 |
+| **Scenario E** | 1/100 | 1.0 | 7.74 | 115.67 | 115.67 | 0 | 4/10000 |
+| **Scenario F** | 1/100 | 1.0 | 77.92 | 79.65 | 79.65 | 0 | 4/10000 |
 
 ## 4. Failure Taxonomy & Event Observability Breakdown
 
@@ -66,7 +66,7 @@
 | **Scenario C** | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | - |
 | **Scenario D** | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | - |
 | **Scenario E** | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | - |
-| **Scenario F** | 0 | 0 | 3 | 0 | 0 | 3 | 0 | 3 | WS rate-limit fallback 9/9; Security=PASS (REST 5xx=3/3, fail_open=0, new_WS_rejected=1/1, reject_p95=100.44ms); Recovery=PASS (post_REST_200=3/3, new_WS_ok=1/1, recovery_ms=195.17) |
+| **Scenario F** | 0 | 0 | 3 | 0 | 0 | 3 | 0 | 3 | WS rate-limit fallback 9/9; Security=PASS (REST 5xx=3/3, fail_open=0, new_WS_rejected=1/1, reject_p95=41.22ms); Recovery=PASS (post_REST_200=3/3, new_WS_ok=1/1, recovery_ms=96.19) |
 
 ## 5. How to Reproduce
 

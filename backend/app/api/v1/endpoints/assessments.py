@@ -1,6 +1,7 @@
 """API endpoints for Assessments, Attempts, Submissions, and Results."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, status
@@ -209,6 +210,7 @@ async def start_attempt(
         status=attempt.status,  # type: ignore[arg-type]
         started_at=attempt.started_at,
         expires_at=attempt.expires_at,
+        server_now=datetime.now(UTC),
         questions=questions,
     )
 
@@ -228,21 +230,12 @@ async def list_assessment_attempts(
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> AttemptListResponse:
     """List student attempts. Non-instructors only see their own attempts."""
-    assessment = await service.get_assessment(assessment_id, current_user)
-    is_instructor = service.is_assessment_instructor(assessment, current_user)
-    effective_student_id = student_id if is_instructor else current_user.id
-
-    items, total = await service._repo.list_attempts_by_assessment(
+    items, pagination = await service.list_assessment_attempts(
         assessment_id=assessment_id,
-        student_id=effective_student_id,
+        current_user=current_user,
+        student_id=student_id,
         page=page,
         page_size=page_size,
-    )
-    pages = (total + page_size - 1) // page_size if total > 0 else 0
-    from backend.app.schemas.course import PaginationMeta
-
-    pagination = PaginationMeta(
-        page=page, page_size=page_size, total=total, pages=pages
     )
     return AttemptListResponse(
         items=[AttemptResponse.model_validate(att) for att in items],
@@ -278,6 +271,7 @@ async def get_attempt(
         status=attempt.status,  # type: ignore[arg-type]
         started_at=attempt.started_at,
         expires_at=attempt.expires_at,
+        server_now=datetime.now(UTC),
         questions=questions,
     )
 

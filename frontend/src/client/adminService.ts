@@ -68,6 +68,33 @@ export interface AdminAiPolicyConfigResponse {
   observational_only_invariant: boolean
 }
 
+export interface AdminAuditLogItem {
+  id: string
+  actor_user_id: string | null
+  actor_email: string | null
+  session_id: string | null
+  action: string
+  resource_type: string
+  resource_id: string | null
+  audit_metadata: Record<string, unknown> | null
+  created_at: string
+}
+
+export interface AdminAuditLogsListResponse {
+  items: AdminAuditLogItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface AdminRetentionPurgeResponse {
+  audit_logs_purged: number
+  expired_attempts_purged: number
+  dropped_enrollments_purged: number
+  monitoring_sessions_purged: number
+  executed_at: string
+}
+
 export const AdminService = {
   async getUsers(params?: {
     page?: number
@@ -124,6 +151,36 @@ export const AdminService = {
   async getAiConfig(): Promise<AdminAiPolicyConfigResponse> {
     const res = await client.instance.get<AdminAiPolicyConfigResponse>(
       "/api/v1/admin/ai/config",
+    )
+    return res.data
+  },
+
+  async getAuditLogs(params?: {
+    page?: number
+    pageSize?: number
+    action?: string
+    resourceType?: string
+  }): Promise<AdminAuditLogsListResponse> {
+    const query: Record<string, string | number> = {
+      page: params?.page ?? 1,
+      page_size: params?.pageSize ?? 20,
+    }
+    if (params?.action && params.action !== "ALL") {
+      query.action = params.action
+    }
+    if (params?.resourceType && params.resourceType !== "ALL") {
+      query.resource_type = params.resourceType
+    }
+    const res = await client.instance.get<AdminAuditLogsListResponse>(
+      "/api/v1/admin/audit-logs",
+      { params: query },
+    )
+    return res.data
+  },
+
+  async runRetentionPurge(): Promise<AdminRetentionPurgeResponse> {
+    const res = await client.instance.post<AdminRetentionPurgeResponse>(
+      "/api/v1/admin/retention/purge",
     )
     return res.data
   },

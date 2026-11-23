@@ -3,6 +3,7 @@
 import asyncio
 import io
 import time
+from collections.abc import AsyncIterator
 from typing import Any, BinaryIO
 
 import boto3
@@ -55,14 +56,25 @@ class S3StorageService(StorageService):
         )
 
     def _sanitize_key(self, path: str) -> str:
-        """Sanitize object storage key."""
-        cleaned = path.strip().lstrip("/\\").replace("\\", "/")
-        if not cleaned:
+        """Sanitize object storage key and block traversal segments."""
+        if not path or not path.strip():
             raise StorageError(
                 message="Invalid empty storage key provided",
                 status_code=400,
             )
-        return cleaned
+        if path.startswith("/") or path.startswith("\\"):
+            raise StorageError(
+                message="Absolute storage key path is not permitted",
+                status_code=400,
+            )
+        cleaned = path.strip().replace("\\", "/")
+        segments = [seg for seg in cleaned.split("/") if seg]
+        if not segments or any(seg in (".", "..") for seg in segments):
+            raise StorageError(
+                message="Path traversal attempt detected in storage key",
+                status_code=400,
+            )
+        return "/".join(segments)
 
     async def upload(
         self,
@@ -121,7 +133,53 @@ class S3StorageService(StorageService):
             ) from exc
         except BotoCoreError as exc:
             logger.error("S3 connection error on download '%s': %s", key, exc)
-            raise StorageError(message=f"Storage service error: {exc}") from exc
+            raise StorageError(message="Storage service connection error") from exc
+
+    async def open_download_stream(
+        self, path: str, chunk_size: int = 65536
+    ) -> tuple[AsyncIterator[bytes], int | None]:
+        """Validate object existence in S3 and return a chunked async stream."""
+        key = self._sanitize_key(path)
+
+        try:
+            obj: dict[str, Any] = await asyncio.to_thread(
+                self.client.get_object,
+                Bucket=self.bucket,
+                Key=key,
+            )
+        except ClientError as exc:
+            error_code = exc.response.get("Error", {}).get("Code", "")
+            if error_code in ("404", "NoSuchKey"):
+                raise StorageError(
+                    message=f"File not found in storage: '{key}'",
+                    status_code=404,
+                ) from exc
+            logger.error("S3 stream download failed for key '%s': %s", key, exc)
+            raise StorageError(message="Failed to download file from storage") from exc
+        except BotoCoreError as exc:
+            logger.error("S3 connection error on stream download '%s': %s", key, exc)
+            raise StorageError(message="Storage service connection error") from exc
+
+        body = obj["Body"]
+        raw_len = obj.get("ContentLength")
+        content_length = int(raw_len) if isinstance(raw_len, int) else None
+
+        async def _stream() -> AsyncIterator[bytes]:
+            try:
+                while True:
+                    chunk = await asyncio.to_thread(body.read, chunk_size)
+                    if not chunk:
+                        break
+                    yield chunk
+            except (ClientError, BotoCoreError) as exc:
+                logger.error("S3 stream interrupted for key '%s': %s", key, exc)
+                raise StorageError(message="Failed while streaming file") from exc
+            finally:
+                close_fn = getattr(body, "close", None)
+                if callable(close_fn):
+                    await asyncio.to_thread(close_fn)
+
+        return _stream(), content_length
 
     async def delete(self, path: str) -> bool:
         """Delete object from S3."""

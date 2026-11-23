@@ -3,6 +3,7 @@
 import asyncio
 import os
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import BinaryIO
 
@@ -87,7 +88,7 @@ class LocalStorageService(StorageService):
                 "Failed to write local storage file '%s': %s", canonical_path, exc
             )
             raise StorageError(
-                message=f"Failed to store file '{destination_path}': {exc}"
+                message=f"Failed to store file '{canonical_path}'"
             ) from exc
 
     async def download(self, path: str) -> bytes:
@@ -103,7 +104,7 @@ class LocalStorageService(StorageService):
             return await asyncio.to_thread(_read)
         except FileNotFoundError as err:
             raise StorageError(
-                message=f"File not found in storage: '{path}'",
+                message=f"File not found in storage: '{canonical_path}'",
                 status_code=404,
             ) from err
         except StorageError:
@@ -112,7 +113,59 @@ class LocalStorageService(StorageService):
             logger.error(
                 "Failed to read local storage file '%s': %s", canonical_path, exc
             )
-            raise StorageError(message=f"Failed to read file '{path}': {exc}") from exc
+            raise StorageError(
+                message=f"Failed to read file '{canonical_path}'"
+            ) from exc
+
+    async def open_download_stream(
+        self, path: str, chunk_size: int = 65536
+    ) -> tuple[AsyncIterator[bytes], int | None]:
+        """Validate local file existence and return a safe chunked async stream."""
+        target, canonical_path = self._resolve_safe_path(path)
+
+        def _stat_file() -> int:
+            if not target.is_file():
+                raise FileNotFoundError(f"File not found: '{canonical_path}'")
+            return target.stat().st_size
+
+        try:
+            file_size = await asyncio.to_thread(_stat_file)
+        except FileNotFoundError as err:
+            raise StorageError(
+                message=f"File not found in storage: '{canonical_path}'",
+                status_code=404,
+            ) from err
+        except StorageError:
+            raise
+        except Exception as exc:
+            logger.error(
+                "Failed to stat local storage file '%s': %s", canonical_path, exc
+            )
+            raise StorageError(
+                message=f"Failed to read file '{canonical_path}'"
+            ) from exc
+
+        async def _stream() -> AsyncIterator[bytes]:
+            handle = await asyncio.to_thread(target.open, "rb")
+            try:
+                while True:
+                    chunk = await asyncio.to_thread(handle.read, chunk_size)
+                    if not chunk:
+                        break
+                    yield chunk
+            except Exception as exc:
+                logger.error(
+                    "Failed while streaming local storage file '%s': %s",
+                    canonical_path,
+                    exc,
+                )
+                raise StorageError(
+                    message=f"Failed to read file '{canonical_path}'"
+                ) from exc
+            finally:
+                await asyncio.to_thread(handle.close)
+
+        return _stream(), file_size
 
     async def delete(self, path: str) -> bool:
         """Delete local file if it exists."""
@@ -130,9 +183,7 @@ class LocalStorageService(StorageService):
             raise
         except Exception as exc:
             logger.error("Failed to delete local storage file '%s': %s", path, exc)
-            raise StorageError(
-                message=f"Failed to delete file '{path}': {exc}"
-            ) from exc
+            raise StorageError(message="Failed to delete file from storage") from exc
 
     async def exists(self, path: str) -> bool:
         """Check whether local file exists."""

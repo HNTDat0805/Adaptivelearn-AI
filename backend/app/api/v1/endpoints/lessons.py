@@ -11,6 +11,7 @@ from backend.app.api.deps import (
     require_authenticated_role,
 )
 from backend.app.core.authorization import can_manage_course, is_admin
+from backend.app.core.rate_limit import build_ip_rate_limit_dependency
 from backend.app.models.auth import User
 from backend.app.schemas.course import (
     DocumentCreate,
@@ -54,9 +55,7 @@ async def get_lesson(
         resp.is_completed = progress.is_completed
         resp.last_accessed_at = progress.last_accessed_at
     else:
-        existing_progress = await service._repo.get_lesson_progress(
-            current_user.id, lesson_id
-        )
+        existing_progress = await service.get_lesson_progress(lesson_id, current_user)
         if existing_progress:
             resp.is_completed = existing_progress.is_completed
             resp.last_accessed_at = existing_progress.last_accessed_at
@@ -163,7 +162,17 @@ async def register_document_metadata(
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Upload document file to lesson",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[
+        Depends(require_authenticated_role),
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="document_upload",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        ),
+    ],
 )
 async def upload_document(
     lesson_id: uuid.UUID,

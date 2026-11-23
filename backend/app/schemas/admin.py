@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -159,3 +160,36 @@ class AdminAiPolicyConfigResponse(BaseModel):
     monitoring_face_absence_threshold_seconds: float
     monitoring_attention_diverted_threshold_seconds: float
     observational_only_invariant: bool = True
+
+
+class AdminAuditLogItem(BaseModel):
+    """Structured platform security and governance audit log entry."""
+
+    id: uuid.UUID
+    actor_user_id: uuid.UUID | None = None
+    actor_email: str | None = None
+    session_id: uuid.UUID | None = None
+    action: str
+    resource_type: str
+    resource_id: str | None = None
+    audit_metadata: dict[str, Any] | None = None
+    created_at: datetime
+
+
+class AdminAuditLogsListResponse(BaseModel):
+    """Paginated response of platform audit logs."""
+
+    items: list[AdminAuditLogItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class AdminRetentionPurgeResponse(BaseModel):
+    """Summary of records purged under DATA_RETENTION_* policies."""
+
+    audit_logs_purged: int
+    expired_attempts_purged: int
+    dropped_enrollments_purged: int
+    monitoring_sessions_purged: int
+    executed_at: datetime

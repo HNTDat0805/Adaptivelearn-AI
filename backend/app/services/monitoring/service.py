@@ -442,9 +442,7 @@ class MonitoringService:
         key = f"monitoring:ingest_rate:{session_id}:{minute_bucket}"
         count: int | None = None
         if redis_svc is not None:
-            count = await redis_svc.incr(key)
-            if count == 1:
-                await redis_svc.expire(key, 120)
+            count = await redis_svc.incr_with_expiry(key, 120)
         if count is None:
             buckets = (
                 local_buckets

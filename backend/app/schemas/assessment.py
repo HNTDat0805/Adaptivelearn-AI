@@ -5,7 +5,7 @@ and Results, with strict answer-key redaction for student endpoints.
 """
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -313,6 +313,7 @@ class AttemptStartResponse(BaseModel):
     status: AttemptStatus
     started_at: datetime
     expires_at: datetime | None
+    server_now: datetime = Field(default_factory=lambda: datetime.now(UTC))
     questions: list[StudentQuestionResponse]
 
 

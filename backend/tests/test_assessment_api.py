@@ -1,5 +1,6 @@
 """Integration and security test suite for Assessment System APIs."""
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -602,6 +603,7 @@ async def test_attempt_execution_grading_and_security(
     att_id = attempt_data["id"]
     assert attempt_data["status"] == "IN_PROGRESS"
     assert attempt_data["attempt_number"] == 1
+    assert attempt_data["server_now"] is not None
     assert len(attempt_data["questions"]) == 2
 
     # CRITICAL SECURITY ASSERTION:
@@ -928,3 +930,119 @@ async def test_question_deletion_and_unrelated_submission(
         f"/api/v1/questions/{q2_unrelated['id']}", headers=t1_headers
     )
     assert get_resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_attempt_concurrent_submit_and_expired_get_handling(
+    assessment_client: tuple,
+) -> None:
+    """Verify concurrent double-submit -> 200+409 and expired GET -> EXPIRED."""
+    from sqlalchemy import update as sa_update
+
+    from backend.app.models.assessment import AssessmentAttempt
+
+    client, factory, _, tokens, _ = assessment_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+
+    c_id = (
+        await client.post(
+            "/api/v1/courses",
+            json={"title": "Race Guard Course"},
+            headers=t1_headers,
+        )
+    ).json()["id"]
+    await client.patch(
+        f"/api/v1/courses/{c_id}",
+        json={"status": "PUBLISHED"},
+        headers=t1_headers,
+    )
+    cls = (
+        await client.post(
+            f"/api/v1/courses/{c_id}/classes",
+            json={"name": "Race Class", "status": "PUBLISHED"},
+            headers=t1_headers,
+        )
+    ).json()
+    await client.post(
+        f"/api/v1/classes/{cls['id']}/enrollments",
+        json={},
+        headers=s1_headers,
+    )
+
+    q = (
+        await client.post(
+            "/api/v1/questions",
+            json={
+                "course_id": c_id,
+                "question_text": "1+1=?",
+                "question_type": "SINGLE_CHOICE",
+                "difficulty": "EASY",
+                "options": [
+                    {"option_text": "2", "is_correct": True, "position": 1},
+                    {"option_text": "3", "is_correct": False, "position": 2},
+                ],
+            },
+            headers=t1_headers,
+        )
+    ).json()
+    as_id = (
+        await client.post(
+            "/api/v1/assessments",
+            json={
+                "course_id": c_id,
+                "class_id": cls["id"],
+                "title": "Race Quiz",
+                "assessment_type": "QUIZ",
+                "time_limit_minutes": 10,
+                "max_attempts": 2,
+            },
+            headers=t1_headers,
+        )
+    ).json()["id"]
+    await client.post(
+        f"/api/v1/assessments/{as_id}/questions",
+        json={"question_id": q["id"], "points": 5.0, "position": 1},
+        headers=t1_headers,
+    )
+    await client.patch(
+        f"/api/v1/assessments/{as_id}",
+        json={"status": "PUBLISHED"},
+        headers=t1_headers,
+    )
+
+    # 1. Start attempt 1 and fire concurrent double-submit
+    att1 = (
+        await client.post(f"/api/v1/assessments/{as_id}/attempts", headers=s1_headers)
+    ).json()
+    payload = {
+        "answers": [
+            {"question_id": q["id"], "selected_option_ids": [q["options"][0]["id"]]}
+        ]
+    }
+    sub1, sub2 = await asyncio.gather(
+        client.post(
+            f"/api/v1/attempts/{att1['id']}/submit", json=payload, headers=s1_headers
+        ),
+        client.post(
+            f"/api/v1/attempts/{att1['id']}/submit", json=payload, headers=s1_headers
+        ),
+    )
+    assert sorted([sub1.status_code, sub2.status_code]) == [200, 409]
+
+    # 2. Start attempt 2, set expired naive timestamp in DB, verify GET marks EXPIRED
+    att2 = (
+        await client.post(f"/api/v1/assessments/{as_id}/attempts", headers=s1_headers)
+    ).json()
+    async with factory() as sess:
+        past_naive = (datetime.now(UTC) - timedelta(minutes=5)).replace(tzinfo=None)
+        await sess.execute(
+            sa_update(AssessmentAttempt)
+            .where(AssessmentAttempt.id == uuid.UUID(att2["id"]))
+            .values(expires_at=past_naive)
+        )
+        await sess.commit()
+
+    get_exp = await client.get(f"/api/v1/attempts/{att2['id']}", headers=s1_headers)
+    assert get_exp.status_code == 200
+    assert get_exp.json()["status"] == "EXPIRED"

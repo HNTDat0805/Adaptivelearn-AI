@@ -1,6 +1,7 @@
 """Abstract storage service interface protocol."""
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from typing import BinaryIO
 
 
@@ -24,6 +25,13 @@ class StorageService(ABC):
     @abstractmethod
     async def download(self, path: str) -> bytes:
         """Download and return raw binary file content."""
+        ...
+
+    @abstractmethod
+    async def open_download_stream(
+        self, path: str, chunk_size: int = 65536
+    ) -> tuple[AsyncIterator[bytes], int | None]:
+        """Validate path/existence and return (chunk_iterator, content_length)."""
         ...
 
     @abstractmethod

@@ -8,6 +8,13 @@ import {
   type UserResponse,
 } from "@/client"
 import {
+  clearSessionTokens,
+  getRefreshToken,
+  hasActiveSession,
+  setSessionTokens,
+} from "@/client/authSession"
+import { client } from "@/client/client.gen"
+import {
   hasAllPermissions as checkHasAllPermissions,
   hasAnyPermission as checkHasAnyPermission,
   hasAnyRole as checkHasAnyRole,
@@ -25,7 +32,7 @@ import {
 import useCustomToast from "./useCustomToast"
 
 const isLoggedIn = () => {
-  return localStorage.getItem("access_token") !== null
+  return hasActiveSession()
 }
 
 const useAuth = () => {
@@ -43,7 +50,13 @@ const useAuth = () => {
         const response = await AuthService.getMeApiV1AuthMeGet()
         return response.data
       } catch (_err) {
-        localStorage.removeItem("access_token")
+        clearSessionTokens()
+        if (
+          typeof window !== "undefined" &&
+          window.location.pathname !== "/login"
+        ) {
+          window.location.href = "/login"
+        }
         return null
       }
     },
@@ -74,7 +87,7 @@ const useAuth = () => {
         password: data.password,
       } as LoginRequest,
     })
-    localStorage.setItem("access_token", response.data.access_token)
+    setSessionTokens(response.data.access_token, response.data.refresh_token)
   }
 
   const loginMutation = useMutation({
@@ -86,11 +99,17 @@ const useAuth = () => {
     onError: handleError.bind(showErrorToast),
   })
 
-  const logout = () => {
+  const logout = async () => {
+    const refreshToken = getRefreshToken()
     try {
-      AuthService.logoutApiV1AuthLogoutPost().catch(() => {})
+      await client.instance
+        .post(
+          "/api/v1/auth/logout",
+          refreshToken ? { refresh_token: refreshToken } : undefined,
+        )
+        .catch(() => {})
     } finally {
-      localStorage.removeItem("access_token")
+      clearSessionTokens()
       queryClient.clear()
       navigate({ to: "/login" })
     }

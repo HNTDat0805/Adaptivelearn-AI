@@ -1,5 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createFileRoute, Link, useParams } from "@tanstack/react-router"
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  useChildMatches,
+  useParams,
+} from "@tanstack/react-router"
 import {
   ArrowLeft,
   ArrowRight,
@@ -37,8 +43,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
 
+function CourseRouteShell() {
+  const childMatches = useChildMatches()
+  if (childMatches.length > 0) {
+    return <Outlet />
+  }
+  return <CourseOverviewPage />
+}
+
 export const Route = createFileRoute("/_layout/courses/$courseId")({
-  component: CourseOverviewPage,
+  component: CourseRouteShell,
   head: () => ({
     meta: [
       {
@@ -232,16 +246,11 @@ export function CourseOverviewPage() {
   const lessons: LessonResponse[] = lessonsData?.items || []
   const assessments: StudentAssessmentResponse[] = assessmentsData?.items || []
 
-  // Map completed lesson ids for quick lookup
-  const completedLessonIds = new Set(
-    (progress?.completed_lessons
-      ? lessons.slice(0, progress.completed_lessons)
-      : []
-    ).map((l: LessonResponse) => l.id),
-  )
+  // Map completed lesson ids directly from backend progress payload
+  const completedLessonIds = new Set(progress?.completed_lesson_ids ?? [])
 
   const progressPercent = progress?.progress_percentage ?? 0
-  const completedCount = progress?.completed_lessons ?? 0
+  const completedCount = progress?.completed_lessons ?? completedLessonIds.size
   const totalLessons = lessons.length
 
   // First incomplete lesson for quick start

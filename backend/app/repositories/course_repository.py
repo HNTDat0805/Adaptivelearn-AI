@@ -2,12 +2,13 @@
 
 import uuid
 from datetime import UTC, datetime
-from typing import cast
+from typing import Any, cast
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.models.auth import User
 from backend.app.models.course import (
     Class,
     ClassStatus,
@@ -28,6 +29,11 @@ class CourseRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    @property
+    def session(self) -> AsyncSession:
+        """Expose underlying AsyncSession for coordinated domain services."""
+        return self._session
 
     # ==========================================================================
     # COURSE OPERATIONS
@@ -369,6 +375,7 @@ class CourseRepository:
             .limit(page_size)
             .options(
                 selectinload(Enrollment.class_).selectinload(Class.course),
+                selectinload(Enrollment.class_).selectinload(Class.teacher),
                 selectinload(Enrollment.student),
             )
         )
@@ -679,6 +686,85 @@ class CourseRepository:
         last_accessed = progress_records[0] if progress_records else None
 
         return total_lessons, completed_count, progress_records, last_accessed
+
+    async def list_student_active_enrollment_summaries(
+        self,
+        student_id: uuid.UUID,
+        *,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Fetch flat projection rows of active enrolled published courses."""
+        stmt = (
+            select(
+                Course.id.label("course_id"),
+                Class.id.label("class_id"),
+                Course.title.label("course_title"),
+                Course.slug.label("course_slug"),
+                Course.description.label("course_description"),
+                Class.name.label("class_name"),
+                User.full_name.label("teacher_name"),
+                Enrollment.enrolled_at.label("enrolled_at"),
+            )
+            .select_from(Enrollment)
+            .join(Class, Enrollment.class_id == Class.id)
+            .join(Course, Class.course_id == Course.id)
+            .outerjoin(User, Class.teacher_id == User.id)
+            .where(
+                Enrollment.student_id == student_id,
+                Enrollment.status == EnrollmentStatus.ACTIVE.value,
+                Course.status == CourseStatus.PUBLISHED.value,
+            )
+            .order_by(Enrollment.enrolled_at.desc())
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).mappings().all()
+        return [dict(row) for row in rows]
+
+    async def get_student_dashboard_progress_batch(
+        self,
+        student_id: uuid.UUID,
+        course_ids: list[uuid.UUID],
+    ) -> tuple[
+        dict[uuid.UUID, list[uuid.UUID]],
+        dict[uuid.UUID, list[tuple[uuid.UUID, bool]]],
+    ]:
+        """Batch-fetch published lessons and progress across multiple courses."""
+        if not course_ids:
+            return {}, {}
+
+        lessons_stmt = (
+            select(Lesson.course_id, Lesson.id)
+            .where(
+                Lesson.course_id.in_(course_ids),
+                Lesson.status == LessonStatus.PUBLISHED.value,
+            )
+            .order_by(Lesson.course_id.asc(), Lesson.position.asc())
+        )
+        lessons_by_course: dict[uuid.UUID, list[uuid.UUID]] = {
+            cid: [] for cid in course_ids
+        }
+        for cid, lid in (await self._session.execute(lessons_stmt)).all():
+            lessons_by_course.setdefault(cid, []).append(lid)
+
+        progress_stmt = (
+            select(
+                LessonProgress.course_id,
+                LessonProgress.lesson_id,
+                LessonProgress.is_completed,
+            )
+            .where(
+                LessonProgress.student_id == student_id,
+                LessonProgress.course_id.in_(course_ids),
+            )
+            .order_by(LessonProgress.last_accessed_at.desc())
+        )
+        progress_by_course: dict[uuid.UUID, list[tuple[uuid.UUID, bool]]] = {
+            cid: [] for cid in course_ids
+        }
+        for cid, lid, is_done in (await self._session.execute(progress_stmt)).all():
+            progress_by_course.setdefault(cid, []).append((lid, bool(is_done)))
+
+        return lessons_by_course, progress_by_course
 
     async def list_student_lesson_history(
         self, student_id: uuid.UUID, limit: int = 50

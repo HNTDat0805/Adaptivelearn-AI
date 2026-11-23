@@ -52,9 +52,14 @@ class InMemoryRedisClient:
     async def set(
         self,
         key: str,
-        value: str,
+        value: Any,
         ex: int | None = None,
+        *,
+        nx: bool = False,
     ) -> bool:
+        self._purge_if_expired(key)
+        if nx and key in self._store:
+            return False
         if ex is not None and ex <= 0:
             self._store.pop(key, None)
             return True
@@ -106,6 +111,17 @@ class InMemoryRedisClient:
         expires_at = entry[1] if entry is not None else None
         current_val = int(entry[0]) if entry is not None else 0
         next_val = current_val + 1
+        self._store[key] = (str(next_val), expires_at)
+        return next_val
+
+    async def incr_with_expiry(self, key: str, ttl_seconds: int) -> int:
+        self._purge_if_expired(key)
+        entry = self._store.get(key)
+        current_val = int(entry[0]) if entry is not None else 0
+        next_val = current_val + 1
+        expires_at = entry[1] if entry is not None else None
+        if expires_at is None and ttl_seconds > 0:
+            expires_at = time.monotonic() + ttl_seconds
         self._store[key] = (str(next_val), expires_at)
         return next_val
 
@@ -300,12 +316,17 @@ class RedisService:
         value: Any,
         ex: int | None = None,
         *,
+        nx: bool = False,
         raise_on_error: bool = False,
     ) -> bool:
-        """Set a key-value pair with optional TTL expiry in seconds."""
+        """Set a key-value pair with optional TTL expiry and NX flag in seconds."""
         try:
             val_str = str(value) if not isinstance(value, str) else value
-            res = await self.client.set(key, val_str, ex=ex)
+            res = (
+                await self.client.set(key, val_str, ex=ex, nx=nx)
+                if nx
+                else await self.client.set(key, val_str, ex=ex)
+            )
             return bool(res)
         except (RedisError, TimeoutError, OSError) as exc:
             cat = classify_redis_error(exc)
@@ -374,6 +395,14 @@ class RedisService:
                 return -2
             raise
 
+    _INCR_WITH_EXPIRY_LUA = (
+        "local c = redis.call('INCR', KEYS[1]); "
+        "if c == 1 or redis.call('TTL', KEYS[1]) < 0 then "
+        "redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])); "
+        "end; "
+        "return c"
+    )
+
     async def incr(self, key: str, *, raise_on_error: bool = False) -> int | None:
         """Atomically increment an integer key in Redis with graceful fallback."""
         try:
@@ -382,6 +411,34 @@ class RedisService:
         except (RedisError, TimeoutError, OSError, ValueError) as exc:
             cat = classify_redis_error(exc)
             logger.warning("Redis INCR failed (%s): %s", cat.value, exc)
+            if self.fallback_on_error and not raise_on_error:
+                return None
+            raise
+
+    async def incr_with_expiry(
+        self,
+        key: str,
+        ttl_seconds: int,
+        *,
+        raise_on_error: bool = False,
+    ) -> int | None:
+        """Atomically increment a key and ensure bounded TTL in a single checkout."""
+        try:
+            if isinstance(self.client, InMemoryRedisClient):
+                return await self.client.incr_with_expiry(key, ttl_seconds)
+            if hasattr(self.client, "eval"):
+                res = await self.client.eval(
+                    self._INCR_WITH_EXPIRY_LUA, 1, key, str(ttl_seconds)
+                )
+                return int(res)
+            res = await self.client.incr(key)
+            count = int(res)
+            if count == 1:
+                await self.client.expire(key, ttl_seconds)
+            return count
+        except (RedisError, TimeoutError, OSError, ValueError) as exc:
+            cat = classify_redis_error(exc)
+            logger.warning("Redis INCR_WITH_EXPIRY failed (%s): %s", cat.value, exc)
             if self.fallback_on_error and not raise_on_error:
                 return None
             raise

@@ -533,6 +533,40 @@ async def ensure_token_not_revoked(
         raise TokenRevokedError(message=message)
 
 
+async def consume_token_jti(
+    redis_svc: RedisService,
+    jti: str,
+    exp: datetime,
+    *,
+    now: datetime | None = None,
+    message: str = "Refresh token has already been used or revoked",
+) -> int:
+    """Atomically consume a single-use token jti via Redis SET NX EX.
+
+    Prevents concurrent TOCTOU double-spend races on single-use refresh tokens
+    and fails closed (HTTP 503) if Redis is unavailable.
+    """
+    ttl = compute_token_remaining_ttl(exp, now=now)
+    if ttl <= 0:
+        raise TokenExpiredError(message="Refresh token has expired")
+
+    key = build_token_blacklist_key(jti)
+    try:
+        claimed = await redis_svc.set(
+            key, "revoked", ex=ttl, nx=True, raise_on_error=True
+        )
+    except (RedisError, TimeoutError, OSError) as exc:
+        cat = classify_redis_error(exc)
+        logger.error("Failed to consume token jti (%s): %s", cat.value, exc)
+        raise ServiceUnavailableError(
+            message="Authentication token revocation store is temporarily unavailable"
+        ) from exc
+
+    if not claimed:
+        raise TokenRevokedError(message=message)
+    return ttl
+
+
 # Fixed Argon2id dummy hash for constant-time comparison on nonexistent user logins,
 # mitigating timing-based user account enumeration attacks.
 DUMMY_PASSWORD_HASH: Final[str] = (
@@ -559,6 +593,7 @@ __all__ = [
     "TokenType",
     "build_token_blacklist_key",
     "compute_token_remaining_ttl",
+    "consume_token_jti",
     "create_access_token",
     "create_refresh_token",
     "decode_token",

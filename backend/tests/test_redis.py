@@ -11,6 +11,7 @@ from redis.exceptions import (
 )
 
 from backend.app.infrastructure.redis import (
+    InMemoryRedisClient,
     RedisService,
     close_redis_pool,
     get_redis_service,
@@ -274,3 +275,21 @@ def test_connection_budget_settings_validation() -> None:
         Settings(APP_ENV="test", REDIS_POOL_TIMEOUT=0.0)
     with pytest.raises(ValidationError):
         Settings(APP_ENV="test", REDIS_MAX_CONNECTIONS=0)
+
+
+@pytest.mark.asyncio
+async def test_redis_incr_with_expiry_atomic_single_checkout() -> None:
+    """Verify incr_with_expiry runs single Lua eval or atomic in-memory expiry."""
+    mem = InMemoryRedisClient()
+    mem_svc = RedisService(client=mem)
+    assert await mem_svc.incr_with_expiry("rl:mem:1", 60) == 1
+    assert await mem_svc.incr_with_expiry("rl:mem:1", 60) == 2
+    assert await mem_svc.ttl("rl:mem:1") > 0
+
+    mock_client = AsyncMock()
+    mock_client.eval.return_value = 3
+    eval_svc = RedisService(client=mock_client)
+    val = await eval_svc.incr_with_expiry("rl:prod:1", 120, raise_on_error=True)
+    assert val == 3
+    mock_client.eval.assert_awaited_once()
+    mock_client.expire.assert_not_called()

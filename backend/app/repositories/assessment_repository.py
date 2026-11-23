@@ -1,9 +1,10 @@
 """Async SQLAlchemy 2.0 repository for Assessment System domain entities."""
 
 import uuid
+from datetime import datetime
 from typing import cast
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -263,6 +264,8 @@ class AssessmentRepository:
     async def get_attempt_by_id(
         self,
         attempt_id: uuid.UUID,
+        *,
+        for_update: bool = False,
     ) -> AssessmentAttempt | None:
         """Retrieve attempt with eagerly loaded assessment and result."""
         stmt = (
@@ -283,10 +286,16 @@ class AssessmentRepository:
                 selectinload(AssessmentAttempt.result),
             )
         )
+        if for_update:
+            stmt = stmt.with_for_update()
         return cast(AssessmentAttempt | None, await self._session.scalar(stmt))
 
     async def get_active_attempt(
-        self, student_id: uuid.UUID, assessment_id: uuid.UUID
+        self,
+        student_id: uuid.UUID,
+        assessment_id: uuid.UUID,
+        *,
+        for_update: bool = False,
     ) -> AssessmentAttempt | None:
         """Find an in-progress attempt for a student."""
         stmt = (
@@ -303,6 +312,8 @@ class AssessmentRepository:
                 selectinload(AssessmentAttempt.student),
             )
         )
+        if for_update:
+            stmt = stmt.with_for_update()
         return cast(AssessmentAttempt | None, await self._session.scalar(stmt))
 
     async def count_student_attempts(
@@ -351,12 +362,36 @@ class AssessmentRepository:
     async def record_submission(
         self,
         attempt: AssessmentAttempt,
+        submitted_at: datetime,
         answers: list[AttemptAnswer],
         result: AssessmentResult,
     ) -> tuple[AssessmentAttempt, AssessmentResult]:
         """Atomically persist submitted answers, evaluation result,
-        and finalized attempt.
+        and finalized attempt using a conditional status transition guard.
         """
+        from backend.app.core.errors import ConflictError
+
+        claim_stmt = (
+            update(AssessmentAttempt)
+            .where(
+                AssessmentAttempt.id == attempt.id,
+                AssessmentAttempt.status == AttemptStatus.IN_PROGRESS.value,
+            )
+            .values(
+                status=AttemptStatus.GRADED.value,
+                submitted_at=submitted_at,
+            )
+        )
+        claim_res = await self._session.execute(claim_stmt)
+        if int(claim_res.rowcount or 0) == 0:  # type: ignore[attr-defined]
+            await self._session.rollback()
+            raise ConflictError(
+                "Attempt cannot be submitted because it has already been finalized",
+                code="ATTEMPT_ALREADY_FINALIZED",
+            )
+
+        attempt.status = AttemptStatus.GRADED.value
+        attempt.submitted_at = submitted_at
         for ans in answers:
             self._session.add(ans)
         self._session.add(result)
@@ -410,3 +445,14 @@ class AssessmentRepository:
         )
         result = await self._session.scalars(stmt)
         return list(result.all())
+
+    async def count_student_completed_assessments(
+        self,
+        student_id: uuid.UUID,
+    ) -> int:
+        """Count all graded assessment attempts for a student across full history."""
+        stmt = select(func.count(AssessmentAttempt.id)).where(
+            AssessmentAttempt.student_id == student_id,
+            AssessmentAttempt.status == AttemptStatus.GRADED.value,
+        )
+        return int(await self._session.scalar(stmt) or 0)

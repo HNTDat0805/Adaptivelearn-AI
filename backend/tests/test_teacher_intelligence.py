@@ -1224,3 +1224,187 @@ async def test_class_analytics_timezone_and_boundary_scenarios(
         body = res.json()
         assert body["class_id"] == str(tz_class_id)
         assert sum(body["engagement"]["inactivity_distribution"].values()) == 9
+
+
+@pytest.mark.asyncio
+async def test_teacher_analytics_real_response_time_accuracy_and_active_days(
+    tmp_path: Path,
+) -> None:
+    """Verify Teacher analytics return real metrics and active_learning_days_avg."""
+    from backend.app.models.assessment import (
+        Question,
+        QuestionDifficulty,
+        QuestionStatus,
+        QuestionType,
+    )
+    from backend.app.repositories.teacher_repository import TeacherRepository
+
+    db_file = tmp_path / "teacher_real_analytics.db"
+    db_url = f"sqlite+aiosqlite:///{db_file}"
+    settings = Settings(
+        APP_NAME="Teacher Real Analytics Test",
+        APP_ENV="test",
+        SECRET_KEY="test-teacher-real-analytics-secret-32chars",
+        JWT_SECRET_KEY="test-teacher-real-analytics-jwt-32chars",
+        DATABASE_URL=db_url,
+    )
+    engine = create_async_engine(
+        db_url, poolclass=NullPool, connect_args={"check_same_thread": False}
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(
+        engine, expire_on_commit=False, class_=AsyncSession
+    )
+    jwt_svc = JWTService(settings=settings)
+
+    async with session_factory() as session:
+        role_user = Role(name=SystemRole.USER.value, description="User")
+        session.add(role_user)
+        await session.flush()
+
+        teacher = User(
+            email="teach_real@adaptivelearn.ai",
+            password_hash=hash_password("TeacherPass123!"),
+            full_name="Prof. Real",
+            is_active=True,
+        )
+        student = User(
+            email="stud_real@adaptivelearn.ai",
+            password_hash=hash_password("StudentPass123!"),
+            full_name="Student Real",
+            is_active=True,
+        )
+        session.add_all([teacher, student])
+        await session.flush()
+        session.add_all(
+            [
+                UserRole(user_id=teacher.id, role_id=role_user.id),
+                UserRole(user_id=student.id, role_id=role_user.id),
+            ]
+        )
+
+        course = Course(
+            title="Real Analytics Course",
+            slug="real-analytics-course",
+            creator_id=teacher.id,
+            status=CourseStatus.PUBLISHED.value,
+        )
+        session.add(course)
+        await session.flush()
+
+        cls = Class(
+            course_id=course.id,
+            teacher_id=teacher.id,
+            name="Real Analytics Class",
+            status=ClassStatus.PUBLISHED.value,
+        )
+        session.add(cls)
+        await session.flush()
+
+        session.add(
+            Enrollment(
+                student_id=student.id,
+                class_id=cls.id,
+                status=EnrollmentStatus.ACTIVE.value,
+            )
+        )
+
+        lesson_1 = Lesson(
+            course_id=course.id,
+            title="Topic 1: Derivatives",
+            position=1,
+            status=LessonStatus.PUBLISHED.value,
+        )
+        lesson_2 = Lesson(
+            course_id=course.id,
+            title="Topic 2: Integrals",
+            position=2,
+            status=LessonStatus.PUBLISHED.value,
+        )
+        session.add_all([lesson_1, lesson_2])
+        await session.flush()
+
+        now = datetime.now(UTC)
+        # Activity spanning 3 distinct calendar days (today, today-2d, today-4d)
+        session.add(
+            LessonProgress(
+                student_id=student.id,
+                lesson_id=lesson_1.id,
+                course_id=course.id,
+                is_completed=False,
+                last_accessed_at=now - timedelta(days=4),
+            )
+        )
+        session.add(
+            LessonProgress(
+                student_id=student.id,
+                lesson_id=lesson_2.id,
+                course_id=course.id,
+                is_completed=False,
+                last_accessed_at=now - timedelta(days=2),
+            )
+        )
+
+        q1 = Question(
+            course_id=course.id,
+            creator_id=teacher.id,
+            question_type=QuestionType.SINGLE_CHOICE.value,
+            difficulty=QuestionDifficulty.EASY.value,
+            question_text="Derivative of x^2?",
+            points=10.0,
+            status=QuestionStatus.ACTIVE.value,
+        )
+        session.add(q1)
+        await session.flush()
+
+        assessment = Assessment(
+            title="Quiz: Calculus",
+            course_id=course.id,
+            lesson_id=lesson_1.id,
+            creator_id=teacher.id,
+            assessment_type=AssessmentType.QUIZ.value,
+            status=AssessmentStatus.PUBLISHED.value,
+        )
+        session.add(assessment)
+        await session.flush()
+
+        attempt = AssessmentAttempt(
+            assessment_id=assessment.id,
+            student_id=student.id,
+            attempt_number=1,
+            status=AttemptStatus.GRADED.value,
+            started_at=now - timedelta(seconds=15),
+            submitted_at=now,
+        )
+        session.add(attempt)
+        await session.flush()
+
+        session.add(
+            AssessmentResult(
+                attempt_id=attempt.id,
+                assessment_id=assessment.id,
+                student_id=student.id,
+                total_score=40.0,
+                max_score=100.0,
+                percentage=40.0,
+                passed=False,
+            )
+        )
+        await session.commit()
+
+        repo = TeacherRepository(session, settings=settings)
+        student_detail = await repo.get_student_detail_for_teacher(cls.id, student.id)
+        class_analytics = await repo.get_class_analytics(cls.id)
+
+        assert student_detail["average_response_time_seconds"] == 15.0
+        assert len(student_detail["adaptive_recommendations"]) >= 1
+        assert class_analytics["engagement"]["average_response_time_seconds"] == 15.0
+        assert class_analytics["engagement"]["active_learning_days_avg"] == 3.0
+        struggling = class_analytics["progression"]["struggling_students"]
+        assert len(struggling) == 1
+        assert struggling[0]["accuracy_percent"] == 40.0
+
+    await engine.dispose()
+    assert jwt_svc is not None

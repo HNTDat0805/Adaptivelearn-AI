@@ -171,6 +171,67 @@ async def test_s3_storage_not_found_handling() -> None:
         assert exc_info.value.status_code == 404
 
 
+@pytest.mark.asyncio
+async def test_local_storage_open_download_stream(tmp_path: Path) -> None:
+    """Verify local streaming download reads chunks, checks 404, blocks traversal."""
+    service = LocalStorageService(root_dir=tmp_path)
+    payload = b"A" * 200_000
+    path = "docs/stream_sample.bin"
+    await service.upload(payload, path)
+
+    stream, content_length = await service.open_download_stream(path, chunk_size=32768)
+    assert content_length == len(payload)
+    received = bytearray()
+    async for chunk in stream:
+        received.extend(chunk)
+    assert bytes(received) == payload
+
+    with pytest.raises(StorageError) as not_found_exc:
+        await service.open_download_stream("docs/missing.bin")
+    assert not_found_exc.value.status_code == 404
+
+    with pytest.raises(StorageError) as traversal_exc:
+        await service.open_download_stream("../secret.txt")
+    assert traversal_exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_s3_storage_open_download_stream() -> None:
+    """Verify S3 streaming download chunks, handles 404, and blocks traversal."""
+    with patch("boto3.session.Session") as mock_session_cls:
+        mock_session = MagicMock()
+        mock_client = MagicMock()
+        mock_session.client.return_value = mock_client
+        mock_session_cls.return_value = mock_session
+
+        service = S3StorageService(bucket="test-bucket")
+
+        body_stream = MagicMock()
+        body_stream.read.side_effect = [b"chunk-1-", b"chunk-2", b""]
+        mock_client.get_object.return_value = {
+            "Body": body_stream,
+            "ContentLength": 15,
+        }
+
+        stream, content_length = await service.open_download_stream("docs/file.pdf")
+        assert content_length == 15
+        chunks = [chunk async for chunk in stream]
+        assert b"".join(chunks) == b"chunk-1-chunk-2"
+        body_stream.close.assert_called_once()
+
+        mock_client.get_object.side_effect = ClientError(
+            {"Error": {"Code": "NoSuchKey", "Message": "Not found"}},
+            "GetObject",
+        )
+        with pytest.raises(StorageError) as not_found_exc:
+            await service.open_download_stream("docs/missing.pdf")
+        assert not_found_exc.value.status_code == 404
+
+        with pytest.raises(StorageError) as traversal_exc:
+            await service.open_download_stream("docs/../../etc/passwd")
+        assert traversal_exc.value.status_code == 400
+
+
 def test_storage_factory_selection(tmp_path: Path) -> None:
     """Verify storage factory returns appropriate provider based on settings."""
     local_settings = Settings(

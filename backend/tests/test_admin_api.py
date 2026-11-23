@@ -356,3 +356,255 @@ async def test_admin_roles_and_permissions_management(
         headers=admin_headers,
     )
     assert lockout_res.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_admin_audit_logs_and_retention_purge(
+    tmp_path: Path,
+) -> None:
+    """Verify /admin/audit-logs, secret sanitization, and safe DATA_RETENTION purge."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select as sa_select
+
+    from backend.app.models.assessment import (
+        Assessment,
+        AssessmentAttempt,
+        AssessmentStatus,
+        AssessmentType,
+        AttemptStatus,
+    )
+    from backend.app.models.course import (
+        Class,
+        ClassStatus,
+        Course,
+        CourseStatus,
+        Enrollment,
+        EnrollmentStatus,
+    )
+    from backend.app.models.monitoring import MonitoringAuditLog
+    from backend.app.services import audit_service
+
+    db_file = tmp_path / "admin_audit_retention.db"
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        APP_NAME="AdaptiveLearn AI (Audit Retention Test)",
+        APP_ENV="test",
+        SECRET_KEY="test-audit-retention-secret-key-at-least-32-chars",
+        JWT_SECRET_KEY="test-audit-retention-jwt-secret-key-at-least-32-chars",
+        DATABASE_URL=f"sqlite+aiosqlite:///{db_file}",
+        REDIS_URL="redis://localhost:6379/0",
+        STORAGE_BACKEND="local",
+        STORAGE_LOCAL_ROOT=str(tmp_path / "storage"),
+        DATA_RETENTION_AUDIT_LOGS_DAYS=30,
+        DATA_RETENTION_ANALYTICS_DAYS=30,
+        DATA_RETENTION_STUDENT_DATA_DAYS=30,
+    )
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(
+        bind=engine, class_=AsyncSession, expire_on_commit=False
+    )
+    jwt_svc = JWTService(settings=settings)
+
+    async with session_factory() as session:
+        role_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
+        role_user = Role(name=SystemRole.USER.value, description="User")
+        session.add_all([role_admin, role_user])
+        await session.flush()
+
+        admin_user = User(
+            email="audit-admin@adaptivelearn.ai",
+            password_hash=hash_password("AdminPass123!"),
+            full_name="Audit Admin",
+            is_active=True,
+            is_verified=True,
+        )
+        student_user = User(
+            email="audit-student@adaptivelearn.ai",
+            password_hash=hash_password("StudentPass123!"),
+            full_name="Audit Student",
+            is_active=True,
+            is_verified=True,
+        )
+        session.add_all([admin_user, student_user])
+        await session.flush()
+        session.add_all(
+            [
+                UserRole(user_id=admin_user.id, role_id=role_admin.id),
+                UserRole(user_id=student_user.id, role_id=role_user.id),
+            ]
+        )
+
+        # Record a sanitized audit log containing sensitive keys
+        await audit_service.record_audit_event(
+            session,
+            actor_user_id=admin_user.id,
+            action="USER_LOGIN_SUCCEEDED",
+            resource_type="AuthSession",
+            resource_id=str(admin_user.id),
+            metadata={
+                "password": "leaky-password",
+                "refresh_token": "secret-tok",
+                "ip": "127.0.0.1",
+            },
+            commit=False,
+        )
+
+        # Seed old audit log (> 30 days)
+        old_time = datetime.now(UTC) - timedelta(days=90)
+        old_log = MonitoringAuditLog(
+            actor_user_id=admin_user.id,
+            action="LEGACY_EVENT",
+            resource_type="System",
+            created_at=old_time,
+        )
+        session.add(old_log)
+
+        # Seed course, class, active & dropped enrollments, graded & expired attempts
+        course = Course(
+            creator_id=admin_user.id,
+            title="Audit Course",
+            slug="audit-course",
+            status=CourseStatus.PUBLISHED.value,
+        )
+        session.add(course)
+        await session.flush()
+        cls_obj = Class(
+            course_id=course.id,
+            teacher_id=admin_user.id,
+            name="Cohort 1",
+            status=ClassStatus.PUBLISHED.value,
+        )
+        session.add(cls_obj)
+        await session.flush()
+
+        active_enr = Enrollment(
+            student_id=student_user.id,
+            class_id=cls_obj.id,
+            status=EnrollmentStatus.ACTIVE.value,
+            updated_at=old_time,
+        )
+        dropped_enr = Enrollment(
+            student_id=admin_user.id,
+            class_id=cls_obj.id,
+            status=EnrollmentStatus.DROPPED.value,
+            updated_at=old_time,
+        )
+        assessment = Assessment(
+            creator_id=admin_user.id,
+            course_id=course.id,
+            title="Retention Quiz",
+            assessment_type=AssessmentType.QUIZ.value,
+            status=AssessmentStatus.PUBLISHED.value,
+        )
+        session.add_all([active_enr, dropped_enr, assessment])
+        await session.flush()
+
+        graded_attempt = AssessmentAttempt(
+            assessment_id=assessment.id,
+            student_id=student_user.id,
+            attempt_number=1,
+            status=AttemptStatus.GRADED.value,
+            started_at=old_time,
+            created_at=old_time,
+        )
+        expired_attempt = AssessmentAttempt(
+            assessment_id=assessment.id,
+            student_id=student_user.id,
+            attempt_number=2,
+            status=AttemptStatus.EXPIRED.value,
+            started_at=old_time,
+            created_at=old_time,
+        )
+        session.add_all([graded_attempt, expired_attempt])
+        await session.commit()
+
+        admin_tok = jwt_svc.create_access_token(
+            subject=admin_user.id,
+            email=admin_user.email,
+            roles=[SystemRole.ADMIN.value],
+        )
+        user_tok = jwt_svc.create_access_token(
+            subject=student_user.id,
+            email=student_user.email,
+            roles=[SystemRole.USER.value],
+        )
+
+    app = create_app(custom_settings=settings)
+
+    async def _override_db() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_db_session] = _override_db
+    admin_headers = {"Authorization": f"Bearer {admin_tok}"}
+    user_headers = {"Authorization": f"Bearer {user_tok}"}
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        # 1. Non-admin denied -> 403
+        assert (
+            await client.get("/api/v1/admin/audit-logs", headers=user_headers)
+        ).status_code == 403
+        assert (
+            await client.post("/api/v1/admin/retention/purge", headers=user_headers)
+        ).status_code == 403
+
+        # 2. Admin reads audit logs & verifies secret redaction
+        res = await client.get(
+            "/api/v1/admin/audit-logs",
+            params={"action": "USER_LOGIN_SUCCEEDED"},
+            headers=admin_headers,
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["total"] == 1
+        item = body["items"][0]
+        assert item["audit_metadata"]["password"] == "[REDACTED]"
+        assert item["audit_metadata"]["refresh_token"] == "[REDACTED]"
+        assert item["audit_metadata"]["ip"] == "127.0.0.1"
+
+        # 3. Trigger role permission update and verify audit entry recorded
+        perm_res = await client.put(
+            "/api/v1/admin/roles/USER/permissions",
+            json={"permissions": ["profile:read", "course:read"]},
+            headers=admin_headers,
+        )
+        assert perm_res.status_code == 200
+        role_audit = await client.get(
+            "/api/v1/admin/audit-logs",
+            params={"action": "ADMIN_ROLE_PERMISSIONS_UPDATED"},
+            headers=admin_headers,
+        )
+        assert role_audit.status_code == 200
+        assert role_audit.json()["total"] == 1
+
+        # 4. Run retention purge and verify active/graded records stay intact
+        purge_res = await client.post(
+            "/api/v1/admin/retention/purge", headers=admin_headers
+        )
+        assert purge_res.status_code == 200
+        purge_data = purge_res.json()
+        assert purge_data["audit_logs_purged"] >= 1
+        assert purge_data["expired_attempts_purged"] == 1
+        assert purge_data["dropped_enrollments_purged"] == 1
+
+    async with session_factory() as verify_session:
+        remaining_attempts = list(
+            (await verify_session.scalars(sa_select(AssessmentAttempt))).all()
+        )
+        assert len(remaining_attempts) == 1
+        assert remaining_attempts[0].status == AttemptStatus.GRADED.value
+        remaining_enrollments = list(
+            (await verify_session.scalars(sa_select(Enrollment))).all()
+        )
+        assert len(remaining_enrollments) == 1
+        assert remaining_enrollments[0].status == EnrollmentStatus.ACTIVE.value
+        remaining_users = list((await verify_session.scalars(sa_select(User))).all())
+        assert len(remaining_users) == 2
+
+    await engine.dispose()

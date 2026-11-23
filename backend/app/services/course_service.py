@@ -3,6 +3,7 @@
 import math
 import re
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from fastapi import UploadFile
@@ -972,12 +973,12 @@ class CourseService:
         )
         return await self._repo.create_document(document)
 
-    async def get_document(
+    async def _get_authorized_document(
         self,
         document_id: uuid.UUID,
         current_user: User,
-    ) -> tuple[Document, str]:
-        """Retrieve document metadata and access URL verifying enrollment."""
+    ) -> Document:
+        """Load document and enforce ownership/enrollment authorization."""
         document = await self._repo.get_document_by_id(document_id)
         if document is None:
             raise NotFoundError(f"Document with ID {document_id} not found")
@@ -1002,8 +1003,29 @@ class CourseService:
             if document.status == ContentStatus.DRAFT.value:
                 raise NotFoundError(f"Document with ID {document_id} not found")
 
-        access_url = await self._storage.generate_access_url(document.storage_path)
+        return document
+
+    async def get_document(
+        self,
+        document_id: uuid.UUID,
+        current_user: User,
+    ) -> tuple[Document, str]:
+        """Retrieve document metadata and authenticated download URL."""
+        document = await self._get_authorized_document(document_id, current_user)
+        access_url = f"{self._settings.API_PREFIX}/documents/{document.id}/download"
         return document, access_url
+
+    async def download_document(
+        self,
+        document_id: uuid.UUID,
+        current_user: User,
+    ) -> tuple[Document, AsyncIterator[bytes], int | None]:
+        """Authorize access and open a binary download stream via StorageService."""
+        document = await self._get_authorized_document(document_id, current_user)
+        stream, content_length = await self._storage.open_download_stream(
+            document.storage_path
+        )
+        return document, stream, content_length
 
     async def update_document(
         self,
@@ -1103,6 +1125,14 @@ class CourseService:
         )
         return progress
 
+    async def get_lesson_progress(
+        self,
+        lesson_id: uuid.UUID,
+        current_user: User,
+    ) -> LessonProgress | None:
+        """Retrieve existing progress record for user and lesson if any."""
+        return await self._repo.get_lesson_progress(current_user.id, lesson_id)
+
     async def get_course_progress(
         self,
         course_id: uuid.UUID,
@@ -1136,17 +1166,65 @@ class CourseService:
             if total_lessons > 0
             else 0.0
         )
-        completed_ids = [p.lesson_id for p in progress_records if p.is_completed]
-
-        # Determine next incomplete published lesson
+        # Keep only completed IDs belonging to currently published lessons
         published_lessons, _ = await self._repo.list_lessons_by_course(
             course_id, status=LessonStatus.PUBLISHED.value, page_size=1000
         )
-        next_lesson_id = None
-        for lsn in published_lessons:
-            if lsn.id not in completed_ids:
-                next_lesson_id = lsn.id
-                break
+        published_id_set = {lsn.id for lsn in published_lessons}
+        completed_ids = [
+            p.lesson_id
+            for p in progress_records
+            if p.is_completed and p.lesson_id in published_id_set
+        ]
+        if total_lessons > 0:
+            completed_count = len(set(completed_ids))
+            pct = round((completed_count / total_lessons * 100.0), 1)
+
+        # Determine next incomplete published lesson, prioritizing adaptive remediation
+        incomplete_lesson_ids = [
+            lsn.id for lsn in published_lessons if lsn.id not in completed_ids
+        ]
+        next_lesson_id: uuid.UUID | None = (
+            incomplete_lesson_ids[0] if incomplete_lesson_ids else None
+        )
+        if published_lessons:
+            try:
+                from backend.app.repositories.adaptive_repository import (
+                    AdaptiveRepository,
+                )
+                from backend.app.services.adaptive_engine import AdaptiveEngine
+                from backend.app.services.adaptive_policy import AdaptivePolicy
+
+                adaptive_repo = AdaptiveRepository(self._repo.session)
+                topics = await adaptive_repo.get_topics(current_user.id, [course_id])
+                assessments = await adaptive_repo.get_published_assessments([course_id])
+                answers = await adaptive_repo.get_graded_answers(
+                    current_user.id, [course_id]
+                )
+                attempts = await adaptive_repo.get_graded_attempts(
+                    current_user.id, [course_id]
+                )
+                if attempts:
+                    decision = AdaptiveEngine(AdaptivePolicy()).decide(
+                        student_id=current_user.id,
+                        topics=topics,
+                        assessments=assessments,
+                        answers=answers,
+                        attempts=attempts,
+                    )
+                    remediation_lesson_ids = {
+                        plan.topic_id for plan in decision.remediation_plans
+                    }
+                    for lsn in published_lessons:
+                        if lsn.id in remediation_lesson_ids:
+                            next_lesson_id = lsn.id
+                            break
+            except Exception as exc:
+                logger.warning(
+                    "Adaptive lesson prioritization fallback for course=%s: %s",
+                    course_id,
+                    exc,
+                )
 
         return CourseProgressResponse(
             course_id=course_id,
@@ -1189,59 +1267,59 @@ class CourseService:
         self,
         current_user: User,
     ) -> list[StudentEnrolledCourseItem]:
-        """Retrieve active enrolled courses with calculated progress metrics."""
-        enrollments, _ = await self._repo.list_enrollments_by_student(
-            current_user.id,
-            status=EnrollmentStatus.ACTIVE.value,
-            page=1,
-            page_size=100,
-        )
+        """Retrieve active enrolled courses with batched progress calculation."""
         from backend.app.schemas.student import StudentEnrolledCourseItem
 
+        rows = await self._repo.list_student_active_enrollment_summaries(
+            current_user.id, limit=100
+        )
+        if not rows:
+            return []
+
+        course_ids = list(dict.fromkeys(row["course_id"] for row in rows))
+        (
+            lessons_by_course,
+            progress_by_course,
+        ) = await self._repo.get_student_dashboard_progress_batch(
+            current_user.id, course_ids
+        )
+
         course_items: list[StudentEnrolledCourseItem] = []
-        for e in enrollments:
-            cls = e.class_
-            if not cls or not cls.course:
-                continue
-            crs = cls.course
-            if crs.status != CourseStatus.PUBLISHED.value:
-                continue
-
-            (
-                total,
-                completed,
-                progresses,
-                last_accessed,
-            ) = await self._repo.get_course_progress(current_user.id, crs.id)
+        for row in rows:
+            cid = row["course_id"]
+            published_lesson_ids = lessons_by_course.get(cid, [])
+            published_lesson_set = set(published_lesson_ids)
+            total = len(published_lesson_ids)
+            progresses = progress_by_course.get(cid, [])
+            completed_ids = {
+                lid
+                for lid, is_done in progresses
+                if is_done and lid in published_lesson_set
+            }
+            completed = len(completed_ids)
+            last_accessed_lid = progresses[0][0] if progresses else None
             pct = round((completed / total * 100.0), 1) if total > 0 else 0.0
-            completed_ids = {p.lesson_id for p in progresses if p.is_completed}
 
-            published_lessons, _ = await self._repo.list_lessons_by_course(
-                crs.id, status=LessonStatus.PUBLISHED.value, page_size=1000
-            )
             next_lid = None
-            for lsn in published_lessons:
-                if lsn.id not in completed_ids:
-                    next_lid = lsn.id
+            for lid in published_lesson_ids:
+                if lid not in completed_ids:
+                    next_lid = lid
                     break
 
-            teacher_name = cls.teacher.full_name if cls.teacher else None
             course_items.append(
                 StudentEnrolledCourseItem(
-                    course_id=crs.id,
-                    class_id=cls.id,
-                    course_title=crs.title,
-                    course_slug=crs.slug,
-                    course_description=crs.description,
-                    class_name=cls.name,
-                    teacher_name=teacher_name,
-                    enrolled_at=e.enrolled_at,
+                    course_id=cid,
+                    class_id=row["class_id"],
+                    course_title=row["course_title"],
+                    course_slug=row["course_slug"],
+                    course_description=row["course_description"],
+                    class_name=row["class_name"],
+                    teacher_name=row["teacher_name"],
+                    enrolled_at=row["enrolled_at"],
                     total_lessons=total,
                     completed_lessons=completed,
                     progress_percentage=pct,
-                    last_accessed_lesson_id=last_accessed.lesson_id
-                    if last_accessed
-                    else None,
+                    last_accessed_lesson_id=last_accessed_lid,
                     next_lesson_id=next_lid,
                 )
             )

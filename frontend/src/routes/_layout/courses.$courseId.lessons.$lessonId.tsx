@@ -13,7 +13,9 @@ import {
   Video as VideoIcon,
 } from "lucide-react"
 
+import { useState } from "react"
 import { CoursesService, LessonsService } from "@/client"
+import { downloadDocumentFile } from "@/client/documentService"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -48,6 +50,7 @@ export function LessonLearningPage() {
   }
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null)
 
   // 1. Fetch Lesson Detail (includes videos, documents, and progress)
   const {
@@ -308,16 +311,28 @@ export function LessonLearningPage() {
                       </p>
                     </div>
                   </div>
-                  <a
-                    href={`${import.meta.env.VITE_API_URL ?? ""}/api/v1/content/documents/${doc.id}/download`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="shrink-0"
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="size-8 p-0 shrink-0"
+                    disabled={downloadingDocId === doc.id}
+                    aria-label={`Tải tài liệu ${doc.title}`}
+                    title={`Tải xuống ${doc.file_name || doc.title}`}
+                    onClick={async () => {
+                      setDownloadingDocId(doc.id)
+                      try {
+                        await downloadDocumentFile(doc)
+                      } catch {
+                        showErrorToast(
+                          "Không thể tải xuống tài liệu. Vui lòng thử lại.",
+                        )
+                      } finally {
+                        setDownloadingDocId(null)
+                      }
+                    }}
                   >
-                    <Button size="sm" variant="ghost" className="size-8 p-0">
-                      <Download className="size-4" />
-                    </Button>
-                  </a>
+                    <Download className="size-4" />
+                  </Button>
                 </CardContent>
               </Card>
             ))}

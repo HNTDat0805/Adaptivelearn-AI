@@ -2,6 +2,7 @@
 
 import math
 import uuid
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
@@ -19,10 +20,14 @@ from backend.app.core.authorization import (
 )
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import ForbiddenError, NotFoundError, ValidationError
+from backend.app.core.rate_limit import build_ip_rate_limit_dependency
 from backend.app.db.session import get_db_session
 from backend.app.models.auth import Permission, Role, User
 from backend.app.schemas.admin import (
     AdminAiPolicyConfigResponse,
+    AdminAuditLogItem,
+    AdminAuditLogsListResponse,
+    AdminRetentionPurgeResponse,
     AdminRoleItem,
     AdminRolePermissionsUpdateRequest,
     AdminRolesListResponse,
@@ -30,6 +35,7 @@ from backend.app.schemas.admin import (
     AdminUserListResponse,
     AdminUserUpdateRequest,
 )
+from backend.app.services import audit_service
 from backend.app.services.adaptive_policy import AdaptivePolicy
 
 router = APIRouter()
@@ -110,7 +116,17 @@ async def list_admin_users(
     response_model=AdminUserItem,
     status_code=status.HTTP_200_OK,
     summary="Update a user's assigned system roles or active status",
-    dependencies=[Depends(require_admin)],
+    dependencies=[
+        Depends(require_admin),
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="admin_user_update",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        ),
+    ],
 )
 async def update_admin_user(
     user_id: uuid.UUID,
@@ -160,6 +176,17 @@ async def update_admin_user(
         target_user.is_active = payload.is_active
 
     await db.commit()
+    await audit_service.record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        action="ADMIN_USER_UPDATED",
+        resource_type="User",
+        resource_id=str(target_user.id),
+        metadata={
+            "roles": payload.roles,
+            "is_active": payload.is_active,
+        },
+    )
     reloaded = await db.scalar(
         select(User)
         .options(selectinload(User.roles).selectinload(Role.permissions))
@@ -201,12 +228,22 @@ async def list_admin_roles(
     response_model=AdminRoleItem,
     status_code=status.HTTP_200_OK,
     summary="Update backend permissions assigned to a system role",
-    dependencies=[Depends(require_admin)],
+    dependencies=[
+        Depends(require_admin),
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="admin_role_permissions_update",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        ),
+    ],
 )
 async def update_admin_role_permissions(
     role_name: str,
     payload: AdminRolePermissionsUpdateRequest,
-    _current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AdminRoleItem:
     """Update the set of permissions granted to USER or ADMIN."""
@@ -248,6 +285,14 @@ async def update_admin_role_permissions(
 
     role.permissions = perm_objs
     await db.commit()
+    await audit_service.record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        action="ADMIN_ROLE_PERMISSIONS_UPDATED",
+        resource_type="Role",
+        resource_id=normalized_name,
+        metadata={"permissions": payload.permissions},
+    )
 
     reloaded = await db.scalar(
         select(Role).options(selectinload(Role.permissions)).where(Role.id == role.id)
@@ -298,3 +343,82 @@ async def get_admin_ai_config(
         monitoring_attention_diverted_threshold_seconds=settings.MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS,
         observational_only_invariant=True,
     )
+
+
+@router.get(
+    "/audit-logs",
+    response_model=AdminAuditLogsListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List sanitized platform audit logs",
+    dependencies=[Depends(require_admin)],
+)
+async def list_admin_audit_logs(
+    _current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    actor_user_id: uuid.UUID | None = Query(default=None),
+    action: str | None = Query(default=None, max_length=64),
+    resource_type: str | None = Query(default=None, max_length=64),
+    since: datetime | None = Query(default=None),
+) -> AdminAuditLogsListResponse:
+    """Return newest-first paginated audit log entries for system governance."""
+    rows, total = await audit_service.list_audit_logs(
+        db,
+        actor_user_id=actor_user_id,
+        action=action,
+        resource_type=resource_type,
+        since=since,
+        page=page,
+        page_size=page_size,
+    )
+    return AdminAuditLogsListResponse(
+        items=[
+            AdminAuditLogItem(
+                id=entry.id,
+                actor_user_id=entry.actor_user_id,
+                actor_email=actor_email,
+                session_id=entry.session_id,
+                action=entry.action,
+                resource_type=entry.resource_type,
+                resource_id=entry.resource_id,
+                audit_metadata=entry.audit_metadata,
+                created_at=entry.created_at,
+            )
+            for entry, actor_email in rows
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post(
+    "/retention/purge",
+    response_model=AdminRetentionPurgeResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Execute DATA_RETENTION_* policy cleanup",
+    dependencies=[
+        Depends(require_admin),
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="admin_retention_purge",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        ),
+    ],
+)
+async def run_admin_retention_purge(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AdminRetentionPurgeResponse:
+    """Purge expired historical logs/attempts/dropped records per retention settings."""
+    summary = await audit_service.execute_data_retention_purge(
+        db,
+        settings,
+        actor_user_id=current_user.id,
+    )
+    return AdminRetentionPurgeResponse(**summary)

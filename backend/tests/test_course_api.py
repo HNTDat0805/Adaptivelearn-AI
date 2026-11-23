@@ -997,3 +997,214 @@ async def test_list_available_classes_for_enrollment(
     assert len(updated_items) == 1
     assert updated_items[0]["is_enrolled"] is True
     assert updated_items[0]["student_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_document_download_streaming_and_authorization(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify binary document download enforces RBAC and traversal containment."""
+    client, _, settings, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    t2_headers = {"Authorization": f"Bearer {tokens['teacher2']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+    s2_headers = {"Authorization": f"Bearer {tokens['student2']}"}
+    admin_headers = {"Authorization": f"Bearer {tokens['admin']}"}
+
+    # Setup published course, class, lesson and enroll student1
+    course = (
+        await client.post(
+            "/api/v1/courses",
+            headers=t1_headers,
+            json={"title": "Secure Storage Course"},
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/courses/{course['id']}",
+        headers=t1_headers,
+        json={"status": "PUBLISHED"},
+    )
+    cls = (
+        await client.post(
+            f"/api/v1/courses/{course['id']}/classes",
+            headers=t1_headers,
+            json={"name": "Cohort A", "status": "PUBLISHED"},
+        )
+    ).json()
+    lesson = (
+        await client.post(
+            f"/api/v1/courses/{course['id']}/lessons",
+            headers=t1_headers,
+            json={"title": "Lesson 1"},
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/lessons/{lesson['id']}",
+        headers=t1_headers,
+        json={"status": "PUBLISHED"},
+    )
+    await client.post(
+        f"/api/v1/classes/{cls['id']}/enrollments", headers=s1_headers, json={}
+    )
+
+    # 1. Upload real document bytes
+    pdf_bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+    upload_res = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/documents/upload",
+        headers=t1_headers,
+        files={"file": ("lecture_notes.pdf", io.BytesIO(pdf_bytes), "application/pdf")},
+        data={"title": "Lecture Notes"},
+    )
+    assert upload_res.status_code == 201
+    doc_id = upload_res.json()["id"]
+
+    # 2. Metadata endpoint points access_url to authenticated download route
+    meta_res = await client.get(f"/api/v1/documents/{doc_id}", headers=s1_headers)
+    assert meta_res.status_code == 200
+    assert meta_res.json()["access_url"] == f"/api/v1/documents/{doc_id}/download"
+
+    # 3. Unauthenticated download -> 401
+    anon_dl = await client.get(f"/api/v1/documents/{doc_id}/download")
+    assert anon_dl.status_code == 401
+
+    # 4. Unenrolled student2 & unrelated teacher2 -> 403 Forbidden
+    s2_dl = await client.get(f"/api/v1/documents/{doc_id}/download", headers=s2_headers)
+    assert s2_dl.status_code == 403
+    t2_dl = await client.get(f"/api/v1/documents/{doc_id}/download", headers=t2_headers)
+    assert t2_dl.status_code == 403
+
+    # 5. Authorized student, owner teacher, and admin download binary bytes
+    for hdrs in (s1_headers, t1_headers, admin_headers):
+        dl_res = await client.get(f"/api/v1/documents/{doc_id}/download", headers=hdrs)
+        assert dl_res.status_code == 200
+        assert dl_res.content == pdf_bytes
+        assert dl_res.headers["content-type"].startswith("application/pdf")
+        assert 'filename="lecture_notes.pdf"' in dl_res.headers["content-disposition"]
+        assert dl_res.headers["x-content-type-options"] == "nosniff"
+        assert dl_res.headers["content-length"] == str(len(pdf_bytes))
+
+    # 6. Missing storage object returns 404 without leaking local root filesystem path
+    missing_reg = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/documents",
+        headers=t1_headers,
+        json={
+            "title": "Missing PDF",
+            "storage_path": "courses/missing.pdf",
+            "file_name": "missing.pdf",
+            "mime_type": "application/pdf",
+            "file_size": 100,
+        },
+    )
+    assert missing_reg.status_code == 201
+    missing_dl = await client.get(
+        f"/api/v1/documents/{missing_reg.json()['id']}/download",
+        headers=s1_headers,
+    )
+    assert missing_dl.status_code == 404
+    assert settings.STORAGE_LOCAL_ROOT not in missing_dl.text
+
+    # 7. Path traversal storage_path cannot read outside storage root
+    traversal_reg = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/documents",
+        headers=t1_headers,
+        json={
+            "title": "Traversal Attempt",
+            "storage_path": "../../etc/passwd",
+            "file_name": "passwd.txt",
+            "mime_type": "text/plain",
+            "file_size": 100,
+        },
+    )
+    assert traversal_reg.status_code == 201
+    traversal_dl = await client.get(
+        f"/api/v1/documents/{traversal_reg.json()['id']}/download",
+        headers=t1_headers,
+    )
+    assert traversal_dl.status_code == 400
+    assert settings.STORAGE_LOCAL_ROOT not in traversal_dl.text
+
+
+@pytest.mark.asyncio
+async def test_course_progress_caps_to_published_lessons_only(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Reverting a completed lesson to DRAFT must not inflate progress over 100%."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+
+    c = (
+        await client.post(
+            "/api/v1/courses",
+            json={"title": "Published Cap Course"},
+            headers=t1_headers,
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/courses/{c['id']}",
+        json={"status": "PUBLISHED"},
+        headers=t1_headers,
+    )
+    cls = (
+        await client.post(
+            f"/api/v1/courses/{c['id']}/classes",
+            json={"name": "Cap Class", "status": "PUBLISHED"},
+            headers=t1_headers,
+        )
+    ).json()
+    await client.post(
+        f"/api/v1/classes/{cls['id']}/enrollments",
+        json={},
+        headers=s1_headers,
+    )
+
+    l1 = (
+        await client.post(
+            f"/api/v1/courses/{c['id']}/lessons",
+            json={"title": "Lesson A", "position": 1},
+            headers=t1_headers,
+        )
+    ).json()
+    l2 = (
+        await client.post(
+            f"/api/v1/courses/{c['id']}/lessons",
+            json={"title": "Lesson B", "position": 2},
+            headers=t1_headers,
+        )
+    ).json()
+    for lid in (l1["id"], l2["id"]):
+        await client.patch(
+            f"/api/v1/lessons/{lid}",
+            json={"status": "PUBLISHED"},
+            headers=t1_headers,
+        )
+        await client.post(
+            f"/api/v1/lessons/{lid}/progress",
+            json={"is_completed": True},
+            headers=s1_headers,
+        )
+
+    # Revert Lesson B back to DRAFT
+    await client.patch(
+        f"/api/v1/lessons/{l2['id']}",
+        json={"status": "DRAFT"},
+        headers=t1_headers,
+    )
+
+    prog = (
+        await client.get(f"/api/v1/courses/{c['id']}/progress", headers=s1_headers)
+    ).json()
+    assert prog["total_lessons"] == 1
+    assert prog["completed_lessons"] == 1
+    assert prog["progress_percentage"] == 100.0
+    assert prog["completed_lesson_ids"] == [l1["id"]]
+
+    dash = (await client.get("/api/v1/student/courses", headers=s1_headers)).json()
+    match = next(item for item in dash if item["course_id"] == c["id"])
+    assert match["total_lessons"] == 1
+    assert match["completed_lessons"] == 1
+    assert match["progress_percentage"] == 100.0

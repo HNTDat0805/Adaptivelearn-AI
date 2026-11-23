@@ -653,8 +653,10 @@ class AssessmentService:
                 code="ASSESSMENT_CLOSED",
             )
 
-        # 4. Check active in-progress attempt
-        active = await self._repo.get_active_attempt(student.id, assessment_id)
+        # 4. Check active in-progress attempt (locked row when supported by dialect)
+        active = await self._repo.get_active_attempt(
+            student.id, assessment_id, for_update=True
+        )
         if active:
             act_exp = self._to_utc(active.expires_at)
             if act_exp and now > act_exp:
@@ -738,10 +740,11 @@ class AssessmentService:
 
         # Check expiry
         now = datetime.now(UTC)
+        att_exp = self._to_utc(attempt.expires_at)
         if (
             attempt.status == AttemptStatus.IN_PROGRESS.value
-            and attempt.expires_at
-            and now > attempt.expires_at
+            and att_exp
+            and now > att_exp
         ):
             attempt.status = AttemptStatus.EXPIRED.value
             await self._repo.update_attempt(attempt)
@@ -758,7 +761,7 @@ class AssessmentService:
         student: User,
     ) -> tuple[AssessmentAttempt, AssessmentResult]:
         """Evaluate and finalize submitted assessment answers in one transaction."""
-        attempt = await self._repo.get_attempt_by_id(attempt_id)
+        attempt = await self._repo.get_attempt_by_id(attempt_id, for_update=True)
         if attempt is None:
             raise NotFoundError(f"Attempt with ID {attempt_id} not found")
 
@@ -836,11 +839,11 @@ class AssessmentService:
             graded_at=now,
         )
 
-        attempt.status = AttemptStatus.GRADED.value
-        attempt.submitted_at = now
-
         finalized_attempt, saved_result = await self._repo.record_submission(
-            attempt=attempt, answers=answer_entities, result=result_entity
+            attempt=attempt,
+            submitted_at=now,
+            answers=answer_entities,
+            result=result_entity,
         )
         logger.info(
             "Attempt evaluated: id=%s score=%.2f/%.2f (%.1f%%) passed=%s",
@@ -876,6 +879,32 @@ class AssessmentService:
             )
 
         return result
+
+    async def list_assessment_attempts(
+        self,
+        assessment_id: uuid.UUID,
+        current_user: User,
+        *,
+        student_id: uuid.UUID | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[AssessmentAttempt], PaginationMeta]:
+        """List attempts scoped by instructor vs student permissions."""
+        assessment = await self.get_assessment(assessment_id, current_user)
+        is_instructor = self.is_assessment_instructor(assessment, current_user)
+        effective_student_id = student_id if is_instructor else current_user.id
+
+        items, total = await self._repo.list_attempts_by_assessment(
+            assessment_id=assessment_id,
+            student_id=effective_student_id,
+            page=page,
+            page_size=page_size,
+        )
+        pages = math.ceil(total / page_size) if total > 0 else 0
+        pagination = PaginationMeta(
+            page=page, page_size=page_size, total=total, pages=pages
+        )
+        return items, pagination
 
     async def get_student_assessment_history(
         self,
@@ -916,3 +945,10 @@ class AssessmentService:
                 )
             )
         return items
+
+    async def count_student_completed_assessments(
+        self,
+        current_user: User,
+    ) -> int:
+        """Count total graded assessments completed by the authenticated student."""
+        return await self._repo.count_student_completed_assessments(current_user.id)

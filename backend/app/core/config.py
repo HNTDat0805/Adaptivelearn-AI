@@ -242,6 +242,23 @@ class Settings(BaseSettings):
     DATA_RETENTION_ANALYTICS_DAYS: int = 180
     DATA_RETENTION_AUDIT_LOGS_DAYS: int = 730
 
+    # API Rate Limiting Configuration (Redis-backed across workers)
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_TRUSTED_PROXY_IPS: AllowedOriginsType = Field(
+        default_factory=lambda: ["127.0.0.1", "::1"]
+    )
+    RATE_LIMIT_FAIL_CLOSED_ON_AUTH: bool = True
+    RATE_LIMIT_LOGIN_MAX_REQUESTS: int = 15
+    RATE_LIMIT_LOGIN_WINDOW_SECONDS: int = 60
+    RATE_LIMIT_REGISTER_MAX_REQUESTS: int = 10
+    RATE_LIMIT_REGISTER_WINDOW_SECONDS: int = 300
+    RATE_LIMIT_REFRESH_MAX_REQUESTS: int = 30
+    RATE_LIMIT_REFRESH_WINDOW_SECONDS: int = 60
+    RATE_LIMIT_AUTH_LOGOUT_MAX_REQUESTS: int = 30
+    RATE_LIMIT_AUTH_LOGOUT_WINDOW_SECONDS: int = 60
+    RATE_LIMIT_SENSITIVE_MAX_REQUESTS: int = 60
+    RATE_LIMIT_SENSITIVE_WINDOW_SECONDS: int = 60
+
     @property
     def redis_total_connection_budget(self) -> int:
         """Total Redis sockets needed across configured workers and instances."""

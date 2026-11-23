@@ -92,11 +92,11 @@ graph TD
 | **Authentication & RBAC** | Argon2id password hashing, HS256 JWT tokens, Redis token revocation blacklist, and role permissions. | ✅ Implemented |
 | **Student Learning Experience** | Student dashboard, study sessions, lesson progress idempotency, and tailored activity recommendations. | ✅ Implemented |
 | **Learning Analytics** | Objective mastery scoring, struggle score calibration, engagement heatmaps, and cohort trends. | ✅ Implemented |
-| **Adaptive Learning Engine** | Topic-level mastery estimation, content difficulty matching, and heuristic sequence adaptation. | ✅ Implemented |
-| **AI Observational Monitoring** | Non-accusatory webcam and focus telemetry (presence, gaze diversion, face absence) for educator review. | ✅ Implemented |
+| **Adaptive Learning Engine** | Topic-level mastery estimation, content difficulty matching, and rule-based/Bayesian heuristic sequence adaptation. | ⚠️ Heuristic (Local Verified) |
+| **AI Observational Monitoring** | Non-accusatory webcam and focus telemetry (MediaPipe WASM, Gemini circuit breaker) for educator review. | ⚠️ Local/Mocked (Live Gemini/Cam Unverified) |
 | **Teacher Intelligence** | Real-time educator cockpit, cohort struggle alerts, actionable interventions, and live WebSocket telemetry. | ✅ Implemented |
-| **Production Hardening** | Fail-fast config validation, HTTP security headers, request body ceiling, timing attack mitigation, and audit retention. | ✅ Implemented |
-| **Deployment & Release** | Multi-stage Docker builds, Caddy 2.10 reverse proxy, staging/production isolation, rollback, and automated backup/restore. | ✅ Implemented |
+| **Production Hardening** | Fail-fast config, HTTP security headers, Redis rate limiting, audit logs, and manual data retention purge. | ✅ Implemented (Manual Retention) |
+| **Deployment & Release** | Multi-stage Docker builds, Caddy 2.10 reverse proxy, staging/production isolation, rollback, and backup/restore scripts. | ⚠️ Local Stack Verified (Remote CD Unverified) |
 
 ---
 
@@ -333,7 +333,7 @@ This single command executes all required verification gates:
 3. `uv run ruff check .`: Executes code linter and security checks.
 4. `uv run mypy backend/app`: Performs strict static type checking.
 5. Migration validation: Verifies forward and rollback migration integrity.
-6. Full test suite: Executes all 378 automated backend tests.
+6. Full test suite: Executes the automated backend pytest suite (`backend/tests/`, SQLite async harness).
 7. Frontend build: Builds the production SPA bundle via Bun and Vite.
 8. Docker validation: Validates release compose configurations and Dockerfile syntax.
 
@@ -360,7 +360,7 @@ uv run pytest -v
 AdaptiveLearn AI maintains a comprehensive automated test suite covering unit behavior, database persistence, asynchronous flows, and security constraints:
 
 ```bash
-# Run entire test suite (378 backend tests)
+# Run entire backend test suite (SQLite async harness)
 uv run pytest -v
 
 # Run targeted test suites
@@ -431,7 +431,7 @@ For complete operational runbooks and disaster recovery procedures, consult [DEP
 AdaptiveLearn AI utilizes GitHub Actions for continuous integration and delivery:
 
 * **Continuous Integration (`.github/workflows/ci.yml`)**:
-  Triggered on every push and pull request to `main`. Executes lockfile verification, Ruff linting, Mypy type-checking, the complete 378-test backend Pytest suite, Alembic migration paths, Vite production build, and Docker build validations.
+  Triggered on every push and pull request to `main`. Executes lockfile verification, Ruff linting, Mypy type-checking, the backend Pytest suite, Alembic migration paths, Vite production build, and Docker build validations.
 * **Continuous Delivery (`.github/workflows/cd.yml`)**:
   Triggered on version tags (`v*.*.*`). Builds immutable OCI container images with pinned Git commit metadata, publishes artifacts to GitHub Container Registry (`ghcr.io`), executes staging deployment with smoke verification, and awaits gated approval before production deployment.
 

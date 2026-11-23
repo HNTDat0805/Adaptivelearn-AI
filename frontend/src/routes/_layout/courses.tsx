@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createFileRoute, Link } from "@tanstack/react-router"
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  useChildMatches,
+} from "@tanstack/react-router"
 import {
   ArrowRight,
   BookOpen,
@@ -54,8 +59,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import useCustomToast from "@/hooks/useCustomToast"
 
+function CoursesRouteShell() {
+  const childMatches = useChildMatches()
+  if (childMatches.length > 0) {
+    return <Outlet />
+  }
+  return <CoursesPage />
+}
+
 export const Route = createFileRoute("/_layout/courses")({
-  component: CoursesPage,
+  component: CoursesRouteShell,
   head: () => ({
     meta: [
       {

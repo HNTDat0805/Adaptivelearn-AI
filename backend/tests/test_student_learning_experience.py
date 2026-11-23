@@ -275,6 +275,8 @@ async def student_learning_env(
             "opt2_id": opt2.id,
             "s1_headers": {"Authorization": f"Bearer {s1_token}"},
             "s2_headers": {"Authorization": f"Bearer {s2_token}"},
+            "session_factory": session_factory,
+            "engine": engine,
         }
 
     app = create_app(custom_settings=settings)
@@ -572,3 +574,148 @@ async def test_student_data_isolation(
     )
     assert res_forbidden.status_code == 403
     assert res_forbidden.json()["error"]["code"] == "RESULT_ACCESS_DENIED"
+
+
+@pytest.mark.asyncio
+async def test_student_dashboard_counts_beyond_five_assessments_and_batches_queries(
+    student_learning_env: dict[str, Any],
+) -> None:
+    """Verify completed_assessments_count > 5 and batched O(1) dashboard queries."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import event
+
+    from backend.app.models.assessment import (
+        AssessmentAttempt,
+        AssessmentResult,
+        AttemptStatus,
+    )
+    from backend.app.models.course import LessonProgress
+
+    client: AsyncClient = student_learning_env["client"]
+    s1_headers = student_learning_env["s1_headers"]
+    session_factory = student_learning_env["session_factory"]
+    engine = student_learning_env["engine"]
+    teacher_id = student_learning_env["teacher_id"]
+    student1_id = student_learning_env["student1_id"]
+    quiz_id = student_learning_env["quiz_id"]
+
+    # Seed 5 additional published courses (6 total) with lessons & 7 graded attempts
+    async with session_factory() as session:
+        for i in range(5):
+            extra_course = Course(
+                title=f"Batch Course {i}",
+                slug=f"batch-course-{i}",
+                creator_id=teacher_id,
+                status=CourseStatus.PUBLISHED.value,
+            )
+            session.add(extra_course)
+            await session.flush()
+
+            extra_class = Class(
+                course_id=extra_course.id,
+                teacher_id=teacher_id,
+                name=f"Batch Class {i}",
+                status=ClassStatus.PUBLISHED.value,
+            )
+            session.add(extra_class)
+            await session.flush()
+
+            session.add(
+                Enrollment(
+                    student_id=student1_id,
+                    class_id=extra_class.id,
+                    status=EnrollmentStatus.ACTIVE.value,
+                )
+            )
+            lsn1 = Lesson(
+                course_id=extra_course.id,
+                title=f"L1 {i}",
+                position=1,
+                status=LessonStatus.PUBLISHED.value,
+            )
+            lsn2 = Lesson(
+                course_id=extra_course.id,
+                title=f"L2 {i}",
+                position=2,
+                status=LessonStatus.PUBLISHED.value,
+            )
+            session.add_all([lsn1, lsn2])
+            await session.flush()
+
+            session.add(
+                LessonProgress(
+                    student_id=student1_id,
+                    lesson_id=lsn1.id,
+                    course_id=extra_course.id,
+                    is_completed=True,
+                )
+            )
+
+        now = datetime.now(UTC)
+        # Seed 7 GRADED attempts + 1 IN_PROGRESS attempt (should count only 7)
+        for idx in range(7):
+            att = AssessmentAttempt(
+                assessment_id=quiz_id,
+                student_id=student1_id,
+                attempt_number=idx + 10,
+                status=AttemptStatus.GRADED.value,
+                started_at=now - timedelta(minutes=30 + idx),
+                submitted_at=now - timedelta(minutes=25 + idx),
+            )
+            session.add(att)
+            await session.flush()
+            session.add(
+                AssessmentResult(
+                    attempt_id=att.id,
+                    assessment_id=quiz_id,
+                    student_id=student1_id,
+                    total_score=80.0,
+                    max_score=100.0,
+                    percentage=80.0,
+                    passed=True,
+                )
+            )
+        session.add(
+            AssessmentAttempt(
+                assessment_id=quiz_id,
+                student_id=student1_id,
+                attempt_number=99,
+                status=AttemptStatus.IN_PROGRESS.value,
+                started_at=now,
+            )
+        )
+        await session.commit()
+
+    # Count SQL statements during /student/courses across 6 courses (must stay O(1))
+    sql_count = 0
+
+    def _count_queries(
+        _conn: Any,
+        _cursor: Any,
+        _statement: str,
+        _parameters: Any,
+        _context: Any,
+        _executemany: bool,
+    ) -> None:
+        nonlocal sql_count
+        sql_count += 1
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _count_queries)
+    try:
+        courses_res = await client.get("/api/v1/student/courses", headers=s1_headers)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", _count_queries)
+
+    assert courses_res.status_code == 200
+    assert len(courses_res.json()) == 6
+    # Enrollments (query+count) + selectinloads + 2 batch queries <= 7 total SQL queries
+    assert sql_count <= 7
+
+    # Now check dashboard: recent list capped at 5, count reflects all 7 graded attempts
+    dash_res = await client.get("/api/v1/student/dashboard", headers=s1_headers)
+    assert dash_res.status_code == 200
+    dash = dash_res.json()
+    assert dash["enrolled_courses_count"] == 6
+    assert len(dash["recent_assessments"]) == 5
+    assert dash["completed_assessments_count"] == 7

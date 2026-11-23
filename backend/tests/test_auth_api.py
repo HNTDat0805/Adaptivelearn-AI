@@ -1,5 +1,6 @@
 """Integration tests for Authentication API endpoints (Milestone 03.4)."""
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -691,6 +692,8 @@ async def test_redis_unavailable_fails_closed_for_token_verification_and_logout(
         broken_client = AsyncMock()
         broken_client.exists.side_effect = RedisConnectionError("Redis unreachable")
         broken_client.set.side_effect = RedisConnectionError("Redis unreachable")
+        broken_client.incr.side_effect = RedisConnectionError("Redis unreachable")
+        broken_client.eval.side_effect = RedisConnectionError("Redis unreachable")
         app.dependency_overrides[get_redis_service] = lambda: RedisService(
             client=broken_client
         )
@@ -731,3 +734,77 @@ def test_compute_token_remaining_ttl_bounds() -> None:
     assert compute_token_remaining_ttl(future_exp, now=now) == 900
     assert compute_token_remaining_ttl(past_exp, now=now) == 0
     assert compute_token_remaining_ttl(now, now=now) == 0
+
+
+@pytest.mark.asyncio
+async def test_login_audit_action_accuracy_and_concurrent_refresh_atomic(
+    tmp_path: Path,
+) -> None:
+    """Verify login does not emit AUTH_REFRESH and concurrent refresh cannot race."""
+    from backend.app.models.monitoring import MonitoringAuditLog
+
+    db_file = tmp_path / "auth_concurrent_refresh.db"
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        APP_NAME="AdaptiveLearn AI (Concurrent Refresh Test)",
+        APP_ENV="test",
+        SECRET_KEY="test-auth-concurrent-secret-key-at-least-32-chars",
+        JWT_SECRET_KEY="test-auth-concurrent-jwt-key-at-least-32-chars",
+        DATABASE_URL=f"sqlite+aiosqlite:///{db_file}",
+        REDIS_URL="redis://localhost:6379/0",
+    )
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(
+        bind=engine, class_=AsyncSession, expire_on_commit=False
+    )
+    app = create_app(custom_settings=settings)
+
+    async def override_db() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_db_session] = override_db
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://testserver",
+    ) as client:
+        reg_res = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "race@adaptivelearn.ai",
+                "password": "StrongPassword123!",
+            },
+        )
+        assert reg_res.status_code == 201
+
+        login_res = await client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "race@adaptivelearn.ai",
+                "password": "StrongPassword123!",
+            },
+        )
+        assert login_res.status_code == 200
+        refresh_token = login_res.json()["refresh_token"]
+
+        async with session_factory() as verify_sess:
+            actions = list(
+                (await verify_sess.scalars(select(MonitoringAuditLog.action))).all()
+            )
+            assert "AUTH_LOGIN_SUCCESS" in actions
+            assert "AUTH_REFRESH" not in actions
+
+        # Concurrent refresh race with the identical single-use refresh token
+        r1, r2 = await asyncio.gather(
+            client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token}),
+            client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token}),
+        )
+        statuses = sorted([r1.status_code, r2.status_code])
+        assert statuses == [200, 401]
+
+    await engine.dispose()

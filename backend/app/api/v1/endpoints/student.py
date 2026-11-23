@@ -52,10 +52,10 @@ async def get_student_dashboard(
         current_user, limit=5
     )
 
-    # 4. Compute completed counts
+    # 4. Compute completed counts directly from database (never bounded by recent limit)
     completed_lessons_count = sum(c.completed_lessons for c in courses)
-    completed_assessments_count = sum(
-        1 for a in recent_assessments if a.status == "GRADED"
+    completed_assessments_count = (
+        await assessment_service.count_student_completed_assessments(current_user)
     )
 
     # 5. Determine continue learning item

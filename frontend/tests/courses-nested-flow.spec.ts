@@ -1,0 +1,275 @@
+import { expect, test } from "@playwright/test"
+
+const USER_PROFILE = {
+  id: "11111111-1111-4111-8111-111111111111",
+  email: "learner@adaptivelearn.ai",
+  full_name: "Nguyễn Văn A",
+  roles: ["USER"],
+  permissions: [
+    "profile:read",
+    "profile:update",
+    "course:read",
+    "lesson:read",
+    "assessment:read",
+    "assessment:submit",
+  ],
+  is_active: true,
+  is_verified: true,
+  created_at: "2026-10-01T00:00:00Z",
+}
+
+const COURSE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+const CLASS_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+const LESSON_1_ID = "cccccccc-cccc-4ccc-8ccc-ccccccccccc1"
+const LESSON_2_ID = "cccccccc-cccc-4ccc-8ccc-ccccccccccc2"
+const DOC_1_ID = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1"
+
+test.describe("Nested Courses Routing, Progress & Document Download", () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "mock-user-jwt")
+    })
+
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: USER_PROFILE })
+    })
+
+    await page.route("**/api/v1/student/courses**", async (route) => {
+      await route.fulfill({
+        json: [
+          {
+            course_id: COURSE_ID,
+            course_title: "Toán Rời Rạc Ứng Dụng",
+            course_description: "Khóa học nền tảng thuật toán",
+            class_id: CLASS_ID,
+            class_name: "Lớp K1",
+            total_lessons: 2,
+            completed_lessons: 1,
+            progress_percentage: 50,
+            last_accessed_lesson_id: LESSON_2_ID,
+          },
+        ],
+      })
+    })
+
+    await page.route("**/api/v1/classes/enrollments/me**", async (route) => {
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+              student_id: USER_PROFILE.id,
+              class_id: CLASS_ID,
+              status: "ACTIVE",
+              enrolled_at: "2026-10-01T00:00:00Z",
+              created_at: "2026-10-01T00:00:00Z",
+              updated_at: "2026-10-01T00:00:00Z",
+            },
+          ],
+          pagination: { page: 1, page_size: 20, total: 1, pages: 1 },
+        },
+      })
+    })
+
+    await page.route(`**/api/v1/courses/${COURSE_ID}`, async (route) => {
+      await route.fulfill({
+        json: {
+          id: COURSE_ID,
+          title: "Toán Rời Rạc Ứng Dụng",
+          slug: "toan-roi-rac",
+          description: "Khóa học nền tảng thuật toán",
+          creator_id: "22222222-2222-4222-8222-222222222222",
+          status: "PUBLISHED",
+          created_at: "2026-10-01T00:00:00Z",
+          updated_at: "2026-10-01T00:00:00Z",
+        },
+      })
+    })
+
+    await page.route(
+      `**/api/v1/courses/${COURSE_ID}/classes`,
+      async (route) => {
+        await route.fulfill({
+          json: {
+            items: [
+              {
+                id: CLASS_ID,
+                course_id: COURSE_ID,
+                teacher_id: "22222222-2222-4222-8222-222222222222",
+                name: "Lớp K1",
+                description: "Lớp chuẩn",
+                status: "PUBLISHED",
+                created_at: "2026-10-01T00:00:00Z",
+                updated_at: "2026-10-01T00:00:00Z",
+              },
+            ],
+            pagination: { page: 1, page_size: 20, total: 1, pages: 1 },
+          },
+        })
+      },
+    )
+
+    await page.route(
+      `**/api/v1/courses/${COURSE_ID}/lessons`,
+      async (route) => {
+        await route.fulfill({
+          json: {
+            items: [
+              {
+                id: LESSON_1_ID,
+                course_id: COURSE_ID,
+                title: "Bài 1: Logic Mệnh Đề",
+                description: "Cơ bản",
+                position: 1,
+                status: "PUBLISHED",
+                created_at: "2026-10-01T00:00:00Z",
+                updated_at: "2026-10-01T00:00:00Z",
+              },
+              {
+                id: LESSON_2_ID,
+                course_id: COURSE_ID,
+                title: "Bài 2: Đồ Thị & Cây",
+                description: "Nâng cao",
+                position: 2,
+                status: "PUBLISHED",
+                created_at: "2026-10-01T00:00:00Z",
+                updated_at: "2026-10-01T00:00:00Z",
+              },
+            ],
+            pagination: { page: 1, page_size: 20, total: 2, pages: 1 },
+          },
+        })
+      },
+    )
+
+    await page.route(
+      `**/api/v1/courses/${COURSE_ID}/progress`,
+      async (route) => {
+        // Deliberately mark lesson 2 (out-of-order) complete to prove ID-based mapping works
+        await route.fulfill({
+          json: {
+            course_id: COURSE_ID,
+            total_lessons: 2,
+            completed_lessons: 1,
+            progress_percentage: 50,
+            completed_lesson_ids: [LESSON_2_ID],
+            last_accessed_lesson_id: LESSON_2_ID,
+            next_lesson_id: LESSON_1_ID,
+          },
+        })
+      },
+    )
+
+    await page.route(`**/api/v1/lessons/${LESSON_1_ID}`, async (route) => {
+      await route.fulfill({
+        json: {
+          id: LESSON_1_ID,
+          course_id: COURSE_ID,
+          title: "Bài 1: Logic Mệnh Đề",
+          description: "Nội dung chi tiết logic mệnh đề.",
+          position: 1,
+          status: "PUBLISHED",
+          created_at: "2026-10-01T00:00:00Z",
+          updated_at: "2026-10-01T00:00:00Z",
+          videos: [],
+          documents: [
+            {
+              id: DOC_1_ID,
+              lesson_id: LESSON_1_ID,
+              title: "Giáo trình Logic PDF",
+              description: null,
+              storage_path: "courses/docs/logic.pdf",
+              file_name: "logic.pdf",
+              mime_type: "application/pdf",
+              file_size: 1024,
+              position: 1,
+              status: "PUBLISHED",
+              created_at: "2026-10-01T00:00:00Z",
+              updated_at: "2026-10-01T00:00:00Z",
+              access_url: `/api/v1/documents/${DOC_1_ID}/download`,
+            },
+          ],
+          is_completed: false,
+          last_accessed_at: null,
+        },
+      })
+    })
+  })
+
+  test("renders course detail and lesson detail via nested /courses routes with ID-based progress and authenticated download", async ({
+    page,
+  }) => {
+    let downloadAuthHeader: string | undefined
+    await page.route(
+      `**/api/v1/documents/${DOC_1_ID}/download`,
+      async (route) => {
+        downloadAuthHeader = route.request().headers().authorization
+        await route.fulfill({
+          status: 200,
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": 'attachment; filename="logic.pdf"',
+          },
+          body: Buffer.from("%PDF-1.4 test"),
+        })
+      },
+    )
+
+    // 1. Navigate from /courses list to /courses/$courseId
+    await page.goto("/courses")
+    await expect(
+      page.getByRole("heading", { name: "Khóa học & Lớp học" }),
+    ).toBeVisible()
+    await page.getByRole("link", { name: "Vào học ngay" }).click()
+
+    await expect(page).toHaveURL(new RegExp(`/courses/${COURSE_ID}$`))
+    await expect(
+      page.getByRole("heading", { name: "Toán Rời Rạc Ứng Dụng" }),
+    ).toBeVisible()
+
+    // 2. Verify completed_lesson_ids mapped LESSON_2_ID ("Ôn lại") rather than slicing LESSON_1_ID
+    const lesson1Card = page.locator("div", { hasText: "Bài 1: Logic Mệnh Đề" })
+    const lesson2Card = page.locator("div", { hasText: "Bài 2: Đồ Thị & Cây" })
+    await expect(
+      lesson1Card.getByRole("button", { name: "Bắt đầu" }).first(),
+    ).toBeVisible()
+    await expect(
+      lesson2Card.getByRole("button", { name: "Ôn lại" }).first(),
+    ).toBeVisible()
+
+    // 3. Refresh deep-linked course page and verify persistence
+    await page.reload()
+    await expect(
+      page.getByRole("heading", { name: "Toán Rời Rạc Ứng Dụng" }),
+    ).toBeVisible()
+
+    // 4. Navigate to nested lesson detail URL & refresh
+    await page.getByRole("link", { name: "Bài 1: Logic Mệnh Đề" }).click()
+    await expect(page).toHaveURL(
+      new RegExp(`/courses/${COURSE_ID}/lessons/${LESSON_1_ID}$`),
+    )
+    await expect(
+      page.getByRole("heading", { name: "Bài 1: Logic Mệnh Đề" }),
+    ).toBeVisible()
+
+    await page.reload()
+    await expect(
+      page.getByRole("heading", { name: "Bài 1: Logic Mệnh Đề" }),
+    ).toBeVisible()
+
+    // 5. Trigger document download and assert Bearer token was sent to /api/v1/documents/{id}/download
+    const downloadPromise = page.waitForEvent("download")
+    await page
+      .getByRole("button", { name: "Tải tài liệu Giáo trình Logic PDF" })
+      .click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename()).toBe("logic.pdf")
+    expect(downloadAuthHeader).toBe("Bearer mock-user-jwt")
+  })
+})

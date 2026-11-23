@@ -23,12 +23,38 @@ class AppException(Exception):
         message: str,
         status_code: int = status.HTTP_400_BAD_REQUEST,
         details: list[Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
         self.details = details or []
+        self.headers = headers
+
+
+class RateLimitExceededError(AppException):
+    """Raised when a caller exceeds the configured Redis rate limit."""
+
+    def __init__(
+        self,
+        *,
+        retry_after: int,
+        limit: int,
+        reset_at: int,
+        message: str = "Too many requests. Please try again later.",
+    ) -> None:
+        super().__init__(
+            code="TOO_MANY_REQUESTS",
+            message=message,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={
+                "Retry-After": str(max(1, retry_after)),
+                "X-RateLimit-Limit": str(limit),
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": str(reset_at),
+            },
+        )
 
 
 class NotFoundError(AppException):
@@ -283,6 +309,7 @@ def _build_error_response(
     code: str,
     message: str,
     details: list[Any] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     """Construct a standardized JSONResponse with ErrorEnvelope."""
     envelope = ErrorEnvelope(
@@ -294,6 +321,7 @@ def _build_error_response(
     return JSONResponse(
         status_code=status_code,
         content=ErrorResponse(error=envelope).model_dump(mode="json"),
+        headers=headers,
     )
 
 
@@ -310,6 +338,7 @@ async def app_exception_handler(request: Request, exc: AppException) -> JSONResp
         code=exc.code,
         message=exc.message,
         details=exc.details,
+        headers=exc.headers,
     )
 
 

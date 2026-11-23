@@ -1,15 +1,19 @@
 """API endpoints for managing individual Video and Document content items."""
 
+import re
 import uuid
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, status
+from fastapi.responses import StreamingResponse
 
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
     require_authenticated_role,
 )
+from backend.app.core.rate_limit import build_ip_rate_limit_dependency
 from backend.app.models.auth import User
 from backend.app.schemas.course import (
     DocumentResponse,
@@ -79,6 +83,55 @@ async def delete_video(
 # ==============================================================================
 # DOCUMENT ENDPOINTS
 # ==============================================================================
+
+
+def _build_content_disposition(filename: str) -> str:
+    """Build a safe RFC 5987 Content-Disposition header without header injection."""
+    clean = re.sub(r"[\r\n\"]", "_", filename).strip() or "document"
+    ascii_fallback = re.sub(r"[^A-Za-z0-9._-]", "_", clean).strip("._") or "document"
+    utf8_encoded = quote(clean, safe="")
+    return f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{utf8_encoded}"
+
+
+@router.get(
+    "/documents/{document_id}/download",
+    status_code=status.HTTP_200_OK,
+    summary="Download document binary content",
+    response_class=StreamingResponse,
+    dependencies=[
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="document_download",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        )
+    ],
+)
+async def download_document(
+    document_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> StreamingResponse:
+    """Authorize user access and stream document binary content via StorageService."""
+    doc, stream, content_length = await service.download_document(
+        document_id, current_user
+    )
+    media_type = (doc.mime_type or "application/octet-stream").split(";")[0].strip()
+    headers = {
+        "Content-Disposition": _build_content_disposition(doc.file_name or doc.title),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    }
+    if content_length is not None:
+        headers["Content-Length"] = str(content_length)
+
+    return StreamingResponse(
+        stream,
+        media_type=media_type,
+        headers=headers,
+    )
 
 
 @router.get(

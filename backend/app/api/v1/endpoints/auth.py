@@ -19,11 +19,16 @@ from backend.app.core.errors import (
     TokenExpiredError,
     TokenTypeMismatchError,
 )
+from backend.app.core.rate_limit import (
+    build_ip_rate_limit_dependency,
+    enforce_redis_rate_limit,
+    resolve_client_ip,
+)
 from backend.app.core.security import (
     DUMMY_PASSWORD_HASH,
     JWTService,
     TokenType,
-    ensure_token_not_revoked,
+    consume_token_jti,
     hash_password,
     needs_rehash,
     revoke_token_jti,
@@ -42,6 +47,7 @@ from backend.app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
+from backend.app.services.audit_service import record_audit_event
 
 router = APIRouter()
 
@@ -51,6 +57,15 @@ router = APIRouter()
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user account",
+    dependencies=[
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="auth_register",
+                max_requests_attr="RATE_LIMIT_REGISTER_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_REGISTER_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 async def register(
     payload: RegisterRequest,
@@ -120,6 +135,15 @@ async def register(
             code="USER_ALREADY_EXISTS",
         ) from exc
 
+    await record_audit_event(
+        db,
+        actor_user_id=new_user.id,
+        action="AUTH_REGISTER",
+        resource_type="User",
+        resource_id=str(new_user.id),
+        metadata={"email": normalized_email},
+    )
+
     return UserResponse.from_entity(new_user)
 
 
@@ -130,13 +154,34 @@ async def register(
     summary="Authenticate user and issue JWT token pair",
 )
 async def login(
+    request: Request,
     payload: LoginRequest,
     db: Annotated[AsyncSession, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
     jwt_svc: Annotated[JWTService, Depends(get_jwt_service)],
+    redis_svc: Annotated[RedisService, Depends(get_redis_service)],
 ) -> AuthResponse:
     """Authenticate credentials and issue JWT access and refresh token pair."""
     normalized_email = User.normalize_email(str(payload.email))
+    client_ip = resolve_client_ip(request, settings)
+    await enforce_redis_rate_limit(
+        redis_svc=redis_svc,
+        settings=settings,
+        scope="auth_login_ip",
+        identifier=f"ip:{client_ip}",
+        max_requests=settings.RATE_LIMIT_LOGIN_MAX_REQUESTS,
+        window_seconds=settings.RATE_LIMIT_LOGIN_WINDOW_SECONDS,
+        fail_closed=settings.RATE_LIMIT_FAIL_CLOSED_ON_AUTH,
+    )
+    await enforce_redis_rate_limit(
+        redis_svc=redis_svc,
+        settings=settings,
+        scope="auth_login_account",
+        identifier=f"ip:{client_ip}:acct:{normalized_email}",
+        max_requests=settings.RATE_LIMIT_LOGIN_MAX_REQUESTS,
+        window_seconds=settings.RATE_LIMIT_LOGIN_WINDOW_SECONDS,
+        fail_closed=settings.RATE_LIMIT_FAIL_CLOSED_ON_AUTH,
+    )
 
     # Query user with eager-loaded roles and permissions
     stmt = (
@@ -149,6 +194,13 @@ async def login(
     if user is None:
         # Constant-time check to mitigate timing-based account enumeration
         verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        await record_audit_event(
+            db,
+            actor_user_id=None,
+            action="AUTH_LOGIN_FAILED",
+            resource_type="AuthSession",
+            metadata={"email": normalized_email, "reason": "unknown_user"},
+        )
         raise AuthenticationError(
             message="Invalid email or password",
             code="INVALID_CREDENTIALS",
@@ -156,6 +208,14 @@ async def login(
         )
 
     if not verify_password(payload.password, user.password_hash):
+        await record_audit_event(
+            db,
+            actor_user_id=user.id,
+            action="AUTH_LOGIN_FAILED",
+            resource_type="AuthSession",
+            resource_id=str(user.id),
+            metadata={"email": normalized_email, "reason": "invalid_password"},
+        )
         raise AuthenticationError(
             message="Invalid email or password",
             code="INVALID_CREDENTIALS",
@@ -163,6 +223,14 @@ async def login(
         )
 
     if not user.is_active:
+        await record_audit_event(
+            db,
+            actor_user_id=user.id,
+            action="AUTH_LOGIN_FAILED",
+            resource_type="AuthSession",
+            resource_id=str(user.id),
+            metadata={"email": normalized_email, "reason": "inactive"},
+        )
         raise AuthenticationError(
             message="User account is deactivated",
             code="USER_INACTIVE",
@@ -175,6 +243,15 @@ async def login(
 
     user.last_login_at = datetime.now(UTC)
     await db.commit()
+
+    await record_audit_event(
+        db,
+        actor_user_id=user.id,
+        action="AUTH_LOGIN_SUCCESS",
+        resource_type="AuthSession",
+        resource_id=str(user.id),
+        metadata={"email": normalized_email, "client_ip": client_ip},
+    )
 
     role_names = [role.name for role in user.roles]
     access_token = jwt_svc.create_access_token(
@@ -204,6 +281,15 @@ async def login(
     response_model=TokenResponse,
     status_code=status.HTTP_200_OK,
     summary="Exchange refresh token for a newly issued access token",
+    dependencies=[
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="auth_refresh",
+                max_requests_attr="RATE_LIMIT_REFRESH_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_REFRESH_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 async def refresh(
     payload: RefreshRequest,
@@ -225,13 +311,6 @@ async def refresh(
             message="Invalid subject identifier in refresh token",
         ) from exc
 
-    # Reject revoked or previously consumed refresh tokens (fail-closed on Redis outage)
-    await ensure_token_not_revoked(
-        redis_svc,
-        token_payload.jti,
-        message="Refresh token has been revoked",
-    )
-
     stmt = select(User).options(selectinload(User.roles)).where(User.id == user_uuid)
     user = await db.scalar(stmt)
 
@@ -249,14 +328,24 @@ async def refresh(
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
 
-    # Rotate refresh token: revoke the consumed refresh token jti for its remaining TTL
-    await revoke_token_jti(
+    # Atomically claim the single-use refresh token jti (SET NX) before issuing
+    # a rotated token pair, preventing concurrent double-spend races and failing
+    # closed (503) if Redis is unavailable.
+    await consume_token_jti(
         redis_svc,
         token_payload.jti,
         token_payload.exp,
+        message="Refresh token has been revoked",
     )
 
     role_names = [role.name for role in user.roles]
+    await record_audit_event(
+        db,
+        actor_user_id=user.id,
+        action="AUTH_REFRESH",
+        resource_type="AuthSession",
+        resource_id=str(user.id),
+    )
     new_access_token = jwt_svc.create_access_token(
         subject=user.id,
         email=user.email,
@@ -282,14 +371,25 @@ async def refresh(
     response_model=LogoutResponse,
     status_code=status.HTTP_200_OK,
     summary="Logout user session and revoke active tokens",
+    dependencies=[
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="auth_logout",
+                max_requests_attr="RATE_LIMIT_AUTH_LOGOUT_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_AUTH_LOGOUT_WINDOW_SECONDS",
+            )
+        )
+    ],
 )
 async def logout(
     request: Request,
+    db: Annotated[AsyncSession, Depends(get_db_session)],
     jwt_svc: Annotated[JWTService, Depends(get_jwt_service)],
     redis_svc: Annotated[RedisService, Depends(get_redis_service)],
     payload: Annotated[LogoutRequest | None, Body()] = None,
 ) -> LogoutResponse:
     """Revoke caller tokens in Redis with bounded TTL matching expiration."""
+    actor_uid: uuid.UUID | None = None
     auth_header = request.headers.get("authorization")
     if auth_header and auth_header.strip():
         parts = auth_header.strip().split(" ", 1)
@@ -306,6 +406,10 @@ async def logout(
             )
         try:
             token_payload = jwt_svc.decode_token(token_str)
+            try:
+                actor_uid = uuid.UUID(token_payload.sub)
+            except (ValueError, TypeError):
+                actor_uid = None
             await revoke_token_jti(
                 redis_svc,
                 token_payload.jti,
@@ -332,6 +436,14 @@ async def logout(
             raise InvalidTokenError(
                 message="Invalid token type in logout payload: refresh token required",
             ) from exc
+
+    await record_audit_event(
+        db,
+        actor_user_id=actor_uid,
+        action="AUTH_LOGOUT",
+        resource_type="AuthSession",
+        resource_id=str(actor_uid) if actor_uid else None,
+    )
 
     return LogoutResponse(message="Successfully logged out")
 

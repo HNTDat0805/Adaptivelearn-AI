@@ -686,3 +686,59 @@ async def test_query_count_is_independent_of_data_volume(
         assert counter["n"] == baseline
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", count)
+
+
+async def test_course_progress_prioritizes_adaptive_remediation_lesson(
+    adaptive_env: dict[str, Any],
+) -> None:
+    """When a student struggles on a topic, course progress surfaces its lesson."""
+    client, ids = adaptive_env["client"], adaptive_env["ids"]
+    async with adaptive_env["factory"]() as session:
+        cls = await session.scalar(
+            select(Class).where(Class.course_id == ids["course1"])
+        )
+        assert cls is not None
+        session.add(
+            Enrollment(
+                student_id=ids["carol"],
+                class_id=cls.id,
+                status=EnrollmentStatus.ACTIVE.value,
+            )
+        )
+        remediation_lesson = Lesson(
+            course_id=ids["course1"],
+            title="Trees Remediation",
+            position=3,
+            status=LessonStatus.PUBLISHED.value,
+        )
+        session.add(remediation_lesson)
+        await session.flush()
+
+        remed_quiz = Assessment(
+            creator_id=ids["teacher1"],
+            course_id=ids["course1"],
+            lesson_id=remediation_lesson.id,
+            title="Trees Quiz",
+            assessment_type=AssessmentType.QUIZ.value,
+            status=AssessmentStatus.PUBLISHED.value,
+            passing_score_percentage=60.0,
+            time_limit_minutes=30,
+        )
+        session.add(remed_quiz)
+        await session.flush()
+        remed_lesson_id = remediation_lesson.id
+        remed_quiz_id = remed_quiz.id
+        await session.commit()
+
+    # Carol passes lesson1 quiz once, then fails Trees Quiz (lesson 3)
+    # Without adaptive prioritization, uncompleted lesson2 (pos 2) would be next.
+    await adaptive_env["add_attempt"](ids["carol"], ids["quiz"], "CCCC")
+    await adaptive_env["add_attempt"](ids["carol"], remed_quiz_id, "WWWW")
+
+    progress_res = await client.get(
+        f"/api/v1/courses/{ids['course1']}/progress",
+        headers=auth(adaptive_env, "carol"),
+    )
+    assert progress_res.status_code == 200
+    data = progress_res.json()
+    assert data["next_lesson_id"] == str(remed_lesson_id)

@@ -10,7 +10,7 @@ Encapsulates database access for:
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import case, func, or_, select
@@ -48,6 +48,9 @@ from backend.app.models.teacher import (
     TeacherAlert,
     TeacherIntervention,
 )
+from backend.app.repositories.adaptive_repository import AdaptiveRepository
+from backend.app.services.adaptive_engine import AdaptiveEngine
+from backend.app.services.adaptive_policy import AdaptivePolicy
 from backend.app.services.monitoring.aggregator import EventAggregationService
 
 
@@ -664,6 +667,45 @@ class TeacherRepository:
         avg_score = round(sum(scores) / len(scores), 1) if scores else None
         avg_acc = round(sum(accuracies) / len(accuracies), 1) if accuracies else None
 
+        durations: list[float] = []
+        for a in attempts:
+            st = _ensure_utc(a.started_at)
+            sub = _ensure_utc(a.submitted_at)
+            if (
+                st is not None
+                and sub is not None
+                and sub >= st
+                and a.status
+                in (AttemptStatus.SUBMITTED.value, AttemptStatus.GRADED.value)
+            ):
+                durations.append((sub - st).total_seconds())
+        avg_response_time_seconds = (
+            round(sum(durations) / len(durations), 1) if durations else None
+        )
+
+        # Compute real AdaptiveEngine recommendations scoped to this student & course
+        adaptive_repo = AdaptiveRepository(self._session)
+        adaptive_topics = await adaptive_repo.get_topics(student_id, [course_id])
+        adaptive_assessments = await adaptive_repo.get_published_assessments(
+            [course_id]
+        )
+        adaptive_answers = await adaptive_repo.get_graded_answers(
+            student_id, [course_id]
+        )
+        adaptive_attempts = await adaptive_repo.get_graded_attempts(
+            student_id, [course_id]
+        )
+        adaptive_decision = AdaptiveEngine(AdaptivePolicy()).decide(
+            student_id=student_id,
+            topics=adaptive_topics,
+            assessments=adaptive_assessments,
+            answers=adaptive_answers,
+            attempts=adaptive_attempts,
+        )
+        adaptive_recommendations = [
+            rec.model_dump(mode="json") for rec in adaptive_decision.recommendations
+        ]
+
         # 4. Difficulty tier & pacing heuristic
         if avg_acc is None:
             difficulty_tier = "Uncalibrated"
@@ -796,13 +838,13 @@ class TeacherRepository:
             "total_lessons": total_lessons,
             "average_score": avg_score,
             "accuracy_percent": avg_acc,
-            "average_response_time_seconds": None,
+            "average_response_time_seconds": avg_response_time_seconds,
             "difficulty_tier": difficulty_tier,
             "pacing_state": pacing_state,
             "mastery_topics": topic_masteries,
             "weak_topics": weak_topics[:5],
             "strong_topics": strong_topics[:5],
-            "adaptive_recommendations": [],
+            "adaptive_recommendations": adaptive_recommendations,
             "recent_monitoring_sessions": session_summaries,
             "active_alerts": alerts,
             "interventions": interventions,
@@ -911,10 +953,15 @@ class TeacherRepository:
         }
         scores_list = []
         accuracies_list = []
+        student_acc_map: dict[uuid.UUID, list[float]] = {}
+        class_avg_response_time_seconds: float | None = None
+        attempt_timestamps: list[
+            tuple[uuid.UUID, datetime | None, datetime | None]
+        ] = []
 
         if assessment_ids:
             results_stmt = (
-                select(AssessmentResult)
+                select(AssessmentResult, AssessmentAttempt.student_id)
                 .join(
                     AssessmentAttempt,
                     AssessmentResult.attempt_id == AssessmentAttempt.id,
@@ -924,11 +971,12 @@ class TeacherRepository:
                     AssessmentAttempt.assessment_id.in_(assessment_ids),
                 )
             )
-            results = list((await self._session.scalars(results_stmt)).all())
-            total_attempts = len(results)
-            for res in results:
+            result_rows = (await self._session.execute(results_stmt)).all()
+            total_attempts = len(result_rows)
+            for res, row_student_id in result_rows:
                 scores_list.append(res.total_score)
                 accuracies_list.append(res.percentage)
+                student_acc_map.setdefault(row_student_id, []).append(res.percentage)
                 if res.passed:
                     pass_count += 1
                 acc = res.percentage
@@ -942,6 +990,37 @@ class TeacherRepository:
                     score_distribution["80-89"] += 1
                 else:
                     score_distribution["90-100"] += 1
+
+            attempt_ts_rows = (
+                await self._session.execute(
+                    select(
+                        AssessmentAttempt.student_id,
+                        AssessmentAttempt.status,
+                        AssessmentAttempt.started_at,
+                        AssessmentAttempt.submitted_at,
+                    ).where(
+                        AssessmentAttempt.student_id.in_(student_ids),
+                        AssessmentAttempt.assessment_id.in_(assessment_ids),
+                    )
+                )
+            ).all()
+            attempt_timestamps = [(r[0], r[2], r[3]) for r in attempt_ts_rows]
+            class_durations: list[float] = []
+            for _, att_status, raw_st, raw_sub in attempt_ts_rows:
+                st = _ensure_utc(raw_st)
+                sub = _ensure_utc(raw_sub)
+                if (
+                    st is not None
+                    and sub is not None
+                    and sub >= st
+                    and att_status
+                    in (AttemptStatus.SUBMITTED.value, AttemptStatus.GRADED.value)
+                ):
+                    class_durations.append((sub - st).total_seconds())
+            if class_durations:
+                class_avg_response_time_seconds = round(
+                    sum(class_durations) / len(class_durations), 1
+                )
 
         avg_score = (
             round(sum(scores_list) / len(scores_list), 1) if scores_list else 0.0
@@ -1031,12 +1110,39 @@ class TeacherRepository:
             "inactive_7d_plus": 0,
         }
         student_last_acts: dict[uuid.UUID, datetime] = {}
+        student_active_days: dict[uuid.UUID, set[date]] = {}
         for rec in all_progress_records:
+            for ts_candidate in (
+                _ensure_utc(rec.last_accessed_at),
+                _ensure_utc(rec.completed_at),
+            ):
+                if ts_candidate is not None:
+                    student_active_days.setdefault(rec.student_id, set()).add(
+                        ts_candidate.date()
+                    )
             rec_ts = _ensure_utc(rec.last_accessed_at)
             if rec_ts is not None:
                 curr = student_last_acts.get(rec.student_id)
                 if curr is None or rec_ts > curr:
                     student_last_acts[rec.student_id] = rec_ts
+
+        for att_sid, started_ts, submitted_ts in attempt_timestamps:
+            for ts_candidate in (
+                _ensure_utc(started_ts),
+                _ensure_utc(submitted_ts),
+            ):
+                if ts_candidate is not None:
+                    student_active_days.setdefault(att_sid, set()).add(
+                        ts_candidate.date()
+                    )
+                    curr = student_last_acts.get(att_sid)
+                    if curr is None or ts_candidate > curr:
+                        student_last_acts[att_sid] = ts_candidate
+
+        total_active_days = sum(len(days) for days in student_active_days.values())
+        active_learning_days_avg = (
+            round(total_active_days / total_enrolled, 1) if total_enrolled > 0 else 0.0
+        )
 
         cutoff_today = now - timedelta(
             hours=self._settings.TEACHER_LEARNING_ACTIVE_HOURS
@@ -1089,6 +1195,8 @@ class TeacherRepository:
                 progress_dist["76-100%"] += 1
 
             s_name = students_map.get(sid, "Student")
+            s_accs = student_acc_map.get(sid, [])
+            s_accuracy = round(sum(s_accs) / len(s_accs), 1) if s_accs else None
 
             if s_pct < self._settings.TEACHER_PROGRESSION_STRUGGLING_THRESHOLD:
                 struggling_students.append(
@@ -1096,7 +1204,7 @@ class TeacherRepository:
                         "student_id": sid,
                         "name": s_name,
                         "progress_percent": s_pct,
-                        "accuracy_percent": None,
+                        "accuracy_percent": s_accuracy,
                         "primary_struggle": (
                             "Pacing deficit (< "
                             f"{int(self._settings.TEACHER_PROGRESSION_STRUGGLING_THRESHOLD)}"
@@ -1110,7 +1218,7 @@ class TeacherRepository:
                         "student_id": sid,
                         "name": s_name,
                         "progress_percent": s_pct,
-                        "accuracy_percent": None,
+                        "accuracy_percent": s_accuracy,
                     }
                 )
 
@@ -1135,11 +1243,9 @@ class TeacherRepository:
                 "students_below_threshold": len(struggling_students),
             },
             "engagement": {
-                "active_learning_days_avg": round(
-                    sum(1 for _ in student_last_acts.values()) / total_enrolled, 1
-                ),
+                "active_learning_days_avg": active_learning_days_avg,
                 "lesson_completion_rate": lesson_completion_rate,
-                "average_response_time_seconds": None,
+                "average_response_time_seconds": class_avg_response_time_seconds,
                 "inactivity_distribution": inactivity_dist,
             },
             "progression": {

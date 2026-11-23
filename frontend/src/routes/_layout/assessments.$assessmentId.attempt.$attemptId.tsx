@@ -1,7 +1,7 @@
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
-import { AlertTriangle, Send } from "lucide-react"
-import { useEffect, useState } from "react"
+import { AlertTriangle, Clock, Send } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import {
   AttemptsService,
@@ -43,6 +43,7 @@ function AssessmentRunnerPage() {
     from: "/_layout/assessments/$assessmentId/attempt/$attemptId",
   })
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { showErrorToast } = useCustomToast()
 
   // State for student answers: question_id -> string[] (selected option ids)
@@ -51,6 +52,8 @@ function AssessmentRunnerPage() {
   >({})
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false)
   const [monitoringConsent, setMonitoringConsent] = useState(false)
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
+  const autoSubmittedRef = useRef(false)
 
   // 1. Fetch Attempt & Question Snapshots
   const {
@@ -106,6 +109,19 @@ function AssessmentRunnerPage() {
     }
   }, [attempt, assessmentId, attemptId, navigate])
 
+  // Server-anchored countdown clock (compensates client clock drift using server_now)
+  const serverOffsetMs = useMemo(() => {
+    if (!attempt?.server_now) return 0
+    const parsedServer = Date.parse(attempt.server_now)
+    return Number.isNaN(parsedServer) ? 0 : parsedServer - Date.now()
+  }, [attempt?.server_now])
+
+  const formatCountdown = (seconds: number): string => {
+    const mins = Math.floor(seconds / 60)
+    const secs = seconds % 60
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+  }
+
   // Submit Attempt Mutation
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -125,18 +141,78 @@ function AssessmentRunnerPage() {
     },
     onSuccess: () => {
       setIsSubmitConfirmOpen(false)
+      void queryClient.invalidateQueries({ queryKey: ["adaptiveState"] })
+      void queryClient.invalidateQueries({
+        queryKey: ["adaptiveRecommendations"],
+      })
+      void queryClient.invalidateQueries({ queryKey: ["studentDashboard"] })
+      void queryClient.invalidateQueries({ queryKey: ["studentAnalytics"] })
+      void queryClient.invalidateQueries({ queryKey: ["studentCourses"] })
+      void queryClient.invalidateQueries({ queryKey: ["studentHistory"] })
       navigate({
         to: "/assessments/$assessmentId/result/$attemptId",
         params: { assessmentId, attemptId },
       })
     },
     onError: (err: any) => {
+      const errorCode = err?.response?.data?.error?.code
+      if (errorCode === "ATTEMPT_EXPIRED") {
+        void queryClient.invalidateQueries({ queryKey: ["attempt", attemptId] })
+        showErrorToast("Lượt làm bài đã hết thời gian quy định.")
+        return
+      }
+      autoSubmittedRef.current = false
       showErrorToast(
         err?.response?.data?.detail ||
           "Nộp bài thất bại. Vui lòng kiểm tra lại câu trả lời và thử lại.",
       )
     },
   })
+
+  const submitMutateRef = useRef(submitMutation.mutate)
+  submitMutateRef.current = submitMutation.mutate
+
+  const triggerSingleSubmit = useCallback(() => {
+    if (autoSubmittedRef.current || submitMutation.isPending) {
+      return
+    }
+    autoSubmittedRef.current = true
+    submitMutateRef.current()
+  }, [submitMutation.isPending])
+
+  useEffect(() => {
+    if (!attempt?.expires_at || attempt.status !== "IN_PROGRESS") {
+      setRemainingSeconds(null)
+      return
+    }
+    const expiresAtMs = Date.parse(attempt.expires_at)
+    if (Number.isNaN(expiresAtMs)) return
+
+    const computeRemaining = () =>
+      Math.max(
+        0,
+        Math.floor((expiresAtMs - (Date.now() + serverOffsetMs)) / 1000),
+      )
+
+    const initialRemaining = computeRemaining()
+    setRemainingSeconds(initialRemaining)
+    if (initialRemaining <= 0 && !autoSubmittedRef.current) {
+      autoSubmittedRef.current = true
+      submitMutateRef.current()
+      return
+    }
+
+    const timerId = window.setInterval(() => {
+      const next = computeRemaining()
+      setRemainingSeconds(next)
+      if (next <= 0 && !autoSubmittedRef.current) {
+        autoSubmittedRef.current = true
+        submitMutateRef.current()
+      }
+    }, 1000)
+
+    return () => window.clearInterval(timerId)
+  }, [attempt?.expires_at, attempt?.status, serverOffsetMs])
 
   const handleSingleSelect = (questionId: string, optionId: string) => {
     setSelectedAnswers((prev) => ({
@@ -168,15 +244,21 @@ function AssessmentRunnerPage() {
     )
   }
 
-  if (isError || !attempt) {
+  if (isError || !attempt || attempt.status === "EXPIRED") {
     return (
       <div className="text-center py-16 space-y-4 max-w-md mx-auto">
         <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
           <AlertTriangle className="size-8" />
         </div>
-        <h2 className="text-xl font-bold">Lượt làm bài không khả dụng</h2>
+        <h2 className="text-xl font-bold">
+          {attempt?.status === "EXPIRED"
+            ? "Phiên làm bài đã hết hạn"
+            : "Lượt làm bài không khả dụng"}
+        </h2>
         <p className="text-sm text-muted-foreground">
-          Không tìm thấy lượt làm bài này hoặc phiên làm bài đã hết hạn.
+          {attempt?.status === "EXPIRED"
+            ? "Thời gian làm bài đã kết thúc theo đồng hồ máy chủ."
+            : "Không tìm thấy lượt làm bài này hoặc phiên làm bài đã hết hạn."}
         </p>
         <Button
           onClick={() =>
@@ -211,6 +293,16 @@ function AssessmentRunnerPage() {
             <Badge variant="outline" className="text-[10px]">
               {attempt.status}
             </Badge>
+            {remainingSeconds !== null && (
+              <Badge
+                data-testid="attempt-countdown"
+                variant={remainingSeconds <= 60 ? "destructive" : "secondary"}
+                className="text-[11px] font-mono gap-1 tabular-nums"
+              >
+                <Clock className="size-3" />
+                {formatCountdown(remainingSeconds)}
+              </Badge>
+            )}
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
             Tiến độ: Đã trả lời {answeredCount} / {totalQuestions} câu hỏi
@@ -219,7 +311,10 @@ function AssessmentRunnerPage() {
 
         <Button
           onClick={() => setIsSubmitConfirmOpen(true)}
-          disabled={submitMutation.isPending}
+          disabled={
+            submitMutation.isPending ||
+            (remainingSeconds !== null && remainingSeconds <= 0)
+          }
           className="gap-2 font-semibold shadow-xs"
         >
           <Send className="size-4" />
@@ -331,7 +426,10 @@ function AssessmentRunnerPage() {
         <Button
           size="lg"
           onClick={() => setIsSubmitConfirmOpen(true)}
-          disabled={submitMutation.isPending}
+          disabled={
+            submitMutation.isPending ||
+            (remainingSeconds !== null && remainingSeconds <= 0)
+          }
           className="gap-2 font-semibold shadow-sm"
         >
           <Send className="size-4" />
@@ -344,25 +442,27 @@ function AssessmentRunnerPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Xác nhận nộp bài kiểm tra?</DialogTitle>
-            <DialogDescription className="space-y-2 pt-2">
-              <p>
-                Bạn đã trả lời {answeredCount} trên tổng số {totalQuestions} câu
-                hỏi.
-              </p>
-              {answeredCount < totalQuestions && (
-                <p className="text-warning font-medium flex items-center gap-1.5">
-                  <AlertTriangle
-                    className="size-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  Cảnh báo: Bạn vẫn còn {totalQuestions - answeredCount} câu hỏi
-                  chưa trả lời.
+            <DialogDescription asChild>
+              <div className="space-y-2 pt-2 text-sm text-muted-foreground">
+                <p>
+                  Bạn đã trả lời {answeredCount} trên tổng số {totalQuestions}{" "}
+                  câu hỏi.
                 </p>
-              )}
-              <p className="text-xs text-muted-foreground">
-                Sau khi nộp bài, đáp án của bạn sẽ được chấm điểm và lưu vào hệ
-                thống.
-              </p>
+                {answeredCount < totalQuestions && (
+                  <p className="text-warning font-medium flex items-center gap-1.5">
+                    <AlertTriangle
+                      className="size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    Cảnh báo: Bạn vẫn còn {totalQuestions - answeredCount} câu
+                    hỏi chưa trả lời.
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Sau khi nộp bài, đáp án của bạn sẽ được chấm điểm và lưu vào
+                  hệ thống.
+                </p>
+              </div>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0">
@@ -373,7 +473,7 @@ function AssessmentRunnerPage() {
               Tiếp tục làm bài
             </Button>
             <Button
-              onClick={() => submitMutation.mutate()}
+              onClick={triggerSingleSubmit}
               disabled={submitMutation.isPending}
               className="gap-2"
             >

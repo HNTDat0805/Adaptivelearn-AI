@@ -641,6 +641,10 @@ export type AttemptStartResponse = {
      */
     expires_at: string | null;
     /**
+     * Server Now
+     */
+    server_now?: string | null;
+    /**
      * Questions
      */
     questions: Array<StudentQuestionResponse>;

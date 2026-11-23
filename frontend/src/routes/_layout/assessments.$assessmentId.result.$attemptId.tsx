@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, Link, useParams } from "@tanstack/react-router"
 import {
   AlertCircle,
@@ -8,8 +8,10 @@ import {
   FileCheck2,
   Home,
   RotateCcw,
+  Sparkles,
   XCircle,
 } from "lucide-react"
+import { useEffect } from "react"
 
 import { AssessmentsService, AttemptsService } from "@/client"
 import { Badge } from "@/components/ui/badge"
@@ -42,6 +44,7 @@ function AssessmentResultPage() {
   const { assessmentId, attemptId } = useParams({
     from: "/_layout/assessments/$assessmentId/result/$attemptId",
   })
+  const queryClient = useQueryClient()
 
   // 1. Fetch Graded Results
   const {
@@ -60,6 +63,18 @@ function AssessmentResultPage() {
       return res.data
     },
   })
+
+  useEffect(() => {
+    if (result) {
+      void queryClient.invalidateQueries({ queryKey: ["adaptiveState"] })
+      void queryClient.invalidateQueries({
+        queryKey: ["adaptiveRecommendations"],
+      })
+      void queryClient.invalidateQueries({ queryKey: ["studentDashboard"] })
+      void queryClient.invalidateQueries({ queryKey: ["studentAnalytics"] })
+      void queryClient.invalidateQueries({ queryKey: ["studentCourses"] })
+    }
+  }, [result, queryClient])
 
   // 2. Fetch Assessment Details for navigation and metadata
   const { data: assessment } = useQuery({
@@ -212,6 +227,12 @@ function AssessmentResultPage() {
               </Button>
             </Link>
           )}
+          <Link to="/analytics">
+            <Button variant="secondary" className="gap-2">
+              <Sparkles className="size-4" />
+              Lộ trình Thích ứng Đề xuất
+            </Button>
+          </Link>
           <Link to="/assessments/$assessmentId" params={{ assessmentId }}>
             <Button variant="outline" className="gap-2">
               <RotateCcw className="size-4" />

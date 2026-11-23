@@ -48,6 +48,11 @@ set +a
 
 if [ "${MODE}" = "--verify-only" ]; then
     TEST_DB="adaptivelearn_test_restore_$$"
+    cleanup_test_db() {
+        "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres dropdb --if-exists -U "${POSTGRES_USER}" "${TEST_DB}" >/dev/null 2>&1 || true
+    }
+    trap cleanup_test_db EXIT
+
     echo "================================================================================"
     echo "AdaptiveLearn AI: Verifying Backup Integrity"
     echo "Dump File:       ${DUMP_FILE}"
@@ -56,23 +61,32 @@ if [ "${MODE}" = "--verify-only" ]; then
     echo "================================================================================"
 
     echo ""
+    echo "--> 0. Checking dump archive table of contents..."
+    "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres pg_restore -l < "${DUMP_FILE}" >/dev/null
+
     echo "--> 1. Creating isolated test database '${TEST_DB}'..."
     "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres createdb -U "${POSTGRES_USER}" "${TEST_DB}"
 
     echo "--> 2. Restoring dump into '${TEST_DB}'..."
-    "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres pg_restore -U "${POSTGRES_USER}" -d "${TEST_DB}" --no-owner --clean --if-exists < "${DUMP_FILE}" || true
+    "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres pg_restore -U "${POSTGRES_USER}" -d "${TEST_DB}" --no-owner --no-privileges --clean --if-exists --exit-on-error < "${DUMP_FILE}"
 
     echo "--> 3. Validating table schema and row counts..."
-    USER_COUNT=$("${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres psql -U "${POSTGRES_USER}" -d "${TEST_DB}" -t -c "SELECT count(*) FROM users;" | tr -d '[:space:]')
-    COURSE_COUNT=$("${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres psql -U "${POSTGRES_USER}" -d "${TEST_DB}" -t -c "SELECT count(*) FROM courses;" | tr -d '[:space:]')
-    ALEMBIC_REV=$("${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres psql -U "${POSTGRES_USER}" -d "${TEST_DB}" -t -c "SELECT version_num FROM alembic_version;" | tr -d '[:space:]')
+    USER_COUNT=$("${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres psql -U "${POSTGRES_USER}" -d "${TEST_DB}" -t -A -c "SELECT count(*) FROM users;" | tr -d '[:space:]')
+    COURSE_COUNT=$("${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres psql -U "${POSTGRES_USER}" -d "${TEST_DB}" -t -A -c "SELECT count(*) FROM courses;" | tr -d '[:space:]')
+    ALEMBIC_REV=$("${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres psql -U "${POSTGRES_USER}" -d "${TEST_DB}" -t -A -c "SELECT version_num FROM alembic_version LIMIT 1;" | tr -d '[:space:]')
+
+    if [ -z "${ALEMBIC_REV}" ] || ! [[ "${USER_COUNT}" =~ ^[0-9]+$ ]] || ! [[ "${COURSE_COUNT}" =~ ^[0-9]+$ ]]; then
+        echo "Error: Backup schema validation failed (users='${USER_COUNT}', courses='${COURSE_COUNT}', alembic='${ALEMBIC_REV}')."
+        exit 1
+    fi
 
     echo "    Users count:       ${USER_COUNT}"
     echo "    Courses count:     ${COURSE_COUNT}"
     echo "    Alembic Revision:  ${ALEMBIC_REV}"
 
     echo "--> 4. Dropping temporary test database '${TEST_DB}'..."
-    "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres dropdb -U "${POSTGRES_USER}" "${TEST_DB}"
+    cleanup_test_db
+    trap - EXIT
 
     echo ""
     echo "================================================================================"
@@ -80,16 +94,23 @@ if [ "${MODE}" = "--verify-only" ]; then
     echo "================================================================================"
 
 elif [ "${MODE}" = "--live-restore-confirmed" ]; then
+    echo "--> 0. Pre-flight backup integrity verification before touching live database..."
+    "${BASH_SOURCE[0]}" "${DEPLOY_ENV}" "${DUMP_FILE}" --verify-only
+
     echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
     echo "CRITICAL: Restoring dump into LIVE database '${POSTGRES_DB}' on ${DEPLOY_ENV}!"
     echo "All current data will be overwritten."
     echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-    
+
     echo "--> 1. Stopping backend to prevent concurrent writes..."
     "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" stop backend
 
     echo "--> 2. Restoring database snapshot..."
-    "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres pg_restore -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --no-owner --clean --if-exists < "${DUMP_FILE}"
+    if ! "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" exec -T postgres pg_restore -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --no-owner --no-privileges --clean --if-exists --exit-on-error < "${DUMP_FILE}"; then
+        echo "CRITICAL ERROR: Live pg_restore failed. Restarting backend and aborting."
+        "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" start backend || true
+        exit 1
+    fi
 
     echo "--> 3. Restarting backend and running migrations/checks..."
     "${SCRIPT_DIR}/compose.sh" "${DEPLOY_ENV}" start backend

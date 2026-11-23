@@ -92,12 +92,56 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Execute Staging Deployment Runbook
+      - name: Validate Staging Deployment Target & Secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.STAGING_DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.STAGING_SSH_PRIVATE_KEY }}
+          DEPLOY_PATH: ${{ vars.STAGING_DEPLOY_PATH }}
+        run: |
+          if [ -z "${DEPLOY_HOST}" ] || [ -z "${DEPLOY_USER}" ] || [ -z "${DEPLOY_SSH_KEY}" ] || [ -z "${DEPLOY_PATH}" ]; then
+            echo "::error::Staging deployment blocked (UNVERIFIED): missing STAGING_DEPLOY_HOST, STAGING_DEPLOY_USER, STAGING_SSH_PRIVATE_KEY, or vars.STAGING_DEPLOY_PATH."
+            exit 1
+          fi
+
+      - name: Execute Staging Deployment, Smoke Verification & Auto-Rollback
         env:
           RELEASE_TAG: ${{ needs.publish-images.outputs.release_tag }}
+          DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.STAGING_DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.STAGING_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ vars.STAGING_DEPLOY_PATH }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
         run: |
-          echo "Deploying release ${RELEASE_TAG} to Staging..."
-          # deploy.sh executes migration, starts healthy containers, and verifies with smoke-test.sh
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "${DEPLOY_KNOWN_HOSTS}" ]; then
+            printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts
+          fi
+          chmod 644 ~/.ssh/known_hosts
+
+          scp -i ~/.ssh/deploy_key -r deploy docker "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
+          ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- \
+            "${DEPLOY_PATH}" "${RELEASE_TAG}" "${GHCR_ACTOR}" "${GHCR_TOKEN}" <<'EOF'
+          set -euo pipefail
+          DEPLOY_PATH="$1"
+          RELEASE_TAG="$2"
+          GHCR_ACTOR="$3"
+          GHCR_TOKEN="$4"
+          cd "${DEPLOY_PATH}"
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+          if ! ./deploy/deploy.sh staging "${RELEASE_TAG}"; then
+            echo "::error::Staging deployment or smoke test failed; executing rollback..."
+            ./deploy/rollback.sh staging || true
+            exit 1
+          fi
+          EOF
 
   # ----------------------------------------------------------------------------
   # 3. Production Deployment (Guarded by GitHub Environment Approval)
@@ -112,9 +156,53 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Execute Production Deployment Runbook
+      - name: Validate Production Deployment Target & Secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.PROD_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.PROD_DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          DEPLOY_PATH: ${{ vars.PROD_DEPLOY_PATH }}
+        run: |
+          if [ -z "${DEPLOY_HOST}" ] || [ -z "${DEPLOY_USER}" ] || [ -z "${DEPLOY_SSH_KEY}" ] || [ -z "${DEPLOY_PATH}" ]; then
+            echo "::error::Production deployment blocked (UNVERIFIED): missing PROD_DEPLOY_HOST, PROD_DEPLOY_USER, PROD_SSH_PRIVATE_KEY, or vars.PROD_DEPLOY_PATH."
+            exit 1
+          fi
+
+      - name: Execute Production Deployment, Smoke Verification & Auto-Rollback
         env:
           RELEASE_TAG: ${{ needs.publish-images.outputs.release_tag }}
+          DEPLOY_HOST: ${{ secrets.PROD_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.PROD_DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ vars.PROD_DEPLOY_PATH }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
         run: |
-          echo "Deploying release ${RELEASE_TAG} to Production..."
-          # deploy.sh executes migration, starts healthy containers, and verifies with smoke-test.sh
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "${DEPLOY_KNOWN_HOSTS}" ]; then
+            printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts
+          fi
+          chmod 644 ~/.ssh/known_hosts
+
+          scp -i ~/.ssh/deploy_key -r deploy docker "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
+          ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- \
+            "${DEPLOY_PATH}" "${RELEASE_TAG}" "${GHCR_ACTOR}" "${GHCR_TOKEN}" <<'EOF'
+          set -euo pipefail
+          DEPLOY_PATH="$1"
+          RELEASE_TAG="$2"
+          GHCR_ACTOR="$3"
+          GHCR_TOKEN="$4"
+          cd "${DEPLOY_PATH}"
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+          if ! ./deploy/deploy.sh production "${RELEASE_TAG}"; then
+            echo "::error::Production deployment or smoke test failed; executing rollback..."
+            ./deploy/rollback.sh production || true
+            exit 1
+          fi
+          EOF

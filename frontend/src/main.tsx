@@ -8,6 +8,11 @@ import { createRouter, RouterProvider } from "@tanstack/react-router"
 import { AxiosError } from "axios"
 import { StrictMode } from "react"
 import ReactDOM from "react-dom/client"
+import {
+  clearSessionTokens,
+  getAccessToken,
+  installAuthInterceptors,
+} from "./client/authSession"
 import { client } from "./client/client.gen"
 import { ThemeProvider } from "./components/theme-provider"
 import { Toaster } from "./components/ui/sonner"
@@ -18,28 +23,18 @@ const apiBaseUrl = import.meta.env.VITE_API_URL ?? ""
 
 client.setConfig({
   baseURL: apiBaseUrl,
-  auth: () => localStorage.getItem("access_token") || "",
+  auth: () => getAccessToken() || "",
 })
 
 // Keep Axios internal context defaults in sync for direct client.instance callers
 // (client.setConfig reassigns instance.defaults by spread, leaving Axios's bound defaults stale)
 client.instance.defaults.baseURL = apiBaseUrl
 
-client.instance.interceptors.request.use((config) => {
-  if (apiBaseUrl && !config.baseURL && !config.url?.startsWith("http")) {
-    config.baseURL = apiBaseUrl
-  }
-  const token = localStorage.getItem("access_token")
-  if (token) {
-    config.headers = config.headers || {}
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
-})
+installAuthInterceptors(client.instance, apiBaseUrl)
 
 const handleApiError = (error: Error) => {
   if (error instanceof AxiosError && error.response?.status === 401) {
-    localStorage.removeItem("access_token")
+    clearSessionTokens()
     if (window.location.pathname !== "/login") {
       window.location.href = "/login"
     }

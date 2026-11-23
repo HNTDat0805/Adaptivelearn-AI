@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import {
-  Activity,
   AlertTriangle,
   BookOpen,
   CheckCircle2,
@@ -42,7 +41,6 @@ import {
 } from "@/client/adminService"
 import { MonitoringService } from "@/client/monitoringService"
 import { type TeacherClassItem, TeacherService } from "@/client/teacherService"
-import { MissingEndpointNotice } from "@/components/Common/MissingEndpointNotice"
 import {
   AiInsightCard,
   EmptyStateCard,
@@ -3110,37 +3108,203 @@ function SystemMonitoringSection() {
 /* ========================================================================= */
 
 function AuditLogsSection() {
+  const queryClient = useQueryClient()
+  const [actionFilter, setActionFilter] = useState("ALL")
+  const [page, setPage] = useState(1)
+  const pageSize = 15
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["adminAuditLogs", page, actionFilter],
+    queryFn: () =>
+      AdminService.getAuditLogs({
+        page,
+        pageSize,
+        action: actionFilter,
+      }),
+  })
+
+  const purgeMutation = useMutation({
+    mutationFn: () => AdminService.runRetentionPurge(),
+    onSuccess: (summary) => {
+      toast.success(
+        `Đã dọn dẹp theo chính sách lưu trữ: ${summary.audit_logs_purged} nhật ký, ${summary.expired_attempts_purged} lượt hết hạn, ${summary.dropped_enrollments_purged} ghi danh đã hủy.`,
+      )
+      void queryClient.invalidateQueries({ queryKey: ["adminAuditLogs"] })
+    },
+    onError: () => {
+      toast.error("Không thể thực thi dọn dẹp lưu trữ dữ liệu.")
+    },
+  })
+
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize))
+
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Nhật ký Kiểm tra"
-        description="Trạng thái ghi nhận nhật ký sự kiện bảo mật và quản trị trên toàn nền tảng."
-      />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <PageHeader
+          title="Nhật ký Kiểm tra & Lưu trữ"
+          description="Nhật ký kiểm tra bảo mật, RBAC và dọn dẹp lưu trữ theo chính sách DATA_RETENTION_*."
+        />
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5 text-xs shrink-0"
+          disabled={purgeMutation.isPending}
+          onClick={() => purgeMutation.mutate()}
+        >
+          <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
+          {purgeMutation.isPending
+            ? "Đang dọn dẹp..."
+            : "Thực thi Dọn dẹp Lưu trữ"}
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          value={actionFilter}
+          onValueChange={(val) => {
+            setActionFilter(val)
+            setPage(1)
+          }}
+        >
+          <SelectTrigger className="w-[240px] h-8 text-xs">
+            <SelectValue placeholder="Lọc theo hành động" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">Tất cả Sự kiện</SelectItem>
+            <SelectItem value="AUTH_LOGIN_SUCCESS">
+              Đăng nhập Thành công
+            </SelectItem>
+            <SelectItem value="AUTH_LOGIN_FAILED">
+              Đăng nhập Thất bại
+            </SelectItem>
+            <SelectItem value="AUTH_REGISTER">Đăng ký Tài khoản</SelectItem>
+            <SelectItem value="AUTH_REFRESH">Làm mới Phiên</SelectItem>
+            <SelectItem value="AUTH_LOGOUT">Đăng xuất</SelectItem>
+            <SelectItem value="ADMIN_USER_UPDATED">
+              Cập nhật Người dùng
+            </SelectItem>
+            <SelectItem value="ADMIN_ROLE_PERMISSIONS_UPDATED">
+              Cập nhật Phân quyền
+            </SelectItem>
+            <SelectItem value="COURSE_CREATED">Tạo Khóa học</SelectItem>
+            <SelectItem value="COURSE_UPDATED">Cập nhật Khóa học</SelectItem>
+            <SelectItem value="DATA_RETENTION_PURGE">
+              Dọn dẹp Lưu trữ
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 text-xs gap-1"
+          onClick={() => void refetch()}
+        >
+          <RefreshCw className="size-3.5" aria-hidden="true" />
+          Làm mới
+        </Button>
+      </div>
+
       <Card className="shadow-none">
-        <CardContent className="p-8 text-center space-y-2">
-          <Activity
-            className="size-8 text-muted-foreground/50 mx-auto"
-            aria-hidden="true"
-          />
-          <div className="text-sm font-semibold">
-            Luồng Nhật ký Kiểm tra Có cấu trúc Đang hoạt động
-          </div>
-          <p className="text-xs text-muted-foreground max-w-lg mx-auto">
-            Các sự kiện xác thực, cập nhật vai trò và phân quyền RBAC cùng mã
-            truy vết yêu cầu được ghi dưới dạng nhật ký JSON có cấu trúc tại{" "}
-            <span className="font-mono">backend/app/core/logging.py</span>.
-          </p>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm font-semibold">
+            Lịch sử Sự kiện Quản trị ({data?.total ?? 0})
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Thông tin nhạy cảm (mật khẩu, token, bí mật) luôn được ẩn tự động.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          {isLoading ? (
+            <div className="p-6">
+              <LoadingSkeletonState rows={5} />
+            </div>
+          ) : isError ? (
+            <div className="p-6">
+              <ErrorStateCard
+                title="Không thể tải nhật ký kiểm tra"
+                message="Vui lòng thử lại hoặc kiểm tra quyền quản trị viên."
+                onRetry={() => void refetch()}
+              />
+            </div>
+          ) : !data?.items?.length ? (
+            <div className="p-6">
+              <EmptyStateCard
+                icon={ShieldAlert}
+                title="Chưa có bản ghi phù hợp"
+                description="Không tìm thấy sự kiện nào khớp với bộ lọc hiện tại."
+              />
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="text-xs">Thời gian</TableHead>
+                  <TableHead className="text-xs">Hành động</TableHead>
+                  <TableHead className="text-xs">Tác nhân</TableHead>
+                  <TableHead className="text-xs">Tài nguyên</TableHead>
+                  <TableHead className="text-xs">Chi tiết</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.items.map((item) => (
+                  <TableRow key={item.id}>
+                    <TableCell className="font-mono text-[11px] whitespace-nowrap">
+                      {new Date(item.created_at).toLocaleString("vi-VN")}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-mono"
+                      >
+                        {item.action}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {item.actor_email || item.actor_user_id || "Hệ thống"}
+                    </TableCell>
+                    <TableCell className="text-xs font-mono">
+                      {item.resource_type}
+                      {item.resource_id
+                        ? `:${item.resource_id.slice(0, 8)}`
+                        : ""}
+                    </TableCell>
+                    <TableCell className="text-[11px] text-muted-foreground font-mono max-w-xs truncate">
+                      {item.audit_metadata
+                        ? JSON.stringify(item.audit_metadata)
+                        : "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 
-      <MissingEndpointNotice
-        title="Đặc tả API Truy vấn Nhật ký Kiểm tra Quản trị"
-        description="Điểm cuối truy vấn nhật ký kiểm tra theo tác nhân và khoảng thời gian chưa được cung cấp trên backend."
-        endpoint="/api/v1/admin/audit-logs"
-        method="GET"
-        expectedPayload="Không (Tham số truy vấn: page, page_size, actor, event_type)"
-        expectedResponse={`{\n  "items": [],\n  "total": 0\n}`}
-      />
+      {totalPages > 1 && (
+        <div className="flex items-center justify-end gap-2 text-xs">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Trang trước
+          </Button>
+          <span className="text-muted-foreground">
+            Trang {page} / {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            Trang sau
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

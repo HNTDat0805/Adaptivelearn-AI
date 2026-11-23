@@ -4,12 +4,14 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
     require_authenticated_role,
 )
+from backend.app.db.session import get_db_session
 from backend.app.models.auth import User
 from backend.app.models.course import CourseStatus
 from backend.app.schemas.course import (
@@ -27,6 +29,7 @@ from backend.app.schemas.course import (
     PaginationMeta,
 )
 from backend.app.schemas.student import CourseProgressResponse
+from backend.app.services import audit_service
 from backend.app.services.course_service import CourseService
 
 router = APIRouter()
@@ -43,9 +46,18 @@ async def create_course(
     payload: CourseCreate,
     current_user: Annotated[User, Depends(get_current_user)],
     service: Annotated[CourseService, Depends(get_course_service)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> CourseResponse:
     """Create a new course draft. Restricted to educators and administrators."""
     course = await service.create_course(payload, current_user)
+    await audit_service.record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        action="COURSE_CREATED",
+        resource_type="Course",
+        resource_id=str(course.id),
+        metadata={"title": course.title, "status": course.status},
+    )
     return CourseResponse.model_validate(course)
 
 
@@ -100,9 +112,18 @@ async def update_course(
     payload: CourseUpdate,
     current_user: Annotated[User, Depends(get_current_user)],
     service: Annotated[CourseService, Depends(get_course_service)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> CourseResponse:
     """Update course attributes or publication status. Restricted to owner or admin."""
     course = await service.update_course(course_id, payload, current_user)
+    await audit_service.record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        action="COURSE_UPDATED",
+        resource_type="Course",
+        resource_id=str(course.id),
+        metadata={"title": course.title, "status": course.status},
+    )
     return CourseResponse.model_validate(course)
 
 
