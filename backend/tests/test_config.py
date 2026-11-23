@@ -159,3 +159,53 @@ def test_first_user_configuration_and_property() -> None:
     assert custom_settings.FIRST_USER == "user@test.com"
     assert custom_settings.FIRST_USER_PASSWORD == "UserPassword123!"
     assert custom_settings.has_first_user is True
+
+
+def test_capacity_budget_calculations() -> None:
+    """Verify PostgreSQL and Redis capacity budgets scale dynamically from settings."""
+    default_settings = Settings(_env_file=None, APP_ENV="local")
+    db_budget = default_settings.db_capacity_budget()
+    assert db_budget == {
+        "per_worker_max": 30,
+        "workers": 2,
+        "instances": 1,
+        "app_connections": 60,
+        "reserved_connections": 15,
+        "total_pg_budget": 75,
+        "pg_max_connections": 100,
+        "pg_headroom": 25,
+    }
+    redis_budget = default_settings.redis_capacity_budget()
+    assert redis_budget == {
+        "per_worker_max": 50,
+        "workers": 2,
+        "instances": 1,
+        "app_connections": 100,
+        "server_maxclients": 10000,
+        "redis_headroom": 9900,
+    }
+
+    scaled = Settings(
+        _env_file=None,
+        APP_ENV="local",
+        DATABASE_POOL_SIZE=15,
+        DATABASE_MAX_OVERFLOW=10,
+        APP_EXPECTED_WORKERS=4,
+        APP_EXPECTED_INSTANCES=2,
+        POSTGRES_MAX_CONNECTIONS_BUDGET=250,
+        POSTGRES_RESERVED_CONNECTIONS=20,
+        REDIS_MAX_CONNECTIONS=40,
+        REDIS_SERVER_MAXCLIENTS=5000,
+    )
+    assert scaled.db_capacity_budget() == {
+        "per_worker_max": 25,
+        "workers": 4,
+        "instances": 2,
+        "app_connections": 200,
+        "reserved_connections": 20,
+        "total_pg_budget": 220,
+        "pg_max_connections": 250,
+        "pg_headroom": 30,
+    }
+    assert scaled.redis_capacity_budget()["app_connections"] == 320
+    assert scaled.redis_capacity_budget()["redis_headroom"] == 4680

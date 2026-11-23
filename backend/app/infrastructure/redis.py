@@ -2,12 +2,24 @@
 
 import asyncio
 import time
+from enum import StrEnum
 from typing import Annotated, Any
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import Depends
-from redis.asyncio import ConnectionPool, Redis
-from redis.exceptions import RedisError
+from redis.asyncio import BlockingConnectionPool, ConnectionPool, Redis
+from redis.exceptions import (
+    AuthenticationError,
+    AuthorizationError,
+    RedisError,
+    ResponseError,
+)
+from redis.exceptions import (
+    ConnectionError as RedisConnectionError,
+)
+from redis.exceptions import (
+    TimeoutError as RedisTimeoutError,
+)
 
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.logging import get_logger
@@ -132,21 +144,101 @@ def _sanitize_redis_url(url: str) -> str:
         return "redis://<redacted>"
 
 
+class RedisFailureCategory(StrEnum):
+    """Explicit failure taxonomy for Redis operations and security checks."""
+
+    POOL_EXHAUSTED = "redis_pool_exhausted"
+    OPERATION_TIMEOUT = "redis_operation_timeout"
+    AUTH_CONFIG_ERROR = "redis_auth_config_error"
+    SERVER_UNAVAILABLE = "redis_server_unavailable"
+
+
+def classify_redis_error(exc: BaseException) -> RedisFailureCategory:
+    """Classify Redis client failures without exposing sensitive credentials."""
+    if isinstance(exc, (AuthenticationError, AuthorizationError)):
+        return RedisFailureCategory.AUTH_CONFIG_ERROR
+    if isinstance(exc, ResponseError):
+        msg_upper = str(exc).upper()
+        if any(
+            marker in msg_upper
+            for marker in ("NOAUTH", "WRONGPASS", "NOPERM", "ERR AUTH", "AUTH ")
+        ):
+            return RedisFailureCategory.AUTH_CONFIG_ERROR
+        return RedisFailureCategory.SERVER_UNAVAILABLE
+    if isinstance(exc, (RedisTimeoutError, TimeoutError)):
+        return RedisFailureCategory.OPERATION_TIMEOUT
+    if isinstance(exc, RedisConnectionError):
+        msg_lower = str(exc).lower()
+        if (
+            "too many connections" in msg_lower
+            or "no connection available" in msg_lower
+        ):
+            return RedisFailureCategory.POOL_EXHAUSTED
+        return RedisFailureCategory.SERVER_UNAVAILABLE
+    if isinstance(exc, OSError):
+        return RedisFailureCategory.SERVER_UNAVAILABLE
+    return RedisFailureCategory.SERVER_UNAVAILABLE
+
+
 def get_redis_pool(settings: Settings | None = None) -> ConnectionPool:
-    """Retrieve or initialize the global Redis connection pool."""
+    """Retrieve or initialize the bounded BlockingConnectionPool singleton."""
     global _redis_pool
     if _redis_pool is None:
         cfg = settings or get_settings()
-        _redis_pool = ConnectionPool.from_url(
+        total_budget = cfg.redis_total_connection_budget
+        if total_budget > int(cfg.REDIS_SERVER_MAXCLIENTS * 0.8):
+            logger.warning(
+                "Configured Redis connection budget (%d = %d max/worker x %d "
+                "workers x %d instances) exceeds 80%% of maxclients (%d)",
+                total_budget,
+                cfg.REDIS_MAX_CONNECTIONS,
+                cfg.APP_EXPECTED_WORKERS,
+                cfg.APP_EXPECTED_INSTANCES,
+                cfg.REDIS_SERVER_MAXCLIENTS,
+            )
+        _redis_pool = BlockingConnectionPool.from_url(
             cfg.REDIS_URL,
             max_connections=cfg.REDIS_MAX_CONNECTIONS,
+            timeout=cfg.REDIS_POOL_TIMEOUT,
             socket_timeout=cfg.REDIS_SOCKET_TIMEOUT,
             socket_connect_timeout=cfg.REDIS_SOCKET_CONNECT_TIMEOUT,
             decode_responses=True,
         )
         sanitized_url = _sanitize_redis_url(cfg.REDIS_URL)
-        logger.info("Initialized Redis ConnectionPool for %s", sanitized_url)
+        logger.info(
+            "Initialized Redis BlockingConnectionPool for %s",
+            sanitized_url,
+            extra={
+                "max_connections": cfg.REDIS_MAX_CONNECTIONS,
+                "pool_timeout": cfg.REDIS_POOL_TIMEOUT,
+                "cluster_budget": total_budget,
+                "server_maxclients": cfg.REDIS_SERVER_MAXCLIENTS,
+            },
+        )
     return _redis_pool
+
+
+def get_redis_pool_stats() -> dict[str, Any]:
+    """Inspect current singleton Redis connection pool utilization."""
+    if _redis_pool is None:
+        return {
+            "initialized": False,
+            "in_use": 0,
+            "available": 0,
+            "max_connections": 0,
+            "utilization_percent": 0.0,
+        }
+    in_use = len(getattr(_redis_pool, "_in_use_connections", ()))
+    available = len(getattr(_redis_pool, "_available_connections", ()))
+    max_conns = int(getattr(_redis_pool, "max_connections", 0) or 0)
+    util = round((in_use / max_conns) * 100.0, 1) if max_conns > 0 else 0.0
+    return {
+        "initialized": True,
+        "in_use": in_use,
+        "available": available,
+        "max_connections": max_conns,
+        "utilization_percent": util,
+    }
 
 
 def get_raw_redis_client(settings: Settings | None = None) -> Redis:
@@ -196,7 +288,8 @@ class RedisService:
             val = await self.client.get(key)
             return str(val) if val is not None else None
         except (RedisError, TimeoutError, OSError) as exc:
-            logger.warning("Redis GET failed for key '%s': %s", key, exc)
+            cat = classify_redis_error(exc)
+            logger.warning("Redis GET failed (%s): %s", cat.value, exc)
             if self.fallback_on_error:
                 return None
             raise
@@ -215,7 +308,8 @@ class RedisService:
             res = await self.client.set(key, val_str, ex=ex)
             return bool(res)
         except (RedisError, TimeoutError, OSError) as exc:
-            logger.warning("Redis SET failed for key '%s': %s", key, exc)
+            cat = classify_redis_error(exc)
+            logger.warning("Redis SET failed (%s): %s", cat.value, exc)
             if self.fallback_on_error and not raise_on_error:
                 return False
             raise
@@ -232,7 +326,8 @@ class RedisService:
             res = await self.client.delete(*keys)
             return int(res)
         except (RedisError, TimeoutError, OSError) as exc:
-            logger.warning("Redis DELETE failed for keys %s: %s", keys, exc)
+            cat = classify_redis_error(exc)
+            logger.warning("Redis DELETE failed (%s): %s", cat.value, exc)
             if self.fallback_on_error:
                 return 0
             raise
@@ -249,7 +344,8 @@ class RedisService:
             res = await self.client.exists(*keys)
             return int(res)
         except (RedisError, TimeoutError, OSError) as exc:
-            logger.warning("Redis EXISTS failed for keys %s: %s", keys, exc)
+            cat = classify_redis_error(exc)
+            logger.warning("Redis EXISTS failed (%s): %s", cat.value, exc)
             if self.fallback_on_error and not raise_on_error:
                 return 0
             raise
@@ -260,7 +356,8 @@ class RedisService:
             res = await self.client.expire(key, time_sec)
             return bool(res)
         except (RedisError, TimeoutError, OSError) as exc:
-            logger.warning("Redis EXPIRE failed for key '%s': %s", key, exc)
+            cat = classify_redis_error(exc)
+            logger.warning("Redis EXPIRE failed (%s): %s", cat.value, exc)
             if self.fallback_on_error:
                 return False
             raise
@@ -271,7 +368,8 @@ class RedisService:
             res = await self.client.ttl(key)
             return int(res)
         except (RedisError, TimeoutError, OSError) as exc:
-            logger.warning("Redis TTL failed for key '%s': %s", key, exc)
+            cat = classify_redis_error(exc)
+            logger.warning("Redis TTL failed (%s): %s", cat.value, exc)
             if self.fallback_on_error and not raise_on_error:
                 return -2
             raise
@@ -282,7 +380,8 @@ class RedisService:
             res = await self.client.incr(key)
             return int(res)
         except (RedisError, TimeoutError, OSError, ValueError) as exc:
-            logger.warning("Redis INCR failed for key '%s': %s", key, exc)
+            cat = classify_redis_error(exc)
+            logger.warning("Redis INCR failed (%s): %s", cat.value, exc)
             if self.fallback_on_error and not raise_on_error:
                 return None
             raise
@@ -292,7 +391,8 @@ class RedisService:
         try:
             return bool(await self.client.ping())
         except (RedisError, TimeoutError, OSError) as exc:
-            logger.warning("Redis PING failed: %s", exc)
+            cat = classify_redis_error(exc)
+            logger.warning("Redis PING failed (%s): %s", cat.value, exc)
             return False
 
     async def health_check(
@@ -313,12 +413,16 @@ class RedisService:
                 return False, round(latency_ms, 2), "Redis ping returned false"
         except TimeoutError:
             latency_ms = (time.perf_counter() - start_time) * 1000
-            msg = f"Redis health check timed out after {timeout_seconds}s"
+            msg = (
+                f"[{RedisFailureCategory.OPERATION_TIMEOUT.value}] "
+                f"Redis health check timed out after {timeout_seconds}s"
+            )
             logger.warning(msg)
             return False, round(latency_ms, 2), msg
         except Exception as exc:
             latency_ms = (time.perf_counter() - start_time) * 1000
-            msg = f"Redis connection error: {exc}"
+            cat = classify_redis_error(exc)
+            msg = f"[{cat.value}] Redis connection error: {exc}"
             logger.warning(msg)
             return False, round(latency_ms, 2), msg
 
@@ -330,4 +434,4 @@ def get_redis_service(
     cfg = settings if isinstance(settings, Settings) else get_settings()
     if cfg.APP_ENV == "test" and _redis_client is None:
         return RedisService(client=_in_memory_test_client)
-    return RedisService()
+    return RedisService(client=get_raw_redis_client(cfg))

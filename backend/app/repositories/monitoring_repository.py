@@ -1,15 +1,18 @@
 """Async SQLAlchemy 2.0 repository for Phase 9 AI Observational Monitoring domain."""
 
 import uuid
-from collections.abc import Sequence
-from datetime import datetime
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload, selectinload
 
 from backend.app.models.assessment import Assessment, AssessmentAttempt
+from backend.app.models.auth import User
 from backend.app.models.monitoring import (
     GeminiAnalysis,
     MonitoringAggregate,
@@ -41,6 +44,124 @@ class MonitoringRepository:
         await self._session.commit()
         await self._session.refresh(monitoring_session)
         return monitoring_session
+
+    async def acquire_session_ingest_lock(self, session_id: uuid.UUID) -> None:
+        """Acquire a database-level per-session serialization lock BEFORE reading
+        temporal observation history so concurrent transactions across workers
+        serialize on the same session_id without blocking other sessions.
+        """
+        if self._session.in_transaction():
+            # Close any prior read-only snapshot (e.g., get_current_user) before
+            # taking the WAL/MVCC write lock so SELECTs see latest committed state.
+            if (
+                not self._session.new
+                and not self._session.dirty
+                and not self._session.deleted
+            ):
+                await self._session.commit()
+
+        bind = self._session.get_bind()
+        dialect_name = bind.dialect.name if bind is not None else ""
+        if dialect_name == "sqlite":
+            # In SQLite WAL mode, a write statement as the first statement of
+            # a transaction acquires WAL_WRITE_LOCK before pinning read snapshot.
+            await self._session.execute(
+                update(MonitoringSession)
+                .where(MonitoringSession.id == session_id)
+                .values(updated_at=MonitoringSession.updated_at)
+            )
+        elif dialect_name == "postgresql":
+            await self._session.execute(
+                select(MonitoringSession.id)
+                .where(MonitoringSession.id == session_id)
+                .with_for_update()
+            )
+
+    async def acquire_session_for_ingest(
+        self, session_id: uuid.UUID
+    ) -> MonitoringSession | None:
+        """Acquire per-session lock and load MonitoringSession in one path.
+
+        On PostgreSQL, acquires FOR UPDATE directly inside the session load query
+        (single round-trip instead of separate SELECT id FOR UPDATE + SELECT *).
+        On SQLite WAL, acquires write lock before pinning read snapshot.
+        """
+        if (
+            self._session.in_transaction()
+            and not self._session.new
+            and not self._session.dirty
+            and not self._session.deleted
+        ):
+            await self._session.commit()
+
+        bind = self._session.get_bind()
+        dialect_name = bind.dialect.name if bind is not None else ""
+        if dialect_name == "sqlite":
+            await self._session.execute(
+                update(MonitoringSession)
+                .where(MonitoringSession.id == session_id)
+                .values(updated_at=MonitoringSession.updated_at)
+            )
+            return await self.get_session_for_ingest(session_id, for_update=False)
+        return await self.get_session_for_ingest(
+            session_id, for_update=(dialect_name == "postgresql")
+        )
+
+    async def get_session_access_meta(
+        self, session_id: uuid.UUID
+    ) -> tuple[uuid.UUID, datetime] | None:
+        """Fetch (student_id, started_at) columns without identity-map loading."""
+        stmt = select(MonitoringSession.student_id, MonitoringSession.started_at).where(
+            MonitoringSession.id == session_id
+        )
+        row = (await self._session.execute(stmt)).first()
+        if row is None:
+            return None
+        return (cast(uuid.UUID, row[0]), cast(datetime, row[1]))
+
+    async def get_ws_handshake_state(
+        self, session_id: uuid.UUID, user_id: uuid.UUID
+    ) -> tuple[uuid.UUID | None, uuid.UUID | None, str | None]:
+        """Fetch active user ID, session owner ID, and status in one round-trip."""
+        stmt = select(
+            select(User.id)
+            .where(User.id == user_id, User.is_active.is_(True))
+            .limit(1)
+            .scalar_subquery(),
+            select(MonitoringSession.student_id)
+            .where(MonitoringSession.id == session_id)
+            .limit(1)
+            .scalar_subquery(),
+            select(MonitoringSession.status)
+            .where(MonitoringSession.id == session_id)
+            .limit(1)
+            .scalar_subquery(),
+        )
+        row = (await self._session.execute(stmt)).one()
+        return (row[0], row[1], row[2])
+
+    async def get_session_for_ingest(
+        self, session_id: uuid.UUID, *, for_update: bool = False
+    ) -> MonitoringSession | None:
+        """Fast single-query session lookup for high-frequency telemetry ingestion
+        without eager-loading unrelated attempt/course/student relationships.
+        """
+        stmt = (
+            select(MonitoringSession)
+            .where(MonitoringSession.id == session_id)
+            .options(
+                noload(MonitoringSession.attempt),
+                noload(MonitoringSession.student),
+                noload(MonitoringSession.signals),
+                noload(MonitoringSession.aggregates),
+                noload(MonitoringSession.gemini_analyses),
+            )
+        )
+        if for_update:
+            bind = self._session.get_bind()
+            if bind is not None and bind.dialect.name == "postgresql":
+                stmt = stmt.with_for_update()
+        return cast(MonitoringSession | None, await self._session.scalar(stmt))
 
     async def get_session_by_id(
         self, session_id: uuid.UUID, *, load_signals: bool = False
@@ -192,7 +313,105 @@ class MonitoringRepository:
 
         self._session.add_all(signals)
         await self._session.commit()
+        for sig in signals:
+            self._session.expunge(sig)
         return signals
+
+    async def persist_ingestion_atomic(
+        self,
+        *,
+        session_id: uuid.UUID,
+        signals: list[ObservationSignal],
+        new_camera_state: str | None = None,
+    ) -> list[ObservationSignal]:
+        """Atomically persist observation/event signals with DB conflict safety
+        and update monitoring_session.camera_state in the same transaction.
+
+        Uses INSERT ... ON CONFLICT (session_id, client_event_id) DO NOTHING
+        on PostgreSQL and SQLite so a duplicate event or concurrent insert from
+        another worker NEVER rolls back valid new observations in the same batch.
+        """
+        if not signals and new_camera_state is None:
+            return []
+
+        now_utc = datetime.now(UTC)
+        bind = self._session.get_bind()
+        dialect_name = bind.dialect.name if bind is not None else ""
+
+        idempotent_rows: list[ObservationSignal] = []
+        unkeyed_rows: list[ObservationSignal] = []
+        for sig in signals:
+            if sig.id is None:
+                sig.id = uuid.uuid4()
+            if sig.created_at is None:
+                sig.created_at = now_utc
+            if sig.updated_at is None:
+                sig.updated_at = now_utc
+            if sig.client_event_id is not None:
+                idempotent_rows.append(sig)
+            else:
+                unkeyed_rows.append(sig)
+
+        saved_signals: list[ObservationSignal] = []
+
+        if idempotent_rows:
+            values = [
+                {
+                    "id": sig.id,
+                    "session_id": sig.session_id,
+                    "attempt_id": sig.attempt_id,
+                    "student_id": sig.student_id,
+                    "signal_type": sig.signal_type,
+                    "signal_value": sig.signal_value,
+                    "confidence": sig.confidence,
+                    "timestamp": sig.timestamp,
+                    "source": sig.source,
+                    "client_event_id": sig.client_event_id,
+                    "signal_metadata": sig.signal_metadata,
+                    "created_at": sig.created_at,
+                    "updated_at": sig.updated_at,
+                }
+                for sig in idempotent_rows
+            ]
+            if dialect_name in ("postgresql", "sqlite"):
+                insert_fn = (
+                    pg_insert(ObservationSignal)
+                    if dialect_name == "postgresql"
+                    else sqlite_insert(ObservationSignal)
+                )
+                stmt = (
+                    insert_fn.values(values)
+                    .on_conflict_do_nothing(
+                        index_elements=["session_id", "client_event_id"]
+                    )
+                    .returning(ObservationSignal.id)
+                )
+                result = await self._session.execute(stmt)
+                inserted_ids = {row[0] for row in result.all()}
+                for sig in idempotent_rows:
+                    if sig.id in inserted_ids:
+                        saved_signals.append(sig)
+            else:
+                self._session.add_all(idempotent_rows)
+                saved_signals.extend(idempotent_rows)
+
+        if unkeyed_rows:
+            self._session.add_all(unkeyed_rows)
+            saved_signals.extend(unkeyed_rows)
+
+        if new_camera_state is not None:
+            await self._session.execute(
+                update(MonitoringSession)
+                .where(
+                    MonitoringSession.id == session_id,
+                    MonitoringSession.camera_state != new_camera_state,
+                )
+                .values(camera_state=new_camera_state, updated_at=now_utc)
+            )
+
+        await self._session.commit()
+        self._session.expunge_all()
+        return saved_signals
 
     async def list_signals_by_session(
         self,
@@ -206,6 +425,11 @@ class MonitoringRepository:
         stmt = (
             select(ObservationSignal)
             .where(ObservationSignal.session_id == session_id)
+            .options(
+                noload(ObservationSignal.session),
+                noload(ObservationSignal.attempt),
+                noload(ObservationSignal.student),
+            )
             .order_by(ObservationSignal.timestamp.desc())
             .limit(limit)
             .offset(offset)
@@ -226,6 +450,11 @@ class MonitoringRepository:
         stmt = (
             select(ObservationSignal)
             .where(ObservationSignal.session_id == session_id)
+            .options(
+                noload(ObservationSignal.session),
+                noload(ObservationSignal.attempt),
+                noload(ObservationSignal.student),
+            )
             .order_by(ObservationSignal.timestamp.asc())
             .limit(limit)
         )
@@ -249,6 +478,193 @@ class MonitoringRepository:
         result = await self._session.execute(stmt)
         return {str(row[0]): int(row[1]) for row in result.all()}
 
+    async def get_session_temporal_anomalies(
+        self, session_id: uuid.UUID
+    ) -> list[ObservationSignal]:
+        """Retrieve all sustained temporal anomaly events persisted for session_id."""
+        stmt = (
+            select(ObservationSignal)
+            .where(
+                ObservationSignal.session_id == session_id,
+                ObservationSignal.signal_type.in_(
+                    [
+                        "ANOMALY_SUSTAINED_ABSENCE",
+                        "ANOMALY_REPEATED_STATE",
+                    ]
+                ),
+            )
+            .options(
+                noload(ObservationSignal.session),
+                noload(ObservationSignal.attempt),
+                noload(ObservationSignal.student),
+            )
+            .order_by(ObservationSignal.timestamp.asc())
+        )
+        return list((await self._session.scalars(stmt)).all())
+
+    async def get_temporal_raw_signals_context(
+        self,
+        session_id: uuid.UUID,
+        *,
+        batch_min_ts: datetime,
+        batch_max_ts: datetime,
+        max_step_seconds: float,
+        is_break_signal_fn: Callable[[ObservationSignal], bool] | None = None,
+        chunk_size: int = 100,
+        max_chunks: int = 50,
+    ) -> list[ObservationSignal]:
+        """Load unbroken raw signal chains around [batch_min_ts, batch_max_ts]
+        regardless of duration (>30s) or sample count (>40 obs), plus forward
+        context for late/out-of-order packets.
+        """
+        raw_base_filter = (
+            ObservationSignal.session_id == session_id,
+            ~ObservationSignal.signal_type.like("ANOMALY_%"),
+        )
+        noload_opts = (
+            noload(ObservationSignal.session),
+            noload(ObservationSignal.attempt),
+            noload(ObservationSignal.student),
+        )
+
+        # 1. Forward walk (> batch_max_ts) to capture late/out-of-order arrivals
+        forward_rows: list[ObservationSignal] = []
+        fwd_cursor_ts: datetime | None = None
+        fwd_cursor_id: uuid.UUID | None = None
+        prev_fwd_ts = batch_max_ts
+        for chunk_idx in range(max_chunks):
+            if chunk_idx == 0 or fwd_cursor_ts is None or fwd_cursor_id is None:
+                fwd_filter = ObservationSignal.timestamp > batch_max_ts
+            else:
+                fwd_filter = or_(
+                    ObservationSignal.timestamp > fwd_cursor_ts,
+                    and_(
+                        ObservationSignal.timestamp == fwd_cursor_ts,
+                        ObservationSignal.id > fwd_cursor_id,
+                    ),
+                )
+            fwd_stmt = (
+                select(ObservationSignal)
+                .where(*raw_base_filter, fwd_filter)
+                .options(*noload_opts)
+                .order_by(ObservationSignal.timestamp.asc(), ObservationSignal.id.asc())
+                .limit(chunk_size)
+            )
+            chunk = list((await self._session.scalars(fwd_stmt)).all())
+            if not chunk:
+                break
+            hit_boundary = False
+            for row in chunk:
+                meta = row.signal_metadata or {}
+                if meta.get("initial_state"):
+                    continue
+                row_ts = (
+                    row.timestamp.replace(tzinfo=UTC)
+                    if row.timestamp.tzinfo is None
+                    else row.timestamp.astimezone(UTC)
+                )
+                if (row_ts - prev_fwd_ts).total_seconds() > max_step_seconds:
+                    hit_boundary = True
+                    break
+                forward_rows.append(row)
+                prev_fwd_ts = row_ts
+                if is_break_signal_fn is not None and is_break_signal_fn(row):
+                    hit_boundary = True
+                    break
+            if hit_boundary or len(chunk) < chunk_size:
+                break
+            fwd_cursor_ts = chunk[-1].timestamp
+            fwd_cursor_id = chunk[-1].id
+
+        # 2. Backward walk (<= batch_max_ts) in chunks until break or disconnect gap
+        backward_rows: list[ObservationSignal] = []
+        bwd_cursor_ts: datetime | None = None
+        bwd_cursor_id: uuid.UUID | None = None
+        next_bwd_ts = batch_min_ts
+
+        for chunk_idx in range(max_chunks):
+            if chunk_idx == 0 or bwd_cursor_ts is None or bwd_cursor_id is None:
+                bwd_filter = ObservationSignal.timestamp <= batch_max_ts
+            else:
+                bwd_filter = or_(
+                    ObservationSignal.timestamp < bwd_cursor_ts,
+                    and_(
+                        ObservationSignal.timestamp == bwd_cursor_ts,
+                        ObservationSignal.id < bwd_cursor_id,
+                    ),
+                )
+            bwd_stmt = (
+                select(ObservationSignal)
+                .where(*raw_base_filter, bwd_filter)
+                .options(*noload_opts)
+                .order_by(
+                    ObservationSignal.timestamp.desc(), ObservationSignal.id.desc()
+                )
+                .limit(chunk_size)
+            )
+            chunk = list((await self._session.scalars(bwd_stmt)).all())
+            if not chunk:
+                break
+            hit_boundary = False
+            for row in chunk:
+                meta = row.signal_metadata or {}
+                if meta.get("initial_state"):
+                    continue
+                row_ts = (
+                    row.timestamp.replace(tzinfo=UTC)
+                    if row.timestamp.tzinfo is None
+                    else row.timestamp.astimezone(UTC)
+                )
+                # Only stop at gap/break strictly before batch_min_ts
+                if row_ts < batch_min_ts:
+                    if (next_bwd_ts - row_ts).total_seconds() > max_step_seconds:
+                        hit_boundary = True
+                        break
+                    backward_rows.append(row)
+                    next_bwd_ts = row_ts
+                    if is_break_signal_fn is not None and is_break_signal_fn(row):
+                        hit_boundary = True
+                        break
+                else:
+                    backward_rows.append(row)
+                    next_bwd_ts = min(next_bwd_ts, row_ts)
+            if hit_boundary or len(chunk) < chunk_size:
+                break
+            bwd_cursor_ts = chunk[-1].timestamp
+            bwd_cursor_id = chunk[-1].id
+
+        backward_rows.reverse()
+        return backward_rows + forward_rows
+
+    async def list_recent_raw_signals_window(
+        self,
+        session_id: uuid.UUID,
+        *,
+        since_timestamp: datetime | None = None,
+        limit: int = 200,
+    ) -> list[ObservationSignal]:
+        """Retrieve recent non-anomaly signals ordered chronologically for
+        cross-batch temporal analysis.
+        """
+        stmt = (
+            select(ObservationSignal)
+            .where(
+                ObservationSignal.session_id == session_id,
+                ~ObservationSignal.signal_type.like("ANOMALY_%"),
+            )
+            .options(
+                noload(ObservationSignal.session),
+                noload(ObservationSignal.attempt),
+                noload(ObservationSignal.student),
+            )
+        )
+        if since_timestamp is not None:
+            stmt = stmt.where(ObservationSignal.timestamp >= since_timestamp)
+        stmt = stmt.order_by(ObservationSignal.timestamp.desc()).limit(limit)
+        rows = list((await self._session.scalars(stmt)).all())
+        rows.reverse()
+        return rows
+
     async def get_session_anomalies(
         self, session_id: uuid.UUID
     ) -> Sequence[ObservationSignal]:
@@ -258,6 +674,11 @@ class MonitoringRepository:
             .where(
                 ObservationSignal.session_id == session_id,
                 ObservationSignal.signal_type.like("ANOMALY_%"),
+            )
+            .options(
+                noload(ObservationSignal.session),
+                noload(ObservationSignal.attempt),
+                noload(ObservationSignal.student),
             )
             .order_by(ObservationSignal.timestamp.desc())
         )

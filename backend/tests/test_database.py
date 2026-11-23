@@ -13,9 +13,11 @@ from backend.app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from backend.app.db.session import (
     check_database_health,
     close_db_engine,
+    configure_idle_aware_pre_ping,
     get_async_engine,
     get_db_session,
     get_session_factory,
+    warm_db_pool_for_engine,
 )
 
 
@@ -140,3 +142,65 @@ async def test_get_db_session_rollback_on_error(test_settings: Settings) -> None
             raise RuntimeError("Simulated endpoint failure")
         except Exception as exc:
             await session_gen.athrow(exc)
+
+
+@pytest.mark.asyncio
+async def test_warm_db_pool_skips_sqlite_and_warms_postgres_engine() -> None:
+    """Verify warm_db_pool_for_engine skips SQLite and executes concurrent SELECT 1."""
+    from unittest.mock import MagicMock
+
+    sqlite_engine = MagicMock()
+    assert (
+        await warm_db_pool_for_engine(
+            sqlite_engine,
+            pool_size=4,
+            database_url="sqlite+aiosqlite:///test.db",
+        )
+        == 0
+    )
+
+    executed: list[str] = []
+    mock_conn = AsyncMock()
+
+    async def _exec(stmt: object) -> None:
+        executed.append(str(stmt))
+
+    mock_conn.execute.side_effect = _exec
+    mock_ctx = AsyncMock()
+    mock_ctx.__aenter__.return_value = mock_conn
+    pg_engine = MagicMock()
+    pg_engine.connect.return_value = mock_ctx
+
+    warmed = await warm_db_pool_for_engine(
+        pg_engine,
+        pool_size=3,
+        database_url="postgresql+asyncpg://postgres:postgres@localhost:5432/db",
+    )
+    assert warmed == 3
+    assert len(executed) == 3
+
+
+def test_idle_aware_pre_ping_skips_fresh_connections() -> None:
+    """Verify idle-aware pre-ping skips recent checkins and pings stale sockets."""
+    from sqlalchemy import create_engine
+
+    sync_engine = create_engine("sqlite:///:memory:")
+    mock_async = type("_Wrap", (), {"sync_engine": sync_engine})()
+    ping_calls = 0
+
+    def _orig_ping(_conn: object) -> bool:
+        nonlocal ping_calls
+        ping_calls += 1
+        return True
+
+    sync_engine.dialect.do_ping = _orig_ping  # type: ignore[method-assign]
+    configure_idle_aware_pre_ping(mock_async, idle_seconds=30.0)  # type: ignore[arg-type]
+
+    conn_obj = object()
+    # Unknown connection triggers full ping and caches check timestamp
+    assert sync_engine.dialect.do_ping(conn_obj) is True
+    assert ping_calls == 1
+    # Subsequent immediate checkout reuses recent timestamp without extra ping
+    assert sync_engine.dialect.do_ping(conn_obj) is True
+    assert ping_calls == 1
+    sync_engine.dispose()

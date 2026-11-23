@@ -6,6 +6,7 @@ import {
 import {
   classifyHeadDirection,
   createInitialEvaluationState,
+  detectClientCapabilities,
   estimateApproximateGaze,
   evaluateFaceFrame,
   extractHeadPoseFromLandmarks,
@@ -336,5 +337,85 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
     monitor.resume()
     monitor.dispose()
     expect(monitor.getActiveFps()).toBe(3)
+  })
+
+  test("detects client capabilities across supported, constrained, unknown, unsupported, and init_failed states", () => {
+    const cfg = getDefaultMediaPipeConfig()
+
+    // 1. Standard supported device (8 cores, 8GB RAM, WASM + MediaDevices available)
+    const standard = detectClientCapabilities(cfg, {
+      hasWindow: true,
+      hasMediaDevices: true,
+      hasGetUserMedia: true,
+      hasWebAssembly: true,
+      hardwareConcurrency: 8,
+      deviceMemory: 8,
+      cameraPermissionState: "granted",
+    })
+    expect(standard.browserApi).toBe("supported")
+    expect(standard.cameraApi).toBe("supported")
+    expect(standard.cameraPermission).toBe("supported")
+    expect(standard.wasm).toBe("supported")
+    expect(standard.hardwareConcurrencyStatus).toBe("supported")
+    expect(standard.deviceMemoryStatus).toBe("supported")
+    expect(standard.inferenceExecution).toBe("supported")
+    expect(standard.performanceTier).toBe("standard")
+    expect(standard.canRunCvInference).toBe(true)
+    expect(standard.recommendedFps).toBe(cfg.processingFps)
+
+    // 2. Unknown hardwareConcurrency & deviceMemory (e.g. Safari/Firefox) -> still runs safely
+    const unknownHw = detectClientCapabilities(cfg, {
+      hasWindow: true,
+      hasMediaDevices: true,
+      hasGetUserMedia: true,
+      hasWebAssembly: true,
+      hardwareConcurrency: null,
+      deviceMemory: null,
+    })
+    expect(unknownHw.hardwareConcurrencyStatus).toBe("unknown")
+    expect(unknownHw.deviceMemoryStatus).toBe("unknown")
+    expect(unknownHw.cameraPermission).toBe("unknown")
+    expect(unknownHw.canRunCvInference).toBe(true)
+    expect(unknownHw.performanceTier).toBe("standard")
+
+    // 3. Constrained weak device (2 cores or 2GB RAM) -> throttles initial FPS down toward minFps
+    const constrained = detectClientCapabilities(cfg, {
+      hasWindow: true,
+      hasMediaDevices: true,
+      hasGetUserMedia: true,
+      hasWebAssembly: true,
+      hardwareConcurrency: 2,
+      deviceMemory: 2,
+    })
+    expect(constrained.performanceTier).toBe("constrained")
+    expect(constrained.canRunCvInference).toBe(true)
+    expect(constrained.recommendedFps).toBeLessThan(cfg.processingFps)
+    expect(constrained.recommendedFps).toBeGreaterThanOrEqual(cfg.minFps)
+
+    // 4. Unsupported WebAssembly or denied camera permission -> graceful fallback (recommendedFps = 0)
+    const noWasm = detectClientCapabilities(cfg, {
+      hasWindow: true,
+      hasMediaDevices: true,
+      hasGetUserMedia: true,
+      hasWebAssembly: false,
+    })
+    expect(noWasm.wasm).toBe("unsupported")
+    expect(noWasm.canRunCvInference).toBe(false)
+    expect(noWasm.performanceTier).toBe("unsupported")
+    expect(noWasm.recommendedFps).toBe(0)
+
+    // 5. Model or camera initialization failed -> init_failed status
+    const initFailed = detectClientCapabilities(cfg, {
+      hasWindow: true,
+      hasMediaDevices: true,
+      hasGetUserMedia: true,
+      hasWebAssembly: true,
+      modelInitFailed: true,
+      failureReason: "model_404",
+    })
+    expect(initFailed.modelLoading).toBe("init_failed")
+    expect(initFailed.inferenceExecution).toBe("init_failed")
+    expect(initFailed.canRunCvInference).toBe(false)
+    expect(initFailed.fallbackReason).toBe("model_404")
   })
 })

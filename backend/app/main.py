@@ -16,7 +16,7 @@ from backend.app.core.middleware import (
     RequestSizeLimitMiddleware,
     SecurityHeadersMiddleware,
 )
-from backend.app.db.session import close_db_engine, get_async_engine
+from backend.app.db.session import close_db_engine, get_async_engine, warm_db_pool
 from backend.app.infrastructure.redis import close_redis_pool, get_redis_pool
 from backend.app.infrastructure.storage import get_storage_service
 
@@ -37,6 +37,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Eagerly initialize application-level infrastructure singletons
     get_async_engine(settings)
+    await warm_db_pool(settings)
     get_redis_pool(settings)
     get_storage_service(settings)
 

@@ -3,8 +3,9 @@
 import asyncio
 import time
 from collections.abc import AsyncIterator
+from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -41,6 +42,24 @@ def get_async_engine(settings: Settings | None = None) -> AsyncEngine:
                 connect_args={"check_same_thread": False},
             )
         else:
+            budget = cfg.db_capacity_budget()
+            if budget["pg_headroom"] < 0 or budget["total_pg_budget"] > int(
+                cfg.POSTGRES_MAX_CONNECTIONS_BUDGET * 0.9
+            ):
+                logger.warning(
+                    "Configured PostgreSQL budget (%d = %d app [(%d+%d) x %d workers "
+                    "x %d instances] + %d reserved) approaches/exceeds "
+                    "max_connections=%d (headroom=%d)",
+                    budget["total_pg_budget"],
+                    budget["app_connections"],
+                    cfg.DATABASE_POOL_SIZE,
+                    cfg.DATABASE_MAX_OVERFLOW,
+                    cfg.APP_EXPECTED_WORKERS,
+                    cfg.APP_EXPECTED_INSTANCES,
+                    budget["reserved_connections"],
+                    budget["pg_max_connections"],
+                    budget["pg_headroom"],
+                )
             _async_engine = create_async_engine(
                 url,
                 echo=cfg.DATABASE_ECHO,
@@ -48,8 +67,17 @@ def get_async_engine(settings: Settings | None = None) -> AsyncEngine:
                 max_overflow=cfg.DATABASE_MAX_OVERFLOW,
                 pool_timeout=cfg.DATABASE_POOL_TIMEOUT,
                 pool_recycle=cfg.DATABASE_POOL_RECYCLE,
-                pool_pre_ping=True,
+                pool_pre_ping=cfg.DATABASE_POOL_PRE_PING,
+                pool_use_lifo=True,
             )
+            if (
+                cfg.DATABASE_POOL_PRE_PING
+                and cfg.DATABASE_POOL_PRE_PING_IDLE_SECONDS > 0
+            ):
+                configure_idle_aware_pre_ping(
+                    _async_engine,
+                    idle_seconds=cfg.DATABASE_POOL_PRE_PING_IDLE_SECONDS,
+                )
         logger.info(
             "Initialized database AsyncEngine for scheme '%s'", url.split("://")[0]
         )
@@ -119,6 +147,95 @@ async def check_database_health(
         msg = f"Database connection error: {exc}"
         logger.warning(msg)
         return False, round(latency_ms, 2), msg
+
+
+def configure_idle_aware_pre_ping(
+    engine: AsyncEngine,
+    *,
+    idle_seconds: float,
+) -> None:
+    """Skip redundant pre-ping round-trips for freshly used pooled connections.
+
+    Connections checked out again within ``idle_seconds`` of their last clean
+    connect/checkin skip the extra ``SELECT 1`` pre-ping round-trip while idle
+    or stale connections continue to execute full ``do_ping`` validation.
+    """
+    if idle_seconds <= 0.0:
+        return
+
+    sync_engine = engine.sync_engine
+    dialect = sync_engine.dialect
+    orig_do_ping = dialect.do_ping
+    last_used: dict[int, float] = {}
+
+    @event.listens_for(sync_engine, "connect")
+    def _on_connect(dbapi_conn: Any, _conn_record: Any) -> None:
+        last_used[id(dbapi_conn)] = time.monotonic()
+
+    @event.listens_for(sync_engine, "checkin")
+    def _on_checkin(dbapi_conn: Any, _conn_record: Any) -> None:
+        last_used[id(dbapi_conn)] = time.monotonic()
+
+    @event.listens_for(sync_engine, "close")
+    def _on_close(dbapi_conn: Any, _conn_record: Any) -> None:
+        last_used.pop(id(dbapi_conn), None)
+
+    @event.listens_for(sync_engine, "invalidate")
+    def _on_invalidate(dbapi_conn: Any, _conn_record: Any, _exception: Any) -> None:
+        last_used.pop(id(dbapi_conn), None)
+
+    def _idle_aware_do_ping(dbapi_conn: Any) -> bool:
+        last = last_used.get(id(dbapi_conn))
+        if last is not None and (time.monotonic() - last) < idle_seconds:
+            return True
+        ok = bool(orig_do_ping(dbapi_conn))
+        if ok:
+            last_used[id(dbapi_conn)] = time.monotonic()
+        return ok
+
+    dialect.do_ping = _idle_aware_do_ping  # type: ignore[method-assign,assignment]
+
+
+async def warm_db_pool_for_engine(
+    engine: AsyncEngine,
+    *,
+    pool_size: int,
+    database_url: str,
+) -> int:
+    """Pre-open persistent base pool connections prior to burst traffic."""
+    if "sqlite" in database_url or pool_size <= 0:
+        return 0
+
+    async def _touch() -> None:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+
+    try:
+        await asyncio.gather(*[_touch() for _ in range(pool_size)])
+        return pool_size
+    except Exception as exc:
+        logger.warning("Database pool warm-up skipped/partial: %s", exc)
+        return 0
+
+
+async def warm_db_pool(
+    settings: Settings | None = None,
+    *,
+    connections: int | None = None,
+) -> int:
+    """Pre-warm global application AsyncEngine connection pool safely."""
+    cfg = settings or get_settings()
+    target = (
+        cfg.DATABASE_POOL_SIZE
+        if connections is None
+        else max(0, min(connections, cfg.DATABASE_POOL_SIZE))
+    )
+    engine = get_async_engine(cfg)
+    return await warm_db_pool_for_engine(
+        engine,
+        pool_size=target,
+        database_url=cfg.async_database_url,
+    )
 
 
 async def close_db_engine() -> None:

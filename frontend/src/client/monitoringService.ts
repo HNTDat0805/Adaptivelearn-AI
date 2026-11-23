@@ -137,7 +137,64 @@ export interface MonitoringSessionAnalysesDTO {
   analyses: GeminiAnalysisDTO[]
 }
 
+export interface MonitoringVersionInfoDTO {
+  default_schema_version: string
+  supported_schema_versions: string[]
+  default_model_version: string
+  supported_model_versions: string[]
+  default_client_processing_version: string
+  supported_client_processing_versions: string[]
+}
+
+export interface MonitoringEventDTO {
+  event_id: string
+  session_id: string
+  type:
+    | "NORMAL_OBSERVATION"
+    | "POSSIBLE_ATTENTION_DROP"
+    | "PROLONGED_ABSENCE_SIGNAL"
+    | "MULTIPLE_PERSON_SIGNAL"
+    | "CAMERA_QUALITY_WARNING"
+    | "INSUFFICIENT_EVIDENCE"
+    | string
+  event_type: string
+  legacy_signal_type?: string | null
+  occurred_at: string
+  confidence: number
+  evidence_summary: string
+  source_observation_ids: string[]
+  schema_version: string
+  model_version: string
+}
+
+export interface MonitoringEventListDTO {
+  session_id: string
+  items: MonitoringEventDTO[]
+  total: number
+  limit: number
+  offset: number
+}
+
 export const MonitoringService = {
+  async getVersions(): Promise<MonitoringVersionInfoDTO> {
+    const res = await client.instance.get<MonitoringVersionInfoDTO>(
+      "/api/v1/monitoring/versions",
+    )
+    return res.data
+  },
+
+  async listSessionEvents(
+    sessionId: string,
+    limit = 50,
+    offset = 0,
+  ): Promise<MonitoringEventListDTO> {
+    const res = await client.instance.get<MonitoringEventListDTO>(
+      `/api/v1/monitoring/sessions/${sessionId}/events`,
+      { params: { limit, offset } },
+    )
+    return res.data
+  },
+
   async getConfig(classId?: string): Promise<ServerMonitoringConfigDTO> {
     const res = await client.instance.get<ServerMonitoringConfigDTO>(
       "/api/v1/monitoring/config",

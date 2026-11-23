@@ -12,7 +12,11 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+SUPPORTED_OBSERVATION_QUALITIES: frozenset[str] = frozenset(
+    {"HIGH", "MEDIUM", "LOW", "INSUFFICIENT", "UNKNOWN"}
+)
 
 _FORBIDDEN_ACCUSATORY_RE = re.compile(
     r"(cheating detected|student is cheating|student is dishonest|"
@@ -102,9 +106,20 @@ class ObservationSignalCreate(BaseModel):
         le=1.0,
         description="Detection confidence score between 0.0 and 1.0.",
     )
+    quality: str | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "Observation quality tier (HIGH, MEDIUM, LOW, INSUFFICIENT, UNKNOWN)."
+        ),
+    )
     timestamp: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
-        description="Time the observation was recorded in UTC.",
+        description="Time the observation was recorded in UTC (alias of captured_at).",
+    )
+    captured_at: datetime | None = Field(
+        default=None,
+        description="Explicit client capture timestamp in UTC.",
     )
     source: str = Field(
         default="client_detector",
@@ -118,15 +133,77 @@ class ObservationSignalCreate(BaseModel):
             "Optional client-generated idempotency identifier to prevent duplicates."
         ),
     )
+    observation_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Alias for client_event_id per Phase 09 observation contract.",
+    )
+    schema_version: str | None = Field(
+        default=None,
+        max_length=32,
+        description="Observation payload schema version (e.g. '1.0').",
+    )
+    model_version: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Browser CV model version (e.g. 'face_landmarker_float16_v1').",
+    )
+    client_processing_version: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Browser CV processing pipeline version (e.g. 'mediapipe_cv_v1').",
+    )
     signal_metadata: dict[str, Any] | None = Field(
         default=None,
         description="Minimal non-sensitive telemetry attributes (e.g. duration_ms).",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def harmonize_legacy_and_versioned_fields(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        merged = dict(data)
+        # Harmonize captured_at <-> timestamp
+        if merged.get("captured_at") is not None and "timestamp" not in data:
+            merged["timestamp"] = merged["captured_at"]
+        # Harmonize observation_id <-> client_event_id
+        if merged.get("observation_id") and not merged.get("client_event_id"):
+            merged["client_event_id"] = str(merged["observation_id"]).strip()
+        return merged
+
+    @field_validator("quality")
+    @classmethod
+    def validate_quality_tier(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip().upper()
+        if normalized not in SUPPORTED_OBSERVATION_QUALITIES:
+            raise ValueError(
+                f"Invalid observation quality '{value}'. Supported: "
+                f"{sorted(SUPPORTED_OBSERVATION_QUALITIES)}"
+            )
+        return normalized
+
 
 class ObservationSignalBatchCreate(BaseModel):
     """Batch packet of observational telemetry signals to optimize throughput."""
 
+    schema_version: str | None = Field(
+        default=None,
+        max_length=32,
+        description="Optional batch-level schema version override.",
+    )
+    model_version: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Optional batch-level CV model version override.",
+    )
+    client_processing_version: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Optional batch-level client processing version override.",
+    )
     signals: list[ObservationSignalCreate] = Field(
         ...,
         min_length=1,
@@ -147,10 +224,84 @@ class ObservationSignalResponse(BaseModel):
     signal_type: str
     signal_value: str | None
     confidence: float
+    quality: str = "HIGH"
     timestamp: datetime
+    captured_at: datetime | None = None
+    received_at: datetime | None = None
     source: str
     client_event_id: str | None = None
+    observation_id: str | None = None
+    schema_version: str = "1.0"
+    model_version: str = "face_landmarker_float16_v1"
+    client_processing_version: str = "mediapipe_cv_v1"
     signal_metadata: dict[str, Any] | None
+
+    @model_validator(mode="before")
+    @classmethod
+    def populate_versioning_and_timestamps(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            meta = data.get("signal_metadata") or {}
+            ts = data.get("timestamp")
+            created = data.get("created_at") or meta.get("received_at") or ts
+            conf = float(data.get("confidence", 1.0))
+            default_q = "HIGH" if conf >= 0.8 else ("MEDIUM" if conf >= 0.5 else "LOW")
+            return {
+                **data,
+                "captured_at": data.get("captured_at") or ts,
+                "received_at": data.get("received_at") or created,
+                "observation_id": data.get("observation_id")
+                or data.get("client_event_id")
+                or (str(data["id"]) if "id" in data else None),
+                "quality": data.get("quality") or meta.get("quality") or default_q,
+                "schema_version": data.get("schema_version")
+                or meta.get("schema_version")
+                or "1.0",
+                "model_version": data.get("model_version")
+                or meta.get("model_version")
+                or "face_landmarker_float16_v1",
+                "client_processing_version": data.get("client_processing_version")
+                or meta.get("client_processing_version")
+                or "mediapipe_cv_v1",
+            }
+        # SQLAlchemy ORM entity attributes
+        meta = getattr(data, "signal_metadata", None) or {}
+        ts = getattr(data, "timestamp", None)
+        created = getattr(data, "created_at", None) or ts
+        conf = float(getattr(data, "confidence", 1.0))
+        default_q = "HIGH" if conf >= 0.8 else ("MEDIUM" if conf >= 0.5 else "LOW")
+        raw_received = meta.get("received_at")
+        parsed_received = created
+        if isinstance(raw_received, str):
+            try:
+                parsed_received = datetime.fromisoformat(
+                    raw_received.replace("Z", "+00:00")
+                )
+            except ValueError:
+                parsed_received = created
+        return {
+            "id": data.id,
+            "session_id": data.session_id,
+            "attempt_id": data.attempt_id,
+            "student_id": data.student_id,
+            "signal_type": data.signal_type,
+            "signal_value": getattr(data, "signal_value", None),
+            "confidence": conf,
+            "quality": str(meta.get("quality") or default_q),
+            "timestamp": ts,
+            "captured_at": ts,
+            "received_at": parsed_received,
+            "source": getattr(data, "source", "client_detector"),
+            "client_event_id": getattr(data, "client_event_id", None),
+            "observation_id": getattr(data, "client_event_id", None) or str(data.id),
+            "schema_version": str(meta.get("schema_version") or "1.0"),
+            "model_version": str(
+                meta.get("model_version") or "face_landmarker_float16_v1"
+            ),
+            "client_processing_version": str(
+                meta.get("client_processing_version") or "mediapipe_cv_v1"
+            ),
+            "signal_metadata": getattr(data, "signal_metadata", None),
+        }
 
 
 class MonitoringSessionResponse(BaseModel):
@@ -379,6 +530,75 @@ class MonitoringSessionAnalysesResponse(BaseModel):
     analyses: list[GeminiAnalysisResponse] = Field(default_factory=list)
 
 
+class MonitoringEventResponse(BaseModel):
+    """Standardized Phase 09 temporal MonitoringEvent representation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    event_id: uuid.UUID
+    session_id: uuid.UUID
+    type: str = Field(
+        ...,
+        description=(
+            "Canonical MonitoringEventType (NORMAL_OBSERVATION, "
+            "POSSIBLE_ATTENTION_DROP, PROLONGED_ABSENCE_SIGNAL, "
+            "MULTIPLE_PERSON_SIGNAL, CAMERA_QUALITY_WARNING, INSUFFICIENT_EVIDENCE)."
+        ),
+    )
+    event_type: str = Field(
+        ...,
+        description="Alias of type per Phase 09 Section 4.3 specification.",
+    )
+    legacy_signal_type: str | None = Field(
+        default=None,
+        description="Backward-compatible signal_type (e.g. ANOMALY_SUSTAINED_ABSENCE).",
+    )
+    occurred_at: datetime
+    confidence: float = Field(ge=0.0, le=1.0)
+    evidence_summary: str
+    source_observation_ids: list[str] = Field(default_factory=list)
+    schema_version: str = "1.0"
+    model_version: str = "face_landmarker_float16_v1"
+
+    @field_validator("evidence_summary")
+    @classmethod
+    def validate_neutral_evidence(cls, value: str) -> str:
+        return _ensure_non_accusatory(value.strip())
+
+
+class MonitoringEventListResponse(BaseModel):
+    """Paginated response of standardized MonitoringEvents for a session."""
+
+    session_id: uuid.UUID
+    items: list[MonitoringEventResponse] = Field(default_factory=list)
+    total: int = 0
+    limit: int = 50
+    offset: int = 0
+
+
+class MonitoringVersionInfoResponse(BaseModel):
+    """Supported monitoring schema, CV model, and client processing versions."""
+
+    default_schema_version: str = "1.0"
+    supported_schema_versions: list[str] = Field(default_factory=lambda: ["1.0"])
+    default_model_version: str = "face_landmarker_float16_v1"
+    supported_model_versions: list[str] = Field(
+        default_factory=lambda: [
+            "face_landmarker_float16_v1",
+            "dom_fallback_v1",
+            "legacy_v1",
+        ]
+    )
+    default_client_processing_version: str = "mediapipe_cv_v1"
+    supported_client_processing_versions: list[str] = Field(
+        default_factory=lambda: [
+            "mediapipe_cv_v1",
+            "dom_detector_v1",
+            "legacy_v1",
+        ]
+    )
+
+
 class MonitoringConfigurationResponse(BaseModel):
     """Effective AI monitoring threshold configuration (public/runtime safe)."""
 
@@ -396,6 +616,24 @@ class MonitoringConfigurationResponse(BaseModel):
     gemini_analysis_enabled: bool
     gemini_analysis_interval_seconds: float
     retention_days: int
+    default_schema_version: str = "1.0"
+    supported_schema_versions: list[str] = Field(default_factory=lambda: ["1.0"])
+    default_model_version: str = "face_landmarker_float16_v1"
+    supported_model_versions: list[str] = Field(
+        default_factory=lambda: [
+            "face_landmarker_float16_v1",
+            "dom_fallback_v1",
+            "legacy_v1",
+        ]
+    )
+    default_client_processing_version: str = "mediapipe_cv_v1"
+    supported_client_processing_versions: list[str] = Field(
+        default_factory=lambda: [
+            "mediapipe_cv_v1",
+            "dom_detector_v1",
+            "legacy_v1",
+        ]
+    )
 
 
 class MonitoringConfigurationUpdate(BaseModel):

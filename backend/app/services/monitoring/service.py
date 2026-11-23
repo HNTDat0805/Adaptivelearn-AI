@@ -5,17 +5,20 @@ ingestion with deduplication & rate limiting, deterministic event aggregation,
 Gemini temporal analysis, configuration resolution, retention purge, and audit logging.
 """
 
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
     AppException,
+    AuthenticationError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
@@ -29,6 +32,7 @@ from backend.app.models.monitoring import (
     GeminiAnalysisStatus,
     MonitoringAggregate,
     MonitoringAuditLog,
+    MonitoringEventType,
     MonitoringSession,
     MonitoringSessionStatus,
     ObservationSignal,
@@ -36,15 +40,19 @@ from backend.app.models.monitoring import (
 )
 from backend.app.repositories.monitoring_repository import MonitoringRepository
 from backend.app.schemas.monitoring import (
+    SUPPORTED_OBSERVATION_QUALITIES,
     GeminiAnalysisResponse,
     GeminiStructuredAnalysisOutput,
     MonitoringAggregateResponse,
     MonitoringAuditLogResponse,
     MonitoringConfigurationResponse,
     MonitoringConfigurationUpdate,
+    MonitoringEventListResponse,
+    MonitoringEventResponse,
     MonitoringSessionAnalysesResponse,
     MonitoringSessionDetailResponse,
     MonitoringSummaryResponse,
+    MonitoringVersionInfoResponse,
     ObservationSignalBatchCreate,
     ObservationSignalCreate,
     ObservationSignalResponse,
@@ -65,11 +73,31 @@ logger = logging.getLogger(__name__)
 VALID_SIGNAL_TYPES: frozenset[str] = frozenset(sig.value for sig in SignalType)
 
 _PROCESS_LOCAL_RATE_BUCKETS: dict[str, int] = {}
+_SESSION_INGEST_LOCKS: dict[uuid.UUID, asyncio.Lock] = {}
+_SESSION_SEEN_EVENT_IDS: dict[uuid.UUID, set[str]] = {}
 
 
 def reset_local_rate_buckets() -> None:
     """Clear in-process fallback ingest rate buckets (for test isolation)."""
     _PROCESS_LOCAL_RATE_BUCKETS.clear()
+    _SESSION_INGEST_LOCKS.clear()
+    _SESSION_SEEN_EVENT_IDS.clear()
+
+
+def _get_session_ingest_lock(session_id: uuid.UUID) -> asyncio.Lock:
+    """Return a per-session asyncio lock so concurrent packets for the same
+    session serialize temporal window analysis without blocking other sessions.
+    """
+    lock = _SESSION_INGEST_LOCKS.get(session_id)
+    if lock is None:
+        if len(_SESSION_INGEST_LOCKS) > 2048:
+            # Prune unlocked entries to bound memory
+            unlocked = [k for k, v in _SESSION_INGEST_LOCKS.items() if not v.locked()]
+            for k in unlocked[:1024]:
+                _SESSION_INGEST_LOCKS.pop(k, None)
+        lock = asyncio.Lock()
+        _SESSION_INGEST_LOCKS[session_id] = lock
+    return lock
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -338,13 +366,43 @@ class MonitoringService:
 
         return updated
 
+    async def validate_ws_handshake(
+        self,
+        session_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> uuid.UUID:
+        """Verify active user, session ownership, and ACTIVE status in one DB call."""
+        (
+            active_user_id,
+            session_student_id,
+            session_status,
+        ) = await self._repo.get_ws_handshake_state(session_id, user_id)
+        if active_user_id is None:
+            raise AuthenticationError(
+                message="Authenticated user account is missing or inactive."
+            )
+        if session_student_id is None:
+            raise NotFoundError(message=f"Monitoring session {session_id} not found.")
+        if session_student_id != active_user_id:
+            raise ForbiddenError(
+                message="You do not have permission to access this monitoring session."
+            )
+        if session_status != MonitoringSessionStatus.ACTIVE.value:
+            raise ConflictError(
+                message=(
+                    f"Monitoring session {session_id} is not active "
+                    f"(status: {session_status})."
+                )
+            )
+        return active_user_id
+
     async def validate_session_ownership(
         self,
         session_id: uuid.UUID,
         student_id: uuid.UUID,
     ) -> MonitoringSession:
         """Validate session existence, ownership, and active state for streaming."""
-        mon_session = await self._repo.get_session_by_id(session_id)
+        mon_session = await self._repo.get_session_for_ingest(session_id)
         if not mon_session:
             raise NotFoundError(message=f"Monitoring session {session_id} not found.")
 
@@ -367,27 +425,41 @@ class MonitoringService:
     # SIGNAL TELEMETRY INGESTION
     # ==========================================================================
 
-    async def _enforce_ingest_rate_limit(self, session_id: uuid.UUID) -> None:
-        limit = self._settings.MONITORING_INGEST_RATE_LIMIT_PER_MINUTE
+    @staticmethod
+    async def enforce_ingest_rate_limit(
+        session_id: uuid.UUID,
+        settings: Settings,
+        redis_svc: RedisService | None = None,
+        local_buckets: dict[str, int] | None = None,
+    ) -> None:
+        """Enforce per-session ingest rate limit via Redis with local fallback.
+
+        Executed before acquiring database pool connections or row locks so rate
+        checks and Redis network round-trips never extend PostgreSQL lock hold time.
+        """
+        limit = settings.MONITORING_INGEST_RATE_LIMIT_PER_MINUTE
         minute_bucket = int(datetime.now(UTC).timestamp() // 60)
         key = f"monitoring:ingest_rate:{session_id}:{minute_bucket}"
         count: int | None = None
-        if self._redis is not None:
-            count = await self._redis.incr(key)
+        if redis_svc is not None:
+            count = await redis_svc.incr(key)
             if count == 1:
-                await self._redis.expire(key, 120)
+                await redis_svc.expire(key, 120)
         if count is None:
-            if len(self._local_rate_buckets) > 512:
+            buckets = (
+                local_buckets
+                if local_buckets is not None
+                else _PROCESS_LOCAL_RATE_BUCKETS
+            )
+            if len(buckets) > 512:
                 min_keep = minute_bucket - 1
                 stale_keys = [
-                    k
-                    for k in self._local_rate_buckets
-                    if int(k.rsplit(":", 1)[-1]) < min_keep
+                    k for k in buckets if int(k.rsplit(":", 1)[-1]) < min_keep
                 ]
                 for stale_key in stale_keys:
-                    self._local_rate_buckets.pop(stale_key, None)
-            count = self._local_rate_buckets.get(key, 0) + 1
-            self._local_rate_buckets[key] = count
+                    buckets.pop(stale_key, None)
+            count = buckets.get(key, 0) + 1
+            buckets[key] = count
         if count > limit:
             raise AppException(
                 code="TOO_MANY_REQUESTS",
@@ -395,11 +467,23 @@ class MonitoringService:
                 status_code=429,
             )
 
+    async def _enforce_ingest_rate_limit(self, session_id: uuid.UUID) -> None:
+        await self.enforce_ingest_rate_limit(
+            session_id=session_id,
+            settings=self._settings,
+            redis_svc=self._redis,
+            local_buckets=self._local_rate_buckets,
+        )
+
     def _validate_signal_packet(
         self,
         signal: ObservationSignalCreate,
         mon_session: MonitoringSession,
         now_utc: datetime,
+        *,
+        batch_schema_version: str | None = None,
+        batch_model_version: str | None = None,
+        batch_client_processing_version: str | None = None,
     ) -> None:
         if signal.signal_type not in VALID_SIGNAL_TYPES:
             raise ValidationError(
@@ -417,22 +501,106 @@ class MonitoringService:
                 )
             )
 
+        meta = dict(signal.signal_metadata or {})
+        session_meta = mon_session.client_metadata or {}
+
+        schema_ver = str(
+            signal.schema_version
+            or batch_schema_version
+            or meta.get("schema_version")
+            or session_meta.get("schema_version")
+            or self._settings.MONITORING_DEFAULT_SCHEMA_VERSION
+        ).strip()
+        if schema_ver not in self._settings.MONITORING_SUPPORTED_SCHEMA_VERSIONS:
+            raise ValidationError(
+                message=(
+                    f"Unsupported observation schema_version '{schema_ver}'. "
+                    f"Supported: {self._settings.MONITORING_SUPPORTED_SCHEMA_VERSIONS}."
+                )
+            )
+
+        model_ver = str(
+            signal.model_version
+            or batch_model_version
+            or meta.get("model_version")
+            or session_meta.get("mediapipe_model_version")
+            or session_meta.get("model_version")
+            or self._settings.MONITORING_DEFAULT_MODEL_VERSION
+        ).strip()
+        if model_ver not in self._settings.MONITORING_SUPPORTED_MODEL_VERSIONS:
+            raise ValidationError(
+                message=(
+                    f"Unsupported observation model_version '{model_ver}'. "
+                    f"Supported: {self._settings.MONITORING_SUPPORTED_MODEL_VERSIONS}."
+                )
+            )
+
+        proc_ver = str(
+            signal.client_processing_version
+            or batch_client_processing_version
+            or meta.get("client_processing_version")
+            or session_meta.get("client_processing_version")
+            or self._settings.MONITORING_DEFAULT_CLIENT_PROCESSING_VERSION
+        ).strip()
+        if (
+            proc_ver
+            not in self._settings.MONITORING_SUPPORTED_CLIENT_PROCESSING_VERSIONS
+        ):
+            raise ValidationError(
+                message=(
+                    f"Unsupported client_processing_version '{proc_ver}'. Supported: "
+                    f"{self._settings.MONITORING_SUPPORTED_CLIENT_PROCESSING_VERSIONS}."
+                )
+            )
+
+        raw_quality = signal.quality or meta.get("quality")
+        if raw_quality is not None:
+            quality_str = str(raw_quality).strip().upper()
+            if quality_str not in SUPPORTED_OBSERVATION_QUALITIES:
+                raise ValidationError(
+                    message=f"Unsupported observation quality '{raw_quality}'."
+                )
+        else:
+            if signal.signal_type in (
+                SignalType.UNKNOWN.value,
+                SignalType.INSUFFICIENT_EVIDENCE.value,
+            ):
+                quality_str = "UNKNOWN"
+            elif signal.signal_type in (
+                SignalType.CAMERA_UNAVAILABLE.value,
+                SignalType.CAMERA_OCCLUDED.value,
+            ):
+                quality_str = "INSUFFICIENT"
+            elif signal.confidence >= 0.8:
+                quality_str = "HIGH"
+            elif signal.confidence >= self._settings.MONITORING_CONFIDENCE_THRESHOLD:
+                quality_str = "MEDIUM"
+            else:
+                quality_str = "LOW"
+
+        meta["schema_version"] = schema_ver
+        meta["model_version"] = model_ver
+        meta["client_processing_version"] = proc_ver
+        meta["quality"] = quality_str
+        meta["captured_at"] = sig_ts.isoformat()
+        meta["received_at"] = now_utc.isoformat()
+        signal.schema_version = schema_ver
+        signal.model_version = model_ver
+        signal.client_processing_version = proc_ver
+        signal.quality = quality_str
+        signal.captured_at = sig_ts
+        signal.signal_metadata = meta
+
     async def ingest_batch(
         self,
         session_id: uuid.UUID,
         student_id: uuid.UUID,
         batch: ObservationSignalBatchCreate,
+        *,
+        preloaded_session: MonitoringSession | None = None,
+        rate_limit_checked: bool = False,
     ) -> list[ObservationSignal]:
         """Validate, deduplicate, normalize, and persist observation signals."""
-        mon_session = await self._repo.get_session_by_id(session_id)
-        if not mon_session:
-            raise NotFoundError(message=f"Monitoring session {session_id} not found.")
-
-        if mon_session.student_id != student_id:
-            raise ForbiddenError(
-                message="No permission to transmit telemetry for this session."
-            )
-
         if len(batch.signals) > self._settings.MONITORING_MAX_SIGNALS_PER_BATCH:
             raise ValidationError(
                 message=(
@@ -441,7 +609,19 @@ class MonitoringService:
                 )
             )
 
-        await self._enforce_ingest_rate_limit(session_id)
+        if not rate_limit_checked:
+            await self._enforce_ingest_rate_limit(session_id)
+
+        mon_session = preloaded_session or await self._repo.acquire_session_for_ingest(
+            session_id
+        )
+        if not mon_session:
+            raise NotFoundError(message=f"Monitoring session {session_id} not found.")
+
+        if mon_session.student_id != student_id:
+            raise ForbiddenError(
+                message="No permission to transmit telemetry for this session."
+            )
 
         if mon_session.status != MonitoringSessionStatus.ACTIVE.value:
             # Graceful degradation: safely ignore signals for paused/stopped sessions
@@ -455,107 +635,326 @@ class MonitoringService:
             return []
 
         now_utc = datetime.now(UTC)
-        incoming_event_ids = [
-            s.client_event_id for s in batch.signals if s.client_event_id
-        ]
-        existing_event_ids = await self._repo.get_existing_client_event_ids(
-            session_id, incoming_event_ids
-        )
-        seen_in_batch: set[str] = set()
-        deduped_signals: list[ObservationSignalCreate] = []
+        session_lock = _get_session_ingest_lock(session_id)
 
-        for raw_signal in batch.signals:
-            self._validate_signal_packet(raw_signal, mon_session, now_utc)
-            if raw_signal.client_event_id:
-                if (
-                    raw_signal.client_event_id in existing_event_ids
-                    or raw_signal.client_event_id in seen_in_batch
-                ):
-                    continue
-                seen_in_batch.add(raw_signal.client_event_id)
-            deduped_signals.append(raw_signal)
+        async with session_lock:
+            cached_seen = _SESSION_SEEN_EVENT_IDS.get(session_id)
+            if cached_seen is None:
+                if len(_SESSION_SEEN_EVENT_IDS) > 2048:
+                    _SESSION_SEEN_EVENT_IDS.clear()
+                cached_seen = set()
+                _SESSION_SEEN_EVENT_IDS[session_id] = cached_seen
 
-        if not deduped_signals:
-            return []
+            seen_in_batch: set[str] = set()
+            deduped_signals: list[ObservationSignalCreate] = []
 
-        processed_signals: list[ObservationSignalCreate] = []
+            for raw_signal in batch.signals:
+                self._validate_signal_packet(
+                    raw_signal,
+                    mon_session,
+                    now_utc,
+                    batch_schema_version=batch.schema_version,
+                    batch_model_version=batch.model_version,
+                    batch_client_processing_version=batch.client_processing_version,
+                )
+                if raw_signal.client_event_id:
+                    if (
+                        raw_signal.client_event_id in cached_seen
+                        or raw_signal.client_event_id in seen_in_batch
+                    ):
+                        continue
+                    seen_in_batch.add(raw_signal.client_event_id)
+                deduped_signals.append(raw_signal)
 
-        # 1. Run through detectors for validation and normalization
-        for raw_signal in deduped_signals:
+            if not deduped_signals:
+                return []
+
+            processed_signals: list[ObservationSignalCreate] = []
+
+            # 1. Run through detectors for validation and normalization
+            for raw_signal in deduped_signals:
+                try:
+                    sig: ObservationSignalCreate | None = raw_signal
+
+                    if sig is not None:
+                        if self._camera_detector.is_supported(sig.signal_type):
+                            sig = self._camera_detector.process_signal(sig)
+                        elif self._face_detector.is_supported(sig.signal_type):
+                            sig = self._face_detector.process_signal(sig)
+                        elif self._gaze_detector.is_supported(sig.signal_type):
+                            sig = self._gaze_detector.process_signal(sig)
+                        elif self._focus_detector.is_supported(sig.signal_type):
+                            sig = self._focus_detector.process_signal(sig)
+
+                    if sig is not None:
+                        processed_signals.append(sig)
+
+                except Exception as e:
+                    # Graceful degradation: detector failure never drops entire batch
+                    logger.error(
+                        "detector_signal_processing_error",
+                        extra={
+                            "session_id": str(session_id),
+                            "signal_type": raw_signal.signal_type,
+                            "error": str(e),
+                        },
+                    )
+                    processed_signals.append(raw_signal)
+
+            # 2. Run Cross-Batch Temporal Anomaly & Event Aggregation
             try:
-                sig: ObservationSignalCreate | None = raw_signal
+                needs_absence = any(
+                    self._anomaly_aggregator.is_absence_target(s)
+                    for s in processed_signals
+                )
+                needs_off_screen = any(
+                    self._anomaly_aggregator.is_off_screen_target(s)
+                    for s in processed_signals
+                )
+                needs_temporal_history = needs_absence or needs_off_screen
+                needs_instant_eval = any(
+                    s.signal_type in self._anomaly_aggregator.MULTI_FACE_SIGNALS
+                    or s.signal_type in self._anomaly_aggregator.CAMERA_LOSS_SIGNALS
+                    or s.signal_type == SignalType.CAMERA_STATE_CHANGED.value
+                    for s in processed_signals
+                )
 
-                if sig is not None:
-                    if self._camera_detector.is_supported(sig.signal_type):
-                        sig = self._camera_detector.process_signal(sig)
-                    elif self._face_detector.is_supported(sig.signal_type):
-                        sig = self._face_detector.process_signal(sig)
-                    elif self._gaze_detector.is_supported(sig.signal_type):
-                        sig = self._gaze_detector.process_signal(sig)
-                    elif self._focus_detector.is_supported(sig.signal_type):
-                        sig = self._focus_detector.process_signal(sig)
+                # For non-anomaly fast-path frames, ON CONFLICT DO NOTHING
+                # atomically deduplicates DB retries in the INSERT statement itself
+                # without an extra SELECT round-trip. When anomaly aggregation runs,
+                # pre-filter DB-persisted retries so they never re-trigger events.
+                if needs_temporal_history or needs_instant_eval:
+                    unchecked_ids = [
+                        s.client_event_id
+                        for s in processed_signals
+                        if s.client_event_id and s.client_event_id not in cached_seen
+                    ]
+                    if unchecked_ids:
+                        db_seen = await self._repo.get_existing_client_event_ids(
+                            session_id, unchecked_ids
+                        )
+                        if db_seen:
+                            cached_seen.update(db_seen)
+                            processed_signals = [
+                                s
+                                for s in processed_signals
+                                if not s.client_event_id
+                                or s.client_event_id not in db_seen
+                            ]
+                            if not processed_signals:
+                                return []
+                            needs_absence = any(
+                                self._anomaly_aggregator.is_absence_target(s)
+                                for s in processed_signals
+                            )
+                            needs_off_screen = any(
+                                self._anomaly_aggregator.is_off_screen_target(s)
+                                for s in processed_signals
+                            )
+                            needs_temporal_history = needs_absence or needs_off_screen
+                            needs_instant_eval = any(
+                                s.signal_type
+                                in self._anomaly_aggregator.MULTI_FACE_SIGNALS
+                                or s.signal_type
+                                in self._anomaly_aggregator.CAMERA_LOSS_SIGNALS
+                                or s.signal_type
+                                == SignalType.CAMERA_STATE_CHANGED.value
+                                for s in processed_signals
+                            )
 
-                if sig is not None:
-                    processed_signals.append(sig)
+                if needs_temporal_history or needs_instant_eval:
+                    history_signals: list[ObservationSignalCreate] = []
+                    existing_temporal_anomalies: list[ObservationSignal] = []
 
+                    if needs_temporal_history:
+                        max_step = max(
+                            float(self._settings.MONITORING_TELEMETRY_THROTTLE_SECONDS)
+                            * 6.0,
+                            12.0,
+                        )
+                        earliest_ts = min(
+                            _as_utc(s.timestamp) for s in processed_signals
+                        )
+                        latest_ts = max(_as_utc(s.timestamp) for s in processed_signals)
+                        existing_temporal_anomalies = (
+                            await self._repo.get_session_temporal_anomalies(session_id)
+                        )
+
+                        def _is_break_row(row: ObservationSignal) -> bool:
+                            sig_view = ObservationSignalCreate(
+                                signal_type=row.signal_type,
+                                signal_value=row.signal_value,
+                                confidence=row.confidence,
+                                timestamp=_as_utc(row.timestamp),
+                            )
+                            if needs_absence and needs_off_screen:
+                                return self._anomaly_aggregator.is_absence_break(
+                                    sig_view
+                                ) and self._anomaly_aggregator.is_off_screen_break(
+                                    sig_view
+                                )
+                            if needs_absence:
+                                return self._anomaly_aggregator.is_absence_break(
+                                    sig_view
+                                )
+                            return self._anomaly_aggregator.is_off_screen_break(
+                                sig_view
+                            )
+
+                        history_rows = (
+                            await self._repo.get_temporal_raw_signals_context(
+                                session_id,
+                                batch_min_ts=earliest_ts,
+                                batch_max_ts=latest_ts,
+                                max_step_seconds=max_step,
+                                is_break_signal_fn=_is_break_row,
+                            )
+                        )
+                        default_schema = (
+                            self._settings.MONITORING_DEFAULT_SCHEMA_VERSION
+                        )
+                        default_model = self._settings.MONITORING_DEFAULT_MODEL_VERSION
+                        default_proc = (
+                            self._settings.MONITORING_DEFAULT_CLIENT_PROCESSING_VERSION
+                        )
+                        for h_row in history_rows:
+                            h_meta = dict(h_row.signal_metadata or {})
+                            if h_meta.get("initial_state"):
+                                continue
+                            h_meta["db_signal_id"] = str(h_row.id)
+                            history_signals.append(
+                                ObservationSignalCreate(
+                                    signal_type=h_row.signal_type,
+                                    signal_value=h_row.signal_value,
+                                    confidence=h_row.confidence,
+                                    timestamp=_as_utc(h_row.timestamp),
+                                    captured_at=_as_utc(h_row.timestamp),
+                                    source=h_row.source,
+                                    client_event_id=h_row.client_event_id,
+                                    observation_id=h_row.client_event_id
+                                    or str(h_row.id),
+                                    schema_version=str(
+                                        h_meta.get("schema_version") or default_schema
+                                    ),
+                                    model_version=str(
+                                        h_meta.get("model_version") or default_model
+                                    ),
+                                    client_processing_version=str(
+                                        h_meta.get("client_processing_version")
+                                        or default_proc
+                                    ),
+                                    signal_metadata=h_meta,
+                                )
+                            )
+
+                    combined_window = history_signals + processed_signals
+                    candidate_anomalies = self._anomaly_aggregator.evaluate_batch(
+                        combined_window,
+                        new_batch_only_signals=processed_signals,
+                        existing_temporal_anomalies=existing_temporal_anomalies,
+                    )
+                    if candidate_anomalies:
+                        known_temporal_ids = {
+                            str(a.client_event_id)
+                            for a in existing_temporal_anomalies
+                            if a.client_event_id
+                        }
+                        non_temporal_ids = [
+                            a.client_event_id
+                            for a in candidate_anomalies
+                            if a.client_event_id
+                            and a.client_event_id not in known_temporal_ids
+                            and a.signal_type
+                            not in (
+                                SignalType.ANOMALY_SUSTAINED_ABSENCE.value,
+                                SignalType.ANOMALY_REPEATED_STATE.value,
+                            )
+                        ]
+                        existing_anomaly_ids = (
+                            await self._repo.get_existing_client_event_ids(
+                                session_id, non_temporal_ids
+                            )
+                            if non_temporal_ids
+                            else set()
+                        )
+                        existing_anomaly_ids.update(known_temporal_ids)
+                        seen_anomalies: set[str] = set()
+                        for anom in candidate_anomalies:
+                            if anom.client_event_id:
+                                if (
+                                    anom.client_event_id in existing_anomaly_ids
+                                    or anom.client_event_id in cached_seen
+                                    or anom.client_event_id in seen_in_batch
+                                    or anom.client_event_id in seen_anomalies
+                                ):
+                                    continue
+                                seen_anomalies.add(anom.client_event_id)
+                            processed_signals.append(anom)
             except Exception as e:
-                # Graceful degradation: detector failure must NEVER drop entire batch
                 logger.error(
-                    "detector_signal_processing_error",
-                    extra={
-                        "session_id": str(session_id),
-                        "signal_type": raw_signal.signal_type,
-                        "error": str(e),
-                    },
-                )
-                processed_signals.append(raw_signal)
-
-        # 2. Run Anomaly Aggregation
-        try:
-            anomalies = self._anomaly_aggregator.evaluate_batch(processed_signals)
-            processed_signals.extend(anomalies)
-        except Exception as e:
-            logger.error(
-                "anomaly_aggregator_error",
-                extra={"session_id": str(session_id), "error": str(e)},
-            )
-
-        # 3. Convert to Database Entities
-        db_signals: list[ObservationSignal] = []
-        latest_camera_state: str | None = None
-
-        for sig in processed_signals:
-            if sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value:
-                if sig.signal_value:
-                    latest_camera_state = sig.signal_value
-            elif sig.signal_type == SignalType.CAMERA_UNAVAILABLE.value:
-                latest_camera_state = (
-                    sig.signal_value or CameraState.CAMERA_UNAVAILABLE.value
+                    "anomaly_aggregator_error",
+                    extra={"session_id": str(session_id), "error": str(e)},
                 )
 
-            db_sig = ObservationSignal(
-                session_id=mon_session.id,
-                attempt_id=mon_session.attempt_id,
-                student_id=mon_session.student_id,
-                signal_type=sig.signal_type,
-                signal_value=sig.signal_value,
-                confidence=sig.confidence,
-                timestamp=_as_utc(sig.timestamp),
-                source=sig.source,
-                client_event_id=sig.client_event_id,
-                signal_metadata=sig.signal_metadata,
+            # 3. Convert to Database Entities
+            db_signals: list[ObservationSignal] = []
+            pending_event_ids: list[str] = []
+            latest_camera_state: str | None = None
+
+            for sig in processed_signals:
+                if sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value:
+                    if sig.signal_value:
+                        latest_camera_state = sig.signal_value
+                elif sig.signal_type == SignalType.CAMERA_UNAVAILABLE.value:
+                    latest_camera_state = (
+                        sig.signal_value or CameraState.CAMERA_UNAVAILABLE.value
+                    )
+
+                if sig.client_event_id:
+                    pending_event_ids.append(sig.client_event_id)
+
+                db_sig = ObservationSignal(
+                    id=uuid.uuid4(),
+                    session_id=mon_session.id,
+                    attempt_id=mon_session.attempt_id,
+                    student_id=mon_session.student_id,
+                    signal_type=sig.signal_type,
+                    signal_value=sig.signal_value,
+                    confidence=sig.confidence,
+                    timestamp=_as_utc(sig.timestamp),
+                    source=sig.source,
+                    client_event_id=sig.client_event_id,
+                    signal_metadata=sig.signal_metadata,
+                )
+                db_signals.append(db_sig)
+
+            target_camera_state = (
+                latest_camera_state
+                if latest_camera_state
+                and latest_camera_state != mon_session.camera_state
+                else None
             )
-            db_signals.append(db_sig)
 
-        # 4. Save batch
-        saved_signals = await self._repo.save_signals(db_signals)
+            # 4. Atomic cross-worker persist (signals + derived events + camera_state)
+            try:
+                saved_signals = await self._repo.persist_ingestion_atomic(
+                    session_id=mon_session.id,
+                    signals=db_signals,
+                    new_camera_state=target_camera_state,
+                )
+                for eid in pending_event_ids:
+                    cached_seen.add(eid)
+            except IntegrityError:
+                await self._session.rollback()
+                _SESSION_SEEN_EVENT_IDS.pop(session_id, None)
+                return []
+            except Exception:
+                if self._session.in_transaction():
+                    await self._session.rollback()
+                _SESSION_SEEN_EVENT_IDS.pop(session_id, None)
+                raise
 
-        # 5. Update session camera state if changed
-        if latest_camera_state and latest_camera_state != mon_session.camera_state:
-            mon_session.camera_state = latest_camera_state
-            await self._repo.update_session(mon_session)
-
-        return saved_signals
+            return saved_signals
 
     # ==========================================================================
     # SESSION AUTHORIZATION & AUDIT HELPERS
@@ -654,6 +1053,231 @@ class MonitoringService:
             analyzed_at=entry.analyzed_at,
             created_at=entry.created_at,
             updated_at=entry.updated_at,
+        )
+
+    @staticmethod
+    def _map_signal_to_canonical_event(
+        sig: ObservationSignal,
+        default_schema_version: str,
+        default_model_version: str,
+    ) -> MonitoringEventResponse:
+        meta = sig.signal_metadata or {}
+        canonical_map = {
+            SignalType.ANOMALY_SUSTAINED_ABSENCE.value: (
+                MonitoringEventType.PROLONGED_ABSENCE_SIGNAL.value
+            ),
+            SignalType.PROLONGED_ABSENCE_SIGNAL.value: (
+                MonitoringEventType.PROLONGED_ABSENCE_SIGNAL.value
+            ),
+            SignalType.ANOMALY_REPEATED_STATE.value: (
+                MonitoringEventType.POSSIBLE_ATTENTION_DROP.value
+            ),
+            SignalType.POSSIBLE_ATTENTION_DROP.value: (
+                MonitoringEventType.POSSIBLE_ATTENTION_DROP.value
+            ),
+            SignalType.PROLONGED_EYE_CLOSURE.value: (
+                MonitoringEventType.POSSIBLE_ATTENTION_DROP.value
+            ),
+            SignalType.ANOMALY_MULTIPLE_PERSONS.value: (
+                MonitoringEventType.MULTIPLE_PERSON_SIGNAL.value
+            ),
+            SignalType.MULTIPLE_PERSON_SIGNAL.value: (
+                MonitoringEventType.MULTIPLE_PERSON_SIGNAL.value
+            ),
+            SignalType.ANOMALY_CAMERA_DROPOUT.value: (
+                MonitoringEventType.CAMERA_QUALITY_WARNING.value
+            ),
+            SignalType.CAMERA_QUALITY_WARNING.value: (
+                MonitoringEventType.CAMERA_QUALITY_WARNING.value
+            ),
+            SignalType.CAMERA_OCCLUDED.value: (
+                MonitoringEventType.CAMERA_QUALITY_WARNING.value
+            ),
+            SignalType.LOW_VISIBILITY.value: (
+                MonitoringEventType.CAMERA_QUALITY_WARNING.value
+            ),
+            SignalType.FACE_DETECTION_UNCERTAIN.value: (
+                MonitoringEventType.INSUFFICIENT_EVIDENCE.value
+            ),
+            SignalType.ATTENTION_UNCERTAIN.value: (
+                MonitoringEventType.INSUFFICIENT_EVIDENCE.value
+            ),
+            SignalType.LOW_DETECTION_CONFIDENCE.value: (
+                MonitoringEventType.INSUFFICIENT_EVIDENCE.value
+            ),
+            SignalType.UNKNOWN.value: (MonitoringEventType.INSUFFICIENT_EVIDENCE.value),
+            SignalType.INSUFFICIENT_EVIDENCE.value: (
+                MonitoringEventType.INSUFFICIENT_EVIDENCE.value
+            ),
+            SignalType.NORMAL_OBSERVATION.value: (
+                MonitoringEventType.NORMAL_OBSERVATION.value
+            ),
+        }
+        canonical_type = str(
+            meta.get("canonical_event_type")
+            or canonical_map.get(
+                sig.signal_type, MonitoringEventType.NORMAL_OBSERVATION.value
+            )
+        )
+        raw_sources = meta.get("source_observation_ids")
+        if isinstance(raw_sources, list) and raw_sources:
+            source_ids = [str(item) for item in raw_sources]
+        else:
+            source_ids = [str(sig.client_event_id or sig.id)]
+
+        sig_label = sig.signal_value or sig.signal_type
+        summary = str(
+            meta.get("evidence_summary")
+            or f"Tín hiệu quan sát {canonical_type} ({sig_label})."
+        )
+        schema_ver = str(meta.get("schema_version") or default_schema_version)
+        model_ver = str(meta.get("model_version") or default_model_version)
+
+        return MonitoringEventResponse(
+            event_id=sig.id,
+            session_id=sig.session_id,
+            type=canonical_type,
+            event_type=canonical_type,
+            legacy_signal_type=sig.signal_type,
+            occurred_at=_as_utc(sig.timestamp),
+            confidence=float(sig.confidence),
+            evidence_summary=summary,
+            source_observation_ids=source_ids,
+            schema_version=schema_ver,
+            model_version=model_ver,
+        )
+
+    async def list_session_events(
+        self,
+        session_id: uuid.UUID,
+        user_id: uuid.UUID,
+        is_privileged: bool = False,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> MonitoringEventListResponse:
+        """Retrieve standardized Phase 09 MonitoringEvents for a session with
+        RBAC, ownership checks, and pagination.
+        """
+        session_meta = await self._repo.get_session_access_meta(session_id)
+        if session_meta is None:
+            raise NotFoundError(message=f"Monitoring session {session_id} not found.")
+        session_owner_id, session_started_at = session_meta
+
+        if session_owner_id != user_id:
+            if not is_privileged:
+                full_session = await self._repo.get_session_by_id(session_id)
+                if not full_session or not self._is_session_owner_or_instructor(
+                    full_session, user_id, is_privileged
+                ):
+                    raise ForbiddenError(
+                        message=(
+                            "You do not have permission to view events "
+                            "for this session."
+                        )
+                    )
+            await self._record_audit(
+                actor_user_id=user_id,
+                session_id=session_id,
+                action="VIEW_SESSION_EVENTS",
+                resource_type="MonitoringSession",
+                resource_id=str(session_id),
+            )
+
+        all_signals = await self._repo.list_all_signals_by_session_ordered(session_id)
+        event_signal_types = {
+            SignalType.ANOMALY_SUSTAINED_ABSENCE.value,
+            SignalType.ANOMALY_REPEATED_STATE.value,
+            SignalType.ANOMALY_MULTIPLE_PERSONS.value,
+            SignalType.ANOMALY_CAMERA_DROPOUT.value,
+            SignalType.ANOMALY_STREAM_INTERRUPTED.value,
+            SignalType.ANOMALY_INCONSISTENT_TELEMETRY.value,
+            SignalType.PROLONGED_ABSENCE_SIGNAL.value,
+            SignalType.POSSIBLE_ATTENTION_DROP.value,
+            SignalType.MULTIPLE_PERSON_SIGNAL.value,
+            SignalType.CAMERA_QUALITY_WARNING.value,
+            SignalType.INSUFFICIENT_EVIDENCE.value,
+            SignalType.FACE_DETECTION_UNCERTAIN.value,
+            SignalType.ATTENTION_UNCERTAIN.value,
+            SignalType.LOW_DETECTION_CONFIDENCE.value,
+            SignalType.CAMERA_OCCLUDED.value,
+            SignalType.LOW_VISIBILITY.value,
+            SignalType.UNKNOWN.value,
+        }
+        default_schema = self._settings.MONITORING_DEFAULT_SCHEMA_VERSION
+        default_model = self._settings.MONITORING_DEFAULT_MODEL_VERSION
+
+        event_signals = [s for s in all_signals if s.signal_type in event_signal_types]
+        # Order newest first for API consumption
+        event_signals.sort(key=lambda s: _as_utc(s.timestamp), reverse=True)
+
+        mapped_events = [
+            self._map_signal_to_canonical_event(s, default_schema, default_model)
+            for s in event_signals
+        ]
+
+        if not mapped_events:
+            non_init_signals = [
+                s
+                for s in all_signals
+                if not (s.signal_metadata or {}).get("initial_state")
+            ]
+            source_ids = [
+                str(s.client_event_id or s.id) for s in non_init_signals[-25:]
+            ]
+            if (
+                len(non_init_signals)
+                >= self._settings.MONITORING_MIN_SIGNALS_FOR_SUFFICIENT_DATA
+            ):
+                synth_type = MonitoringEventType.NORMAL_OBSERVATION.value
+                synth_summary = (
+                    "Quan sát phiên học bình thường, không phát hiện chuỗi "
+                    "tín hiệu bất thường kéo dài."
+                )
+            else:
+                synth_type = MonitoringEventType.INSUFFICIENT_EVIDENCE.value
+                synth_summary = (
+                    "Chưa đủ số lượng tín hiệu quan sát để kết luận xu hướng "
+                    "theo thời gian."
+                )
+            ref_sig = non_init_signals[-1] if non_init_signals else None
+            ref_meta = (ref_sig.signal_metadata or {}) if ref_sig else {}
+            mapped_events.append(
+                MonitoringEventResponse(
+                    event_id=ref_sig.id if ref_sig else session_id,
+                    session_id=session_id,
+                    type=synth_type,
+                    event_type=synth_type,
+                    legacy_signal_type=synth_type,
+                    occurred_at=_as_utc(
+                        ref_sig.timestamp if ref_sig else session_started_at
+                    ),
+                    confidence=(
+                        round(
+                            sum(float(s.confidence) for s in non_init_signals)
+                            / len(non_init_signals),
+                            3,
+                        )
+                        if non_init_signals
+                        else 0.5
+                    ),
+                    evidence_summary=synth_summary,
+                    source_observation_ids=source_ids,
+                    schema_version=str(
+                        ref_meta.get("schema_version") or default_schema
+                    ),
+                    model_version=str(ref_meta.get("model_version") or default_model),
+                )
+            )
+
+        total = len(mapped_events)
+        paginated = mapped_events[offset : offset + limit]
+        return MonitoringEventListResponse(
+            session_id=session_id,
+            items=paginated,
+            total=total,
+            limit=limit,
+            offset=offset,
         )
 
     async def get_session_detail(
@@ -965,11 +1589,31 @@ class MonitoringService:
     # CONFIGURATION, RETENTION & AUDIT QUERIES
     # ==========================================================================
 
+    def get_supported_versions(self) -> MonitoringVersionInfoResponse:
+        """Return centralized supported schema, model, and client versions."""
+        return MonitoringVersionInfoResponse(
+            default_schema_version=self._settings.MONITORING_DEFAULT_SCHEMA_VERSION,
+            supported_schema_versions=list(
+                self._settings.MONITORING_SUPPORTED_SCHEMA_VERSIONS
+            ),
+            default_model_version=self._settings.MONITORING_DEFAULT_MODEL_VERSION,
+            supported_model_versions=list(
+                self._settings.MONITORING_SUPPORTED_MODEL_VERSIONS
+            ),
+            default_client_processing_version=(
+                self._settings.MONITORING_DEFAULT_CLIENT_PROCESSING_VERSION
+            ),
+            supported_client_processing_versions=list(
+                self._settings.MONITORING_SUPPORTED_CLIENT_PROCESSING_VERSIONS
+            ),
+        )
+
     async def get_effective_config(
         self,
         class_id: uuid.UUID | None = None,
     ) -> MonitoringConfigurationResponse:
         """Resolve effective monitoring thresholds from DB overrides or Settings."""
+        versions = self.get_supported_versions()
         db_cfg = await self._repo.get_configuration(class_id=class_id)
         if db_cfg is not None:
             return MonitoringConfigurationResponse(
@@ -988,6 +1632,7 @@ class MonitoringService:
                 ),
                 gemini_analysis_interval_seconds=db_cfg.gemini_analysis_interval_seconds,
                 retention_days=db_cfg.retention_days,
+                **versions.model_dump(),
             )
 
         return MonitoringConfigurationResponse(
@@ -1005,6 +1650,7 @@ class MonitoringService:
             gemini_analysis_enabled=self._settings.is_gemini_monitoring_enabled,
             gemini_analysis_interval_seconds=self._settings.GEMINI_ANALYSIS_INTERVAL,
             retention_days=self._settings.MONITORING_RETENTION_DAYS,
+            **versions.model_dump(),
         )
 
     async def update_config(

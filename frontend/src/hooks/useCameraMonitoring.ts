@@ -7,6 +7,8 @@ import {
   mergeServerMonitoringConfig,
 } from "@/lib/monitoring/config"
 import {
+  type ClientCapabilityReport,
+  detectClientCapabilities,
   generateClientEventId,
   type HeadDirection,
   MediaPipeFaceMonitor,
@@ -35,9 +37,15 @@ export interface ObservationSignalPayload {
   signal_type: string
   signal_value?: string
   confidence?: number
+  quality?: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT" | "UNKNOWN"
   timestamp?: string
+  captured_at?: string
   source?: string
   client_event_id?: string
+  observation_id?: string
+  schema_version?: string
+  model_version?: string
+  client_processing_version?: string
   signal_metadata?: Record<string, unknown>
 }
 
@@ -85,6 +93,8 @@ export function useCameraMonitoring({
     getDefaultMediaPipeConfig().processingFps,
   )
   const [offlineQueueSize, setOfflineQueueSize] = useState<number>(0)
+  const [capabilities, setCapabilities] =
+    useState<ClientCapabilityReport | null>(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -140,27 +150,50 @@ export function useCameraMonitoring({
     if (signalBufferRef.current.length >= MAX_OFFLINE_BUFFER_SIZE) {
       signalBufferRef.current.shift()
     }
+    const ts =
+      signal.captured_at || signal.timestamp || new Date().toISOString()
+    const evtId =
+      signal.client_event_id || signal.observation_id || generateClientEventId()
+    const cfg = configRef.current
     signalBufferRef.current.push({
       ...signal,
       confidence: signal.confidence ?? 1.0,
-      timestamp: signal.timestamp || new Date().toISOString(),
+      quality: signal.quality ?? "HIGH",
+      timestamp: ts,
+      captured_at: ts,
       source: signal.source || "client_dom_detector",
-      client_event_id: signal.client_event_id || generateClientEventId(),
+      client_event_id: evtId,
+      observation_id: evtId,
+      schema_version: signal.schema_version || cfg.schemaVersion,
+      model_version: signal.model_version || cfg.modelVersion,
+      client_processing_version:
+        signal.client_processing_version || cfg.clientProcessingVersion,
     })
     setOfflineQueueSize(signalBufferRef.current.length)
   }, [])
 
   const queueSignals = useCallback((signals: ObservationSignalPayload[]) => {
+    const cfg = configRef.current
     for (const s of signals) {
       if (signalBufferRef.current.length >= MAX_OFFLINE_BUFFER_SIZE) {
         signalBufferRef.current.shift()
       }
+      const ts = s.captured_at || s.timestamp || new Date().toISOString()
+      const evtId =
+        s.client_event_id || s.observation_id || generateClientEventId()
       signalBufferRef.current.push({
         ...s,
         confidence: s.confidence ?? 1.0,
-        timestamp: s.timestamp || new Date().toISOString(),
+        quality: s.quality ?? "HIGH",
+        timestamp: ts,
+        captured_at: ts,
         source: s.source || "mediapipe_face_landmarker",
-        client_event_id: s.client_event_id || generateClientEventId(),
+        client_event_id: evtId,
+        observation_id: evtId,
+        schema_version: s.schema_version || cfg.schemaVersion,
+        model_version: s.model_version || cfg.modelVersion,
+        client_processing_version:
+          s.client_processing_version || cfg.clientProcessingVersion,
       })
     }
     setOfflineQueueSize(signalBufferRef.current.length)
@@ -219,14 +252,44 @@ export function useCameraMonitoring({
       cfg: MediaPipeMonitoringConfig,
       isStillActive: () => boolean,
     ) => {
-      if (!cfg.enabled) {
+      const capReport = detectClientCapabilities(cfg)
+      setCapabilities(capReport)
+
+      if (!cfg.enabled || !capReport.canRunCvInference) {
         setMediaPipeStatus("fallback_unavailable")
-        setModelInitError("Phân tích MediaPipe cục bộ đang tắt theo cấu hình.")
+        setModelInitError(
+          !cfg.enabled
+            ? "Phân tích MediaPipe cục bộ đang tắt theo cấu hình."
+            : "Thiết bị hoặc trình duyệt không hỗ trợ WebAssembly CV, đã chuyển sang chế độ cơ bản.",
+        )
+        queueSignal({
+          signal_type: "LOW_VISIBILITY",
+          signal_value: capReport.fallbackReason || "cv_capability_unsupported",
+          confidence: 1.0,
+          quality: "INSUFFICIENT",
+          source: "client_capability_detector",
+        })
         return
       }
+
+      const effectiveCfg: MediaPipeMonitoringConfig =
+        capReport.performanceTier === "constrained"
+          ? { ...cfg, processingFps: capReport.recommendedFps }
+          : cfg
+
+      if (capReport.performanceTier === "constrained") {
+        queueSignal({
+          signal_type: "LOW_VISIBILITY",
+          signal_value: "resource_constrained_device_throttled",
+          confidence: 0.9,
+          quality: "LOW",
+          source: "client_capability_detector",
+        })
+      }
+
       setMediaPipeStatus("initializing")
       setModelInitError(null)
-      const monitor = new MediaPipeFaceMonitor(cfg)
+      const monitor = new MediaPipeFaceMonitor(effectiveCfg)
       try {
         await monitor.init()
         if (!isStillActive()) {
@@ -251,6 +314,12 @@ export function useCameraMonitoring({
           },
           (err) => {
             if (!isStillActive()) return
+            setCapabilities(
+              detectClientCapabilities(effectiveCfg, {
+                modelInitFailed: true,
+                failureReason: "runtime_inference_failure",
+              }),
+            )
             setMediaPipeStatus("fallback_unavailable")
             setModelInitError(
               err instanceof Error
@@ -266,11 +335,17 @@ export function useCameraMonitoring({
           err instanceof Error
             ? err.message
             : "Không thể khởi tạo mô hình nhận diện khuôn mặt cục bộ."
+        setCapabilities(
+          detectClientCapabilities(effectiveCfg, {
+            modelInitFailed: true,
+            failureReason: msg,
+          }),
+        )
         setMediaPipeStatus("fallback_unavailable")
         setModelInitError(msg)
       }
     },
-    [queueSignals],
+    [queueSignal, queueSignals],
   )
 
   const acquireCameraStream = useCallback(async (): Promise<{
@@ -387,6 +462,14 @@ export function useCameraMonitoring({
         configRef.current = getDefaultMediaPipeConfig()
       }
 
+      const preCapabilities = detectClientCapabilities(configRef.current)
+      setCapabilities(preCapabilities)
+      setCurrentFps(
+        preCapabilities.recommendedFps > 0
+          ? preCapabilities.recommendedFps
+          : configRef.current.processingFps,
+      )
+
       const { stream: mediaStream, state: resolvedCameraState } =
         await acquireCameraStream()
 
@@ -422,10 +505,16 @@ export function useCameraMonitoring({
             attempt_id: attemptId,
             camera_state: resolvedCameraState,
             client_metadata: {
-              userAgent: navigator.userAgent,
               language: navigator.language,
               screen: `${window.screen.width}x${window.screen.height}`,
+              schema_version: configRef.current.schemaVersion,
               mediapipe_model_version: configRef.current.modelVersion,
+              client_processing_version:
+                configRef.current.clientProcessingVersion,
+              capability_tier: preCapabilities.performanceTier,
+              wasm_status: preCapabilities.wasm,
+              camera_api_status: preCapabilities.cameraApi,
+              recommended_fps: preCapabilities.recommendedFps,
             },
           },
         )
@@ -701,6 +790,7 @@ export function useCameraMonitoring({
     headDirection,
     confidence,
     currentFps,
+    capabilities,
     offlineQueueSize,
     signalsCount,
     lastAnomaly,

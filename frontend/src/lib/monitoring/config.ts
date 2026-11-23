@@ -8,10 +8,14 @@ export interface MediaPipeMonitoringConfig {
   enabled: boolean
   modelAssetPath: string
   wasmBasePath: string
+  schemaVersion: string
   modelVersion: string
+  clientProcessingVersion: string
   processingFps: number
   minFps: number
   maxInferenceTimeMs: number
+  lowSpecCpuCoresThreshold: number
+  lowSpecMemoryGbThreshold: number
   minFaceDetectionConfidence: number
   minFacePresenceConfidence: number
   minTrackingConfidence: number
@@ -37,6 +41,12 @@ export interface ServerMonitoringConfigDTO {
   gemini_analysis_enabled: boolean
   gemini_analysis_interval_seconds: number
   retention_days: number
+  default_schema_version?: string
+  supported_schema_versions?: string[]
+  default_model_version?: string
+  supported_model_versions?: string[]
+  default_client_processing_version?: string
+  supported_client_processing_versions?: string[]
 }
 
 function readEnvString(key: string, fallback: string): string {
@@ -78,9 +88,14 @@ export function getDefaultMediaPipeConfig(): MediaPipeMonitoringConfig {
       "/models/face_landmarker.task",
     ),
     wasmBasePath: readEnvString("VITE_MEDIAPIPE_WASM_PATH", "/mediapipe/wasm"),
+    schemaVersion: readEnvString("VITE_MONITORING_SCHEMA_VERSION", "1.0"),
     modelVersion: readEnvString(
       "VITE_MEDIAPIPE_MODEL_VERSION",
       "face_landmarker_float16_v1",
+    ),
+    clientProcessingVersion: readEnvString(
+      "VITE_MONITORING_CLIENT_PROCESSING_VERSION",
+      "mediapipe_cv_v1",
     ),
     processingFps: readEnvNumber("VITE_MEDIAPIPE_FPS", 2, 0.2, 15),
     minFps: readEnvNumber("VITE_MEDIAPIPE_MIN_FPS", 0.5, 0.2, 5),
@@ -89,6 +104,18 @@ export function getDefaultMediaPipeConfig(): MediaPipeMonitoringConfig {
       180,
       30,
       2000,
+    ),
+    lowSpecCpuCoresThreshold: readEnvNumber(
+      "VITE_MEDIAPIPE_LOW_SPEC_CPU_CORES",
+      2,
+      1,
+      16,
+    ),
+    lowSpecMemoryGbThreshold: readEnvNumber(
+      "VITE_MEDIAPIPE_LOW_SPEC_MEMORY_GB",
+      2,
+      1,
+      32,
     ),
     minFaceDetectionConfidence: readEnvNumber(
       "VITE_MEDIAPIPE_MIN_CONFIDENCE",
@@ -151,5 +178,11 @@ export function mergeServerMonitoringConfig(
       typeof serverCfg.off_screen_gaze_threshold_seconds === "number"
         ? Math.max(1000, serverCfg.off_screen_gaze_threshold_seconds * 1000)
         : base.offScreenSustainedMs,
+    schemaVersion:
+      serverCfg.default_schema_version?.trim() || base.schemaVersion,
+    modelVersion: serverCfg.default_model_version?.trim() || base.modelVersion,
+    clientProcessingVersion:
+      serverCfg.default_client_processing_version?.trim() ||
+      base.clientProcessingVersion,
   }
 }

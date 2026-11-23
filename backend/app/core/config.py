@@ -77,13 +77,23 @@ class Settings(BaseSettings):
     DATABASE_MAX_OVERFLOW: int = 20
     DATABASE_POOL_TIMEOUT: float = 30.0
     DATABASE_POOL_RECYCLE: int = 1800
+    DATABASE_POOL_PRE_PING: bool = True
+    DATABASE_POOL_PRE_PING_IDLE_SECONDS: float = 30.0
     DATABASE_ECHO: bool = False
+    POSTGRES_MAX_CONNECTIONS_BUDGET: int = 100
+    POSTGRES_RESERVED_CONNECTIONS: int = 15
 
     # Redis Configuration
     REDIS_URL: str = "redis://localhost:6379/0"
     REDIS_SOCKET_TIMEOUT: float = 5.0
     REDIS_SOCKET_CONNECT_TIMEOUT: float = 5.0
     REDIS_MAX_CONNECTIONS: int = 50
+    REDIS_POOL_TIMEOUT: float = 2.0
+    REDIS_SERVER_MAXCLIENTS: int = 10000
+
+    # Multi-worker / multi-instance capacity budget metadata
+    APP_EXPECTED_WORKERS: int = 2
+    APP_EXPECTED_INSTANCES: int = 1
 
     # Object Storage Configuration
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
@@ -187,6 +197,26 @@ class Settings(BaseSettings):
     MONITORING_MEDIAPIPE_FPS: float = 2.0
     MONITORING_HEAD_YAW_THRESHOLD_DEGREES: float = 22.0
     MONITORING_HEAD_PITCH_THRESHOLD_DEGREES: float = 20.0
+    MONITORING_DEFAULT_SCHEMA_VERSION: str = "1.0"
+    MONITORING_SUPPORTED_SCHEMA_VERSIONS: list[str] = Field(
+        default_factory=lambda: ["1.0"]
+    )
+    MONITORING_DEFAULT_MODEL_VERSION: str = "face_landmarker_float16_v1"
+    MONITORING_SUPPORTED_MODEL_VERSIONS: list[str] = Field(
+        default_factory=lambda: [
+            "face_landmarker_float16_v1",
+            "dom_fallback_v1",
+            "legacy_v1",
+        ]
+    )
+    MONITORING_DEFAULT_CLIENT_PROCESSING_VERSION: str = "mediapipe_cv_v1"
+    MONITORING_SUPPORTED_CLIENT_PROCESSING_VERSIONS: list[str] = Field(
+        default_factory=lambda: [
+            "mediapipe_cv_v1",
+            "dom_detector_v1",
+            "legacy_v1",
+        ]
+    )
 
     # Phase 10: Teacher Intelligence Configuration
     TEACHER_ALERT_DEDUP_WINDOW_MINUTES: int = 30
@@ -211,6 +241,55 @@ class Settings(BaseSettings):
     DATA_RETENTION_STUDENT_DATA_DAYS: int = 365
     DATA_RETENTION_ANALYTICS_DAYS: int = 180
     DATA_RETENTION_AUDIT_LOGS_DAYS: int = 730
+
+    @property
+    def redis_total_connection_budget(self) -> int:
+        """Total Redis sockets needed across configured workers and instances."""
+        return (
+            self.REDIS_MAX_CONNECTIONS
+            * self.APP_EXPECTED_WORKERS
+            * self.APP_EXPECTED_INSTANCES
+        )
+
+    @property
+    def db_total_connection_budget(self) -> int:
+        """Peak DB connections needed across configured workers and instances."""
+        return (
+            (self.DATABASE_POOL_SIZE + self.DATABASE_MAX_OVERFLOW)
+            * self.APP_EXPECTED_WORKERS
+            * self.APP_EXPECTED_INSTANCES
+        )
+
+    def db_capacity_budget(self) -> dict[str, int]:
+        """Return PostgreSQL connection budget breakdown including reserved headroom."""
+        per_worker_max = self.DATABASE_POOL_SIZE + self.DATABASE_MAX_OVERFLOW
+        app_connections = self.db_total_connection_budget
+        reserved_connections = max(0, self.POSTGRES_RESERVED_CONNECTIONS)
+        total_pg_budget = app_connections + reserved_connections
+        pg_max_connections = self.POSTGRES_MAX_CONNECTIONS_BUDGET
+        return {
+            "per_worker_max": per_worker_max,
+            "workers": self.APP_EXPECTED_WORKERS,
+            "instances": self.APP_EXPECTED_INSTANCES,
+            "app_connections": app_connections,
+            "reserved_connections": reserved_connections,
+            "total_pg_budget": total_pg_budget,
+            "pg_max_connections": pg_max_connections,
+            "pg_headroom": pg_max_connections - total_pg_budget,
+        }
+
+    def redis_capacity_budget(self) -> dict[str, int]:
+        """Return Redis connection budget breakdown vs configured maxclients."""
+        app_connections = self.redis_total_connection_budget
+        maxclients = self.REDIS_SERVER_MAXCLIENTS
+        return {
+            "per_worker_max": self.REDIS_MAX_CONNECTIONS,
+            "workers": self.APP_EXPECTED_WORKERS,
+            "instances": self.APP_EXPECTED_INSTANCES,
+            "app_connections": app_connections,
+            "server_maxclients": maxclients,
+            "redis_headroom": maxclients - app_connections,
+        }
 
     @property
     def async_database_url(self) -> str:
@@ -451,6 +530,27 @@ class Settings(BaseSettings):
             raise ValueError(
                 "MONITORING_HEAD_PITCH_THRESHOLD_DEGREES must be between 5.0 and 75.0."
             )
+
+        if self.REDIS_MAX_CONNECTIONS < 1:
+            raise ValueError("REDIS_MAX_CONNECTIONS must be at least 1.")
+        if self.REDIS_POOL_TIMEOUT <= 0:
+            raise ValueError("REDIS_POOL_TIMEOUT must be greater than 0.")
+        if self.REDIS_SOCKET_TIMEOUT <= 0 or self.REDIS_SOCKET_CONNECT_TIMEOUT <= 0:
+            raise ValueError("Redis socket timeouts must be greater than 0.")
+        if self.REDIS_SERVER_MAXCLIENTS < 1:
+            raise ValueError("REDIS_SERVER_MAXCLIENTS must be at least 1.")
+        if self.APP_EXPECTED_WORKERS < 1 or self.APP_EXPECTED_INSTANCES < 1:
+            raise ValueError(
+                "APP_EXPECTED_WORKERS and APP_EXPECTED_INSTANCES must be >= 1."
+            )
+        if self.DATABASE_POOL_SIZE < 1 or self.DATABASE_MAX_OVERFLOW < 0:
+            raise ValueError(
+                "DATABASE_POOL_SIZE must be >= 1 and DATABASE_MAX_OVERFLOW >= 0."
+            )
+        if self.DATABASE_POOL_TIMEOUT <= 0:
+            raise ValueError("DATABASE_POOL_TIMEOUT must be greater than 0.")
+        if self.POSTGRES_MAX_CONNECTIONS_BUDGET < 1:
+            raise ValueError("POSTGRES_MAX_CONNECTIONS_BUDGET must be at least 1.")
 
         return self
 

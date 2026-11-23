@@ -21,6 +21,203 @@ import type { MediaPipeMonitoringConfig } from "./config"
 
 export type HeadDirection = "forward" | "left" | "right" | "up" | "down"
 
+export type CapabilityStatus =
+  | "supported"
+  | "unsupported"
+  | "unknown"
+  | "init_failed"
+
+export type ClientPerformanceTier = "standard" | "constrained" | "unsupported"
+
+export interface ClientCapabilityProbeInput {
+  hasWindow?: boolean
+  hasMediaDevices?: boolean
+  hasGetUserMedia?: boolean
+  hasWebAssembly?: boolean
+  hardwareConcurrency?: number | null
+  deviceMemory?: number | null
+  cameraPermissionState?: "granted" | "denied" | "prompt" | "unknown"
+  modelInitFailed?: boolean
+  cameraInitFailed?: boolean
+  failureReason?: string | null
+}
+
+export interface ClientCapabilityReport {
+  browserApi: CapabilityStatus
+  cameraApi: CapabilityStatus
+  cameraPermission: CapabilityStatus
+  wasm: CapabilityStatus
+  modelLoading: CapabilityStatus
+  hardwareConcurrencyStatus: CapabilityStatus
+  deviceMemoryStatus: CapabilityStatus
+  inferenceExecution: CapabilityStatus
+  performanceTier: ClientPerformanceTier
+  recommendedFps: number
+  canRunCvInference: boolean
+  fallbackReason: string | null
+}
+
+/**
+ * Evaluate browser and device capabilities safely without throwing or
+ * collecting sensitive fingerprinting identifiers.
+ */
+export function detectClientCapabilities(
+  config: MediaPipeMonitoringConfig,
+  probeOverride?: ClientCapabilityProbeInput,
+): ClientCapabilityReport {
+  try {
+    const hasWin =
+      probeOverride?.hasWindow ??
+      (typeof window !== "undefined" && typeof document !== "undefined")
+    const browserApi: CapabilityStatus =
+      hasWin && typeof fetch === "function" ? "supported" : "unsupported"
+
+    const nav =
+      typeof navigator !== "undefined"
+        ? (navigator as Navigator & { deviceMemory?: number })
+        : undefined
+
+    const hasMedia =
+      probeOverride?.hasMediaDevices ?? Boolean(nav && "mediaDevices" in nav)
+    const hasGum =
+      probeOverride?.hasGetUserMedia ??
+      Boolean(hasMedia && typeof nav?.mediaDevices?.getUserMedia === "function")
+
+    let cameraApi: CapabilityStatus = hasGum ? "supported" : "unsupported"
+    if (probeOverride?.cameraInitFailed) {
+      cameraApi = "init_failed"
+    }
+
+    let cameraPermission: CapabilityStatus = "unknown"
+    if (probeOverride?.cameraPermissionState === "granted") {
+      cameraPermission = "supported"
+    } else if (probeOverride?.cameraPermissionState === "denied") {
+      cameraPermission = "unsupported"
+    } else if (probeOverride?.cameraInitFailed) {
+      cameraPermission = "init_failed"
+    }
+
+    const hasWasm =
+      probeOverride?.hasWebAssembly ??
+      (typeof WebAssembly === "object" &&
+        typeof WebAssembly.instantiate === "function")
+    const wasm: CapabilityStatus = hasWasm ? "supported" : "unsupported"
+
+    const modelLoading: CapabilityStatus = probeOverride?.modelInitFailed
+      ? "init_failed"
+      : !config.enabled
+        ? "unsupported"
+        : wasm === "supported"
+          ? "supported"
+          : "unsupported"
+
+    const rawCores =
+      probeOverride && "hardwareConcurrency" in probeOverride
+        ? probeOverride.hardwareConcurrency
+        : nav?.hardwareConcurrency
+    const hardwareConcurrencyStatus: CapabilityStatus =
+      typeof rawCores === "number" && Number.isFinite(rawCores) && rawCores > 0
+        ? "supported"
+        : "unknown"
+
+    const rawMem =
+      probeOverride && "deviceMemory" in probeOverride
+        ? probeOverride.deviceMemory
+        : nav?.deviceMemory
+    const deviceMemoryStatus: CapabilityStatus =
+      typeof rawMem === "number" && Number.isFinite(rawMem) && rawMem > 0
+        ? "supported"
+        : "unknown"
+
+    const canRunCvInference =
+      config.enabled &&
+      browserApi === "supported" &&
+      cameraApi === "supported" &&
+      cameraPermission !== "unsupported" &&
+      cameraPermission !== "init_failed" &&
+      wasm === "supported" &&
+      modelLoading === "supported"
+
+    const inferenceExecution: CapabilityStatus = probeOverride?.modelInitFailed
+      ? "init_failed"
+      : canRunCvInference
+        ? "supported"
+        : "unsupported"
+
+    const isLowCores =
+      hardwareConcurrencyStatus === "supported" &&
+      typeof rawCores === "number" &&
+      rawCores <= config.lowSpecCpuCoresThreshold
+    const isLowMemory =
+      deviceMemoryStatus === "supported" &&
+      typeof rawMem === "number" &&
+      rawMem <= config.lowSpecMemoryGbThreshold
+
+    let performanceTier: ClientPerformanceTier = "standard"
+    let recommendedFps = config.processingFps
+    let fallbackReason: string | null = probeOverride?.failureReason ?? null
+
+    if (!canRunCvInference) {
+      performanceTier = "unsupported"
+      recommendedFps = 0
+      if (!fallbackReason) {
+        if (!config.enabled) {
+          fallbackReason = "mediapipe_disabled_by_config"
+        } else if (browserApi !== "supported") {
+          fallbackReason = "browser_api_unsupported"
+        } else if (cameraPermission === "unsupported") {
+          fallbackReason = "camera_permission_denied"
+        } else if (cameraApi === "init_failed") {
+          fallbackReason = "camera_init_failed"
+        } else if (cameraApi !== "supported") {
+          fallbackReason = "camera_api_unsupported"
+        } else if (wasm !== "supported") {
+          fallbackReason = "wasm_unsupported"
+        } else if (modelLoading === "init_failed") {
+          fallbackReason = "model_init_failed"
+        }
+      }
+    } else if (isLowCores || isLowMemory) {
+      performanceTier = "constrained"
+      recommendedFps = Math.max(
+        config.minFps,
+        Number((config.processingFps * 0.5).toFixed(2)),
+      )
+      fallbackReason = "resource_constrained_device_throttled"
+    }
+
+    return {
+      browserApi,
+      cameraApi,
+      cameraPermission,
+      wasm,
+      modelLoading,
+      hardwareConcurrencyStatus,
+      deviceMemoryStatus,
+      inferenceExecution,
+      performanceTier,
+      recommendedFps,
+      canRunCvInference,
+      fallbackReason,
+    }
+  } catch {
+    return {
+      browserApi: "unknown",
+      cameraApi: "unknown",
+      cameraPermission: "unknown",
+      wasm: "unknown",
+      modelLoading: "init_failed",
+      hardwareConcurrencyStatus: "unknown",
+      deviceMemoryStatus: "unknown",
+      inferenceExecution: "init_failed",
+      performanceTier: "unsupported",
+      recommendedFps: 0,
+      canRunCvInference: false,
+      fallbackReason: "capability_detection_error",
+    }
+  }
+}
+
 export interface HeadPoseAngles {
   yawDegrees: number
   pitchDegrees: number
@@ -39,9 +236,15 @@ export interface ObservationEventPayload {
   signal_type: string
   signal_value?: string
   confidence: number
+  quality?: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT" | "UNKNOWN"
   timestamp: string
+  captured_at?: string
   source: string
   client_event_id: string
+  observation_id?: string
+  schema_version?: string
+  model_version?: string
+  client_processing_version?: string
   signal_metadata?: Record<string, unknown>
 }
 
@@ -379,18 +582,36 @@ export function evaluateFaceFrame(
     confidence: number,
     signal_value?: string,
     signal_metadata?: Record<string, unknown>,
-  ): ObservationEventPayload => ({
-    signal_type,
-    signal_value,
-    confidence,
-    timestamp: tsIso,
-    source: "mediapipe_face_landmarker",
-    client_event_id: generateClientEventId(),
-    signal_metadata: {
+  ): ObservationEventPayload => {
+    const evtId = generateClientEventId()
+    const quality =
+      confidence >= 0.8
+        ? "HIGH"
+        : confidence >= config.minFaceDetectionConfidence
+          ? "MEDIUM"
+          : "LOW"
+    return {
+      signal_type,
+      signal_value,
+      confidence,
+      quality,
+      timestamp: tsIso,
+      captured_at: tsIso,
+      source: "mediapipe_face_landmarker",
+      client_event_id: evtId,
+      observation_id: evtId,
+      schema_version: config.schemaVersion,
       model_version: config.modelVersion,
-      ...signal_metadata,
-    },
-  })
+      client_processing_version: config.clientProcessingVersion,
+      signal_metadata: {
+        schema_version: config.schemaVersion,
+        model_version: config.modelVersion,
+        client_processing_version: config.clientProcessingVersion,
+        quality,
+        ...signal_metadata,
+      },
+    }
+  }
 
   // Case 1: Zero faces detected
   if (faceCount === 0) {

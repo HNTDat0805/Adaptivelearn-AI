@@ -32,7 +32,10 @@ from backend.app.core.errors import (
     TokenRevokedError,
     TokenTypeMismatchError,
 )
-from backend.app.infrastructure.redis import RedisService
+from backend.app.infrastructure.redis import (
+    RedisService,
+    classify_redis_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -486,7 +489,8 @@ async def revoke_token_jti(
                 message="Token revocation store failed to persist revocation"
             )
     except (RedisError, TimeoutError, OSError) as exc:
-        logger.error("Failed to revoke token jti '%s' in Redis: %s", jti, exc)
+        cat = classify_redis_error(exc)
+        logger.error("Failed to persist token revocation (%s): %s", cat.value, exc)
         raise ServiceUnavailableError(
             message="Authentication token revocation store is temporarily unavailable"
         ) from exc
@@ -507,8 +511,11 @@ async def is_token_revoked(
         exists_count = await redis_svc.exists(key, raise_on_error=True)
         return exists_count > 0
     except (RedisError, TimeoutError, OSError) as exc:
+        cat = classify_redis_error(exc)
         logger.error(
-            "Failed to verify token revocation status for jti '%s': %s", jti, exc
+            "Failed to verify token revocation status (%s): %s",
+            cat.value,
+            exc,
         )
         raise ServiceUnavailableError(
             message="Authentication token verification store is temporarily unavailable"

@@ -6,10 +6,15 @@ and real-time WebSocket telemetry transport with strict auth and IDOR security.
 Invariant Rule: Observational telemetry only. No automated cheating determinations.
 """
 
+import asyncio
+import inspect
 import json
 import logging
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
+from weakref import WeakKeyDictionary
 
 from fastapi import (
     APIRouter,
@@ -19,7 +24,7 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
-from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.deps import (
@@ -30,7 +35,7 @@ from backend.app.api.deps import (
 )
 from backend.app.core.authorization import is_admin
 from backend.app.core.config import Settings, get_settings
-from backend.app.core.errors import AppException
+from backend.app.core.errors import AppException, ValidationError
 from backend.app.core.security import (
     JWTService,
     TokenType,
@@ -46,6 +51,7 @@ from backend.app.schemas.monitoring import (
     MonitoringAuditLogResponse,
     MonitoringConfigurationResponse,
     MonitoringConfigurationUpdate,
+    MonitoringEventListResponse,
     MonitoringSessionAnalysesResponse,
     MonitoringSessionCreate,
     MonitoringSessionDetailResponse,
@@ -54,6 +60,7 @@ from backend.app.schemas.monitoring import (
     MonitoringSessionResume,
     MonitoringSessionStop,
     MonitoringSummaryResponse,
+    MonitoringVersionInfoResponse,
     ObservationSignalBatchCreate,
     ObservationSignalResponse,
     RetentionPurgeResponse,
@@ -171,6 +178,29 @@ async def get_monitoring_session(
 
 
 @router.get(
+    "/sessions/{session_id}/events",
+    response_model=MonitoringEventListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Retrieve standardized temporal monitoring events for a session",
+)
+async def list_monitoring_session_events(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> MonitoringEventListResponse:
+    """Retrieves standardized Phase 09 temporal monitoring events with lineage."""
+    return await monitoring_service.list_session_events(
+        session_id=session_id,
+        user_id=current_user.id,
+        is_privileged=is_admin(current_user),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
     "/sessions/{session_id}/summary",
     response_model=MonitoringSummaryResponse,
     status_code=status.HTTP_200_OK,
@@ -270,6 +300,20 @@ async def stop_monitoring_session(
 
 
 @router.get(
+    "/versions",
+    response_model=MonitoringVersionInfoResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Retrieve supported monitoring schema and CV model versions",
+)
+async def get_monitoring_versions(
+    _current_user: Annotated[User, Depends(get_current_user)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+) -> MonitoringVersionInfoResponse:
+    """Returns supported observation schema, CV model, and client versions."""
+    return monitoring_service.get_supported_versions()
+
+
+@router.get(
     "/config",
     response_model=MonitoringConfigurationResponse,
     status_code=status.HTTP_200_OK,
@@ -345,17 +389,82 @@ async def list_monitoring_audit_logs(
 # ==============================================================================
 
 
+@asynccontextmanager
+async def _open_ws_db_session(websocket: WebSocket) -> AsyncIterator[AsyncSession]:
+    """Yield a short-lived scoped AsyncSession for a single WebSocket handshake
+    or single message transaction, respecting FastAPI dependency overrides.
+    """
+    provider = websocket.app.dependency_overrides.get(get_db_session, get_db_session)
+    raw = provider()
+    if inspect.isasyncgen(raw):
+        try:
+            session = await anext(raw)
+        except Exception:
+            await raw.aclose()
+            raise
+        try:
+            yield session
+        except BaseException:
+            if session.in_transaction():
+                await session.rollback()
+            await raw.aclose()
+            raise
+        else:
+            try:
+                await anext(raw)
+            except StopAsyncIteration:
+                pass
+            finally:
+                await raw.aclose()
+    else:
+        session = await raw
+        try:
+            yield session
+        except BaseException:
+            if session.in_transaction():
+                await session.rollback()
+            raise
+        finally:
+            await session.close()
+
+
+_WS_HANDSHAKE_SEMAPHORES: WeakKeyDictionary[
+    asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]
+] = WeakKeyDictionary()
+
+
+def _get_ws_handshake_semaphore(pool_size: int) -> asyncio.Semaphore:
+    """Bound concurrent WS handshake DB queries below the base pool size.
+
+    Prevents simultaneous WebSocket connection bursts from saturating ``pool_size``
+    + ``max_overflow`` and forcing PG backend connection churn right before ingest.
+    """
+    limit = max(1, min(pool_size, max(2, pool_size - 2)))
+    loop = asyncio.get_running_loop()
+    entry = _WS_HANDSHAKE_SEMAPHORES.get(loop)
+    if entry is None or entry[0] != limit:
+        sem = asyncio.Semaphore(limit)
+        _WS_HANDSHAKE_SEMAPHORES[loop] = (limit, sem)
+        return sem
+    return entry[1]
+
+
 @router.websocket("/ws/{session_id}")
 async def monitoring_websocket_stream(
     websocket: WebSocket,
     session_id: uuid.UUID,
     token: str | None = Query(default=None),
-    db: AsyncSession = Depends(get_db_session),
     jwt_svc: JWTService = Depends(get_jwt_service),
     redis_svc: RedisService = Depends(get_redis_service),
     settings: Settings = Depends(get_settings),
 ) -> None:
-    """Realtime bidirectional WebSocket transport for low-latency telemetry."""
+    """Realtime bidirectional WebSocket transport for low-latency telemetry.
+
+    Lifecycle Invariant (CRITICAL-01):
+    No ORM objects or AsyncSessions are held open across WebSocket idle waits.
+    Handshake and every incoming message run inside isolated short-lived
+    AsyncSession transactions using only immutable UUID primitives afterward.
+    """
     # 1. Authenticate WebSocket handshake via query token
     if not token:
         logger.warning("websocket_rejected_no_token")
@@ -371,47 +480,41 @@ async def monitoring_websocket_stream(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    user_stmt = select(User).where(User.id == user_id, User.is_active.is_(True))
-    student = await db.scalar(user_stmt)
-    if not student:
-        logger.warning(
-            "websocket_rejected_student_not_found",
-            extra={"user_id": str(user_id)},
-        )
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-
-    monitoring_service = MonitoringService(
-        session=db, settings=settings, redis_svc=redis_svc
-    )
-
-    # 2. Authorize session ownership and active state BEFORE accepting connection
+    # 2. Authorize user & session ownership inside a short-lived handshake session
+    student_uuid: uuid.UUID | None = None
     try:
-        await monitoring_service.validate_session_ownership(
-            session_id=session_id,
-            student_id=student.id,
-        )
+        async with _get_ws_handshake_semaphore(settings.DATABASE_POOL_SIZE):
+            async with _open_ws_db_session(websocket) as handshake_db:
+                monitoring_service = MonitoringService(
+                    session=handshake_db, settings=settings, redis_svc=redis_svc
+                )
+                student_uuid = await monitoring_service.validate_ws_handshake(
+                    session_id=session_id,
+                    user_id=user_id,
+                )
+                if handshake_db.in_transaction():
+                    await handshake_db.rollback()
     except Exception as e:
         logger.warning(
             "websocket_rejected_session_unauthorized",
             extra={
                 "session_id": str(session_id),
-                "student_id": str(student.id),
+                "user_id": str(user_id),
                 "error": str(e),
             },
         )
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # 3. Accept connection only after full authentication and authorization
+    # 3. Accept connection only after handshake DB session is cleanly closed
     await websocket.accept()
 
     logger.info(
         "monitoring_ws_connected",
-        extra={"session_id": str(session_id), "student_id": str(student.id)},
+        extra={"session_id": str(session_id), "student_id": str(student_uuid)},
     )
 
-    # 4. Message loop
+    # 4. Message loop (each frame gets its own isolated AsyncSession transaction)
     try:
         while True:
             data = await websocket.receive_text()
@@ -435,16 +538,38 @@ async def monitoring_websocket_stream(
                 else:
                     batch = ObservationSignalBatchCreate(signals=[packet])
 
-                saved = await monitoring_service.ingest_batch(
+                if len(batch.signals) > settings.MONITORING_MAX_SIGNALS_PER_BATCH:
+                    raise ValidationError(
+                        message=(
+                            f"Batch exceeds maximum allowed size of "
+                            f"{settings.MONITORING_MAX_SIGNALS_PER_BATCH} signals."
+                        )
+                    )
+
+                await MonitoringService.enforce_ingest_rate_limit(
                     session_id=session_id,
-                    student_id=student.id,
-                    batch=batch,
+                    settings=settings,
+                    redis_svc=redis_svc,
                 )
+
+                async with _open_ws_db_session(websocket) as msg_db:
+                    monitoring_service = MonitoringService(
+                        session=msg_db, settings=settings, redis_svc=redis_svc
+                    )
+                    saved = await monitoring_service.ingest_batch(
+                        session_id=session_id,
+                        student_id=student_uuid,
+                        batch=batch,
+                        rate_limit_checked=True,
+                    )
+                    saved_count = len(saved)
+                    if msg_db.in_transaction():
+                        await msg_db.commit()
 
                 await websocket.send_json(
                     {
                         "status": "acknowledged",
-                        "ingested_count": len(saved),
+                        "ingested_count": saved_count,
                     }
                 )
             except AppException as e:
@@ -464,6 +589,19 @@ async def monitoring_websocket_stream(
                         "message": e.message,
                     }
                 )
+            except SQLAlchemyError as e:
+                logger.error(
+                    "monitoring_ws_db_error",
+                    extra={"session_id": str(session_id), "error": str(e)},
+                )
+                await websocket.send_json(
+                    {
+                        "status": "warning",
+                        "message": (
+                            "Database transaction error while storing telemetry."
+                        ),
+                    }
+                )
             except Exception as e:
                 logger.warning(
                     "monitoring_ws_packet_parse_error",
@@ -479,5 +617,11 @@ async def monitoring_websocket_stream(
     except WebSocketDisconnect:
         logger.info(
             "monitoring_ws_disconnected",
-            extra={"session_id": str(session_id), "student_id": str(student.id)},
+            extra={"session_id": str(session_id), "student_id": str(student_uuid)},
         )
+    except asyncio.CancelledError:
+        logger.info(
+            "monitoring_ws_cancelled",
+            extra={"session_id": str(session_id), "student_id": str(student_uuid)},
+        )
+        raise

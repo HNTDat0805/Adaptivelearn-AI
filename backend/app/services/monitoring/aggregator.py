@@ -30,7 +30,11 @@ def _as_utc(dt: datetime) -> datetime:
 class EventAggregationService:
     """Computes aggregated observational metrics over a monitoring session."""
 
-    FACE_PRESENT_TYPES = {SignalType.FACE_PRESENT.value}
+    FACE_PRESENT_TYPES = {
+        SignalType.FACE_PRESENT.value,
+        SignalType.HEAD_FORWARD.value,
+        SignalType.GAZE_TOWARD_SCREEN.value,
+    }
     NO_FACE_TYPES = {
         SignalType.FACE_ABSENT.value,
         SignalType.NO_FACE_DETECTED.value,
@@ -42,12 +46,23 @@ class EventAggregationService:
     OFF_SCREEN_TYPES = {
         SignalType.POSSIBLE_OFF_SCREEN_GAZE.value,
         SignalType.ATTENTION_DIVERTED.value,
+        SignalType.HEAD_AWAY.value,
+        SignalType.HEAD_DOWN.value,
+        SignalType.GAZE_AWAY_FROM_SCREEN.value,
+        SignalType.EYES_CLOSED.value,
+        SignalType.PROLONGED_EYE_CLOSURE.value,
     }
-    HEAD_CHANGE_TYPES = {SignalType.HEAD_DIRECTION_CHANGED.value}
+    HEAD_CHANGE_TYPES = {
+        SignalType.HEAD_DIRECTION_CHANGED.value,
+        SignalType.HEAD_AWAY.value,
+        SignalType.HEAD_DOWN.value,
+    }
     LOW_CONFIDENCE_TYPES = {
         SignalType.LOW_DETECTION_CONFIDENCE.value,
         SignalType.FACE_DETECTION_UNCERTAIN.value,
         SignalType.ATTENTION_UNCERTAIN.value,
+        SignalType.LOW_VISIBILITY.value,
+        SignalType.UNKNOWN.value,
     }
     UNAVAILABLE_CAMERA_STATES = {
         CameraState.CAMERA_UNAVAILABLE.value,
