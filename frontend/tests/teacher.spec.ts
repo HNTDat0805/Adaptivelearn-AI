@@ -339,4 +339,182 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
       detail.getByRole("heading", { name: "Linear Algebra K26" }),
     ).toBeVisible()
   })
+
+  test("Teacher can create multiple courses across subjects, return to list with preserved filter, edit each course, and isolate non-owners", async ({
+    page,
+  }) => {
+    const coursesStore: Array<Record<string, unknown>> = [
+      {
+        id: "77777777-7777-4777-8777-777777777771",
+        creator_id: "99999999-9999-4999-8999-999999999999",
+        title: "Khóa học Giảng viên Khác",
+        slug: "other-teacher-course",
+        description: "Không thuộc quyền sở hữu",
+        status: "PUBLISHED",
+        created_at: "2026-11-20T00:00:00Z",
+        updated_at: "2026-11-20T00:00:00Z",
+      },
+    ]
+
+    let activeUser = TEACHER_USER
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: activeUser })
+    })
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({ json: [] })
+    })
+    await page.route("**/api/v1/courses**", async (route) => {
+      const req = route.request()
+      const url = req.url()
+      if (req.method() === "POST" && url.endsWith("/courses")) {
+        const body = req.postDataJSON() as {
+          title: string
+          description?: string | null
+        }
+        const created = {
+          id: `88888888-8888-4888-8888-88888888888${coursesStore.length}`,
+          creator_id: activeUser.id,
+          title: body.title,
+          description: body.description ?? null,
+          slug: `course-${coursesStore.length}`,
+          status: "DRAFT",
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }
+        coursesStore.unshift(created)
+        await route.fulfill({ status: 201, json: created })
+        return
+      }
+      if (req.method() === "PATCH" && url.includes("/api/v1/courses/")) {
+        const id = url.split("/api/v1/courses/")[1].split("?")[0]
+        const target = coursesStore.find((c) => c.id === id)
+        if (!target) {
+          await route.fulfill({ status: 404, json: { detail: "Not found" } })
+          return
+        }
+        if (target.creator_id !== activeUser.id) {
+          await route.fulfill({
+            status: 403,
+            json: { error: { code: "COURSE_ACCESS_DENIED" } },
+          })
+          return
+        }
+        const body = req.postDataJSON() as Record<string, unknown>
+        Object.assign(target, body, { updated_at: new Date().toISOString() })
+        await route.fulfill({ status: 200, json: target })
+        return
+      }
+      const parsedUrl = new URL(url)
+      const mineOnly = parsedUrl.searchParams.get("mine_only") === "true"
+      const items = mineOnly
+        ? coursesStore.filter((c) => c.creator_id === activeUser.id)
+        : coursesStore
+      await route.fulfill({
+        json: {
+          items,
+          pagination: {
+            page: 1,
+            page_size: 100,
+            total: items.length,
+            pages: 1,
+          },
+        },
+      })
+    })
+
+    // 1. Even with 0 classes, teacher opens Create Course and creates Course 1
+    await page.goto("/teacher")
+    await expect(page.getByTestId("teacher-empty-classes")).toBeVisible()
+    await page.getByRole("button", { name: "Tạo Khóa học mới" }).click()
+
+    const createView = page.getByTestId("teacher-course-create")
+    await expect(createView).toBeVisible()
+    await expect(
+      createView.getByRole("button", { name: "Quay lại danh sách khóa học" }),
+    ).toBeVisible()
+
+    await page.locator("#courseTitle").fill("Toán Rời Rạc")
+    await page.locator("#courseDesc").fill("Môn học Nền tảng Toán")
+    await createView.getByRole("button", { name: "Lưu khóa học" }).click()
+
+    // 2. Post-create offers all 3 required navigation options
+    const successCard = page.getByTestId("course-create-success")
+    await expect(successCard).toBeVisible()
+    await expect(
+      successCard.getByRole("button", { name: "Tiếp tục quản lý khóa học" }),
+    ).toBeVisible()
+    await expect(
+      successCard.getByRole("button", { name: "Quay lại danh sách khóa học" }),
+    ).toBeVisible()
+    await expect(
+      successCard.getByRole("button", { name: "Tạo khóa học khác" }),
+    ).toBeVisible()
+
+    // 3. Create Course 2 for a different subject with clean form
+    await successCard.getByRole("button", { name: "Tạo khóa học khác" }).click()
+    await expect(page.locator("#courseTitle")).toHaveValue("")
+    await page.locator("#courseTitle").fill("Cơ sở Dữ liệu")
+    await page.locator("#courseDesc").fill("Môn học Hệ quản trị CSDL")
+    await createView.getByRole("button", { name: "Lưu khóa học" }).click()
+    await expect(successCard).toBeVisible()
+
+    // 4. Return to course list and see both courses independently (and zero other teacher courses)
+    await successCard
+      .getByRole("button", { name: "Quay lại danh sách khóa học" })
+      .click()
+    const listView = page.getByTestId("teacher-course-list")
+    await expect(listView).toBeVisible()
+    await expect(listView.getByText("Toán Rời Rạc")).toBeVisible()
+    await expect(listView.getByText("Cơ sở Dữ liệu")).toBeVisible()
+    await expect(listView.getByText("Khóa học Giảng viên Khác")).toHaveCount(0)
+
+    // 5. Filter state is preserved when visiting Detail and returning
+    const searchBox = listView.getByLabel("Tìm kiếm khóa học")
+    await searchBox.fill("Cơ sở")
+    await expect(listView.getByText("Toán Rời Rạc")).toHaveCount(0)
+    await expect(listView.getByText("Cơ sở Dữ liệu")).toBeVisible()
+
+    await listView.getByRole("button", { name: "Chỉnh sửa" }).first().click()
+    const editView = page.getByTestId("teacher-course-edit")
+    await expect(editView).toBeVisible()
+    await page.locator("#editCourseTitle").fill("Cơ sở Dữ liệu Nâng cao")
+    await editView.getByRole("button", { name: "Lưu thay đổi" }).click()
+
+    const detailView = page.getByTestId("teacher-course-detail")
+    await expect(detailView).toBeVisible()
+    await expect(
+      detailView.getByRole("heading", { name: "Cơ sở Dữ liệu Nâng cao" }),
+    ).toBeVisible()
+
+    await detailView
+      .getByRole("button", { name: "Quay lại danh sách khóa học" })
+      .click()
+    await expect(listView).toBeVisible()
+    await expect(searchBox).toHaveValue("Cơ sở")
+    await expect(listView.getByText("Cơ sở Dữ liệu Nâng cao")).toBeVisible()
+
+    await searchBox.fill("")
+    await expect(listView.getByText("Toán Rời Rạc")).toBeVisible()
+
+    // 6. Reloading page persists persisted courses from API & back button returns to Workspace
+    await page.reload()
+    await expect(page.getByTestId("teacher-course-list")).toBeVisible()
+    await expect(page.getByText("Toán Rời Rạc")).toBeVisible()
+    await expect(page.getByText("Cơ sở Dữ liệu Nâng cao")).toBeVisible()
+
+    await page
+      .getByRole("button", { name: "Quay lại Teacher Workspace" })
+      .click()
+    await expect(page.getByTestId("teacher-empty-classes")).toBeVisible()
+
+    // 7. Another USER does not see TEACHER_USER's courses in their manageable course list
+    activeUser = {
+      ...TEACHER_USER,
+      id: "aaaaaaaa-0000-4000-8000-000000000009",
+      email: "other-teacher@adaptivelearn.ai",
+    }
+    await page.goto("/teacher?tab=courses")
+    await expect(page.getByText("Toán Rời Rạc")).toHaveCount(0)
+    await expect(page.getByText("Cơ sở Dữ liệu Nâng cao")).toHaveCount(0)
+  })
 })

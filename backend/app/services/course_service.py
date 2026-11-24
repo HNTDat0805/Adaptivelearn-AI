@@ -152,13 +152,21 @@ class CourseService:
         current_user: User,
         *,
         status_filter: CourseStatus | None = None,
+        mine_only: bool = False,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[Course], PaginationMeta]:
         """List courses tailored to the requester's role and ownership."""
         is_admin = self._is_admin(current_user)
 
-        if is_admin:
+        if mine_only:
+            items, total = await self._repo.list_courses(
+                creator_id=current_user.id,
+                status=status_filter,
+                page=page,
+                page_size=page_size,
+            )
+        elif is_admin:
             items, total = await self._repo.list_courses(
                 status=status_filter, page=page, page_size=page_size
             )

@@ -73,10 +73,18 @@ async def list_courses(
     page: int = Query(default=1, ge=1, description="Page number"),
     page_size: int = Query(default=20, ge=1, le=100, description="Items per page"),
     status: CourseStatus | None = Query(default=None, description="Status filter"),
+    mine_only: bool = Query(
+        default=False,
+        description="When true, return only courses created by the current user",
+    ),
 ) -> CourseListResponse:
     """List published courses for students, or accessible courses for educators."""
     items, pagination = await service.list_courses(
-        current_user, status_filter=status, page=page, page_size=page_size
+        current_user,
+        status_filter=status,
+        mine_only=mine_only,
+        page=page,
+        page_size=page_size,
     )
     return CourseListResponse(
         items=[CourseResponse.model_validate(c) for c in items],

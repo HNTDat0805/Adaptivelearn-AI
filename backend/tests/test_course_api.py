@@ -1243,3 +1243,75 @@ async def test_self_enrollment_rejected_when_parent_course_is_draft(
     )
     assert enroll_res.status_code == 403
     assert enroll_res.json()["error"]["code"] == "COURSE_NOT_PUBLISHED"
+
+
+@pytest.mark.asyncio
+async def test_teacher_multi_course_creation_isolation_and_mine_only_listing(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """A USER can create, list (mine_only), and edit multiple courses."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    t2_headers = {"Authorization": f"Bearer {tokens['teacher2']}"}
+
+    # Teacher 1 creates Course 1 and Course 2 for different subjects
+    c1_res = await client.post(
+        "/api/v1/courses",
+        headers=t1_headers,
+        json={"title": "Giải tích Đa biến", "description": "Toán cao cấp"},
+    )
+    assert c1_res.status_code == 201
+    c1 = c1_res.json()
+
+    c2_res = await client.post(
+        "/api/v1/courses",
+        headers=t1_headers,
+        json={"title": "Cấu trúc Dữ liệu & Giải thuật", "description": "CNTT"},
+    )
+    assert c2_res.status_code == 201
+    c2 = c2_res.json()
+    assert c1["id"] != c2["id"]
+    assert c1["slug"] != c2["slug"]
+
+    # Publish Course 1 only; Course 2 stays DRAFT
+    pub_res = await client.patch(
+        f"/api/v1/courses/{c1['id']}",
+        headers=t1_headers,
+        json={"status": "PUBLISHED"},
+    )
+    assert pub_res.status_code == 200
+
+    # Edit Course 2 metadata without affecting Course 1
+    edit_c2 = await client.patch(
+        f"/api/v1/courses/{c2['id']}",
+        headers=t1_headers,
+        json={"title": "Thuật toán Nâng cao", "description": "Kỳ 2 CNTT"},
+    )
+    assert edit_c2.status_code == 200
+    assert edit_c2.json()["title"] == "Thuật toán Nâng cao"
+
+    # mine_only=true returns both DRAFT and PUBLISHED owned by Teacher 1
+    mine_t1 = await client.get("/api/v1/courses?mine_only=true", headers=t1_headers)
+    assert mine_t1.status_code == 200
+    mine_ids = {item["id"]: item for item in mine_t1.json()["items"]}
+    assert c1["id"] in mine_ids
+    assert c2["id"] in mine_ids
+    assert mine_ids[c1["id"]]["title"] == "Giải tích Đa biến"
+    assert mine_ids[c2["id"]]["title"] == "Thuật toán Nâng cao"
+
+    # Another USER does not see Teacher 1 courses and cannot edit them
+    mine_t2 = await client.get("/api/v1/courses?mine_only=true", headers=t2_headers)
+    assert mine_t2.status_code == 200
+    assert all(
+        item["id"] not in {c1["id"], c2["id"]} for item in mine_t2.json()["items"]
+    )
+
+    hijack = await client.patch(
+        f"/api/v1/courses/{c2['id']}",
+        headers=t2_headers,
+        json={"title": "Unauthorized Edit"},
+    )
+    assert hijack.status_code == 403
+    assert hijack.json()["error"]["code"] == "COURSE_ACCESS_DENIED"

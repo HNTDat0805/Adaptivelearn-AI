@@ -571,3 +571,24 @@ docker info --format "{{.ServerVersion}}"            # -> Error response from da
   - Playwright Chromium Mocked E2E (`8` specs): `28 passed` (`admin`, `auth-refresh`, `classes-join-flow`, `courses-nested-flow`, `online-classroom`, `teacher`, `teacher-authoring-and-timer`, `top-navigation`) + `visual-identity.spec.ts -g "login screen"` (`1 passed`).
 - **`UNVERIFIED` / `BLOCKED`:**
   - 2 test case trong `visual-identity.spec.ts` (`USER workspace` và `ADMIN workspace` đăng nhập trực tiếp vào backend thật) timeout 15s tại `/login` do chưa khởi chạy backend stack sống; các luồng đầy đủ với PostgreSQL/Redis thực, WebRTC multi-peer WAN, Gemini Live API và CD staging vẫn giữ nguyên trạng thái `UNVERIFIED`/`BLOCKED` như Mục 22.2.
+
+---
+
+## 24. Sửa lỗi Luồng Tạo & Quản lý Nhiều Khóa học cho Giảng viên (2026-11-24)
+
+### 24.1. Nguyên nhân gốc & Chỉnh sửa đã triển khai
+1. **Nguyên nhân khiến giáo viên bị kẹt sau khi tạo khóa học đầu tiên:**
+   - Trong [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx), khi giáo viên chưa có lớp nào (`classList.length === 0`), component `return` sớm màn hình `teacher-empty-classes` và ẩn toàn bộ tab `Khóa học & Nội dung`; sau khi lưu khóa học qua modal, modal tự đóng lại mà không có danh sách khóa học, không có điều hướng sau tạo, và cũng không có luồng quay lại/chỉnh sửa metadata từng khóa học.
+   - `GET /api/v1/courses` chưa hỗ trợ tham số `mine_only` cho phép giảng viên tải đầy đủ tất cả khóa học thuộc quyền sở hữu của mình (cả `DRAFT` lẫn `PUBLISHED`) mà không bị lẫn hoặc bị che bởi các khóa học đã xuất bản của người khác qua giới hạn `page_size=50`.
+2. **Backend ([courses.py](file:///c:/Project/Adaptivelearn-AI/backend/app/api/v1/endpoints/courses.py), [course_service.py](file:///c:/Project/Adaptivelearn-AI/backend/app/services/course_service.py)):**
+   - Thêm query param tùy chọn `mine_only: bool = False` trên `GET /api/v1/courses` để trả chính xác danh sách khóa học do `current_user.id` tạo (giữ nguyên 2-role `USER`/`ADMIN` và kiểm soát quyền sở hữu `assert_course_ownership` — `403 COURSE_ACCESS_DENIED`).
+3. **Frontend ([teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx)):**
+   - Giữ hệ thống tab Teacher Workspace (`Phòng học & Lớp học`, `Khóa học & Nội dung`, ...) luôn truy cập được ngay cả khi giáo viên chưa có lớp (`teacher-empty-classes` đặt trong tab `classroom`).
+   - Chuẩn hóa luồng 4 màn hình con trong `Khóa học & Nội dung`: **Danh sách** (`list` kèm tìm kiếm, lọc trạng thái, phân trang được bảo toàn khi quay lại và nút `Quay lại Teacher Workspace`), **Tạo mới** (`create` kèm breadcrumb, nút `Quay lại danh sách khóa học`, và thẻ thành công `course-create-success` cung cấp đầy đủ 3 lựa chọn `Tiếp tục quản lý khóa học`, `Tạo khóa học khác` reset sạch form, `Quay lại danh sách khóa học`), **Chi tiết & Biên soạn bài học** (`detail` kèm `Quay lại danh sách khóa học` & `Chỉnh sửa khóa học`), và **Chỉnh sửa thông tin khóa học** (`edit` với `Quay lại chi tiết khóa học` & `Quay lại danh sách khóa học`), đồng bộ query `?tab=courses` khi F5 reload.
+
+### 24.2. Kết quả kiểm chứng sau sửa lỗi (`2026-11-24`)
+- **`VERIFIED`:**
+  - Backend: `ruff format --check backend` (`133` files), `ruff check backend` (`0` errors), `mypy backend/app` (`93` files, `0` issues), `pytest -q --tb=short` -> **`345 passed`** (bao gồm test mới `test_teacher_multi_course_creation_isolation_and_mine_only_listing` trong [test_course_api.py](file:///c:/Project/Adaptivelearn-AI/backend/tests/test_course_api.py)).
+  - Frontend: `biome check` (`99` files, `0` errors), `tsc -p tsconfig.build.json --noEmit` (`0` errors), `vite build` (`2358` modules, `920ms`).
+  - Playwright Unit (`--project=unit`): **`20 passed`**; Playwright Chromium Mocked E2E (`8` specs, bao gồm kịch bản multi-course + preserved filter + edit + cross-user isolation trong [teacher.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/teacher.spec.ts)): **`29 passed`**; `visual-identity.spec.ts -g "login screen"`: **`1 passed`**.
+- **`UNVERIFIED` / `BLOCKED`:** Giữ nguyên phạm vi chưa chạy chống backend stack PostgreSQL/Redis sống hoặc dịch vụ ngoài như Mục 22.2 & 23.2.
