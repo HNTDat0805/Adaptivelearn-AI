@@ -6,13 +6,25 @@
 
 import { client } from "./client.gen"
 
+export interface TeacherClassSessionBrief {
+  id: string
+  title: string
+  room_code: string
+  status: string
+  scheduled_start_at?: string | null
+  started_at?: string | null
+  ended_at?: string | null
+}
+
 export interface TeacherClassItem {
   id: string
   name: string
+  description?: string | null
   course_id: string
   course_title: string
   status: string
   student_count: number
+  next_or_active_session?: TeacherClassSessionBrief | null
 }
 
 export interface TeacherDashboardSummary {

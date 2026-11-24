@@ -36,13 +36,17 @@ def _ensure_non_accusatory(value: str) -> str:
 
 
 class MonitoringSessionCreate(BaseModel):
-    """Payload to initiate an active monitoring session for an assessment attempt."""
+    """Payload to initiate an active monitoring session for an attempt or classroom."""
 
     model_config = ConfigDict(from_attributes=True)
 
-    attempt_id: uuid.UUID = Field(
-        ...,
+    attempt_id: uuid.UUID | None = Field(
+        default=None,
         description="Assessment attempt UUID this session monitors.",
+    )
+    classroom_session_id: uuid.UUID | None = Field(
+        default=None,
+        description="Online classroom session UUID for background monitoring.",
     )
     camera_state: str = Field(
         default="camera_available",
@@ -52,6 +56,15 @@ class MonitoringSessionCreate(BaseModel):
         default=None,
         description="Client device environment (browser name, OS, screen dimensions).",
     )
+
+    @model_validator(mode="after")
+    def validate_single_monitoring_target(self) -> "MonitoringSessionCreate":
+        if bool(self.attempt_id) == bool(self.classroom_session_id):
+            raise ValueError(
+                "Exactly one of 'attempt_id' or 'classroom_session_id' "
+                "must be provided."
+            )
+        return self
 
 
 class MonitoringSessionPause(BaseModel):
@@ -219,7 +232,7 @@ class ObservationSignalResponse(BaseModel):
 
     id: uuid.UUID
     session_id: uuid.UUID
-    attempt_id: uuid.UUID
+    attempt_id: uuid.UUID | None = None
     student_id: uuid.UUID
     signal_type: str
     signal_value: str | None
@@ -310,7 +323,8 @@ class MonitoringSessionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    attempt_id: uuid.UUID
+    attempt_id: uuid.UUID | None = None
+    classroom_session_id: uuid.UUID | None = None
     student_id: uuid.UUID
     status: str
     camera_state: str
@@ -350,7 +364,7 @@ class MonitoringAggregateResponse(BaseModel):
 
     id: uuid.UUID
     session_id: uuid.UUID
-    attempt_id: uuid.UUID
+    attempt_id: uuid.UUID | None = None
     student_id: uuid.UUID
     window_start: datetime
     window_end: datetime
@@ -684,7 +698,8 @@ class MonitoringSummaryResponse(BaseModel):
     """Aggregated telemetry metrics and observational signals for human review."""
 
     session_id: uuid.UUID
-    attempt_id: uuid.UUID
+    attempt_id: uuid.UUID | None = None
+    classroom_session_id: uuid.UUID | None = None
     student_id: uuid.UUID
     status: str
     camera_state: str

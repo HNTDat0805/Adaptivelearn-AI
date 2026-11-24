@@ -3,7 +3,7 @@
 > **Loại tài liệu:** Full Project Audit, Scope Refactoring (AI Attention Monitoring Only) & Release Verification Report  
 > **Ngày cập nhật:** 2026-11-24 (`+07:00`)  
 > **Repository:** `HNTDat0805/Adaptivelearn-AI` (`c:\Project\Adaptivelearn-AI`)  
-> **Base Commit:** `main` @ `6af2ed1` (+ Scope Consolidation: AI Attention Monitoring Only & Top Navigation UI/UX Refinement trên working tree)  
+> **Base Commit:** `main` @ `050dfa2` (+ Working tree: Teacher Classroom-First Redesign & Online Classroom Entry Point)  
 > **Quy ước trạng thái kiểm chứng:** `VERIFIED` | `PARTIALLY VERIFIED` | `UNVERIFIED` | `BLOCKED` | `FAILED` | `NOT STARTED` | `RETIRED / REMOVED`
 
 ---
@@ -26,11 +26,11 @@ Sau đợt **Full Project Audit & Scope Refactoring** trên `main` (`6af2ed1`) n
 | Thuộc tính | Giá trị quan sát thực tế | Bằng chứng |
 |---|---|---|
 | **Tên dự án** | AdaptiveLearn AI (`adaptivelearn-ai`) | [pyproject.toml](file:///c:/Project/Adaptivelearn-AI/pyproject.toml#L1-L4) |
-| **Git Branch / HEAD** | `main` @ `6af2ed129f1f47fa69684b7d3981e931062adfc4` | `git log -n 1` |
-| **Commit gần nhất** | `2026-11-23 15:39:41 +0700` — `HNTDat0805` — `fix(release): audit-driven hardening, concurrency safety, and status verification` | `git log -n 1` |
-| **Tổng số commit** | `31` commits | `git rev-list --count HEAD` |
-| **Trạng thái Working Tree** | Có thay đổi chưa commit/push (Top Navigation UI/UX Refinement + Scope Refactoring: AI Attention Monitoring Only) | Working tree cục bộ |
-| **Quy mô mã nguồn hiện tại** | Backend app: `85` `.py`; Backend tests: `37` `.py`; Frontend `src/`: `108` `.ts/.tsx` | Kiểm đếm trực tiếp sau refactor |
+| **Git Branch / HEAD** | `main` @ `050dfa21...` | `git log -n 1` |
+| **Commit gần nhất** | `2026-11-24` — `refactor(scope,ui): consolidate AI attention monitoring, top-nav redesign, and regression fixes` (`050dfa2`) | `git log -n 1` |
+| **Tổng số commit** | `32` commits | `git rev-list --count HEAD` |
+| **Trạng thái Working Tree** | Thay đổi chưa commit: Teacher Classroom-First Redesign + Online Classroom Sessions & WebRTC Signaling | `git status --short -uall` |
+| **Quy mô mã nguồn hiện tại** | Backend app: `92` `.py`; Backend tests: `37` `.py`; Frontend `src/` checked by Biome: `98` files | Kiểm đếm trực tiếp từ `mypy`/`ruff`/`biome` |
 | **Python runtime (máy audit / yêu cầu)** | `.venv`: `Python 3.14.9` / `pyproject.toml`: `>=3.12` (CI & Docker ghim `3.12`) | `.venv\Scripts\python.exe --version`, [pyproject.toml](file:///c:/Project/Adaptivelearn-AI/pyproject.toml), [ci.yml](file:///c:/Project/Adaptivelearn-AI/.github/workflows/ci.yml) |
 | **Frontend toolchain (máy audit / CI)** | `Bun 1.4.4` (máy audit) / `1.3.14` (CI & `gateway.Dockerfile`) | `bun --version`, [gateway.Dockerfile](file:///c:/Project/Adaptivelearn-AI/docker/gateway.Dockerfile) |
 | **Docker engine (máy audit)** | `Docker version 29.9.3, build 5457199` *(Image builds OK; Daemon manually paused khi thử chạy live stack)* | `docker --version` |
@@ -210,13 +210,14 @@ c:\Project\Adaptivelearn-AI\
 ## 8. Database Audit
 
 - **Engine & Session ([session.py](file:///c:/Project/Adaptivelearn-AI/backend/app/db/session.py)):** PostgreSQL 16 (production/CI) + `asyncpg`, SQLite `aiosqlite` (unit/API tests). Pool có `POOL_SIZE`, `MAX_OVERFLOW`, `POOL_TIMEOUT`, `POOL_RECYCLE`, `pool_pre_ping=True`, autocommit/rollback rõ ràng trong `get_db()`.
-- **Migration History (Alembic):** Chuỗi tuyến tính duy nhất từ `0001_initial_baseline` -> `0009_mediapipe_gemini_monitoring` (`alembic heads` trả đúng 1 head, `alembic branches` rỗng).
-- **Schema Inventory (27 bảng across 5 modules trong `backend/app/models/`):**
+- **Migration History (Alembic):** Chuỗi tuyến tính duy nhất từ `0001_initial_baseline` -> `0010_online_classroom_sessions` (`alembic heads` trả đúng 1 head, `alembic branches` rỗng).
+- **Schema Inventory (30 bảng across 6 modules trong `backend/app/models/`):**
   - `auth.py` (5): `users`, `roles`, `permissions`, `user_roles`, `role_permissions`.
   - `course.py` (7): `courses`, `classes`, `enrollments`, `lessons`, `videos`, `documents`, `lesson_progress`.
   - `assessment.py` (7): `questions`, `question_options`, `assessments`, `assessment_questions`, `assessment_attempts`, `attempt_answers`, `assessment_results`.
   - `monitoring.py` (6): `monitoring_sessions`, `observation_signals`, `monitoring_aggregates`, `gemini_analyses`, `monitoring_configurations`, `monitoring_audit_logs`.
   - `teacher.py` (2): `teacher_alerts`, `teacher_interventions`.
+  - `classroom.py` (3): `classroom_sessions`, `classroom_participants`, `classroom_chat_messages`.
 - **Seed Data ([init_db.py](file:///c:/Project/Adaptivelearn-AI/backend/app/db/init_db.py)):** Seed 2 roles (`USER`, `ADMIN`), granular permissions map, tài khoản superuser đầu tiên khi bật `FIRST_SUPERUSER_*`, idempotent qua `ON CONFLICT` / truy vấn kiểm tra tồn tại.
 - **Đánh giá schema hiện tại:**
   - `monitoring_audit_logs` lưu cả monitoring & platform security/governance audit logs (`audit_service.py` + `GET /api/v1/admin/audit-logs`).
@@ -294,7 +295,7 @@ c:\Project\Adaptivelearn-AI\
 | Phase 07 | Descriptive Learning Analytics | `PASS` | `AnalyticsService` tính điểm, accuracy, response time, streak (Non-AI LMS stats) |
 | Phase 08 | AI Adaptive Learning Engine | `RETIRED / REMOVED` | Đã loại bỏ hoàn toàn ngoài phạm vi; `/api/v1/adaptive/*` trả `404` (`test_removed_adaptive_routes_return_404`) |
 | Phase 09 | AI Attention Monitoring | `PARTIAL (Mocked)` | MediaPipe WASM, `detectors.py`, `aggregator.py`, `gemini_client.py` (prompt cấm khuyến nghị học tập); live Gemini & webcam thật là `UNVERIFIED` |
-| Phase 10 | Teacher Intelligence | `PASS (Backend) / PARTIAL (E2E)` | IDOR guards `create_intervention`, course-scoped monitoring details, đồng bộ schema `attempts` + `recent_monitoring_sessions` |
+| Phase 10 | Teacher Intelligence | `PARTIAL (WebRTC P2P Local Only)` | Classroom-first redesign (`/teacher`), `classroom_sessions`/`participants`/`chat`, WebRTC Signaling WS `/classrooms/ws/{session_id}`, `341 passed` pytest, Playwright `25` E2E mocked; multi-peer WAN A/V & SFU/TURN `BLOCKED`/`UNVERIFIED` |
 | Phase 11 | Production Hardening | `PASS (Cục bộ)` | Rate limiting REST/Auth, `audit_service.py` + `/admin/audit-logs`, `/admin/retention/purge` thủ công (chưa có cron/CI scanner) |
 | Phase 12 | Deployment & Release | `PARTIAL / BLOCKED` | `docker build` PASS; live stack re-run hậu refactor `BLOCKED` do Docker Desktop `manually paused`; remote CD `BLOCKED` |
 
@@ -428,10 +429,10 @@ c:\Project\Adaptivelearn-AI\
 
 | # | Hạng mục kiểm chứng | Trạng thái (`PASS` / `FAIL` / `BLOCKED` / `UNVERIFIED`) | Phạm vi & Bằng chứng thực tế |
 |---|---|---|---|
-| 1 | **Backend SQLite tests & static gates** | `PASS` | `ruff format` (`125` files), `ruff check` (`0` errors), `mypy` (`85` files, `0` issues), `pytest` (`338 passed`, `0` failed, `0` skipped), `13` deps khớp `uv.lock` |
-| 2 | **Backend PostgreSQL 16 integration tests** | `BLOCKED` | `alembic heads` (`0009`, `0` branches) `PASS`; các bài test PG16/restore đã chạy tại commit `6af2ed1`, nhưng lượt chạy lại hậu refactor & sau sửa lỗi REG-01..05 bị `BLOCKED` do Docker Desktop `manually paused` |
+| 1 | **Backend SQLite tests & static gates** | `PASS` | `ruff format` (`133` files), `ruff check` (`0` errors), `mypy` (`92` files, `0` issues), `pytest` (`341 passed`, `0` failed, `0` skipped), `13` deps khớp `uv.lock` |
+| 2 | **Backend PostgreSQL 16 integration tests** | `BLOCKED` | `alembic heads` (`0010`, `0` branches) `PASS`; các bài test PG16/restore đã chạy tại commit `6af2ed1`, nhưng lượt chạy lại hậu refactor & migration `0010` bị `BLOCKED` do Docker Desktop `manually paused` |
 | 3 | **Redis 7 integration tests** | `BLOCKED` | Đã chạy tại commit `6af2ed1`; lượt chạy lại hậu refactor bị `BLOCKED` do Docker Desktop `manually paused` |
-| 4 | **Frontend build & Playwright (unit + mocked E2E)** | `PASS` | `biome` (`94` files, `0` errors), `tsc` (`0` errors), `vite build` (`2354 modules`), Playwright unit (`20 passed`), Playwright Chromium mocked E2E (`16 passed` với `page.route()`), `visual-identity.spec.ts` `/login` (`1 passed`) |
+| 4 | **Frontend build & Playwright (unit + mocked E2E)** | `PASS` | `biome` (`98` files, `0` errors), `tsc` (`0` errors), `vite build` (`2358 modules`), Playwright unit (`20 passed`), Playwright Chromium mocked E2E (`25 passed` với `page.route()`), `visual-identity.spec.ts` `/login` (`1 passed`) |
 | 5 | **Full-stack E2E (Real Backend/DB Browser)** | `UNVERIFIED` | Các spec phụ thuộc backend sống (`monitoring-integration.spec.ts`, `teacher.spec.ts` auth setup, `visual-identity.spec.ts` USER/ADMIN workspace) chưa chạy chống stack Postgres/Redis/Backend sống |
 | 6 | **Docker Compose & image/container checks** | `BLOCKED` *(Config `PASS`)* | `docker compose -f docker-compose.yml config --quiet` `PASS`; `docker build` cho `backend` & `gateway` đã pass ở lượt refactor đầu, nhưng `docker build`/live 4-container stack sau sửa lỗi REG-01..05 bị `BLOCKED` do Docker Desktop `manually paused` |
 | 7 | **CI remote execution (GitHub Actions)** | `UNVERIFIED` | `ci.yml` hợp lệ; không có quyền/truy cập GitHub Actions remote run logs (`uv` CLI thiếu trên Windows host) |
@@ -444,27 +445,27 @@ c:\Project\Adaptivelearn-AI\
 
 ## 18. Verification Evidence (Thực thi trực tiếp sau lần sửa cuối 2026-11-24)
 
-Tất cả các lệnh dưới đây được thực thi trực tiếp sau các chỉnh sửa cuối cùng (REG-01..REG-05):
+Tất cả các lệnh dưới đây được thực thi trực tiếp sau các chỉnh sửa cuối cùng (Classroom Redesign & Online Classroom):
 
 ```powershell
-# 1. Backend quality, AST lock check, Alembic & full tests (.venv Python 3.14.9)
-.venv\Scripts\ruff.exe format --check .              # -> exit 0 (125 files already formatted)
+# 1. Backend quality, Alembic & full tests (.venv Python 3.14.9)
+.venv\Scripts\ruff.exe format --check .              # -> exit 0 (133 files already formatted)
 .venv\Scripts\ruff.exe check .                       # -> exit 0 (All checks passed!)
-.venv\Scripts\mypy.exe backend/app                   # -> exit 0 (Success: no issues found in 85 source files)
-.venv\Scripts\alembic.exe heads                      # -> 0009_mediapipe_gemini_monitoring (head)
+.venv\Scripts\mypy.exe backend/app                   # -> exit 0 (Success: no issues found in 92 source files)
+.venv\Scripts\alembic.exe heads                      # -> 0010_online_classroom_sessions (head)
 .venv\Scripts\alembic.exe branches                   # -> empty (single linear chain)
-.venv\Scripts\pytest.exe -q --tb=short               # -> exit 0 (338 passed, 43 warnings in 348.95s, SQLite harness)
+.venv\Scripts\pytest.exe -q --tb=short               # -> exit 0 (341 passed, 49 warnings in 353.49s, SQLite harness)
 
 # 2. Frontend checks after final edits (Bun 1.4.4)
-cd frontend; bunx biome check ./                     # -> exit 0 (Checked 94 files in 331ms, 0 errors, 0 warnings)
+cd frontend; bunx biome check ./                     # -> exit 0 (Checked 98 files in 321ms, 0 errors, 0 warnings)
 cd frontend; bunx tsc -p tsconfig.build.json --noEmit # -> exit 0 (0 errors)
-cd frontend; bun run build                           # -> exit 0 (vite v8.3.2, 2354 modules, 4 MediaPipe WASM files synced, 0 /user/recommendations)
+cd frontend; bun run build                           # -> exit 0 (vite v8.3.2, 2358 modules, 4 MediaPipe WASM files synced)
 cd frontend; bunx playwright test tests/rbac-roles.spec.ts tests/monitoring-unit.spec.ts --project=unit
                                                      # -> exit 0 (20 passed)
-cd frontend; bunx playwright test tests/courses-nested-flow.spec.ts tests/auth-refresh.spec.ts tests/teacher-authoring-and-timer.spec.ts tests/classes-join-flow.spec.ts tests/admin.spec.ts tests/top-navigation.spec.ts --project=chromium --no-deps --workers=2
-                                                     # -> exit 0 (16 passed (48.2s) with page.route() mocks)
+cd frontend; bunx playwright test tests/teacher.spec.ts tests/online-classroom.spec.ts tests/teacher-authoring-and-timer.spec.ts tests/classes-join-flow.spec.ts tests/top-navigation.spec.ts tests/auth-refresh.spec.ts tests/admin.spec.ts tests/courses-nested-flow.spec.ts --project=chromium --no-deps --workers=2
+                                                     # -> exit 0 (25 passed (1.2m) with page.route() mocks)
 cd frontend; bunx playwright test tests/visual-identity.spec.ts -g "login screen enforces default light identity colors" --project=chromium --no-deps
-                                                     # -> exit 0 (1 passed (9.4s))
+                                                     # -> exit 0 (1 passed (9.8s))
 
 # 3. Docker Compose & Daemon status check
 docker compose -f docker-compose.yml config --quiet  # -> exit 0
@@ -485,4 +486,88 @@ docker info --format "{{.ServerVersion}}"            # -> Error response from da
 
 ## 20. Final Assessment (Post-Refactor Regression Audit — AI Attention Monitoring Only)
 
-- **Phán quyết kiểm chứng:** **`PASS WITH LIMITATIONS`** *(Mã nguồn Core LMS + AI Attention Monitoring Only, 2-role RBAC `USER`/`ADMIN`, `0` Adaptive Learning, IDOR/regression fixes đã đạt toàn bộ quality gates cục bộ với `338 passed` pytest, `20` Playwright unit, `16` Playwright mocked E2E, `1` visual-identity `/login`. Chưa sẵn sàng phát hành Production — **`NOT READY FOR PRODUCTION`** cho đến khi unpause Docker Desktop và chạy lại kiểm thử live PG16/Redis 7 + 4-container stack sau bản sửa REG-01..05, hoàn tất full-stack real browser E2E, xác minh Gemini API key nếu bật, và gắn cron retention purge).*
+- **Phán quyết kiểm chứng:** **`PASS WITH LIMITATIONS`** *(Mã nguồn Core LMS + AI Attention Monitoring Only + Teacher Classroom-First & Online Classroom Sessions đã pass `341` pytest SQLite, `ruff` (`133` files), `mypy` (`92` files), `alembic head 0010`, `biome` (`98` files), `tsc`, `vite build` (`2358` modules), Playwright `20` unit + `25` mocked Chromium E2E + `1` visual-identity `/login`. Video conferencing multi-peer WAN/production là **`UNVERIFIED` / `BLOCKED`** do chưa có `coturn` STUN/TURN & SFU server (`WEBRTC_P2P_MESH` chỉ phù hợp nhóm nhỏ/mạng cục bộ), Docker Desktop host đang `manually paused`, và full-stack real-browser E2E chưa chạy chống stack sống).*
+
+---
+
+## 21. Teacher Classroom-First Redesign & Online Classroom Entry Point (2026-11-24)
+
+### 21.1. Tóm tắt kiến trúc & phạm vi triển khai (`Within Phase 04 & Phase 10`)
+- **Backend (`Endpoints -> Services -> Repositories -> Models`, 2-role `USER` / `ADMIN`):**
+  - Migration [0010_online_classroom_sessions.py](file:///c:/Project/Adaptivelearn-AI/backend/app/db/migrations/versions/0010_online_classroom_sessions.py) thêm 3 bảng: `classroom_sessions`, `classroom_participants`, `classroom_chat_messages`.
+  - [classrooms.py](file:///c:/Project/Adaptivelearn-AI/backend/app/api/v1/endpoints/classrooms.py) (`/api/v1/classrooms/*`): `POST/GET /sessions`, `GET /sessions/by-code/{room_code}`, `GET/PATCH /sessions/{id}`, `POST /lobby`, `POST /start`, `POST /join`, `PATCH /media-state`, `POST /leave`, `POST /end`, `POST /cancel`, `GET/POST /messages`, và kênh signaling WebRTC riêng **`WS /api/v1/classrooms/ws/{session_id}`** (tách biệt hoàn toàn khỏi `/monitoring/ws/*`, giải phóng DB session trước `accept()`).
+  - [teacher_repository.py](file:///c:/Project/Adaptivelearn-AI/backend/app/repositories/teacher_repository.py) & [schemas/teacher.py](file:///c:/Project/Adaptivelearn-AI/backend/app/schemas/teacher.py): bổ sung `description` và `next_or_active_session` (single batch query) vào `TeacherClassItem`.
+  - [config.py](file:///c:/Project/Adaptivelearn-AI/backend/app/core/config.py) & [.env.example](file:///c:/Project/Adaptivelearn-AI/.env.example): thêm cấu hình env `WEBRTC_ICE_SERVERS` (Zero-Hardcoding).
+  - [middleware.py](file:///c:/Project/Adaptivelearn-AI/backend/app/core/middleware.py) & [Caddyfile](file:///c:/Project/Adaptivelearn-AI/deploy/gateway/Caddyfile): cập nhật `Permissions-Policy` thành `camera=(self), microphone=(self), display-capture=(self), geolocation=()`.
+- **Frontend:**
+  - [OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx) & [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx): chuyển sang hướng **Classroom-first, Teaching-first, Monitoring-second** (`Lớp học của tôi`, tạo phòng / lên lịch / sửa / hủy / lịch sử phòng học, danh sách lớp với mã lớp & buổi học sắp tới, đẩy Monitoring/Analytics/Roster/Alerts/Interventions vào các tab phụ).
+  - [classroom.$sessionId.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/classroom.$sessionId.tsx) & [useClassroomWebRTC.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/hooks/useClassroomWebRTC.ts): trải nghiệm Lobby (`getUserMedia` device preview thật), Active Meeting (Video Grid, bật/tắt Mic/Cam thật, `getDisplayMedia` chia sẻ màn hình, Chat lưu DB, danh sách thành viên, phân quyền Teacher End Meeting vs Student Leave), Ended Summary.
+  - [courses.$courseId.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/courses.$courseId.tsx) & [index.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/index.tsx): lối vào `Vào phòng học` cho học viên đã ghi danh.
+  - [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx): nâng breakpoint menu desktop sang `lg:` (`1024px+`) để loại bỏ tràn ngang `814px` trên tablet `768px`.
+
+### 21.2. Dependency & Hạ tầng WebRTC (Đánh giá trung thực)
+- **Dependency thay đổi:** **Không thêm package nào** (`pyproject.toml`, `uv.lock`, `frontend/package.json`, `frontend/bun.lock` giữ nguyên 100%).
+- **Blocker / Thiếu hụt hạ tầng media thực tế:**
+  1. **Chưa có STUN/TURN server (`coturn`)** trong `docker-compose.yml` / `deploy/docker-compose.release.yml` (`WEBRTC_ICE_SERVERS` mặc định `[]`) → kết nối WebRTC xuyên NAT/WAN qua Internet **BLOCKED** nếu không cấu hình STUN/TURN ngoài.
+  2. **Chưa có SFU server (`LiveKit` / `mediasoup`)** → chế độ `WEBRTC_P2P_MESH` chỉ phù hợp nhóm nhỏ (khuyến nghị `≤ 6` người), chưa hỗ trợ lớp đông hoặc ghi hình server.
+  3. **Mức xác minh thực tế:**
+     - `VERIFIED (SQLite / Local)`: Room CRUD, RBAC/IDOR (`Teacher` vs `Enrolled Student` vs `Outsider`), Lobby/Start/Join/MediaPolicy/Chat/End lifecycle, WebSocket signaling relay (`test_classroom_sessions.py`, `341 passed`), Migration `0010` upgrade/downgrade, Biome (`98` files), `tsc`, `vite build` (`2358` modules), Playwright mocked E2E (`teacher.spec.ts` + `online-classroom.spec.ts` trong `25 passed`).
+     - `UNVERIFIED`: Truyền tải audio/video/screen-share hai chiều qua WebRTC giữa 2 trình duyệt/thiết bị thực có phần cứng thật và trên PostgreSQL 16/Redis 7 sống (`Docker Desktop is manually paused`).
+
+### 21.3. File thay đổi & thêm mới (`git status --short`)
+- **Modified:** `.env.example`, `backend/app/api/deps.py`, `backend/app/api/v1/router.py`, `backend/app/core/config.py`, `backend/app/core/middleware.py`, `backend/app/models/__init__.py`, `backend/app/repositories/__init__.py`, `backend/app/repositories/teacher_repository.py`, `backend/app/schemas/teacher.py`, `backend/app/services/__init__.py`, `deploy/gateway/Caddyfile`, `docs/PROJECT_STATUS.md`, `frontend/src/client/teacherService.ts`, `frontend/src/components/Navigation/TopNavbar.tsx`, `frontend/src/routeTree.gen.ts`, `frontend/src/routes/_layout/courses.$courseId.tsx`, `frontend/src/routes/_layout/index.tsx`, `frontend/src/routes/_layout/teacher.tsx`, `frontend/tests/teacher.spec.ts`.
+- **Added:** `backend/app/models/classroom.py`, `backend/app/db/migrations/versions/0010_online_classroom_sessions.py`, `backend/app/db/migrations/versions/0011_classroom_background_monitoring.py`, `backend/app/schemas/classroom.py`, `backend/app/repositories/classroom_repository.py`, `backend/app/services/classroom_realtime.py`, `backend/app/services/classroom_service.py`, `backend/app/api/v1/endpoints/classrooms.py`, `backend/tests/test_classroom_sessions.py`, `backend/tests/test_classroom_monitoring_lifecycle.py`, `frontend/public/assets/images/favicon.svg`, `frontend/src/client/classroomService.ts`, `frontend/src/hooks/useClassroomWebRTC.ts`, `frontend/src/components/Teacher/OnlineClassroomHub.tsx`, `frontend/src/routes/_layout/classroom.$sessionId.tsx`, `frontend/tests/online-classroom.spec.ts`.
+
+---
+
+## 22. Brand Identity Redesign, Minimal Teacher UI & Classroom Background AI Monitoring Integration (2026-11-24)
+
+### 22.1. Tổng quan thay đổi sau lần cập nhật gần nhất
+1. **Nhận diện thương hiệu riêng (Brand-first, Zero FastAPI/Teal legacy):**
+   - Thiết kế logo hình học phẳng riêng cho AdaptiveLearn AI ([Logo.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Common/Logo.tsx)) và [favicon.svg](file:///c:/Project/Adaptivelearn-AI/frontend/public/assets/images/favicon.svg); loại bỏ tham chiếu `/vite.svg` và tiêu đề cũ chứa `"Học tập Thích ứng"` khỏi [frontend/index.html](file:///c:/Project/Adaptivelearn-AI/frontend/index.html).
+   - Chuyển đổi toàn bộ design tokens ([index.css](file:///c:/Project/Adaptivelearn-AI/frontend/src/index.css)), màn hình đăng nhập ([AuthLayout.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Common/AuthLayout.tsx)) và video placeholder sang bảng màu chính **Navy `#172554` / Blue `#2563EB` / Sky `#38BDF8` / Light Neutral `#F8FAFC`** (giữ tương phản Light/Dark sạch, không lạm dụng gradient).
+2. **Đơn giản hóa giao diện Teacher (`/teacher` — Classroom-first & Minimal UI):**
+   - Header giữ gọn tiêu đề `"Lớp học của tôi"`, mô tả ngắn và đúng **2 hành động chính**: `Tạo phòng học` & `Tạo lớp học`.
+   - Loại bỏ toàn bộ các tab giám sát/cảnh báo/phân tích rời rạc (`overview`, `analytics`, `monitoring`, `alerts`, `interventions`), dải KPI và nút quét thủ công khỏi `/teacher` ([teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx), [OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx)); giữ lại các luồng cốt lõi (`Phòng học & Lớp học`, `Danh sách học viên`, `Khóa học & Nội dung`, `Ngân hàng Câu hỏi`).
+3. **Tích hợp AI Attention Monitoring chạy nền theo vòng đời Online Classroom:**
+   - **Database & Migration:** [0011_classroom_background_monitoring.py](file:///c:/Project/Adaptivelearn-AI/backend/app/db/migrations/versions/0011_classroom_background_monitoring.py) (`alembic head`) bổ sung `classroom_session_id` (FK -> `classroom_sessions.id CASCADE`) trên `monitoring_sessions` kèm index `(classroom_session_id, student_id, status)` và cho phép `attempt_id` nullable trên `monitoring_sessions`, `observation_signals`, `monitoring_aggregates` (tương thích SQLite & PostgreSQL qua `batch_alter_table`, bảo toàn nguyên vẹn luồng giám sát bài thi theo `attempt_id`).
+   - **Backend Lifecycle & Idempotency:** [MonitoringSessionCreate](file:///c:/Project/Adaptivelearn-AI/backend/app/schemas/monitoring.py#L38) xác thực XOR (`attempt_id` hoặc `classroom_session_id`). Khi học viên tham gia phòng `LIVE` ([ClassroomService.join_session](file:///c:/Project/Adaptivelearn-AI/backend/app/services/classroom_service.py)), backend tự động khởi tạo/gắn tối đa **1 phiên `MonitoringSession` đang hoạt động** cho mỗi cặp `(classroom_session_id, student_id)` (chống trùng lặp); khi học viên rời phòng (`leave_session`) hoặc giảng viên kết thúc phòng (`end_session`/`cancel_session`), backend dừng sạch các phiên giám sát mở và lưu `MonitoringAggregate` cuối cùng.
+   - **Contextual Alerts & Real-time Notification:** Khi `MonitoringService.ingest_batch` nhận tín hiệu bất thường vượt ngưỡng cho phòng học trực tuyến, hệ thống gộp/chống spam qua `TeacherRepository.create_or_coalesce_alert` (`TEACHER_ALERT_DEDUP_WINDOW_MINUTES`) và đẩy sự kiện `classroom_attention_notice` qua `ClassroomRealtimeManager.send_to_user` **chỉ tới host** (ngôn từ quan sát trung lập, không kết luận gian lận).
+   - **In-room UX ([classroom.$sessionId.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/classroom.$sessionId.tsx), [useCameraMonitoring.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/hooks/useCameraMonitoring.ts), [useClassroomWebRTC.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/hooks/useClassroomWebRTC.ts)):** Chỉ thị trạng thái trung thực (`"AI đang hoạt động"` | `"AI tạm gián đoạn"` | `"AI không khả dụng"`), thông báo minh bạch quyền riêng tư cho học viên, panel thông báo ngữ cảnh không che video cho host (kèm nút `"Đã xem"` / `"Đóng"`), và tóm tắt trung lập sau khi kết thúc buổi học.
+
+### 22.2. Mức độ xác minh & Hạn chế thực tế
+- **`VERIFIED` (Local / SQLite / Chromium Mocked E2E):**
+  - Backend: `ruff format --check backend` (`133` files), `ruff check backend` (`0` errors), `mypy backend/app` (`93` files, `0` issues), Alembic `0011_classroom_bg_monitoring` upgrade/downgrade/upgrade roundtrip trên SQLite, `test_classroom_monitoring_lifecycle.py` (`3 passed`), và full `pytest -q --tb=short` (`344 passed`).
+  - Frontend: `biome check ./` (`99` files, `0` errors), `tsc -p tsconfig.build.json --noEmit` (`0` errors), `vite build` (`2358 modules`), Playwright `20` unit tests (`mediapipeEngine` + `rbac-roles`) + `26` mocked Chromium E2E tests (`online-classroom`, `teacher`, `top-navigation`, `teacher-authoring-and-timer`, `visual-identity /login`, `admin`, `auth-refresh`, `classes-join-flow`, `courses-nested-flow`), `docker compose config --quiet`.
+- **`UNVERIFIED` / `BLOCKED`:**
+  - Truyền tải media WebRTC A/V nhiều peer thực tế qua Internet (`UNVERIFIED` — thiếu phần cứng webcam/mic kép và `coturn` STUN/TURN + SFU server).
+  - Full-stack real browser E2E chống stack PostgreSQL 16 + Redis 7 sống sau đợt thay đổi này (`UNVERIFIED` — chưa khởi chạy full 4-container release stack).
+  - Live Google Gemini API (`UNVERIFIED` — mặc định `GEMINI_ENABLED=false`, thiếu `GEMINI_API_KEY` thật).
+  - Staging CD deploy `.github/workflows/cd.yml` (`BLOCKED` — thiếu staging SSH/secrets).
+
+---
+
+## 23. Information Architecture, Navigation Contract & UX Refinement (2026-11-24)
+
+### 23.1. Chuẩn hóa Điều hướng, Luồng Trang & Button Governance
+1. **Global Top Navigation & Account Menu ([TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx)):**
+   - Chuẩn hóa dropdown `Đánh giá` cho `USER`: `Bài tập` (`/user/assignments`), `Bài kiểm tra` (`/user/assessments`), `Kết quả` (`/history`).
+   - Tách rõ Account Menu cho mọi tài khoản: `Hồ sơ cá nhân` (`/user/profile`), `Cài đặt` (`/settings`), switcher `Bảng điều khiển Quản trị` / `Không gian Học tập` (chỉ `ADMIN`), và `Đăng xuất` (`/login`).
+2. **Student Dashboard ([index.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/index.tsx)):**
+   - Nút `Học tiếp` ưu tiên `next_lesson_id ?? last_accessed_lesson_id` theo hợp đồng tiến độ từ backend (`StudentEnrolledCourseItem`).
+   - Bổ sung mục gọn `Kết quả gần đây` hiển thị `dashboard.recent_assessments` dẫn tới `/assessments/$assessmentId/result/$attemptId` (hoặc tiếp tục làm bài nếu `IN_PROGRESS`) và `/history`.
+3. **Teacher Class Creation & Class Detail ([teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx), [OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx)):**
+   - Giữ gọn header `/teacher` (`Lớp học của tôi`) với đúng 2 nút: `Tạo phòng học` và `Tạo lớp học`.
+   - Sau khi `Tạo lớp học` thành công hoặc khi nhấn `Quản lý lớp` trên card lớp học, giao diện mở panel **Chi tiết lớp học (`teacher-class-detail`)** với đầy đủ: thông tin lớp, mã lớp sao chép được, khóa học liên kết, xem trước danh sách học viên, danh sách buổi học trực tuyến của lớp, nút `Tạo buổi học`, `Lên lịch buổi học`, `Tham gia phòng học` (khi `LIVE`/`LOBBY`), và nút `Quay lại`.
+4. **Admin Governance & Destructive Confirmation ([AdminSuite.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/AdminSuite.tsx)):**
+   - Gỡ bỏ các liên kết cũ trỏ về `/teacher` tại `/admin/analytics` và `/admin/monitoring`; thay bằng bảng tổng hợp lớp học thực (`TeacherService.getClasses`) liên kết `/admin/classes` và thông tin nguyên tắc giám sát nền liên kết `/admin/ai-configuration` (không có màn hình theo dõi webcam tập trung).
+   - Bổ sung hộp thoại xác nhận bắt buộc (`Xác nhận Dọn dẹp Dữ liệu Lưu trữ`) trước khi nút `Thực thi Dọn dẹp Lưu trữ` tại `/admin/audit-logs` gọi `POST /api/v1/admin/retention/purge`.
+5. **Tài liệu IA chính thức:** [INFORMATION_ARCHITECTURE.md](file:///c:/Project/Adaptivelearn-AI/docs/product/INFORMATION_ARCHITECTURE.md) (Navigation Matrix, Page Specification, Button Inventory, Mermaid Route Flows, Implementation Status Ledger).
+
+### 23.2. Kết quả kiểm chứng sau hoàn thiện IA & UX (`2026-11-24`)
+- **`VERIFIED`:**
+  - Frontend static & build: `biome check` (`99` files, `0` errors), `tsc -p tsconfig.build.json --noEmit` (`0` errors), `vite build` (`2358` modules), `docker compose -f docker-compose.yml config --quiet` (`exit 0`).
+  - Playwright Unit (`--project=unit`): `20 passed` (`monitoring-unit.spec.ts`, `rbac-roles.spec.ts`).
+  - Playwright Chromium Mocked E2E (`8` specs): `28 passed` (`admin`, `auth-refresh`, `classes-join-flow`, `courses-nested-flow`, `online-classroom`, `teacher`, `teacher-authoring-and-timer`, `top-navigation`) + `visual-identity.spec.ts -g "login screen"` (`1 passed`).
+- **`UNVERIFIED` / `BLOCKED`:**
+  - 2 test case trong `visual-identity.spec.ts` (`USER workspace` và `ADMIN workspace` đăng nhập trực tiếp vào backend thật) timeout 15s tại `/login` do chưa khởi chạy backend stack sống; các luồng đầy đủ với PostgreSQL/Redis thực, WebRTC multi-peer WAN, Gemini Live API và CD staging vẫn giữ nguyên trạng thái `UNVERIFIED`/`BLOCKED` như Mục 22.2.

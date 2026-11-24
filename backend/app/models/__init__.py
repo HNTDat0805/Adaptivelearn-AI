@@ -22,6 +22,15 @@ from backend.app.models.auth import (
     User,
     UserRole,
 )
+from backend.app.models.classroom import (
+    ClassroomChatMessage,
+    ClassroomParticipant,
+    ClassroomParticipantRole,
+    ClassroomParticipantStatus,
+    ClassroomRoomMode,
+    ClassroomSession,
+    ClassroomSessionStatus,
+)
 from backend.app.models.course import (
     Class,
     ClassStatus,
@@ -115,4 +124,12 @@ __all__ = [
     "AlertSeverity",
     "AlertType",
     "InterventionType",
+    # Online Classroom Sessions
+    "ClassroomSession",
+    "ClassroomSessionStatus",
+    "ClassroomRoomMode",
+    "ClassroomParticipant",
+    "ClassroomParticipantRole",
+    "ClassroomParticipantStatus",
+    "ClassroomChatMessage",
 ]

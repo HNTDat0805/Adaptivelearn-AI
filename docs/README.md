@@ -29,7 +29,8 @@ docs/
 │   └── ENGINEERING.md             # Developer contracts, dependencies, CI/CD, and quality gates
 │
 ├── product/
-│   └── PRODUCT.md                 # Product requirements, actors, scope, and decision matrix
+│   ├── PRODUCT.md                 # Product requirements, actors, scope, and decision matrix
+│   └── INFORMATION_ARCHITECTURE.md # Navigation matrix, page specs, button inventory, route flows
 │
 ├── ai/
 │   └── AI.md                      # AI attention monitoring specification, detectors, Gemini analyzer, and ethics

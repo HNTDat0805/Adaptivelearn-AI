@@ -50,7 +50,8 @@ export interface ObservationSignalPayload {
 }
 
 interface UseCameraMonitoringOptions {
-  attemptId: string | undefined
+  attemptId?: string
+  classroomSessionId?: string
   enabled?: boolean
   userConsent?: boolean
   throttleIntervalMs?: number
@@ -69,6 +70,7 @@ function buildMonitoringWsUrl(sessionId: string, token: string): string {
 
 export function useCameraMonitoring({
   attemptId,
+  classroomSessionId,
   enabled = true,
   userConsent = true,
   throttleIntervalMs = 2000,
@@ -76,6 +78,9 @@ export function useCameraMonitoring({
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [sessionStatus, setSessionStatus] =
     useState<MonitoringLifecycleStatus>("IDLE")
+  const [wsStatus, setWsStatus] = useState<
+    "disconnected" | "connecting" | "connected" | "error"
+  >("disconnected")
   const [cameraState, setCameraState] =
     useState<CameraMonitoringState>("camera_available")
   const [isStreaming, setIsStreaming] = useState<boolean>(false)
@@ -144,6 +149,7 @@ export function useCameraMonitoring({
       }
       wsRef.current = null
     }
+    setWsStatus("disconnected")
   }, [])
 
   const queueSignal = useCallback((signal: ObservationSignalPayload) => {
@@ -438,11 +444,14 @@ export function useCameraMonitoring({
   }, [queueSignal])
 
   useEffect(() => {
-    if (!enabled || !attemptId || !userConsent) {
-      if (!userConsent) {
+    const hasTarget = Boolean(attemptId || classroomSessionId)
+    if (!enabled || !hasTarget || !userConsent) {
+      if (!userConsent || !enabled) {
         setCameraState("camera_disabled")
         setMediaPipeStatus("stopped")
+        setSessionStatus("IDLE")
         releaseMediaAndCv()
+        closeWebSocket()
       }
       return
     }
@@ -502,11 +511,17 @@ export function useCameraMonitoring({
         const sessionRes = await client.instance.post(
           "/api/v1/monitoring/sessions",
           {
-            attempt_id: attemptId,
+            ...(attemptId ? { attempt_id: attemptId } : {}),
+            ...(classroomSessionId
+              ? { classroom_session_id: classroomSessionId }
+              : {}),
             camera_state: resolvedCameraState,
             client_metadata: {
               language: navigator.language,
               screen: `${window.screen.width}x${window.screen.height}`,
+              context_type: classroomSessionId
+                ? "ONLINE_CLASSROOM"
+                : "ASSESSMENT_ATTEMPT",
               schema_version: configRef.current.schemaVersion,
               mediapipe_model_version: configRef.current.modelVersion,
               client_processing_version:
@@ -531,15 +546,25 @@ export function useCameraMonitoring({
               : null
           if (token && typeof WebSocket !== "undefined") {
             try {
+              setWsStatus("connecting")
               const ws = new WebSocket(
                 buildMonitoringWsUrl(newSessionId, token),
               )
               wsRef.current = ws
+              ws.onopen = () => {
+                setWsStatus("connected")
+              }
+              ws.onclose = () => {
+                setWsStatus("disconnected")
+                wsRef.current = null
+              }
               ws.onerror = () => {
                 // Silent fallback to REST batch transport
+                setWsStatus("error")
                 wsRef.current = null
               }
             } catch {
+              setWsStatus("error")
               wsRef.current = null
             }
           }
@@ -664,13 +689,16 @@ export function useCameraMonitoring({
           .catch(() => {})
         client.instance
           .post(`/api/v1/monitoring/sessions/${endingSessionId}/stop`, {
-            reason: "attempt_unmounted",
+            reason: classroomSessionId
+              ? "classroom_unmounted"
+              : "attempt_unmounted",
           })
           .catch(() => {})
       }
     }
   }, [
     attemptId,
+    classroomSessionId,
     enabled,
     userConsent,
     throttleIntervalMs,
@@ -781,6 +809,7 @@ export function useCameraMonitoring({
   return {
     sessionId,
     sessionStatus,
+    wsStatus,
     cameraState,
     isStreaming,
     isPaused,

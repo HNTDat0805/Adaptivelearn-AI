@@ -26,6 +26,7 @@ import { Route as LayoutTeacherRouteImport } from './routes/_layout/teacher'
 import { Route as LayoutAdminIndexRouteImport } from './routes/_layout/admin.index'
 import { Route as LayoutAdminSectionRouteImport } from './routes/_layout/admin.$section'
 import { Route as LayoutAssessmentsAssessmentIdRouteImport } from './routes/_layout/assessments.$assessmentId'
+import { Route as LayoutClassroomSessionIdRouteImport } from './routes/_layout/classroom.$sessionId'
 import { Route as LayoutCoursesCourseIdRouteImport } from './routes/_layout/courses.$courseId'
 import { Route as LayoutUserAnalyticsRouteImport } from './routes/_layout/user.analytics'
 import { Route as LayoutUserAssignmentsRouteImport } from './routes/_layout/user.assignments'
@@ -125,6 +126,12 @@ const LayoutAssessmentsAssessmentIdRoute =
     path: '/assessments/$assessmentId',
     getParentRoute: () => LayoutRoute,
   } as any)
+const LayoutClassroomSessionIdRoute =
+  LayoutClassroomSessionIdRouteImport.update({
+    id: '/classroom/$sessionId',
+    path: '/classroom/$sessionId',
+    getParentRoute: () => LayoutRoute,
+  } as any)
 const LayoutCoursesCourseIdRoute = LayoutCoursesCourseIdRouteImport.update({
   id: '/$courseId',
   path: '/$courseId',
@@ -213,6 +220,7 @@ export interface FileRoutesByFullPath {
   '/teacher': typeof LayoutTeacherRoute
   '/admin/$section': typeof LayoutAdminSectionRoute
   '/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
+  '/classroom/$sessionId': typeof LayoutClassroomSessionIdRoute
   '/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
   '/user/analytics': typeof LayoutUserAnalyticsRoute
   '/user/assignments': typeof LayoutUserAssignmentsRoute
@@ -244,6 +252,7 @@ export interface FileRoutesByTo {
   '/': typeof LayoutIndexRoute
   '/admin/$section': typeof LayoutAdminSectionRoute
   '/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
+  '/classroom/$sessionId': typeof LayoutClassroomSessionIdRoute
   '/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
   '/user/analytics': typeof LayoutUserAnalyticsRoute
   '/user/assignments': typeof LayoutUserAssignmentsRoute
@@ -277,6 +286,7 @@ export interface FileRoutesById {
   '/_layout/': typeof LayoutIndexRoute
   '/_layout/admin/$section': typeof LayoutAdminSectionRoute
   '/_layout/assessments/$assessmentId': typeof LayoutAssessmentsAssessmentIdRouteWithChildren
+  '/_layout/classroom/$sessionId': typeof LayoutClassroomSessionIdRoute
   '/_layout/courses/$courseId': typeof LayoutCoursesCourseIdRouteWithChildren
   '/_layout/user/analytics': typeof LayoutUserAnalyticsRoute
   '/_layout/user/assignments': typeof LayoutUserAssignmentsRoute
@@ -310,6 +320,7 @@ export interface FileRouteTypes {
     | '/teacher'
     | '/admin/$section'
     | '/assessments/$assessmentId'
+    | '/classroom/$sessionId'
     | '/courses/$courseId'
     | '/user/analytics'
     | '/user/assignments'
@@ -341,6 +352,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin/$section'
     | '/assessments/$assessmentId'
+    | '/classroom/$sessionId'
     | '/courses/$courseId'
     | '/user/analytics'
     | '/user/assignments'
@@ -373,6 +385,7 @@ export interface FileRouteTypes {
     | '/_layout/'
     | '/_layout/admin/$section'
     | '/_layout/assessments/$assessmentId'
+    | '/_layout/classroom/$sessionId'
     | '/_layout/courses/$courseId'
     | '/_layout/user/analytics'
     | '/_layout/user/assignments'
@@ -518,6 +531,13 @@ declare module '@tanstack/react-router' {
       path: '/assessments/$assessmentId'
       fullPath: '/assessments/$assessmentId'
       preLoaderRoute: typeof LayoutAssessmentsAssessmentIdRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/classroom/$sessionId': {
+      id: '/_layout/classroom/$sessionId'
+      path: '/classroom/$sessionId'
+      fullPath: '/classroom/$sessionId'
+      preLoaderRoute: typeof LayoutClassroomSessionIdRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/courses/$courseId': {
@@ -668,6 +688,7 @@ interface LayoutRouteChildren {
   LayoutIndexRoute: typeof LayoutIndexRoute
   LayoutAdminSectionRoute: typeof LayoutAdminSectionRoute
   LayoutAssessmentsAssessmentIdRoute: typeof LayoutAssessmentsAssessmentIdRouteWithChildren
+  LayoutClassroomSessionIdRoute: typeof LayoutClassroomSessionIdRoute
   LayoutUserAnalyticsRoute: typeof LayoutUserAnalyticsRoute
   LayoutUserAssignmentsRoute: typeof LayoutUserAssignmentsRoute
   LayoutUserDashboardRoute: typeof LayoutUserDashboardRoute
@@ -691,6 +712,7 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutAdminSectionRoute: LayoutAdminSectionRoute,
   LayoutAssessmentsAssessmentIdRoute:
     LayoutAssessmentsAssessmentIdRouteWithChildren,
+  LayoutClassroomSessionIdRoute: LayoutClassroomSessionIdRoute,
   LayoutUserAnalyticsRoute: LayoutUserAnalyticsRoute,
   LayoutUserAssignmentsRoute: LayoutUserAssignmentsRoute,
   LayoutUserDashboardRoute: LayoutUserDashboardRoute,

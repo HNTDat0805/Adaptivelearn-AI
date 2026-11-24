@@ -81,7 +81,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-XSS-Protection"] = "0"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = (
-            "camera=(self), microphone=(), geolocation=()"
+            "camera=(self), microphone=(self), display-capture=(self), geolocation=()"
         )
 
         # Apply HSTS in production/staging or over HTTPS

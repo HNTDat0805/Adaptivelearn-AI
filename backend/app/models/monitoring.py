@@ -33,6 +33,7 @@ from backend.app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 if TYPE_CHECKING:
     from backend.app.models.assessment import AssessmentAttempt
     from backend.app.models.auth import User
+    from backend.app.models.classroom import ClassroomSession
     from backend.app.models.course import Class
 
 # Platform JSON type: JSONB on PostgreSQL, standard JSON on SQLite
@@ -153,15 +154,21 @@ class GeminiAnalysisStatus(StrEnum):
 
 
 class MonitoringSession(Base, UUIDPrimaryKeyMixin, TimestampMixin):
-    """Monitors telemetry associated with an assessment attempt."""
+    """Monitors telemetry associated with an assessment attempt or classroom session."""
 
     __tablename__ = "monitoring_sessions"
 
-    attempt_id: Mapped[uuid.UUID] = mapped_column(
+    attempt_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("assessment_attempts.id", ondelete="CASCADE"),
         index=True,
-        nullable=False,
+        nullable=True,
+    )
+    classroom_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("classroom_sessions.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
     )
     student_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -214,10 +221,24 @@ class MonitoringSession(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         nullable=True,
     )
 
+    __table_args__ = (
+        Index(
+            "ix_monitoring_sessions_classroom_student_status",
+            "classroom_session_id",
+            "student_id",
+            "status",
+        ),
+    )
+
     # Relationships
-    attempt: Mapped["AssessmentAttempt"] = relationship(
+    attempt: Mapped["AssessmentAttempt | None"] = relationship(
         "AssessmentAttempt",
         foreign_keys=[attempt_id],
+        lazy="selectin",
+    )
+    classroom_session: Mapped["ClassroomSession | None"] = relationship(
+        "ClassroomSession",
+        foreign_keys=[classroom_session_id],
         lazy="selectin",
     )
     student: Mapped["User"] = relationship(
@@ -259,11 +280,11 @@ class ObservationSignal(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         index=True,
         nullable=False,
     )
-    attempt_id: Mapped[uuid.UUID] = mapped_column(
+    attempt_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("assessment_attempts.id", ondelete="CASCADE"),
         index=True,
-        nullable=False,
+        nullable=True,
     )
     student_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -322,7 +343,7 @@ class ObservationSignal(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="signals",
         lazy="selectin",
     )
-    attempt: Mapped["AssessmentAttempt"] = relationship(
+    attempt: Mapped["AssessmentAttempt | None"] = relationship(
         "AssessmentAttempt",
         foreign_keys=[attempt_id],
         lazy="selectin",
@@ -345,11 +366,11 @@ class MonitoringAggregate(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         index=True,
         nullable=False,
     )
-    attempt_id: Mapped[uuid.UUID] = mapped_column(
+    attempt_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("assessment_attempts.id", ondelete="CASCADE"),
         index=True,
-        nullable=False,
+        nullable=True,
     )
     student_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),

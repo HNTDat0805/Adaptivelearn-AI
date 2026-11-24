@@ -7,6 +7,7 @@ from backend.app.api.v1.endpoints import (
     assessments,
     auth,
     classes,
+    classrooms,
     content,
     courses,
     health,
@@ -47,5 +48,8 @@ api_v1_router.include_router(
     monitoring.router, prefix="/monitoring", tags=["monitoring"]
 )
 
-# Register Phase 10 Teacher Intelligence endpoints
+# Register Phase 10 Teacher Intelligence & Online Classroom endpoints
 api_v1_router.include_router(teacher.router, prefix="/teacher", tags=["teacher"])
+api_v1_router.include_router(
+    classrooms.router, prefix="/classrooms", tags=["classrooms"]
+)

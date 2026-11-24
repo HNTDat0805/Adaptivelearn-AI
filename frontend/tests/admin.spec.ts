@@ -205,4 +205,60 @@ test.describe("Admin Suite — Overview Dashboard & Class Management", () => {
       page.getByRole("heading", { name: "Truy cập bị từ chối" }),
     ).toBeVisible()
   })
+
+  test("/admin/analytics, /admin/monitoring remove stale /teacher links and /admin/audit-logs confirms purge", async ({
+    page,
+  }) => {
+    let purgeCalled = false
+    await page.route("**/api/v1/monitoring/config", async (route) => {
+      await route.fulfill({
+        json: {
+          mediapipe_enabled: true,
+          processing_fps: 2,
+          head_yaw_threshold_degrees: 25,
+          head_pitch_threshold_degrees: 20,
+          gemini_analysis_enabled: false,
+          gemini_analysis_interval_seconds: 60,
+          retention_days: 90,
+        },
+      })
+    })
+    await page.route("**/api/v1/admin/audit-logs*", async (route) => {
+      await route.fulfill({
+        json: { items: [], total: 0, page: 1, page_size: 15 },
+      })
+    })
+    await page.route("**/api/v1/admin/retention/purge", async (route) => {
+      purgeCalled = true
+      await route.fulfill({
+        json: {
+          audit_logs_purged: 0,
+          expired_attempts_purged: 0,
+          dropped_enrollments_purged: 0,
+        },
+      })
+    })
+
+    await page.goto("/admin/analytics")
+    await expect(page.getByText("Class CS-501 Batch A")).toBeVisible()
+    await expect(page.locator('a[href="/teacher"]')).toHaveCount(0)
+
+    await page.goto("/admin/monitoring")
+    await expect(
+      page.getByRole("link", { name: /Chính sách & Cấu hình AI/i }),
+    ).toBeVisible()
+    await expect(page.locator('a[href="/teacher"]')).toHaveCount(0)
+
+    await page.goto("/admin/audit-logs")
+    await page
+      .getByRole("button", { name: /Thực thi Dọn dẹp Lưu trữ/i })
+      .click()
+    await expect(
+      page.getByRole("heading", { name: /Xác nhận Dọn dẹp Dữ liệu Lưu trữ/i }),
+    ).toBeVisible()
+    expect(purgeCalled).toBe(false)
+
+    await page.getByRole("button", { name: "Xác nhận dọn dẹp" }).click()
+    await expect.poll(() => purgeCalled).toBe(true)
+  })
 })

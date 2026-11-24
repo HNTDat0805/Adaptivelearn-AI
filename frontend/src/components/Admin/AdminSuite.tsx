@@ -2739,30 +2739,78 @@ function AdminPlatformAnalyticsSection() {
     },
   })
 
+  const classList = classes ?? []
+  const totalStudents = classList.reduce(
+    (sum, item) => sum + (item.student_count ?? 0),
+    0,
+  )
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Phân tích Toàn Nền tảng"
-        description="Mức độ thành thạo theo lớp học, tỷ lệ hoàn thành và thông tin lớp học trên toàn hệ thống."
+        description="Tổng quan quy mô lớp học, học phần liên kết và số lượng học viên đang tham gia trên hệ thống."
+        actions={
+          <Button size="sm" asChild>
+            <Link to="/admin/$section" params={{ section: "classes" }}>
+              Quản lý Lớp học
+            </Link>
+          </Button>
+        }
       />
       <Card className="shadow-none">
         <CardContent className="p-6">
           {isLoading ? (
             <Skeleton className="h-24 w-full" />
+          ) : classList.length === 0 ? (
+            <EmptyStateCard
+              icon={Layers}
+              title="Chưa có dữ liệu lớp học"
+              description="Tạo khóa học và lớp học để theo dõi mức độ tham gia trên toàn nền tảng."
+            />
           ) : (
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="text-sm font-semibold">
-                  {classes?.length ?? 0} Lớp học đang được theo dõi
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Xem chi tiết bản đồ nhiệt thành thạo kiến thức, danh sách tiến
-                  độ người học và chẩn đoán khó khăn.
-                </p>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  Tổng cộng{" "}
+                  <strong className="text-foreground">
+                    {classList.length}
+                  </strong>{" "}
+                  lớp học ·{" "}
+                  <strong className="text-foreground">{totalStudents}</strong>{" "}
+                  lượt ghi danh
+                </span>
               </div>
-              <Button size="sm" asChild>
-                <Link to="/teacher">Mở Phân tích Lớp học</Link>
-              </Button>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-xs">Lớp học</TableHead>
+                    <TableHead className="text-xs">Khóa học</TableHead>
+                    <TableHead className="text-xs">Trạng thái</TableHead>
+                    <TableHead className="text-right text-xs">
+                      Học viên
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {classList.map((cls) => (
+                    <TableRow key={cls.id}>
+                      <TableCell className="text-xs font-medium">
+                        {cls.name}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {cls.course_title}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={cls.status} />
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-xs">
+                        {cls.student_count}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </div>
           )}
         </CardContent>
@@ -2785,23 +2833,26 @@ function AdminMonitoringSection() {
     <div className="space-y-6">
       <PageHeader
         title="Giám sát Quan sát AI (MediaPipe + Gemini)"
-        description="Giám sát thông số phiên thi bảo đảm quyền riêng tư, xử lý thị giác máy tính cục bộ và phân tích chuỗi tín hiệu không kết luận gian lận (Tín hiệu quan sát ≠ Kết luận gian lận)."
+        description="Quản trị ngưỡng xử lý thị giác máy tính cục bộ và nguyên tắc vận hành chạy nền theo vòng đời phòng học (Tín hiệu quan sát ≠ Kết luận gian lận)."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/admin/$section" params={{ section: "ai-configuration" }}>
+              Chính sách &amp; Cấu hình AI
+            </Link>
+          </Button>
+        }
       />
       <Card className="shadow-none">
-        <CardContent className="p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="font-semibold text-sm">
-              Thông số Phiên thi Trực tiếp, Timeline &amp; Phân tích Gemini AI
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Theo dõi các phiên làm bài kiểm tra đang diễn ra, dòng thời gian
-              hiện diện khuôn mặt từ MediaPipe và khuyến nghị hỗ trợ từ Gemini
-              trên tất cả các lớp học.
-            </p>
+        <CardContent className="p-6 space-y-2">
+          <div className="font-semibold text-sm">
+            Nguyên tắc AI Attention Monitoring chạy nền theo vòng đời phòng học
           </div>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/teacher">Mở Trình giám sát Phiên trực tiếp</Link>
-          </Button>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Hệ thống không cung cấp màn hình soi webcam học viên tập trung cho
+            quản trị viên. Xử lý khuôn mặt MediaPipe chạy cục bộ trong phiên
+            phòng học; Gemini chỉ tạo bản tóm tắt quan sát ẩn danh hỗ trợ giảng
+            viên phụ trách lớp khi phòng kết thúc.
+          </p>
         </CardContent>
       </Card>
 
@@ -3127,6 +3178,7 @@ function AuditLogsSection() {
   const queryClient = useQueryClient()
   const [actionFilter, setActionFilter] = useState("ALL")
   const [page, setPage] = useState(1)
+  const [purgeConfirmOpen, setPurgeConfirmOpen] = useState(false)
   const pageSize = 15
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -3165,7 +3217,7 @@ function AuditLogsSection() {
             size="sm"
             className="gap-1.5 text-xs shrink-0 bg-surface"
             disabled={purgeMutation.isPending}
-            onClick={() => purgeMutation.mutate()}
+            onClick={() => setPurgeConfirmOpen(true)}
           >
             <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
             {purgeMutation.isPending
@@ -3321,6 +3373,42 @@ function AuditLogsSection() {
           </Button>
         </div>
       )}
+
+      <Dialog open={purgeConfirmOpen} onOpenChange={setPurgeConfirmOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xác nhận Dọn dẹp Dữ liệu Lưu trữ</DialogTitle>
+            <DialogDescription>
+              Thao tác này sẽ xóa vĩnh viễn nhật ký kiểm tra hết hạn, lượt làm
+              bài hết hạn và các ghi danh đã hủy theo chính sách{" "}
+              <span className="font-mono">DATA_RETENTION_*</span> hiện tại. Hành
+              động này không thể hoàn tác.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPurgeConfirmOpen(false)}
+              disabled={purgeMutation.isPending}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={purgeMutation.isPending}
+              onClick={() =>
+                purgeMutation.mutate(undefined, {
+                  onSuccess: () => setPurgeConfirmOpen(false),
+                })
+              }
+            >
+              {purgeMutation.isPending ? "Đang dọn dẹp..." : "Xác nhận dọn dẹp"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

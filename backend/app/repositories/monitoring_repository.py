@@ -13,6 +13,7 @@ from sqlalchemy.orm import noload, selectinload
 
 from backend.app.models.assessment import Assessment, AssessmentAttempt
 from backend.app.models.auth import User
+from backend.app.models.classroom import ClassroomSession
 from backend.app.models.monitoring import (
     GeminiAnalysis,
     MonitoringAggregate,
@@ -151,6 +152,7 @@ class MonitoringRepository:
             .where(MonitoringSession.id == session_id)
             .options(
                 noload(MonitoringSession.attempt),
+                noload(MonitoringSession.classroom_session),
                 noload(MonitoringSession.student),
                 noload(MonitoringSession.signals),
                 noload(MonitoringSession.aggregates),
@@ -177,6 +179,9 @@ class MonitoringRepository:
                 selectinload(MonitoringSession.attempt)
                 .selectinload(AssessmentAttempt.assessment)
                 .selectinload(Assessment.class_),
+                selectinload(MonitoringSession.classroom_session).selectinload(
+                    ClassroomSession.class_
+                ),
                 selectinload(MonitoringSession.student),
                 noload(MonitoringSession.aggregates),
                 noload(MonitoringSession.gemini_analyses),
@@ -211,6 +216,9 @@ class MonitoringRepository:
                 selectinload(MonitoringSession.attempt)
                 .selectinload(AssessmentAttempt.assessment)
                 .selectinload(Assessment.class_),
+                selectinload(MonitoringSession.classroom_session).selectinload(
+                    ClassroomSession.class_
+                ),
                 selectinload(MonitoringSession.student),
                 noload(MonitoringSession.signals),
                 noload(MonitoringSession.aggregates),
@@ -235,12 +243,107 @@ class MonitoringRepository:
                 selectinload(MonitoringSession.attempt)
                 .selectinload(AssessmentAttempt.assessment)
                 .selectinload(Assessment.class_),
+                selectinload(MonitoringSession.classroom_session).selectinload(
+                    ClassroomSession.class_
+                ),
                 selectinload(MonitoringSession.student),
             )
             .order_by(MonitoringSession.started_at.asc())
         )
         result = await self._session.execute(stmt)
         return result.scalars().all()
+
+    async def get_active_session_by_classroom_student(
+        self,
+        classroom_session_id: uuid.UUID,
+        student_id: uuid.UUID,
+    ) -> MonitoringSession | None:
+        """Retrieve active or paused monitoring session for a classroom student."""
+        stmt = (
+            select(MonitoringSession)
+            .where(
+                MonitoringSession.classroom_session_id == classroom_session_id,
+                MonitoringSession.student_id == student_id,
+                MonitoringSession.status.in_(
+                    [
+                        MonitoringSessionStatus.ACTIVE.value,
+                        MonitoringSessionStatus.PAUSED.value,
+                    ]
+                ),
+            )
+            .options(
+                selectinload(MonitoringSession.classroom_session).selectinload(
+                    ClassroomSession.class_
+                ),
+                selectinload(MonitoringSession.student),
+                noload(MonitoringSession.signals),
+                noload(MonitoringSession.aggregates),
+                noload(MonitoringSession.gemini_analyses),
+            )
+            .order_by(MonitoringSession.started_at.desc())
+            .limit(1)
+        )
+        return cast(MonitoringSession | None, await self._session.scalar(stmt))
+
+    async def list_sessions_by_classroom(
+        self,
+        classroom_session_id: uuid.UUID,
+        *,
+        active_only: bool = False,
+    ) -> list[MonitoringSession]:
+        """List monitoring sessions linked to a classroom session."""
+        conditions = [MonitoringSession.classroom_session_id == classroom_session_id]
+        if active_only:
+            conditions.append(
+                MonitoringSession.status.in_(
+                    [
+                        MonitoringSessionStatus.ACTIVE.value,
+                        MonitoringSessionStatus.PAUSED.value,
+                    ]
+                )
+            )
+        stmt = (
+            select(MonitoringSession)
+            .where(*conditions)
+            .options(
+                selectinload(MonitoringSession.student),
+                selectinload(MonitoringSession.aggregates),
+                noload(MonitoringSession.signals),
+                noload(MonitoringSession.gemini_analyses),
+            )
+            .order_by(MonitoringSession.started_at.desc())
+        )
+        return list((await self._session.scalars(stmt)).all())
+
+    async def get_classroom_context_for_ingest(
+        self,
+        classroom_session_id: uuid.UUID,
+        student_id: uuid.UUID,
+    ) -> tuple[ClassroomSession | None, User | None]:
+        """Fetch classroom session (with class) and student user cleanly."""
+        cs_stmt = (
+            select(ClassroomSession)
+            .where(ClassroomSession.id == classroom_session_id)
+            .options(selectinload(ClassroomSession.class_))
+        )
+        cs = await self._session.scalar(cs_stmt)
+        student = await self._session.scalar(select(User).where(User.id == student_id))
+        return cs, student
+
+    async def count_signals_for_classroom(
+        self,
+        classroom_session_id: uuid.UUID,
+    ) -> int:
+        """Count persisted telemetry signals across all sessions in a classroom."""
+        stmt = (
+            select(func.count(ObservationSignal.id))
+            .join(
+                MonitoringSession,
+                ObservationSignal.session_id == MonitoringSession.id,
+            )
+            .where(MonitoringSession.classroom_session_id == classroom_session_id)
+        )
+        return int(await self._session.scalar(stmt) or 0)
 
     async def list_sessions_by_student(
         self, student_id: uuid.UUID
@@ -256,6 +359,9 @@ class MonitoringRepository:
                 selectinload(MonitoringSession.attempt)
                 .selectinload(AssessmentAttempt.assessment)
                 .selectinload(Assessment.class_),
+                selectinload(MonitoringSession.classroom_session).selectinload(
+                    ClassroomSession.class_
+                ),
                 selectinload(MonitoringSession.student),
             )
             .order_by(MonitoringSession.started_at.desc())

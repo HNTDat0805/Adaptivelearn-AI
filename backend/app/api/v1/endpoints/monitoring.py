@@ -78,16 +78,17 @@ MAX_WS_MESSAGE_BYTES = 65536
     "/sessions",
     response_model=MonitoringSessionResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Start monitoring session for assessment attempt",
+    summary="Start monitoring session for assessment attempt or online classroom",
 )
 async def start_monitoring_session(
     payload: MonitoringSessionCreate,
     current_user: Annotated[User, Depends(get_current_user)],
     monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
 ) -> MonitoringSessionResponse:
-    """Initiates an active monitoring session for an assessment attempt."""
+    """Initiates an active monitoring session for an assessment attempt or classroom."""
     session = await monitoring_service.start_session(
         attempt_id=payload.attempt_id,
+        classroom_session_id=payload.classroom_session_id,
         student_id=current_user.id,
         camera_state=payload.camera_state,
         client_metadata=payload.client_metadata,

@@ -25,6 +25,20 @@ from backend.app.models.teacher import (
 # ==============================================================================
 
 
+class TeacherClassSessionBrief(BaseModel):
+    """Brief summary of an active, upcoming, or recent session for a class."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    title: str
+    room_code: str
+    status: str
+    scheduled_start_at: datetime | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+
+
 class TeacherClassItem(BaseModel):
     """Summary of a class taught by the authenticated teacher."""
 
@@ -32,10 +46,12 @@ class TeacherClassItem(BaseModel):
 
     id: uuid.UUID
     name: str
+    description: str | None = None
     course_id: uuid.UUID
     course_title: str
     status: str
     student_count: int = 0
+    next_or_active_session: TeacherClassSessionBrief | None = None
 
 
 class TeacherDashboardSummary(BaseModel):

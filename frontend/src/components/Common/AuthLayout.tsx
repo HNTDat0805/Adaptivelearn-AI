@@ -7,27 +7,27 @@ interface AuthLayoutProps {
 }
 
 const BRAND_POINTS = [
-  "Lộ trình học có cấu trúc, theo dõi tiến độ từng bài.",
-  "Gợi ý ôn tập dựa trên kết quả làm bài thực tế.",
-  "Quan sát bài kiểm tra bảo vệ quyền riêng tư, không tự động kết luận gian lận.",
+  "Tổ chức lớp học trực tuyến ổn định với điều phối micro, camera và trò chuyện.",
+  "Quản lý khóa học, học phần và bài kiểm tra trực quan cho giảng viên và học viên.",
+  "AI theo dõi mức độ chú ý chạy nền, bảo vệ quyền riêng tư và không tự động kết luận gian lận.",
 ]
 
 export function AuthLayout({ children }: AuthLayoutProps) {
   return (
     <div className="grid min-h-svh lg:grid-cols-2 bg-background">
-      {/* Brand panel: the one place Deep Teal leads. Kept to headline + three plain points. */}
-      <div className="relative hidden lg:flex flex-col justify-between bg-brand-deep-teal p-12 text-white">
+      {/* Brand panel in Deep Navy (#172554) */}
+      <div className="relative hidden lg:flex flex-col justify-between bg-brand-navy p-12 text-white">
         <Logo variant="full" tone="inverted" asLink={true} />
 
         <div className="my-auto max-w-md space-y-6">
           <h2 className="text-3xl font-bold tracking-tight leading-tight">
-            Học đúng việc, đúng lúc.
+            Dạy học tập trung, kết nối liền mạch.
           </h2>
           <ul className="space-y-3 text-sm text-white/80 leading-relaxed">
             {BRAND_POINTS.map((point) => (
               <li key={point} className="flex gap-3">
                 <span
-                  className="mt-2 size-1.5 shrink-0 rounded-full bg-brand-mint"
+                  className="mt-2 size-1.5 shrink-0 rounded-full bg-brand-sky"
                   aria-hidden="true"
                 />
                 <span>{point}</span>

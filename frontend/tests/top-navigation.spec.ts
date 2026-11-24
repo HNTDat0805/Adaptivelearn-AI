@@ -137,13 +137,24 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
         navBg: nav ? getComputedStyle(nav).backgroundColor : null,
       }
     })
-    expect(colors.bodyBg).toBe("rgb(246, 247, 244)")
+    expect(colors.bodyBg).toBe("rgb(248, 250, 252)")
     expect(colors.navBg).toBe("rgb(255, 255, 255)")
 
-    // Navigate via Đánh giá dropdown -> Lịch sử học tập
+    // Navigate via Đánh giá dropdown -> Kết quả
     await desktopNav.getByRole("button", { name: "Đánh giá" }).click()
-    await page.getByRole("menuitem", { name: "Lịch sử học tập" }).click()
+    await page.getByRole("menuitem", { name: "Kết quả" }).click()
     await expect(page).toHaveURL(/\/history$/)
+
+    // Account menu contains explicit Profile, Settings, and Logout actions
+    await page.getByTestId("user-menu").click()
+    await expect(
+      page.getByRole("menuitem", { name: "Hồ sơ cá nhân" }),
+    ).toBeVisible()
+    await expect(page.getByRole("menuitem", { name: "Cài đặt" })).toBeVisible()
+    await expect(
+      page.getByRole("menuitem", { name: "Đăng xuất" }),
+    ).toBeVisible()
+    await page.keyboard.press("Escape")
 
     // User menu & theme switcher remain accessible in header
     await expect(page.getByTestId("theme-button")).toBeVisible()

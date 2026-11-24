@@ -1,7 +1,8 @@
 """Centralized, typed application configuration using Pydantic Settings."""
 
+import json
 from functools import lru_cache
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -232,6 +233,9 @@ class Settings(BaseSettings):
     TEACHER_DEFAULT_PAGE_SIZE: int = 20
     TEACHER_MAX_PAGE_SIZE: int = 100
 
+    # Online Classroom WebRTC Configuration (Zero-Hardcoding: ICE STUN/TURN from env)
+    WEBRTC_ICE_SERVERS: str = "[]"
+
     # Phase 11: Production Hardening Configuration
     MAX_REQUEST_BODY_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB limit
     SLOW_REQUEST_THRESHOLD_SECONDS: float = 1.0  # Log warning if request > 1s
@@ -258,6 +262,24 @@ class Settings(BaseSettings):
     RATE_LIMIT_AUTH_LOGOUT_WINDOW_SECONDS: int = 60
     RATE_LIMIT_SENSITIVE_MAX_REQUESTS: int = 60
     RATE_LIMIT_SENSITIVE_WINDOW_SECONDS: int = 60
+
+    @property
+    def webrtc_ice_servers_parsed(self) -> list[dict[str, Any]]:
+        """Parse configured WebRTC ICE servers JSON list safely."""
+        raw = (self.WEBRTC_ICE_SERVERS or "").strip()
+        if not raw:
+            return []
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+        if not isinstance(parsed, list):
+            return []
+        valid: list[dict[str, Any]] = []
+        for entry in parsed:
+            if isinstance(entry, dict) and "urls" in entry:
+                valid.append(entry)
+        return valid
 
     @property
     def redis_total_connection_budget(self) -> int:

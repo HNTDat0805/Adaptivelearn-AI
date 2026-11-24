@@ -1,8 +1,15 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { BookOpen, ChevronRight, PlayCircle, UserPlus } from "lucide-react"
+import {
+  BookOpen,
+  ChevronRight,
+  PlayCircle,
+  UserPlus,
+  Video,
+} from "lucide-react"
 
 import { StudentService } from "@/client"
+import { ClassroomService } from "@/client/classroomService"
 import {
   EmptyStateCard,
   ErrorStateCard,
@@ -49,6 +56,16 @@ function LearningDashboardPage() {
     },
   })
 
+  const { data: studentClassroomsData } = useQuery({
+    queryKey: ["classroomSessions", "student"],
+    queryFn: () => ClassroomService.listSessions({ scope: "student" }),
+    enabled: Boolean(dashboard?.courses && dashboard.courses.length > 0),
+  })
+  const liveOrUpcomingRoom = (studentClassroomsData?.items ?? []).find(
+    (s) =>
+      s.status === "LIVE" || s.status === "LOBBY" || s.status === "SCHEDULED",
+  )
+
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -77,15 +94,22 @@ function LearningDashboardPage() {
 
   const courses = dashboard.courses ?? []
   const recentLessons = dashboard.recent_lessons ?? []
+  const recentAssessments = (dashboard.recent_assessments ?? []).slice(0, 3)
   const learnerName =
     user?.full_name || user?.email?.split("@")[0] || "Người học"
 
   const continueCandidate =
     courses.find(
-      (c) => c.last_accessed_lesson_id && (c.progress_percentage ?? 0) < 100,
+      (c) =>
+        (c.next_lesson_id || c.last_accessed_lesson_id) &&
+        (c.progress_percentage ?? 0) < 100,
     ) ||
     courses.find((c) => (c.progress_percentage ?? 0) < 100) ||
     courses[0]
+
+  const resumeLessonId =
+    continueCandidate?.next_lesson_id ||
+    continueCandidate?.last_accessed_lesson_id
 
   const continueLessonTitle = continueCandidate?.last_accessed_lesson_id
     ? recentLessons.find(
@@ -116,6 +140,33 @@ function LearningDashboardPage() {
         }
       />
 
+      {liveOrUpcomingRoom && (
+        <Card className="p-4 border-primary/30 bg-primary-soft/35 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs font-medium text-primary flex items-center gap-1.5">
+              <Video className="size-3.5" aria-hidden="true" />
+              {liveOrUpcomingRoom.status === "LIVE"
+                ? "Buổi học trực tuyến đang diễn ra"
+                : "Buổi học trực tuyến sắp diễn ra"}{" "}
+              · {liveOrUpcomingRoom.class_name}
+            </p>
+            <p className="truncate text-sm font-semibold text-foreground">
+              {liveOrUpcomingRoom.title}
+            </p>
+          </div>
+          <Link
+            to="/classroom/$sessionId"
+            params={{ sessionId: liveOrUpcomingRoom.id }}
+            className="shrink-0"
+          >
+            <Button size="sm" className="gap-1.5">
+              <Video className="size-4" aria-hidden="true" />
+              Vào phòng học
+            </Button>
+          </Link>
+        </Card>
+      )}
+
       {continueCandidate && (
         <Card className="gap-4 p-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -132,12 +183,12 @@ function LearningDashboardPage() {
                 </p>
               )}
             </div>
-            {continueCandidate.last_accessed_lesson_id ? (
+            {resumeLessonId ? (
               <Link
                 to="/courses/$courseId/lessons/$lessonId"
                 params={{
                   courseId: continueCandidate.course_id,
-                  lessonId: continueCandidate.last_accessed_lesson_id,
+                  lessonId: resumeLessonId,
                 }}
                 className="shrink-0"
               >
@@ -246,6 +297,62 @@ function LearningDashboardPage() {
           </p>
         )}
       </section>
+
+      {recentAssessments.length > 0 && (
+        <section className="space-y-3" aria-label="Kết quả gần đây">
+          <SectionHeader
+            title="Kết quả gần đây"
+            action={
+              <Link
+                to="/history"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Tất cả kết quả
+              </Link>
+            }
+          />
+          <Card className="gap-0 divide-y divide-border overflow-hidden py-0">
+            {recentAssessments.map((item) => {
+              const targetTo =
+                item.status === "IN_PROGRESS"
+                  ? "/assessments/$assessmentId/attempt/$attemptId"
+                  : "/assessments/$assessmentId/result/$attemptId"
+              return (
+                <Link
+                  key={item.attempt_id}
+                  to={targetTo}
+                  params={{
+                    assessmentId: item.assessment_id,
+                    attemptId: item.attempt_id,
+                  }}
+                  className="group flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-primary-soft/60"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-foreground">
+                      {item.assessment_title}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {item.course_title} · Lần {item.attempt_number}
+                      {typeof item.percentage === "number"
+                        ? ` · ${Math.round(item.percentage)}%`
+                        : ""}
+                    </p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
+                    {item.status === "IN_PROGRESS"
+                      ? "Tiếp tục làm"
+                      : "Xem kết quả"}
+                    <ChevronRight
+                      className="size-4 transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </Link>
+              )
+            })}
+          </Card>
+        </section>
+      )}
     </div>
   )
 }

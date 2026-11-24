@@ -272,4 +272,84 @@ test.describe("Nested Courses Routing, Progress & Document Download", () => {
     expect(download.suggestedFilename()).toBe("logic.pdf")
     expect(downloadAuthHeader).toBe("Bearer mock-user-jwt")
   })
+
+  test("Student Dashboard prioritizes next_lesson_id for Học tiếp and renders recent assessment results", async ({
+    page,
+  }) => {
+    const attemptId = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+    const assessmentId = "99999999-9999-4999-8999-999999999999"
+
+    await page.route("**/api/v1/student/dashboard**", async (route) => {
+      await route.fulfill({
+        json: {
+          courses: [
+            {
+              course_id: COURSE_ID,
+              class_id: CLASS_ID,
+              course_title: "Toán Rời Rạc Ứng Dụng",
+              course_slug: "toan-roi-rac",
+              class_name: "Lớp K1",
+              total_lessons: 2,
+              completed_lessons: 1,
+              progress_percentage: 50,
+              last_accessed_lesson_id: LESSON_2_ID,
+              next_lesson_id: LESSON_1_ID,
+            },
+          ],
+          recent_lessons: [
+            {
+              lesson_id: LESSON_2_ID,
+              lesson_title: "Bài 2: Đồ Thị & Cây",
+              course_id: COURSE_ID,
+              course_title: "Toán Rời Rạc Ứng Dụng",
+              is_completed: true,
+              last_accessed_at: "2026-11-24T08:00:00Z",
+            },
+          ],
+          recent_assessments: [
+            {
+              attempt_id: attemptId,
+              assessment_id: assessmentId,
+              assessment_title: "Kiểm tra Giữa kỳ Logic",
+              assessment_type: "QUIZ",
+              course_id: COURSE_ID,
+              course_title: "Toán Rời Rạc Ứng Dụng",
+              attempt_number: 1,
+              status: "GRADED",
+              started_at: "2026-11-24T07:00:00Z",
+              submitted_at: "2026-11-24T07:30:00Z",
+              total_score: 8,
+              max_score: 10,
+              percentage: 80,
+              passed: true,
+            },
+          ],
+          recommendations: [],
+        },
+      })
+    })
+
+    await page.goto("/user/dashboard")
+    const resumeLink = page
+      .getByRole("link")
+      .filter({ has: page.getByRole("button", { name: "Học tiếp" }) })
+    await expect(resumeLink).toHaveAttribute(
+      "href",
+      `/courses/${COURSE_ID}/lessons/${LESSON_1_ID}`,
+    )
+
+    const recentSection = page.getByRole("region", {
+      name: "Kết quả gần đây",
+    })
+    await expect(recentSection).toBeVisible()
+    await expect(
+      recentSection.getByText("Kiểm tra Giữa kỳ Logic"),
+    ).toBeVisible()
+    await expect(
+      recentSection.getByRole("link", { name: /Kiểm tra Giữa kỳ Logic/i }),
+    ).toHaveAttribute(
+      "href",
+      `/assessments/${assessmentId}/result/${attemptId}`,
+    )
+  })
 })

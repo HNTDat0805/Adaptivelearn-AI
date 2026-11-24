@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.authorization import can_manage_class, is_admin
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
     AppException,
@@ -26,6 +27,8 @@ from backend.app.core.errors import (
 )
 from backend.app.infrastructure.redis import RedisService
 from backend.app.models.assessment import AssessmentAttempt, AttemptStatus
+from backend.app.models.classroom import ClassroomSessionStatus
+from backend.app.models.course import Enrollment, EnrollmentStatus
 from backend.app.models.monitoring import (
     CameraState,
     GeminiAnalysis,
@@ -38,7 +41,17 @@ from backend.app.models.monitoring import (
     ObservationSignal,
     SignalType,
 )
+from backend.app.models.teacher import (
+    AlertSeverity,
+    AlertStatus,
+    AlertType,
+    TeacherAlert,
+)
 from backend.app.repositories.monitoring_repository import MonitoringRepository
+from backend.app.schemas.classroom import (
+    ClassroomAttentionNoticeResponse,
+    ClassroomMonitoringSummaryResponse,
+)
 from backend.app.schemas.monitoring import (
     SUPPORTED_OBSERVATION_QUALITIES,
     GeminiAnalysisResponse,
@@ -58,6 +71,7 @@ from backend.app.schemas.monitoring import (
     ObservationSignalResponse,
     RetentionPurgeResponse,
 )
+from backend.app.services.classroom_realtime import classroom_realtime_manager
 from backend.app.services.monitoring.aggregator import EventAggregationService
 from backend.app.services.monitoring.detectors import (
     AnomalyAggregator,
@@ -140,12 +154,31 @@ class MonitoringService:
 
     async def start_session(
         self,
-        attempt_id: uuid.UUID,
-        student_id: uuid.UUID,
+        attempt_id: uuid.UUID | None = None,
+        student_id: uuid.UUID | None = None,
         camera_state: str = CameraState.CAMERA_AVAILABLE.value,
         client_metadata: dict[str, Any] | None = None,
+        *,
+        classroom_session_id: uuid.UUID | None = None,
     ) -> MonitoringSession:
-        """Start or re-attach an active monitoring session for a student's attempt."""
+        """Start or attach an active session for an attempt or classroom."""
+        if student_id is None or (attempt_id is None and classroom_session_id is None):
+            raise ValidationError(
+                message=(
+                    "Monitoring session requires either attempt_id "
+                    "or classroom_session_id."
+                )
+            )
+
+        if classroom_session_id is not None:
+            return await self._start_or_attach_classroom_session(
+                classroom_session_id=classroom_session_id,
+                student_id=student_id,
+                camera_state=camera_state,
+                client_metadata=client_metadata,
+            )
+
+        assert attempt_id is not None
         attempt_stmt = select(AssessmentAttempt).where(
             AssessmentAttempt.id == attempt_id
         )
@@ -179,6 +212,7 @@ class MonitoringService:
         retention_days = self._settings.MONITORING_RETENTION_DAYS
         mon_session = MonitoringSession(
             attempt_id=attempt_id,
+            classroom_session_id=None,
             student_id=student_id,
             status=MonitoringSessionStatus.ACTIVE.value,
             camera_state=camera_state,
@@ -212,6 +246,162 @@ class MonitoringService:
         )
 
         return created_session
+
+    async def _start_or_attach_classroom_session(
+        self,
+        *,
+        classroom_session_id: uuid.UUID,
+        student_id: uuid.UUID,
+        camera_state: str,
+        client_metadata: dict[str, Any] | None = None,
+    ) -> MonitoringSession:
+        """Idempotently start/attach one active session per (room, student)."""
+        cs, caller = await self._repo.get_classroom_context_for_ingest(
+            classroom_session_id,
+            student_id,
+        )
+        if cs is None:
+            raise NotFoundError(
+                message=f"Classroom session {classroom_session_id} was not found."
+            )
+        if cs.status != ClassroomSessionStatus.LIVE.value:
+            raise ConflictError(
+                message=(
+                    "Background AI monitoring requires an active LIVE classroom "
+                    f"(current: {cs.status})."
+                )
+            )
+        if caller is None:
+            raise NotFoundError(message="Authenticated user not found.")
+        cls = cs.class_
+        if cls is not None and (can_manage_class(caller, cls) or is_admin(caller)):
+            raise ForbiddenError(
+                message=(
+                    "Instructors/admins do not initiate student monitoring sessions."
+                )
+            )
+
+        enrolled = await self._session.scalar(
+            select(Enrollment.id).where(
+                Enrollment.class_id == cs.class_id,
+                Enrollment.student_id == student_id,
+                Enrollment.status == EnrollmentStatus.ACTIVE.value,
+            )
+        )
+        if enrolled is None:
+            raise ForbiddenError(
+                message=(
+                    "You must be actively enrolled in this class "
+                    "to join classroom monitoring."
+                )
+            )
+
+        existing = await self._repo.get_active_session_by_classroom_student(
+            classroom_session_id,
+            student_id,
+        )
+        if existing is not None:
+            now = datetime.now(UTC)
+            if existing.status == MonitoringSessionStatus.PAUSED.value:
+                if existing.paused_at is not None:
+                    paused_delta = max(
+                        0.0, (now - _as_utc(existing.paused_at)).total_seconds()
+                    )
+                    existing.total_paused_seconds = round(
+                        float(existing.total_paused_seconds or 0.0) + paused_delta, 2
+                    )
+                existing.status = MonitoringSessionStatus.ACTIVE.value
+                existing.resumed_at = now
+                existing.paused_at = None
+            existing.camera_state = camera_state
+            if client_metadata:
+                merged_meta = dict(existing.client_metadata or {})
+                merged_meta.update(client_metadata)
+                existing.client_metadata = merged_meta
+            return await self._repo.update_session(existing)
+
+        now = datetime.now(UTC)
+        retention_days = self._settings.MONITORING_RETENTION_DAYS
+        mon_session = MonitoringSession(
+            attempt_id=None,
+            classroom_session_id=classroom_session_id,
+            student_id=student_id,
+            status=MonitoringSessionStatus.ACTIVE.value,
+            camera_state=camera_state,
+            started_at=now,
+            retention_expires_at=now + timedelta(days=retention_days),
+            client_metadata={
+                **(client_metadata or {}),
+                "context_type": "ONLINE_CLASSROOM",
+                "classroom_session_id": str(classroom_session_id),
+            },
+        )
+        created_session = await self._repo.create_session(mon_session)
+
+        init_signal = ObservationSignal(
+            session_id=created_session.id,
+            attempt_id=None,
+            student_id=student_id,
+            signal_type=SignalType.CAMERA_STATE_CHANGED.value,
+            signal_value=camera_state,
+            confidence=1.0,
+            timestamp=now,
+            source="classroom_background_monitor",
+            signal_metadata={"initial_state": True},
+        )
+        await self._repo.save_signals([init_signal])
+
+        logger.info(
+            "classroom_monitoring_session_started",
+            extra={
+                "session_id": str(created_session.id),
+                "classroom_session_id": str(classroom_session_id),
+                "student_id": str(student_id),
+                "camera_state": camera_state,
+            },
+        )
+        return created_session
+
+    async def stop_classroom_student_session(
+        self,
+        *,
+        classroom_session_id: uuid.UUID,
+        student_id: uuid.UUID,
+        reason: str = "student_left_classroom",
+    ) -> MonitoringSession | None:
+        """Finalize active/paused background monitoring when student leaves room."""
+        existing = await self._repo.get_active_session_by_classroom_student(
+            classroom_session_id,
+            student_id,
+        )
+        if existing is None:
+            return None
+        return await self.stop_session(
+            session_id=existing.id,
+            student_id=student_id,
+            reason=reason,
+        )
+
+    async def stop_all_classroom_sessions(
+        self,
+        *,
+        classroom_session_id: uuid.UUID,
+        reason: str = "classroom_session_ended",
+    ) -> int:
+        """Close all open monitoring sessions and finalize aggregates when room ends."""
+        active_sessions = await self._repo.list_sessions_by_classroom(
+            classroom_session_id,
+            active_only=True,
+        )
+        stopped_count = 0
+        for mon_session in active_sessions:
+            await self.stop_session(
+                session_id=mon_session.id,
+                student_id=mon_session.student_id,
+                reason=reason,
+            )
+            stopped_count += 1
+        return stopped_count
 
     async def pause_session(
         self,
@@ -952,7 +1142,145 @@ class MonitoringService:
                 _SESSION_SEEN_EVENT_IDS.pop(session_id, None)
                 raise
 
+            if mon_session.classroom_session_id is not None and saved_signals:
+                await self._dispatch_classroom_attention_notices(
+                    mon_session=mon_session,
+                    saved_signals=saved_signals,
+                )
+
             return saved_signals
+
+    async def _dispatch_classroom_attention_notices(
+        self,
+        *,
+        mon_session: MonitoringSession,
+        saved_signals: list[ObservationSignal],
+    ) -> None:
+        """Evaluate classroom anomalies and push contextual notices to host."""
+        if mon_session.classroom_session_id is None:
+            return
+
+        multi_face_spec = (
+            AlertSeverity.HIGH.value,
+            "Phát hiện nhiều hơn một khuôn mặt",
+            "Hệ thống ghi nhận tín hiệu nhiều hơn một khuôn mặt ở học viên {name} "
+            "(chỉ mang tính tham khảo).",
+        )
+        absence_spec = (
+            AlertSeverity.MEDIUM.value,
+            "Tín hiệu vắng mặt kéo dài",
+            "Hệ thống ghi nhận học viên {name} không có tín hiệu khuôn mặt "
+            "liên tục trong khung hình.",
+        )
+        attention_spec = (
+            AlertSeverity.MEDIUM.value,
+            "Tín hiệu giảm tập trung kéo dài",
+            "Hệ thống ghi nhận học viên {name} có tín hiệu hướng nhìn "
+            "hoặc tư thế rời màn hình kéo dài.",
+        )
+        camera_spec = (
+            AlertSeverity.LOW.value,
+            "Tín hiệu camera tạm gián đoạn",
+            "Camera của học viên {name} bị gián đoạn hoặc tạm thiếu dữ liệu quan sát.",
+        )
+
+        alert_specs: dict[str, tuple[str, str, str]] = {
+            SignalType.ANOMALY_MULTIPLE_PERSONS.value: multi_face_spec,
+            SignalType.MULTIPLE_PERSON_SIGNAL.value: multi_face_spec,
+            SignalType.ANOMALY_SUSTAINED_ABSENCE.value: absence_spec,
+            SignalType.PROLONGED_ABSENCE_SIGNAL.value: absence_spec,
+            SignalType.ANOMALY_REPEATED_STATE.value: attention_spec,
+            SignalType.POSSIBLE_ATTENTION_DROP.value: attention_spec,
+            SignalType.ANOMALY_CAMERA_DROPOUT.value: camera_spec,
+            SignalType.CAMERA_QUALITY_WARNING.value: camera_spec,
+        }
+        priority_rank = {
+            AlertSeverity.LOW.value: 1,
+            AlertSeverity.MEDIUM.value: 2,
+            AlertSeverity.HIGH.value: 3,
+        }
+
+        chosen_sig: ObservationSignal | None = None
+        chosen_spec: tuple[str, str, str] | None = None
+        for sig in saved_signals:
+            spec = alert_specs.get(sig.signal_type)
+            if spec is None:
+                continue
+            if chosen_spec is None or priority_rank.get(spec[0], 0) > priority_rank.get(
+                chosen_spec[0], 0
+            ):
+                chosen_sig = sig
+                chosen_spec = spec
+
+        if chosen_sig is None or chosen_spec is None:
+            return
+
+        try:
+            cs, student = await self._repo.get_classroom_context_for_ingest(
+                mon_session.classroom_session_id,
+                mon_session.student_id,
+            )
+            if cs is None or cs.status != ClassroomSessionStatus.LIVE.value:
+                return
+
+            student_name = (
+                (student.full_name or student.email)
+                if student is not None
+                else "Học viên"
+            )
+            severity, title, msg_tpl = chosen_spec
+            message = msg_tpl.format(name=student_name)
+            from backend.app.repositories.teacher_repository import (
+                TeacherRepository,
+            )
+
+            teacher_repo = TeacherRepository(self._session, settings=self._settings)
+            alert_obj, is_new = await teacher_repo.create_or_coalesce_alert(
+                class_id=cs.class_id,
+                student_id=mon_session.student_id,
+                alert_type=AlertType.MONITORING_ANOMALY.value,
+                title=title,
+                message=message,
+                severity=severity,
+                signal_data={
+                    "classroom_session_id": str(cs.id),
+                    "monitoring_session_id": str(mon_session.id),
+                    "signal_type": chosen_sig.signal_type,
+                    "student_name": student_name,
+                    "confidence": float(chosen_sig.confidence),
+                },
+            )
+            await self._session.commit()
+
+            if is_new:
+                notice = ClassroomAttentionNoticeResponse(
+                    alert_id=alert_obj.id,
+                    classroom_session_id=cs.id,
+                    student_id=mon_session.student_id,
+                    student_name=student_name,
+                    alert_type=alert_obj.alert_type,
+                    signal_type=chosen_sig.signal_type,
+                    severity=alert_obj.severity,
+                    status=alert_obj.status,
+                    title=alert_obj.title,
+                    message=alert_obj.message,
+                    occurred_at=_as_utc(chosen_sig.timestamp),
+                )
+                await classroom_realtime_manager.send_to_user(
+                    cs.id,
+                    cs.host_id,
+                    {
+                        "event": "classroom_attention_notice",
+                        "session_id": str(cs.id),
+                        "notice": notice.model_dump(mode="json"),
+                    },
+                )
+        except Exception as exc:
+            logger.warning(
+                "classroom_attention_notice_dispatch_failed session_id=%s error=%s",
+                mon_session.id,
+                exc,
+            )
 
     # ==========================================================================
     # SESSION AUTHORIZATION & AUDIT HELPERS
@@ -976,6 +1304,15 @@ class MonitoringService:
                 return True
             if assessment.class_ and assessment.class_.teacher_id == user_id:
                 return True
+        cs = mon_session.classroom_session
+        if cs is not None:
+            if cs.host_id == user_id:
+                return True
+            if cs.class_:
+                if cs.class_.teacher_id == user_id:
+                    return True
+                if cs.class_.course and cs.class_.course.creator_id == user_id:
+                    return True
         return False
 
     @staticmethod
@@ -1312,6 +1649,7 @@ class MonitoringService:
         return MonitoringSessionDetailResponse(
             id=mon_session.id,
             attempt_id=mon_session.attempt_id,
+            classroom_session_id=mon_session.classroom_session_id,
             student_id=mon_session.student_id,
             status=mon_session.status,
             camera_state=mon_session.camera_state,
@@ -1373,6 +1711,7 @@ class MonitoringService:
         return MonitoringSummaryResponse(
             session_id=mon_session.id,
             attempt_id=mon_session.attempt_id,
+            classroom_session_id=mon_session.classroom_session_id,
             student_id=mon_session.student_id,
             status=mon_session.status,
             camera_state=mon_session.camera_state,
@@ -1428,7 +1767,11 @@ class MonitoringService:
         class_id = (
             mon_session.attempt.assessment.class_id
             if mon_session.attempt and mon_session.attempt.assessment
-            else None
+            else (
+                mon_session.classroom_session.class_id
+                if mon_session.classroom_session is not None
+                else None
+            )
         )
         cfg = await self.get_effective_config(class_id=class_id)
         signals = await self._repo.list_all_signals_by_session_ordered(session_id)
@@ -1466,7 +1809,11 @@ class MonitoringService:
         class_id = (
             mon_session.attempt.assessment.class_id
             if mon_session.attempt and mon_session.attempt.assessment
-            else None
+            else (
+                mon_session.classroom_session.class_id
+                if mon_session.classroom_session is not None
+                else None
+            )
         )
         cfg = await self.get_effective_config(class_id=class_id)
 
@@ -1760,3 +2107,97 @@ class MonitoringService:
             session_id=session_id, limit=limit, offset=offset
         )
         return [MonitoringAuditLogResponse.model_validate(r) for r in rows]
+
+    async def get_classroom_monitoring_insights(
+        self,
+        *,
+        classroom_session_id: uuid.UUID,
+        class_id: uuid.UUID,
+        include_notices: bool = True,
+        include_summary: bool = True,
+    ) -> tuple[
+        list[ClassroomAttentionNoticeResponse],
+        ClassroomMonitoringSummaryResponse | None,
+    ]:
+        """Return contextual notices and neutral summary for a classroom."""
+        notices: list[ClassroomAttentionNoticeResponse] = []
+        if include_notices:
+            alert_stmt = (
+                select(TeacherAlert)
+                .where(
+                    TeacherAlert.class_id == class_id,
+                    TeacherAlert.alert_type == AlertType.MONITORING_ANOMALY.value,
+                    TeacherAlert.status.in_(
+                        [AlertStatus.ACTIVE.value, AlertStatus.ACKNOWLEDGED.value]
+                    ),
+                )
+                .order_by(TeacherAlert.updated_at.desc())
+                .limit(50)
+            )
+            alerts = list((await self._session.scalars(alert_stmt)).all())
+            for alert in alerts:
+                meta = alert.signal_data or {}
+                if meta.get("classroom_session_id") != str(classroom_session_id):
+                    continue
+                student_name = str(
+                    meta.get("student_name")
+                    or (
+                        (alert.student.full_name or alert.student.email)
+                        if alert.student
+                        else "Học viên"
+                    )
+                )
+                notices.append(
+                    ClassroomAttentionNoticeResponse(
+                        alert_id=alert.id,
+                        classroom_session_id=classroom_session_id,
+                        student_id=alert.student_id,
+                        student_name=student_name,
+                        alert_type=alert.alert_type,
+                        signal_type=str(meta.get("signal_type") or alert.alert_type),
+                        severity=alert.severity,
+                        status=alert.status,
+                        title=alert.title,
+                        message=alert.message,
+                        occurred_at=_as_utc(alert.updated_at or alert.created_at),
+                    )
+                )
+
+        summary: ClassroomMonitoringSummaryResponse | None = None
+        if include_summary:
+            mon_sessions = await self._repo.list_sessions_by_classroom(
+                classroom_session_id
+            )
+            if mon_sessions or notices:
+                student_ids = {s.student_id for s in mon_sessions}
+                active_count = sum(
+                    1
+                    for s in mon_sessions
+                    if s.status
+                    in (
+                        MonitoringSessionStatus.ACTIVE.value,
+                        MonitoringSessionStatus.PAUSED.value,
+                    )
+                )
+                total_signals = await self._repo.count_signals_for_classroom(
+                    classroom_session_id
+                )
+                breakdown: dict[str, int] = {}
+                for sess in mon_sessions:
+                    latest_agg = sess.aggregates[-1] if sess.aggregates else None
+                    key = (
+                        latest_agg.observation_status
+                        if latest_agg is not None
+                        else "MONITORED"
+                    )
+                    breakdown[key] = breakdown.get(key, 0) + 1
+                summary = ClassroomMonitoringSummaryResponse(
+                    classroom_session_id=classroom_session_id,
+                    monitored_students_count=len(student_ids),
+                    active_sessions_count=active_count,
+                    total_signals=total_signals,
+                    attention_notices_count=len(notices),
+                    observation_status_breakdown=breakdown,
+                )
+
+        return notices, summary

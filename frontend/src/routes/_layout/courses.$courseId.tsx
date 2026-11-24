@@ -18,6 +18,7 @@ import {
   Lock,
   PlayCircle,
   Users,
+  Video,
 } from "lucide-react"
 
 import {
@@ -29,6 +30,7 @@ import {
   type LessonResponse,
   type StudentAssessmentResponse,
 } from "@/client"
+import { ClassroomService } from "@/client/classroomService"
 import {
   EmptyStateCard,
   MasteryIndicator,
@@ -173,6 +175,23 @@ export function CourseOverviewPage() {
       return res.data
     },
   })
+
+  // 7. Fetch Online Classroom Sessions for enrolled class
+  const { data: classroomSessionsData } = useQuery({
+    queryKey: ["classroomSessions", "course", activeEnrollment?.class_id],
+    enabled: Boolean(isEnrolled && activeEnrollment?.class_id),
+    queryFn: () =>
+      ClassroomService.listSessions({
+        classId: activeEnrollment?.class_id,
+        scope: "student",
+      }),
+  })
+  const activeOrUpcomingClassrooms = (
+    classroomSessionsData?.items ?? []
+  ).filter(
+    (s) =>
+      s.status === "LIVE" || s.status === "LOBBY" || s.status === "SCHEDULED",
+  )
 
   // Enroll mutation
   const enrollMutation = useMutation({
@@ -368,6 +387,53 @@ export function CourseOverviewPage() {
       </Card>
 
       {/* Main Content Grid: Syllabus & Assessments / Cohort */}
+      {isEnrolled && activeOrUpcomingClassrooms.length > 0 && (
+        <Card className="p-4 border-primary/25 bg-primary-soft/35 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Video className="size-4 text-primary" aria-hidden="true" />
+            Phòng học trực tuyến lớp của bạn
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {activeOrUpcomingClassrooms.map((room) => (
+              <div
+                key={room.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={room.status === "LIVE" ? "default" : "secondary"}
+                      className="text-[10px]"
+                    >
+                      {room.status === "LIVE"
+                        ? "Đang diễn ra"
+                        : room.status === "LOBBY"
+                          ? "Phòng chờ mở"
+                          : "Sắp diễn ra"}
+                    </Badge>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {room.room_code}
+                    </span>
+                  </div>
+                  <p className="text-sm font-medium text-foreground truncate">
+                    {room.title}
+                  </p>
+                </div>
+                <Link
+                  to="/classroom/$sessionId"
+                  params={{ sessionId: room.id }}
+                >
+                  <Button size="sm" className="gap-1.5 text-xs">
+                    <Video className="size-3.5" aria-hidden="true" />
+                    Vào phòng học
+                  </Button>
+                </Link>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left 2 Cols: Syllabus */}
         <div className="space-y-3 lg:col-span-2">

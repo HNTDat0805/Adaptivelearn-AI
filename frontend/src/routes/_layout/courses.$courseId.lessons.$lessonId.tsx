@@ -302,7 +302,7 @@ export function LessonLearningPage() {
               key={vid.id}
               className="space-y-2 overflow-hidden rounded-xl border border-border bg-surface"
             >
-              <div className="flex aspect-video w-full items-center justify-center bg-brand-deep-teal">
+              <div className="flex aspect-video w-full items-center justify-center bg-brand-navy">
                 {vid.storage_path?.includes("http") ? (
                   <iframe
                     src={vid.storage_path}

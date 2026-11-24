@@ -37,6 +37,7 @@ from backend.app.infrastructure.storage import get_storage_service
 from backend.app.models.auth import Role, User
 from backend.app.services.analytics_service import AnalyticsService
 from backend.app.services.assessment_service import AssessmentService
+from backend.app.services.classroom_service import ClassroomService
 from backend.app.services.course_service import CourseService
 from backend.app.services.monitoring.service import MonitoringService
 from backend.app.services.teacher_service import TeacherService
@@ -248,3 +249,11 @@ def get_teacher_service(
 ) -> TeacherService:
     """FastAPI dependency providing TeacherService with session and settings."""
     return TeacherService(session=db, settings=settings)
+
+
+def get_classroom_service(
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ClassroomService:
+    """FastAPI dependency providing ClassroomService with DB session and settings."""
+    return ClassroomService(session=db, settings=settings)

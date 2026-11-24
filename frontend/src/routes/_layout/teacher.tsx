@@ -9,30 +9,24 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  Bell,
   BookOpen,
-  CheckCircle,
   Copy,
   ExternalLink,
   Eye,
   FileCheck2,
   FileText,
   GraduationCap,
-  History,
   Layers,
   Loader2,
   Plus,
-  Radio,
   Search,
-  ShieldAlert,
   Sparkles,
   Trash2,
-  TrendingUp,
   Upload,
   Users,
   Video,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import {
@@ -52,6 +46,7 @@ import {
   type TeacherStudentDetailResponse,
 } from "@/client/teacherService"
 import { MonitoringIntelligencePanel } from "@/components/monitoring/MonitoringIntelligencePanel"
+import { OnlineClassroomHub } from "@/components/Teacher/OnlineClassroomHub"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -125,39 +120,26 @@ function TeacherDashboardPage() {
   // State
   const [selectedClassId, setSelectedClassId] = useState<string>("")
   const [activeTab, setActiveTab] = useState<string>(() => {
-    const valid = [
-      "overview",
-      "roster",
-      "courses",
-      "assessments",
-      "analytics",
-      "monitoring",
-      "interventions",
-    ]
+    const valid = ["classroom", "roster", "courses", "assessments"]
     return routerSearch && valid.includes(routerSearch)
       ? routerSearch
-      : "overview"
+      : "classroom"
   })
+  const [classroomDialogTrigger, setClassroomDialogTrigger] = useState<{
+    mode: "instant" | "schedule" | null
+    classId?: string
+    nonce: number
+  } | null>(null)
+  const [detailClassId, setDetailClassId] = useState<string | null>(null)
 
   useEffect(() => {
-    const valid = [
-      "overview",
-      "roster",
-      "courses",
-      "assessments",
-      "analytics",
-      "monitoring",
-      "interventions",
-    ]
+    const valid = ["classroom", "roster", "courses", "assessments"]
     if (routerSearch && valid.includes(routerSearch)) {
       setActiveTab(routerSearch)
     }
   }, [routerSearch])
   const [studentSearch, setStudentSearch] = useState("")
   const [studentPage, setStudentPage] = useState(1)
-  const [wsStatus, setWsStatus] = useState<
-    "connected" | "connecting" | "disconnected"
-  >("disconnected")
 
   // Modals & Sheets
   const [selectedStudentDetail, setSelectedStudentDetail] =
@@ -169,19 +151,6 @@ function TeacherDashboardPage() {
     assessmentTitle: string
   } | null>(null)
   const [monitoringDetailOpen, setMonitoringDetailOpen] = useState(false)
-  const [resolveAlertId, setResolveAlertId] = useState<string | null>(null)
-  const [resolveNotes, setResolveNotes] = useState("")
-  const [resolveDialogOpen, setResolveDialogOpen] = useState(false)
-
-  // Intervention Modal
-  const [interventionDialogOpen, setInterventionDialogOpen] = useState(false)
-  const [interventionStudentId, setInterventionStudentId] = useState("")
-  const [interventionAlertId, setInterventionAlertId] = useState<string | null>(
-    null,
-  )
-  const [interventionType, setInterventionType] = useState("CONTACTED_STUDENT")
-  const [interventionNotes, setInterventionNotes] = useState("")
-  const [interventionAction, setInterventionAction] = useState("")
 
   // Course & Class Creation State
   const [newCourseDialogOpen, setNewCourseDialogOpen] = useState(false)
@@ -229,9 +198,6 @@ function TeacherDashboardPage() {
   const [newAssessmentPassingScore, setNewAssessmentPassingScore] =
     useState("60")
 
-  // WebSocket Ref
-  const wsRef = useRef<WebSocket | null>(null)
-
   // 1. Fetch Teacher Classes
   const {
     data: classesRaw,
@@ -255,14 +221,7 @@ function TeacherDashboardPage() {
     }
   }, [classList, selectedClassId])
 
-  // 2. Fetch Class Overview KPIs
-  const { data: dashboard, refetch: refetchDashboard } = useQuery({
-    queryKey: ["teacherDashboard", selectedClassId],
-    queryFn: () => TeacherService.getClassDashboard(selectedClassId),
-    enabled: !!selectedClassId,
-  })
-
-  // 3. Fetch Student Roster
+  // 2. Fetch Student Roster
   const { data: studentsData } = useQuery({
     queryKey: ["teacherStudents", selectedClassId, studentPage, studentSearch],
     queryFn: () =>
@@ -273,42 +232,6 @@ function TeacherDashboardPage() {
         studentSearch,
       ),
     enabled: !!selectedClassId,
-  })
-
-  // 4. Fetch Alerts
-  const { data: alertsData, refetch: refetchAlerts } = useQuery({
-    queryKey: ["teacherAlerts", selectedClassId],
-    queryFn: () => TeacherService.getAlerts(selectedClassId),
-    enabled: !!selectedClassId,
-  })
-
-  // 5. Fetch Live Monitoring Telemetry
-  const { data: liveSessions = [] } = useQuery({
-    queryKey: ["teacherLiveMonitoring", selectedClassId],
-    queryFn: () => TeacherService.getLiveMonitoring(selectedClassId),
-    enabled: !!selectedClassId,
-    refetchInterval: 15000, // Background polling fallback
-  })
-
-  // 5b. Fetch All Class Monitoring Sessions (live + completed + Gemini summaries)
-  const { data: classMonitoringSessions = [] } = useQuery({
-    queryKey: ["teacherClassMonitoringSessions", selectedClassId],
-    queryFn: () => TeacherService.getClassMonitoringSessions(selectedClassId),
-    enabled: !!selectedClassId && activeTab === "monitoring",
-  })
-
-  // 6. Fetch Class Analytics
-  const { data: analytics } = useQuery({
-    queryKey: ["teacherAnalytics", selectedClassId],
-    queryFn: () => TeacherService.getClassAnalytics(selectedClassId),
-    enabled: !!selectedClassId && activeTab === "analytics",
-  })
-
-  // 7. Fetch Interventions
-  const { data: interventions = [], refetch: refetchInterventions } = useQuery({
-    queryKey: ["teacherInterventions", selectedClassId],
-    queryFn: () => TeacherService.getInterventions(selectedClassId),
-    enabled: !!selectedClassId && activeTab === "interventions",
   })
 
   // Selected class & course helpers
@@ -518,6 +441,8 @@ function TeacherDashboardPage() {
       setNewClassName("")
       setNewClassDesc("")
       setSelectedClassId(created.id)
+      setActiveTab("classroom")
+      setDetailClassId(created.id)
       refetchClasses()
       queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
       queryClient.invalidateQueries({ queryKey: ["availableClasses"] })
@@ -878,129 +803,6 @@ function TeacherDashboardPage() {
     },
   })
 
-  // Realtime WebSocket Connection Lifecycle
-  useEffect(() => {
-    if (!selectedClassId) return
-
-    setWsStatus("connecting")
-    const wsUrl = TeacherService.getWebSocketUrl(selectedClassId)
-    const ws = new WebSocket(wsUrl)
-    wsRef.current = ws
-
-    let pingTimer: any = null
-
-    ws.onopen = () => {
-      setWsStatus("connected")
-      // Send heartbeat ping every 25s
-      pingTimer = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "ping" }))
-        }
-      }, 25000)
-    }
-
-    ws.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data)
-        if (
-          payload.event === "alert_acknowledged" ||
-          payload.event === "alert_resolved" ||
-          payload.event === "alerts_evaluated"
-        ) {
-          queryClient.invalidateQueries({
-            queryKey: ["teacherAlerts", selectedClassId],
-          })
-          queryClient.invalidateQueries({
-            queryKey: ["teacherDashboard", selectedClassId],
-          })
-          toast.info(`Cảnh báo đã cập nhật: ${payload.event.replace("_", " ")}`)
-        } else if (payload.event === "intervention_created") {
-          queryClient.invalidateQueries({
-            queryKey: ["teacherInterventions", selectedClassId],
-          })
-          queryClient.invalidateQueries({
-            queryKey: ["teacherAlerts", selectedClassId],
-          })
-          toast.success("Đã ghi nhận can thiệp hỗ trợ mới")
-        }
-      } catch {
-        // Silently ignore ping/pong or unparseable packets
-      }
-    }
-
-    ws.onerror = () => {
-      setWsStatus("disconnected")
-    }
-
-    ws.onclose = () => {
-      setWsStatus("disconnected")
-      if (pingTimer) clearInterval(pingTimer)
-    }
-
-    return () => {
-      if (pingTimer) clearInterval(pingTimer)
-      ws.close()
-    }
-  }, [selectedClassId, queryClient])
-
-  // Mutations
-  const evaluateMutation = useMutation({
-    mutationFn: () => TeacherService.evaluateAlerts(selectedClassId),
-    onSuccess: (data) => {
-      toast.success(
-        `Đã đánh giá tín hiệu. Đã tạo/cập nhật ${data.length} cảnh báo.`,
-      )
-      refetchAlerts()
-      refetchDashboard()
-    },
-    onError: () => toast.error("Không thể đánh giá tín hiệu lớp học"),
-  })
-
-  const ackMutation = useMutation({
-    mutationFn: (alertId: string) => TeacherService.acknowledgeAlert(alertId),
-    onSuccess: () => {
-      toast.success("Đã xác nhận cảnh báo")
-      refetchAlerts()
-      refetchDashboard()
-    },
-    onError: () => toast.error("Không thể xác nhận cảnh báo"),
-  })
-
-  const resolveMutation = useMutation({
-    mutationFn: ({ id, notes }: { id: string; notes: string }) =>
-      TeacherService.resolveAlert(id, notes),
-    onSuccess: () => {
-      toast.success("Đã đánh dấu cảnh báo là đã xử lý")
-      setResolveDialogOpen(false)
-      setResolveNotes("")
-      setResolveAlertId(null)
-      refetchAlerts()
-      refetchDashboard()
-    },
-    onError: () => toast.error("Không thể xử lý cảnh báo"),
-  })
-
-  const interventionMutation = useMutation({
-    mutationFn: (payload: {
-      student_id: string
-      class_id: string
-      intervention_type: string
-      notes: string
-      alert_id?: string | null
-      action_taken?: string | null
-    }) => TeacherService.createIntervention(payload),
-    onSuccess: () => {
-      toast.success("Đã ghi nhận can thiệp hỗ trợ thành công")
-      setInterventionDialogOpen(false)
-      setInterventionNotes("")
-      setInterventionAction("")
-      setInterventionAlertId(null)
-      refetchInterventions()
-      refetchAlerts()
-    },
-    onError: () => toast.error("Không thể ghi nhận can thiệp hỗ trợ"),
-  })
-
   const handleOpenStudentDetail = async (studentId: string) => {
     try {
       const detail = await TeacherService.getStudentDetail(
@@ -1339,419 +1141,166 @@ function TeacherDashboardPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Top Header & Cohort Selection */}
+      {/* A. Header — Classroom-first, Minimal 2-Action Layout */}
       <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between border-b border-border/80 pb-4">
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-              Trung tâm Quản lý Lớp học
-            </h1>
-            <Badge
-              variant="outline"
-              className="flex items-center gap-1.5 py-0.5 px-2 text-[11px] font-medium bg-surface"
-            >
-              <Radio
-                className={`size-3 ${
-                  wsStatus === "connected" ? "text-success" : "text-warning"
-                }`}
-                aria-hidden="true"
-              />
-              {wsStatus === "connected"
-                ? "Luồng trực tiếp Hoạt động"
-                : "Chế độ Cập nhật định kỳ"}
-            </Badge>
-          </div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+            Lớp học của tôi
+          </h1>
           <p className="text-sm text-muted-foreground">
-            Theo dõi tiến độ người học, xử lý cảnh báo và quản lý học liệu theo
-            lớp.
+            Quản lý lớp học và tổ chức các buổi học trực tuyến.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="w-full sm:w-[220px]">
-            <Select
-              value={selectedClassId}
-              onValueChange={(val) => {
-                setSelectedClassId(val)
-                setStudentPage(1)
-              }}
-            >
-              <SelectTrigger className="h-9 bg-surface text-xs">
-                <SelectValue placeholder="Chọn Lớp học" />
-              </SelectTrigger>
-              <SelectContent>
-                {classList.map((cls) => (
-                  <SelectItem key={cls.id} value={cls.id}>
-                    {cls.name} ({cls.student_count} người học)
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {selectedClass && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-xs h-9 bg-surface"
-              onClick={() => {
-                navigator.clipboard?.writeText(selectedClass.id)
-                toast.success("Đã sao chép mã lớp học để chia sẻ")
-              }}
-              title="Sao chép mã lớp học"
-            >
-              <Copy className="size-3.5" aria-hidden="true" />
-              Mã lớp
-            </Button>
-          )}
-
-          {selectedClass?.status === "DRAFT" && (
-            <Button
-              size="sm"
-              variant="secondary"
-              className="text-xs h-9"
-              disabled={toggleClassPublishMutation.isPending}
-              onClick={() =>
-                toggleClassPublishMutation.mutate({
-                  classId: selectedClass.id,
-                  status: "PUBLISHED",
-                })
-              }
-            >
-              Mở ghi danh
-            </Button>
-          )}
-
           <Button
-            variant="outline"
             size="sm"
-            onClick={() => evaluateMutation.mutate()}
-            disabled={evaluateMutation.isPending || !selectedClassId}
-            className="gap-1.5 text-xs h-9 bg-surface"
+            className="gap-1.5 h-9"
+            onClick={() => {
+              setActiveTab("classroom")
+              setClassroomDialogTrigger((prev) => ({
+                mode: "instant",
+                classId: selectedClassId || undefined,
+                nonce: (prev?.nonce ?? 0) + 1,
+              }))
+            }}
           >
-            <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
-            Quét tín hiệu
+            <Video className="size-4" aria-hidden="true" />
+            Tạo phòng học
           </Button>
 
           <Button
             size="sm"
+            variant="outline"
+            className="gap-1.5 h-9 bg-surface"
             onClick={() => {
               if (!newClassCourseId && manageableCourses.length > 0) {
                 setNewClassCourseId(manageableCourses[0].id)
               }
               setNewClassDialogOpen(true)
             }}
-            className="gap-1.5 text-xs h-9"
           >
-            <Plus className="size-3.5" aria-hidden="true" />
-            Tạo lớp
+            <Plus className="size-4" aria-hidden="true" />
+            Tạo lớp học
           </Button>
         </div>
       </header>
 
-      {/* Class pulse: one quiet strip instead of a wall of cards. Deeper metrics live in "Phân tích". */}
-      {dashboard && (
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-border bg-surface px-5 py-4 sm:grid-cols-3 lg:grid-cols-5">
-          <div>
-            <dt className="text-xs text-muted-foreground">
-              Người học đã ghi danh
-            </dt>
-            <dd className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">
-              {dashboard.total_students}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">Đang học hôm nay</dt>
-            <dd className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">
-              {dashboard.currently_learning_students}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">Cần chú ý</dt>
-            <dd
-              className={`mt-0.5 text-xl font-semibold tabular-nums ${
-                dashboard.students_requiring_attention > 0
-                  ? "text-warning"
-                  : "text-foreground"
-              }`}
-            >
-              {dashboard.students_requiring_attention}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">
-              Tiến độ trung bình
-            </dt>
-            <dd className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">
-              {dashboard.average_progress_percent}%
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted-foreground">Cảnh báo đang mở</dt>
-            <dd
-              className={`mt-0.5 text-xl font-semibold tabular-nums ${
-                dashboard.active_alerts_count > 0
-                  ? "text-danger"
-                  : "text-foreground"
-              }`}
-            >
-              {dashboard.active_alerts_count}
-              {dashboard.critical_alerts_count > 0 && (
-                <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                  ({dashboard.critical_alerts_count} khẩn cấp)
-                </span>
-              )}
-            </dd>
-          </div>
-        </dl>
-      )}
-
-      {/* Main Tabs Navigation */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="flex flex-wrap h-auto gap-1 bg-muted p-1 border border-border/60 w-full justify-start">
-          <TabsTrigger value="overview" className="gap-1.5 text-xs">
-            <Bell className="size-3.5" /> Tổng quan &amp; Cảnh báo
+      {/* Main Navigation Tabs */}
+      <Tabs
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="w-full min-w-0"
+      >
+        <TabsList className="flex flex-wrap h-auto gap-1 bg-muted p-1 border border-border/60 w-full justify-start [&_[data-slot=tabs-trigger]]:flex-none">
+          <TabsTrigger value="classroom" className="gap-1.5 text-xs">
+            <Video className="size-3.5" aria-hidden="true" /> Phòng học &amp;
+            Lớp học
           </TabsTrigger>
           <TabsTrigger value="roster" className="gap-1.5 text-xs">
-            <Users className="size-3.5" /> Danh sách Người học
+            <Users className="size-3.5" aria-hidden="true" /> Danh sách học viên
           </TabsTrigger>
           <TabsTrigger value="courses" className="gap-1.5 text-xs">
-            <BookOpen className="size-3.5" /> Khóa học &amp; Nội dung
+            <BookOpen className="size-3.5" aria-hidden="true" /> Khóa học &amp;
+            Nội dung
           </TabsTrigger>
           <TabsTrigger value="assessments" className="gap-1.5 text-xs">
-            <Sparkles className="size-3.5" /> Ngân hàng Câu hỏi
-          </TabsTrigger>
-          <TabsTrigger value="analytics" className="gap-1.5 text-xs">
-            <TrendingUp className="size-3.5" /> Phân tích
-          </TabsTrigger>
-          <TabsTrigger value="monitoring" className="gap-1.5 text-xs">
-            <Video className="size-3.5" /> Giám sát Trực tiếp
-          </TabsTrigger>
-          <TabsTrigger value="interventions" className="gap-1.5 text-xs">
-            <History className="size-3.5" /> Can thiệp Hỗ trợ
+            <Sparkles className="size-3.5" aria-hidden="true" /> Ngân hàng Câu
+            hỏi
           </TabsTrigger>
         </TabsList>
 
-        {/* ============================================================== */}
-        {/* TAB 1: ALERTS & LIVE OBSERVATIONAL MONITORING                  */}
-        {/* ============================================================== */}
-        <TabsContent value="overview" className="flex flex-col gap-6 mt-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Live Alerts Stream */}
-            <div className="lg:col-span-2 flex flex-col gap-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-semibold">
-                    Cảnh báo Vận hành Lớp học
-                  </h2>
-                  <p className="text-sm text-muted-foreground">
-                    Tín hiệu học tập cần hành động, gián đoạn học kéo dài và
-                    thông báo giám sát.
-                  </p>
-                </div>
-                <Badge variant="outline">
-                  {alertsData?.items.filter((a) => a.status === "ACTIVE")
-                    .length || 0}{" "}
-                  Đang mở
-                </Badge>
+        {/* Contextual class toolbar for secondary Monitoring/Analytics/Roster tabs */}
+        {activeTab !== "classroom" && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                Lớp đang xem:
+              </span>
+              <div className="w-full sm:w-[240px]">
+                <Select
+                  value={selectedClassId}
+                  onValueChange={(val) => {
+                    setSelectedClassId(val)
+                    setStudentPage(1)
+                  }}
+                >
+                  <SelectTrigger className="h-8 bg-surface text-xs">
+                    <SelectValue placeholder="Chọn Lớp học" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {classList.map((cls) => (
+                      <SelectItem key={cls.id} value={cls.id}>
+                        {cls.name} ({cls.student_count} học viên)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-
-              {alertsData && alertsData.items.length > 0 ? (
-                <div className="flex flex-col gap-3">
-                  {alertsData.items.map((alert) => (
-                    <Card
-                      key={alert.id}
-                      className={`transition-colors ${
-                        alert.severity === "CRITICAL"
-                          ? "border-danger/35 bg-danger-soft/45"
-                          : alert.severity === "HIGH"
-                            ? "border-warning/35 bg-warning-soft/45"
-                            : ""
-                      }`}
-                    >
-                      <CardHeader className="p-4 pb-2">
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="flex items-center gap-2">
-                            <Badge
-                              variant={
-                                alert.severity === "CRITICAL" ||
-                                alert.severity === "HIGH"
-                                  ? "destructive"
-                                  : "secondary"
-                              }
-                            >
-                              {labelStatus(alert.severity)}
-                            </Badge>
-                            <Badge variant="outline">{alert.alert_type}</Badge>
-                            <span className="text-xs text-muted-foreground">
-                              {new Date(alert.created_at).toLocaleTimeString(
-                                "vi-VN",
-                                {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                },
-                              )}
-                            </span>
-                          </div>
-
-                          <Badge
-                            variant={
-                              alert.status === "ACTIVE"
-                                ? "default"
-                                : alert.status === "ACKNOWLEDGED"
-                                  ? "secondary"
-                                  : "outline"
-                            }
-                          >
-                            {labelStatus(alert.status)}
-                          </Badge>
-                        </div>
-                        <CardTitle className="text-base font-semibold mt-2">
-                          {alert.title}
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="p-4 pt-0">
-                        <p className="text-sm text-muted-foreground">
-                          {alert.message}
-                        </p>
-                        {alert.student_name && (
-                          <p className="text-xs font-medium text-foreground mt-2">
-                            Người học: {alert.student_name}
-                          </p>
-                        )}
-                        {alert.resolution_notes && (
-                          <div className="mt-2 p-2 bg-muted rounded text-xs">
-                            <span className="font-semibold">
-                              Ghi chú Xử lý:
-                            </span>{" "}
-                            {alert.resolution_notes}
-                          </div>
-                        )}
-                      </CardContent>
-                      <CardFooter className="p-4 pt-0 flex justify-end gap-2">
-                        {alert.status === "ACTIVE" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => ackMutation.mutate(alert.id)}
-                            disabled={ackMutation.isPending}
-                          >
-                            <CheckCircle className="h-3.5 w-3.5 mr-1" /> Xác
-                            nhận
-                          </Button>
-                        )}
-                        {alert.status !== "RESOLVED" && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => {
-                              setResolveAlertId(alert.id)
-                              setResolveDialogOpen(true)
-                            }}
-                          >
-                            Đánh dấu đã xử lý
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setInterventionStudentId(alert.student_id)
-                            setInterventionAlertId(alert.id)
-                            setInterventionDialogOpen(true)
-                          }}
-                        >
-                          Can thiệp
-                        </Button>
-                      </CardFooter>
-                    </Card>
-                  ))}
-                </div>
-              ) : (
-                <div className="p-8 border rounded-lg flex flex-col items-center justify-center text-center gap-2">
-                  <CheckCircle
-                    className="h-8 w-8 text-success"
-                    aria-hidden="true"
-                  />
-                  <p className="font-medium">Không có Cảnh báo Đang mở</p>
-                  <p className="text-xs text-muted-foreground">
-                    Tất cả người học đều đang tham gia và tiến bộ ổn định trong
-                    ngưỡng bình thường.
-                  </p>
-                </div>
+              {selectedClass && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 text-xs h-8 bg-surface"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(selectedClass.id)
+                    toast.success("Đã sao chép mã lớp học để chia sẻ")
+                  }}
+                >
+                  <Copy className="size-3" aria-hidden="true" />
+                  Mã lớp
+                </Button>
               )}
-            </div>
-
-            {/* Live Observational Monitoring Section */}
-            <div className="flex flex-col gap-4">
-              <div>
-                <h2 className="text-lg font-semibold flex items-center gap-2">
-                  <Video className="h-5 w-5 text-primary" /> Quan sát Phiên thi
-                  Trực tiếp
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Thông số quan sát trung tính cho các bài kiểm tra đang diễn
-                  ra.
-                </p>
-              </div>
-
-              {liveSessions.length > 0 ? (
-                <div className="flex flex-col gap-3">
-                  {liveSessions.map((session) => (
-                    <Card key={session.session_id} className="p-4">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-sm">
-                          {session.student_name}
-                        </span>
-                        <Badge
-                          variant={
-                            session.attention_status === "REVIEW_SUGGESTED"
-                              ? "destructive"
-                              : "outline"
-                          }
-                          className="text-xs"
-                        >
-                          {session.attention_status === "REVIEW_SUGGESTED"
-                            ? "Đề xuất Xem lại"
-                            : "Bình thường"}
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Bài thi: {session.assessment_title}
-                      </p>
-                      <div className="flex items-center justify-between text-xs text-muted-foreground mt-2">
-                        <span>
-                          Camera: {session.camera_state.replace("camera_", "")}
-                        </span>
-                        <span>
-                          Bất thường: {session.recent_anomalies_count}
-                        </span>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="w-full mt-2 h-7 text-xs gap-1.5"
-                        onClick={() => {
-                          setMonitoringDetailSession({
-                            sessionId: session.session_id,
-                            studentName: session.student_name,
-                            assessmentTitle: session.assessment_title,
-                          })
-                          setMonitoringDetailOpen(true)
-                        }}
-                      >
-                        <Sparkles className="size-3" /> Xem phân tích AI &amp;
-                        Timeline
-                      </Button>
-                    </Card>
-                  ))}
-                </div>
-              ) : (
-                <Card className="p-6 text-center text-muted-foreground text-sm">
-                  Hiện chưa có người học nào đang làm bài kiểm tra có giám sát.
-                </Card>
+              {selectedClass?.status === "DRAFT" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="text-xs h-8"
+                  disabled={toggleClassPublishMutation.isPending}
+                  onClick={() =>
+                    toggleClassPublishMutation.mutate({
+                      classId: selectedClass.id,
+                      status: "PUBLISHED",
+                    })
+                  }
+                >
+                  Mở ghi danh
+                </Button>
               )}
             </div>
           </div>
+        )}
+
+        {/* ============================================================== */}
+        {/* TAB 0 (PRIMARY): ONLINE CLASSROOM & MY CLASSES                 */}
+        {/* ============================================================== */}
+        <TabsContent value="classroom" className="mt-6">
+          <OnlineClassroomHub
+            classList={classList}
+            selectedClassId={selectedClassId}
+            detailClassId={detailClassId}
+            onChangeDetailClassId={setDetailClassId}
+            onSelectClass={(id) => {
+              setSelectedClassId(id)
+              setStudentPage(1)
+            }}
+            onManageClass={(id, targetTab) => {
+              setSelectedClassId(id)
+              setStudentPage(1)
+              setActiveTab(targetTab)
+            }}
+            onToggleClassPublish={(params) =>
+              toggleClassPublishMutation.mutate(params)
+            }
+            isTogglingClassPublish={toggleClassPublishMutation.isPending}
+            onOpenCreateClass={() => {
+              if (!newClassCourseId && manageableCourses.length > 0) {
+                setNewClassCourseId(manageableCourses[0].id)
+              }
+              setNewClassDialogOpen(true)
+            }}
+            createDialogTriggerMode={classroomDialogTrigger}
+          />
         </TabsContent>
 
         {/* ============================================================== */}
@@ -1856,17 +1405,6 @@ function TeacherDashboardPage() {
                         >
                           <Eye className="h-4 w-4 mr-1" /> Chi tiết
                         </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setInterventionStudentId(student.student_id)
-                            setInterventionAlertId(null)
-                            setInterventionDialogOpen(true)
-                          }}
-                        >
-                          Can thiệp
-                        </Button>
                       </TableCell>
                     </TableRow>
                   ))
@@ -1914,180 +1452,6 @@ function TeacherDashboardPage() {
               </div>
             </div>
           )}
-        </TabsContent>
-
-        {/* ============================================================== */}
-        {/* TAB 3: CLASS ANALYTICS                                         */}
-        {/* ============================================================== */}
-        <TabsContent value="analytics" className="flex flex-col gap-6 mt-6">
-          {analytics ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Mastery Overview */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">
-                    Phân bố Mức độ Thành thạo Lớp học
-                  </CardTitle>
-                  <CardDescription>
-                    Mức thành thạo chủ đề trung bình:{" "}
-                    {Math.round(analytics.mastery.average_mastery * 100)}%
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  <div>
-                    <h4 className="text-sm font-semibold text-success mb-2 flex items-center gap-1">
-                      <CheckCircle className="h-4 w-4" aria-hidden="true" /> Chủ
-                      đề Thế mạnh
-                    </h4>
-                    {analytics.mastery.strong_topics.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {analytics.mastery.strong_topics.map((t) => (
-                          <Badge key={t.topic_id} variant="secondary">
-                            {t.title} ({Math.round(t.average_mastery * 100)}%)
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Chưa ghi nhận chủ đề nổi bật nào.
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <h4 className="text-sm font-semibold text-warning mb-2 flex items-center gap-1">
-                      <AlertTriangle className="h-4 w-4" aria-hidden="true" />{" "}
-                      Chủ đề Cần Bổ trợ (Còn yếu)
-                    </h4>
-                    {analytics.mastery.weak_topics.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {analytics.mastery.weak_topics.map((t) => (
-                          <Badge key={t.topic_id} variant="destructive">
-                            {t.title} ({Math.round(t.average_mastery * 100)}%)
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Không phát hiện chủ đề nào còn yếu.
-                      </p>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Performance Section */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">
-                    Hiệu suất Bài kiểm tra
-                  </CardTitle>
-                  <CardDescription>
-                    Tổng lượt làm: {analytics.performance.total_attempts} | Tỷ
-                    lệ đạt: {analytics.performance.pass_rate ?? 0}%
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm">Độ chính xác Trung bình</span>
-                    <span className="font-bold text-lg">
-                      {analytics.performance.average_accuracy ?? 0}%
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm">
-                      Số ngày học tích cực (TB Lớp)
-                    </span>
-                    <span className="font-bold text-lg">
-                      {analytics.engagement.active_learning_days_avg} ngày
-                    </span>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          ) : (
-            <div className="p-8 text-center text-muted-foreground">
-              Đang tải dữ liệu phân tích...
-            </div>
-          )}
-        </TabsContent>
-
-        {/* ============================================================== */}
-        {/* TAB 4: INTERVENTION HISTORY                                    */}
-        {/* ============================================================== */}
-        <TabsContent value="interventions" className="flex flex-col gap-4 mt-6">
-          <div className="flex justify-between items-center">
-            <div>
-              <h2 className="text-lg font-semibold">
-                Nhật ký Can thiệp Hỗ trợ Lớp học
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Lịch sử các hành động hỗ trợ học tập dành cho người học gặp khó
-                khăn hoặc gián đoạn.
-              </p>
-            </div>
-            <Button
-              onClick={() => {
-                setInterventionStudentId("")
-                setInterventionAlertId(null)
-                setInterventionDialogOpen(true)
-              }}
-            >
-              + Ghi nhận Can thiệp
-            </Button>
-          </div>
-
-          <div className="border rounded-lg overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Ngày</TableHead>
-                  <TableHead>Người học</TableHead>
-                  <TableHead>Loại hình</TableHead>
-                  <TableHead>Hành động thực hiện</TableHead>
-                  <TableHead>Ghi chú</TableHead>
-                  <TableHead>Người thực hiện</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {interventions.length > 0 ? (
-                  interventions.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                        {new Date(item.created_at).toLocaleDateString("vi-VN")}
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {item.student_name || item.student_id}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">
-                          {item.intervention_type}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {item.action_taken || "Theo dõi tiêu chuẩn"}
-                      </TableCell>
-                      <TableCell className="text-sm max-w-xs truncate">
-                        {item.notes}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {item.teacher_name || "Người quản lý"}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell
-                      colSpan={6}
-                      className="text-center py-6 text-muted-foreground"
-                    >
-                      Chưa có lượt can thiệp nào được ghi nhận cho lớp học này.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
         </TabsContent>
 
         {/* ============================================================== */}
@@ -2831,266 +2195,6 @@ function TeacherDashboardPage() {
             </Card>
           )}
         </TabsContent>
-
-        {/* ============================================================== */}
-        {/* TAB 7: LIVE OBSERVATIONAL EXAM PROCTORING                       */}
-        {/* ============================================================== */}
-        <TabsContent value="monitoring" className="flex flex-col gap-6 mt-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-lg font-semibold flex items-center gap-2">
-                <Video className="size-5 text-primary" aria-hidden="true" />{" "}
-                Giám sát Quan sát Phiên thi Trực tiếp
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Thông số quan sát thời gian thực và theo dõi trạng thái tập
-                trung cho các bài thi đang diễn ra.
-              </p>
-            </div>
-            <Badge
-              variant="outline"
-              className="flex items-center gap-1.5 py-1 px-3 text-xs bg-surface"
-            >
-              <Radio
-                className={`size-3.5 ${
-                  wsStatus === "connected" ? "text-success" : "text-warning"
-                }`}
-                aria-hidden="true"
-              />
-              {wsStatus === "connected"
-                ? "WebSocket Hoạt động"
-                : "Luồng Cập nhật định kỳ"}
-            </Badge>
-          </div>
-
-          {/* Ethics Banner */}
-          <div className="rounded-lg border border-warning/30 bg-warning-soft p-4 text-xs text-foreground space-y-1.5">
-            <div className="font-bold flex items-center gap-1.5 text-sm">
-              <ShieldAlert className="size-4" /> Nguyên tắc Quản trị Giám sát
-              Quan sát
-            </div>
-            <p className="text-[11px] leading-relaxed">
-              Tín hiệu Quan sát ≠ Kết luận Gian lận. Dữ liệu giám sát (trạng
-              thái camera, sự hiện diện khuôn mặt, hướng nhìn) chỉ cung cấp
-              thông tin tham khảo khách quan để người quản lý xem xét. Hệ thống
-              nghiêm cấm các quy kết tự động, xử phạt hoặc trừ điểm tự động.
-            </p>
-          </div>
-
-          {/* Active Sessions Grid */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {liveSessions.length > 0 ? (
-              liveSessions.map((session) => (
-                <Card
-                  key={session.session_id}
-                  className="p-4 space-y-3 border-border/80"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h4 className="font-semibold text-sm text-foreground">
-                        {session.student_name}
-                      </h4>
-                      <p className="text-xs text-muted-foreground">
-                        Bài thi: {session.assessment_title}
-                      </p>
-                    </div>
-                    <Badge
-                      variant={
-                        session.attention_status === "REVIEW_SUGGESTED"
-                          ? "destructive"
-                          : "outline"
-                      }
-                      className="text-[10px]"
-                    >
-                      {session.attention_status === "REVIEW_SUGGESTED"
-                        ? "Đề xuất Xem lại"
-                        : "Luồng Bình thường"}
-                    </Badge>
-                  </div>
-
-                  <div className="rounded bg-muted/60 p-2.5 space-y-1.5 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">
-                        Trạng thái Camera:
-                      </span>
-                      <span className="font-mono font-medium text-foreground">
-                        {session.camera_state.replace("camera_", "")}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">
-                        Tín hiệu bất thường gần đây:
-                      </span>
-                      <span className="font-mono font-bold text-foreground">
-                        {session.recent_anomalies_count}
-                      </span>
-                    </div>
-                    {session.latest_signal_type && (
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">
-                          Dấu hiệu mới nhất:
-                        </span>
-                        <span className="font-mono text-primary text-[11px]">
-                          {session.latest_signal_type}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="flex-1 text-xs"
-                      onClick={() =>
-                        handleOpenStudentDetail(session.student_id)
-                      }
-                    >
-                      <Eye className="size-3.5 mr-1.5" /> Hồ sơ Người học
-                    </Button>
-                    <Button
-                      size="sm"
-                      className="flex-1 text-xs gap-1.5"
-                      onClick={() => {
-                        setMonitoringDetailSession({
-                          sessionId: session.session_id,
-                          studentName: session.student_name,
-                          assessmentTitle: session.assessment_title,
-                        })
-                        setMonitoringDetailOpen(true)
-                      }}
-                    >
-                      <Sparkles className="size-3.5" /> Phân tích AI &amp;
-                      Timeline
-                    </Button>
-                  </div>
-                </Card>
-              ))
-            ) : (
-              <Card className="col-span-full p-8 text-center text-muted-foreground space-y-2">
-                <Video className="size-8 mx-auto text-muted-foreground/60" />
-                <p className="text-sm font-medium">
-                  Không có Bài thi Giám sát Đang diễn ra
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Khi có người học bắt đầu làm bài thi giám sát tính giờ, luồng
-                  camera trực tiếp và thông số quan sát sẽ hiển thị theo thời
-                  gian thực tại đây.
-                </p>
-              </Card>
-            )}
-          </div>
-
-          {/* Historical & Completed Monitoring Sessions + Gemini Intelligence */}
-          <div className="space-y-3 pt-2">
-            <div>
-              <h3 className="text-base font-semibold flex items-center gap-2">
-                <Sparkles className="size-4 text-primary" aria-hidden="true" />
-                Lịch sử Phiên Giám sát &amp; Phân tích Gemini AI (
-                {classMonitoringSessions.length})
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Tổng hợp tín hiệu MediaPipe theo phiên thi, phân loại quan sát
-                khách quan và khuyến nghị hỗ trợ từ Gemini AI.
-              </p>
-            </div>
-
-            {classMonitoringSessions.length > 0 ? (
-              <div className="grid gap-3 md:grid-cols-2">
-                {classMonitoringSessions.map((sess) => (
-                  <Card
-                    key={sess.session_id}
-                    className="p-4 space-y-2.5 border-border/80"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-semibold text-sm text-foreground">
-                          {sess.student_name}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {sess.assessment_title} •{" "}
-                          {new Date(sess.started_at).toLocaleString("vi-VN")}
-                        </div>
-                      </div>
-                      <Badge
-                        variant={
-                          sess.observation_status ===
-                          "OBSERVATION_REQUIRES_ATTENTION"
-                            ? "outline"
-                            : sess.observation_status ===
-                                "MONITORING_UNAVAILABLE"
-                              ? "destructive"
-                              : "secondary"
-                        }
-                        className="text-[10px]"
-                      >
-                        {sess.observation_status === "NORMAL_OBSERVATION"
-                          ? "Quan sát bình thường"
-                          : sess.observation_status ===
-                              "OBSERVATION_REQUIRES_ATTENTION"
-                            ? "Quan sát cần chú ý"
-                            : sess.observation_status ===
-                                "MONITORING_UNAVAILABLE"
-                              ? "Giám sát không khả dụng"
-                              : "Thiếu dữ liệu quan sát"}
-                      </Badge>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 rounded bg-muted/50 p-2 text-[11px]">
-                      <div>
-                        <span className="text-muted-foreground">Tín hiệu:</span>{" "}
-                        <strong className="font-mono">
-                          {sess.total_signals}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground">
-                          Nhiều mặt:
-                        </span>{" "}
-                        <strong className="font-mono">
-                          {sess.multiple_faces_count}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground">Gemini:</span>{" "}
-                        <strong className="font-mono">
-                          {sess.latest_gemini_status || "Chưa chạy"}
-                        </strong>
-                      </div>
-                    </div>
-
-                    {sess.latest_gemini_summary && (
-                      <p className="text-xs text-muted-foreground line-clamp-2">
-                        {sess.latest_gemini_summary}
-                      </p>
-                    )}
-
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="w-full h-8 text-xs gap-1.5"
-                      onClick={() => {
-                        setMonitoringDetailSession({
-                          sessionId: sess.session_id,
-                          studentName: sess.student_name,
-                          assessmentTitle: sess.assessment_title,
-                        })
-                        setMonitoringDetailOpen(true)
-                      }}
-                    >
-                      <Sparkles className="size-3.5 text-primary" />
-                      Mở Chi tiết Timeline &amp; Gemini AI
-                    </Button>
-                  </Card>
-                ))}
-              </div>
-            ) : (
-              <Card className="p-6 text-center text-xs text-muted-foreground">
-                Chưa có phiên giám sát nào được ghi nhận cho lớp học này.
-              </Card>
-            )}
-          </div>
-        </TabsContent>
       </Tabs>
 
       {/* ============================================================== */}
@@ -3278,149 +2382,6 @@ function TeacherDashboardPage() {
           )}
         </SheetContent>
       </Sheet>
-
-      {/* ============================================================== */}
-      {/* RESOLVE ALERT DIALOG                                           */}
-      {/* ============================================================== */}
-      <Dialog open={resolveDialogOpen} onOpenChange={setResolveDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Xử lý Cảnh báo</DialogTitle>
-            <DialogDescription>
-              Ghi lại phương án xử lý hỗ trợ để lưu vết kiểm tra.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="py-4">
-            <Label htmlFor="resolveNotes">Ghi chú Xử lý</Label>
-            <Input
-              id="resolveNotes"
-              placeholder="VD: Đã trao đổi trực tiếp chương 3 với người học."
-              value={resolveNotes}
-              onChange={(e) => setResolveNotes(e.target.value)}
-              className="mt-2"
-            />
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setResolveDialogOpen(false)}
-            >
-              Hủy
-            </Button>
-            <Button
-              onClick={() => {
-                if (resolveAlertId) {
-                  resolveMutation.mutate({
-                    id: resolveAlertId,
-                    notes: resolveNotes || "Đã được người quản lý xử lý",
-                  })
-                }
-              }}
-              disabled={resolveMutation.isPending}
-            >
-              Xác nhận Xử lý
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ============================================================== */}
-      {/* CREATE INTERVENTION DIALOG                                     */}
-      {/* ============================================================== */}
-      <Dialog
-        open={interventionDialogOpen}
-        onOpenChange={setInterventionDialogOpen}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Ghi nhận Can thiệp Hỗ trợ</DialogTitle>
-            <DialogDescription>
-              Lưu lại hành động hỗ trợ dành cho người học này để theo dõi kết
-              quả học tập.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-4 py-4">
-            <div>
-              <Label>Loại Can thiệp</Label>
-              <Select
-                value={interventionType}
-                onValueChange={setInterventionType}
-              >
-                <SelectTrigger className="mt-1">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="CONTACTED_STUDENT">
-                    Liên hệ Trực tiếp Người học
-                  </SelectItem>
-                  <SelectItem value="RECOMMENDED_REMEDIATION">
-                    Đề xuất Ôn tập Bổ trợ
-                  </SelectItem>
-                  <SelectItem value="ADJUSTED_DIFFICULTY">
-                    Điều chỉnh Độ khó Học tập
-                  </SelectItem>
-                  <SelectItem value="REVIEWED_ALERT">
-                    Đã xem xét Cảnh báo Giám sát
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="actionTaken">Hành động đã thực hiện</Label>
-              <Input
-                id="actionTaken"
-                placeholder="VD: Đã gửi tài liệu ôn tập công thức nghiệm."
-                value={interventionAction}
-                onChange={(e) => setInterventionAction(e.target.value)}
-                className="mt-1"
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="notes">Ghi chú Hỗ trợ (Bắt buộc lưu vết)</Label>
-              <Input
-                id="notes"
-                placeholder="Lý do chi tiết và nhận xét quan sát..."
-                value={interventionNotes}
-                onChange={(e) => setInterventionNotes(e.target.value)}
-                className="mt-1"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setInterventionDialogOpen(false)}
-            >
-              Hủy
-            </Button>
-            <Button
-              onClick={() => {
-                if (!interventionStudentId) {
-                  toast.error("Cần có mã người học")
-                  return
-                }
-                if (!interventionNotes || interventionNotes.length < 3) {
-                  toast.error("Vui lòng nhập ghi chú mô tả chi tiết")
-                  return
-                }
-                interventionMutation.mutate({
-                  student_id: interventionStudentId,
-                  class_id: selectedClassId,
-                  alert_id: interventionAlertId,
-                  intervention_type: interventionType,
-                  notes: interventionNotes,
-                  action_taken: interventionAction || null,
-                })
-              }}
-              disabled={interventionMutation.isPending}
-            >
-              Lưu Can thiệp
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {sharedCourseAndClassDialogs}
 

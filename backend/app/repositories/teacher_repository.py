@@ -27,6 +27,7 @@ from backend.app.models.assessment import (
     AttemptStatus,
 )
 from backend.app.models.auth import User
+from backend.app.models.classroom import ClassroomSession, ClassroomSessionStatus
 from backend.app.models.course import (
     Class,
     Enrollment,
@@ -141,16 +142,67 @@ class TeacherRepository:
             for row in (await self._session.execute(count_stmt)).all()
         }
 
+        # Batch-load classroom sessions for all classes (active/upcoming/latest)
+        sess_stmt = (
+            select(ClassroomSession)
+            .where(
+                ClassroomSession.class_id.in_(class_ids),
+                ClassroomSession.status != ClassroomSessionStatus.CANCELLED.value,
+            )
+            .order_by(ClassroomSession.created_at.desc())
+        )
+        sessions_by_class: dict[uuid.UUID, list[ClassroomSession]] = {}
+        for cs in (await self._session.scalars(sess_stmt)).all():
+            sessions_by_class.setdefault(cs.class_id, []).append(cs)
+
+        def _pick_session(
+            items: list[ClassroomSession],
+        ) -> dict[str, Any] | None:
+            if not items:
+                return None
+            priority = {
+                ClassroomSessionStatus.LIVE.value: 0,
+                ClassroomSessionStatus.LOBBY.value: 1,
+                ClassroomSessionStatus.SCHEDULED.value: 2,
+                ClassroomSessionStatus.ENDED.value: 3,
+            }
+            chosen = sorted(
+                items,
+                key=lambda s: (
+                    priority.get(s.status, 9),
+                    (
+                        _ensure_utc(s.scheduled_start_at)
+                        or _ensure_utc(s.started_at)
+                        or _ensure_utc(s.created_at)
+                        or datetime.min.replace(tzinfo=UTC)
+                    ).timestamp()
+                    * (1 if s.status == ClassroomSessionStatus.SCHEDULED.value else -1),
+                ),
+            )[0]
+            return {
+                "id": chosen.id,
+                "title": chosen.title,
+                "room_code": chosen.room_code,
+                "status": chosen.status,
+                "scheduled_start_at": chosen.scheduled_start_at,
+                "started_at": chosen.started_at,
+                "ended_at": chosen.ended_at,
+            }
+
         results = []
         for c in classes:
             results.append(
                 {
                     "id": c.id,
                     "name": c.name,
+                    "description": c.description,
                     "course_id": c.course_id,
                     "course_title": c.course.title if c.course else "Unknown Course",
                     "status": c.status,
                     "student_count": counts.get(c.id, 0),
+                    "next_or_active_session": _pick_session(
+                        sessions_by_class.get(c.id, [])
+                    ),
                 }
             )
         return results

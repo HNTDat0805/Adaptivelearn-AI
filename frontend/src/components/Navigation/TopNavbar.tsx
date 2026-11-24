@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Sliders,
   Sun,
+  User,
   UserCheck,
   Users,
   X,
@@ -95,6 +96,13 @@ const USER_PRIMARY_NAV: NavNode[] = [
     label: "Đánh giá",
     items: [
       {
+        id: "user-assignments",
+        label: "Bài tập",
+        to: "/user/assignments",
+        icon: FileText,
+        matchPaths: ["/user/assignments"],
+      },
+      {
         id: "user-assessments",
         label: "Bài kiểm tra",
         to: "/user/assessments",
@@ -102,15 +110,8 @@ const USER_PRIMARY_NAV: NavNode[] = [
         matchPaths: ["/user/assessments", "/assessments"],
       },
       {
-        id: "user-assignments",
-        label: "Bài tập & Nhiệm vụ",
-        to: "/user/assignments",
-        icon: FileText,
-        matchPaths: ["/user/assignments"],
-      },
-      {
         id: "user-history",
-        label: "Lịch sử học tập",
+        label: "Kết quả",
         to: "/history",
         icon: History,
         matchPaths: ["/history"],
@@ -350,7 +351,6 @@ export function TopNavbar() {
   }, [mobileMenuOpen])
 
   const homeHref = isAdmin ? "/admin/dashboard" : "/"
-  const settingsHref = isAdmin ? "/settings" : "/user/profile"
 
   return (
     <header
@@ -364,7 +364,7 @@ export function TopNavbar() {
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="md:hidden text-foreground hover:bg-surface-secondary shrink-0"
+            className="lg:hidden text-foreground hover:bg-surface-secondary shrink-0"
             aria-label={
               mobileMenuOpen ? "Đóng menu điều hướng" : "Mở menu điều hướng"
             }
@@ -383,7 +383,7 @@ export function TopNavbar() {
 
           <nav
             aria-label="Điều hướng chính"
-            className="hidden md:flex items-center gap-1"
+            className="hidden lg:flex items-center gap-1"
           >
             {navNodes.map((node) => {
               if (node.type === "link") {
@@ -549,9 +549,15 @@ export function TopNavbar() {
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                  <Link to={settingsHref} className="cursor-pointer text-xs">
+                  <Link to="/user/profile" className="cursor-pointer text-xs">
+                    <User className="mr-2 size-3.5" aria-hidden="true" />
+                    Hồ sơ cá nhân
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/settings" className="cursor-pointer text-xs">
                     <Settings className="mr-2 size-3.5" aria-hidden="true" />
-                    Cài đặt tài khoản
+                    Cài đặt
                   </Link>
                 </DropdownMenuItem>
                 {isAdmin && (
@@ -601,7 +607,7 @@ export function TopNavbar() {
       {mobileMenuOpen && (
         <div
           id="mobile-primary-nav"
-          className="md:hidden border-t border-border bg-surface shadow-sm max-h-[calc(100vh-3.5rem)] overflow-y-auto"
+          className="lg:hidden border-t border-border bg-surface shadow-sm max-h-[calc(100vh-3.5rem)] overflow-y-auto"
         >
           <nav
             aria-label="Menu điều hướng di động"
