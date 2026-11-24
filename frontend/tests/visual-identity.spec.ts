@@ -114,8 +114,7 @@ test.describe("AdaptiveLearn AI Visual Identity & Devtools Removal", () => {
     expect(paletteStyles.cardBg).toBe("rgb(255, 255, 255)") // #FFFFFF
     expect(paletteStyles.h1Font.toLowerCase()).toContain("manrope")
 
-    // Verify two-role badge shows USER and not legacy role labels
-    await expect(page.getByText("USER", { exact: true }).first()).toBeVisible()
+    // Verify no internal RBAC/legacy role codes leak in UI
     await expect(page.getByText(/^(STUDENT|TEACHER|INSTRUCTOR)$/)).toHaveCount(
       0,
     )
@@ -151,7 +150,9 @@ test.describe("AdaptiveLearn AI Visual Identity & Devtools Removal", () => {
     await expect(
       page.getByText("Trạng thái Nền tảng AI", { exact: true }),
     ).toBeVisible()
-    await expect(page.getByText("ADMIN", { exact: true }).first()).toBeVisible()
+    await expect(
+      page.getByText("Quản trị", { exact: true }).first(),
+    ).toBeVisible()
     await assertNoTanStackDevtools(page)
 
     await page.goto("/admin/classes")

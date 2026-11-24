@@ -16,7 +16,6 @@ import {
   Copy,
   Eye,
   EyeOff,
-  Info,
   Loader2,
   MessageSquare,
   Mic,
@@ -602,23 +601,6 @@ function ClassroomRoomPage() {
             <ArrowLeft className="size-3.5" aria-hidden="true" />
             {isHost ? "Quay lại Lớp học của tôi" : "Quay lại khóa học"}
           </Link>
-
-          <Badge
-            variant="outline"
-            className="bg-surface text-xs flex items-center gap-1.5"
-          >
-            <Radio
-              className={`size-3 ${
-                rtc.signalingStatus === "connected"
-                  ? "text-success"
-                  : "text-warning"
-              }`}
-              aria-hidden="true"
-            />
-            {rtc.signalingStatus === "connected"
-              ? "Kết nối phòng chờ sẵn sàng"
-              : "Đang kết nối tín hiệu..."}
-          </Badge>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-5">
@@ -685,25 +667,6 @@ function ClassroomRoomPage() {
                 <span>{rtc.mediaError}</span>
               </div>
             )}
-
-            <div className="rounded-lg border border-border/80 bg-muted/35 p-3 text-xs text-muted-foreground space-y-1">
-              <div className="flex items-center gap-1.5 font-medium text-foreground">
-                <Info className="size-3.5 text-primary" aria-hidden="true" />
-                Khả năng kết nối thực tế của phòng học
-              </div>
-              <p>
-                Chế độ truyền tải:{" "}
-                <strong className="text-foreground">
-                  {sessionDetail.media_capabilities.transport_mode}
-                </strong>{" "}
-                (Signaling qua WebSocket riêng; không có SFU server, khuyến nghị
-                ≤{" "}
-                {sessionDetail.media_capabilities.recommended_max_participants}{" "}
-                người tham gia).
-                {!sessionDetail.media_capabilities.has_stun_turn &&
-                  " Chưa cấu hình STUN/TURN ngoài — hỗ trợ tốt nhất trên mạng cục bộ/localhost."}
-              </p>
-            </div>
           </Card>
 
           {/* Session details & Join action */}
@@ -724,11 +687,8 @@ function ClassroomRoomPage() {
                     {sessionDetail.status === "LIVE"
                       ? "Đang diễn ra"
                       : sessionDetail.status === "SCHEDULED"
-                        ? "Chưa bắt đầu (Lịch hẹn)"
+                        ? "Chưa bắt đầu"
                         : "Phòng chờ"}
-                  </Badge>
-                  <Badge variant="outline" className="text-[11px]">
-                    {isHost ? "Quyền Giảng viên (Host)" : "Quyền Học viên"}
                   </Badge>
                 </div>
                 <h1 className="text-xl font-bold tracking-tight text-foreground pt-1">
@@ -777,26 +737,6 @@ function ClassroomRoomPage() {
                     {joinedParticipants.length} thành viên
                   </span>
                 </div>
-              </div>
-
-              <div className="space-y-1.5 pt-2 border-t border-border/70 text-xs">
-                <p className="font-medium text-foreground flex items-center gap-1.5">
-                  <ShieldCheck
-                    className="size-3.5 text-primary"
-                    aria-hidden="true"
-                  />
-                  Quyền phòng học
-                </p>
-                <p className="text-muted-foreground">
-                  Micro học viên:{" "}
-                  {sessionDetail.allow_student_mic ? "Cho phép" : "Tắt"} ·
-                  Camera học viên:{" "}
-                  {sessionDetail.allow_student_camera ? "Cho phép" : "Tắt"} ·
-                  Chia sẻ màn hình:{" "}
-                  {sessionDetail.allow_screen_share
-                    ? "Cả lớp"
-                    : "Chỉ giảng viên"}
-                </p>
               </div>
             </div>
 
@@ -990,14 +930,14 @@ function ClassroomRoomPage() {
               aria-hidden="true"
             />
             {rtc.signalingStatus === "connected"
-              ? "Signaling đã kết nối"
+              ? "Đã kết nối"
               : rtc.signalingStatus === "connecting"
                 ? "Đang kết nối..."
-                : "Mất kết nối signaling"}
+                : "Mất kết nối"}
           </Badge>
 
           <Badge variant="secondary" className="text-[11px]">
-            {isHost ? "Giảng viên (Host)" : "Học viên"}
+            {isHost ? "Giảng viên" : "Học viên"}
           </Badge>
         </div>
       </div>
@@ -1234,10 +1174,8 @@ function ClassroomRoomPage() {
                       </div>
                       <span className="text-[11px] text-surface/75">
                         {pcState === "connected"
-                          ? "Đã kết nối WebRTC (chưa bật camera)"
-                          : pcState
-                            ? `WebRTC: ${pcState}`
-                            : "Đang chờ thiết lập luồng media"}
+                          ? "Đang tắt camera"
+                          : "Đang kết nối..."}
                       </span>
                     </div>
                   )}
@@ -1410,7 +1348,7 @@ function ClassroomRoomPage() {
             title={
               canUseMic
                 ? "Bật hoặc tắt Microphone"
-                : "Giảng viên đã tắt quyền Microphone của học viên"
+                : "Giảng viên đang tắt micro của lớp"
             }
           >
             {rtc.micEnabled ? (
@@ -1433,7 +1371,7 @@ function ClassroomRoomPage() {
             title={
               canUseCam
                 ? "Bật hoặc tắt Camera"
-                : "Giảng viên đã tắt quyền Camera của học viên"
+                : "Giảng viên đang tắt camera của lớp"
             }
           >
             {rtc.cameraEnabled ? (

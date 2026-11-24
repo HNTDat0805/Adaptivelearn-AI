@@ -46,7 +46,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import useAuth from "@/hooks/useAuth"
 import { cn } from "@/lib/utils"
-import { getInitials, SystemRole } from "@/utils"
+import { getInitials } from "@/utils"
 
 type NavLeaf = {
   id: string
@@ -322,7 +322,7 @@ function ThemeMenuButton() {
 export function TopNavbar() {
   const routerState = useRouterState()
   const pathname = routerState.location.pathname
-  const { user, isUser, isAdmin, canViewClassIntelligence, logout } = useAuth()
+  const { user, isAdmin, canViewClassIntelligence, logout } = useAuth()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const prevPathnameRef = useRef(pathname)
 
@@ -490,25 +490,17 @@ export function TopNavbar() {
           </nav>
         </div>
 
-        {/* Right: Role Pill + Theme Utility + Account Dropdown */}
+        {/* Right: Admin Indicator + Theme Utility + Account Dropdown */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {isAdmin ? (
+          {isAdmin && (
             <Badge
               variant="outline"
-              className="gap-1 font-mono font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
+              className="gap-1 font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
             >
               <ShieldCheck className="size-3" aria-hidden="true" />
-              {SystemRole.ADMIN}
+              Quản trị
             </Badge>
-          ) : isUser ? (
-            <Badge
-              variant="outline"
-              className="gap-1 font-mono font-medium text-[10px] px-2 py-0.5 text-muted-foreground border-border bg-surface-secondary"
-            >
-              <BookOpen className="size-3 text-primary" aria-hidden="true" />
-              {SystemRole.USER}
-            </Badge>
-          ) : null}
+          )}
 
           <ThemeMenuButton />
 

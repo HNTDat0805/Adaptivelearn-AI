@@ -1085,11 +1085,9 @@ function TeacherDashboardPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="PUBLISHED">
-                        Mở ghi danh ngay (PUBLISHED)
+                        Mở ghi danh ngay
                       </SelectItem>
-                      <SelectItem value="DRAFT">
-                        Lưu bản nháp (DRAFT)
-                      </SelectItem>
+                      <SelectItem value="DRAFT">Lưu bản nháp</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1667,11 +1665,9 @@ function TeacherDashboardPage() {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="PUBLISHED">
-                            Xuất bản ngay (PUBLISHED)
+                            Xuất bản ngay
                           </SelectItem>
-                          <SelectItem value="DRAFT">
-                            Lưu bản nháp (DRAFT)
-                          </SelectItem>
+                          <SelectItem value="DRAFT">Lưu bản nháp</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -1775,10 +1771,8 @@ function TeacherDashboardPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="PUBLISHED">
-                          Đã xuất bản (PUBLISHED)
-                        </SelectItem>
-                        <SelectItem value="DRAFT">Bản nháp (DRAFT)</SelectItem>
+                        <SelectItem value="PUBLISHED">Đã xuất bản</SelectItem>
+                        <SelectItem value="DRAFT">Bản nháp</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -2932,7 +2926,7 @@ function TeacherDashboardPage() {
           <SheetHeader className="pb-4">
             <SheetTitle className="flex items-center gap-2">
               <Sparkles className="size-5 text-primary" aria-hidden="true" />
-              Chi tiết Giám sát Quan sát &amp; Phân tích Gemini AI
+              Chi tiết Phiên quan sát &amp; Tóm tắt hỗ trợ
             </SheetTitle>
             <SheetDescription>
               Dữ liệu quan sát chỉ dùng để hỗ trợ đánh giá khách quan, không kết

@@ -1382,10 +1382,8 @@ function AdminClassesManagementSection() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="PUBLISHED">
-                    Mở ghi danh ngay (PUBLISHED)
-                  </SelectItem>
-                  <SelectItem value="DRAFT">Lưu bản nháp (DRAFT)</SelectItem>
+                  <SelectItem value="PUBLISHED">Mở ghi danh ngay</SelectItem>
+                  <SelectItem value="DRAFT">Lưu bản nháp</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -1422,8 +1420,7 @@ function AdminClassesManagementSection() {
           <DialogHeader>
             <DialogTitle>Chỉnh sửa Lớp học</DialogTitle>
             <DialogDescription className="text-xs">
-              Cập nhật tên hoặc mô tả lớp học qua PATCH /api/v1/classes/
-              {editingClass?.id.slice(0, 8)}
+              Cập nhật tên, mô tả hoặc trạng thái hiển thị của lớp học.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2 text-xs">
@@ -1464,13 +1461,9 @@ function AdminClassesManagementSection() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="PUBLISHED">
-                    Mở ghi danh (PUBLISHED)
-                  </SelectItem>
-                  <SelectItem value="DRAFT">Bản nháp (DRAFT)</SelectItem>
-                  <SelectItem value="ARCHIVED">
-                    Đã lưu trữ (ARCHIVED)
-                  </SelectItem>
+                  <SelectItem value="PUBLISHED">Mở ghi danh</SelectItem>
+                  <SelectItem value="DRAFT">Bản nháp</SelectItem>
+                  <SelectItem value="ARCHIVED">Đã lưu trữ</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -1877,7 +1870,7 @@ function UserManagementSection() {
               <p className="text-xs text-muted-foreground max-w-md">
                 {error instanceof Error
                   ? error.message
-                  : "Không thể truy xuất danh bạ người dùng từ /api/v1/admin/users."}
+                  : "Không thể tải danh sách người dùng."}
               </p>
               <Button variant="outline" size="sm" onClick={() => refetch()}>
                 Thử lại
@@ -2048,7 +2041,7 @@ function UserManagementSection() {
                   onCheckedChange={(checked) => setEditActive(Boolean(checked))}
                 />
                 <Label htmlFor="edit-user-active" className="text-xs">
-                  Tài khoản hoạt động (Cho phép đăng nhập &amp; truy cập API)
+                  Tài khoản đang hoạt động (Cho phép đăng nhập)
                 </Label>
               </div>
             </div>
@@ -3210,7 +3203,7 @@ function AuditLogsSection() {
     <div className="space-y-6">
       <PageHeader
         title="Nhật ký Kiểm tra & Lưu trữ"
-        description="Nhật ký kiểm tra bảo mật, RBAC và dọn dẹp lưu trữ theo chính sách DATA_RETENTION_*."
+        description="Nhật ký kiểm tra bảo mật, phân quyền và dọn dẹp dữ liệu theo chính sách lưu trữ hệ thống."
         actions={
           <Button
             variant="outline"
@@ -3279,7 +3272,8 @@ function AuditLogsSection() {
             Lịch sử Sự kiện Quản trị ({data?.total ?? 0})
           </CardTitle>
           <CardDescription className="text-xs">
-            Thông tin nhạy cảm (mật khẩu, token, bí mật) luôn được ẩn tự động.
+            Thông tin nhạy cảm (mật khẩu, khóa xác thực, bí mật) luôn được ẩn tự
+            động.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
@@ -3380,9 +3374,8 @@ function AuditLogsSection() {
             <DialogTitle>Xác nhận Dọn dẹp Dữ liệu Lưu trữ</DialogTitle>
             <DialogDescription>
               Thao tác này sẽ xóa vĩnh viễn nhật ký kiểm tra hết hạn, lượt làm
-              bài hết hạn và các ghi danh đã hủy theo chính sách{" "}
-              <span className="font-mono">DATA_RETENTION_*</span> hiện tại. Hành
-              động này không thể hoàn tác.
+              bài hết hạn và các ghi danh đã hủy theo chính sách lưu trữ dữ liệu
+              hiện tại. Hành động này không thể hoàn tác.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

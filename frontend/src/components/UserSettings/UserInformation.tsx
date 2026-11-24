@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { AuthService, type UserResponse } from "@/client"
-import { Badge } from "@/components/ui/badge"
 import {
   Card,
   CardContent,
@@ -10,7 +9,6 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import useAuth from "@/hooks/useAuth"
-import { normalizeRole, SystemRole } from "@/utils"
 
 const UserInformation = () => {
   const { user: currentUser } = useAuth()
@@ -52,31 +50,6 @@ const UserInformation = () => {
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground w-24">Email</span>
             <span className="text-sm font-medium">{userDetail.email}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground w-24">Vai trò</span>
-            <div className="flex gap-1 flex-wrap">
-              {(userDetail.roles ?? []).length > 0 ? (
-                userDetail.roles!.map((role) => {
-                  const normalized = normalizeRole(role)
-                  const variant =
-                    normalized === SystemRole.ADMIN ? "destructive" : "outline"
-                  return (
-                    <Badge key={role} variant={variant}>
-                      {normalized || role}
-                    </Badge>
-                  )
-                })
-              ) : (
-                <Badge variant="outline">{SystemRole.USER}</Badge>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground w-24">Mã ID</span>
-            <span className="text-sm font-mono text-muted-foreground truncate max-w-[200px]">
-              {userDetail.id}
-            </span>
           </div>
         </CardContent>
       </Card>

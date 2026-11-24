@@ -154,7 +154,13 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
     await expect(
       page.getByRole("menuitem", { name: "Đăng xuất" }),
     ).toBeVisible()
-    await page.keyboard.press("Escape")
+    await page.getByRole("menuitem", { name: "Cài đặt" }).click()
+    await expect(page).toHaveURL(/\/settings$/)
+    await expect(
+      page.getByText(
+        /Phiên & Phân quyền|Quyền hệ thống|profile:read|course:read|Mã ID/,
+      ),
+    ).toHaveCount(0)
 
     // User menu & theme switcher remain accessible in header
     await expect(page.getByTestId("theme-button")).toBeVisible()
@@ -175,9 +181,13 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
     await expect(
       desktopNav.getByRole("link", { name: "Giảng dạy" }),
     ).toBeVisible()
+    // Ensure internal RBAC role codes and raw permissions are not exposed in navbar
     await expect(
       page.getByTestId("top-navbar").getByText("USER", { exact: true }),
-    ).toBeVisible()
+    ).toHaveCount(0)
+    await expect(
+      page.getByTestId("top-navbar").getByText(/course:create|system:admin/),
+    ).toHaveCount(0)
 
     await desktopNav.getByRole("link", { name: "Giảng dạy" }).click()
     await expect(page).toHaveURL(/\/teacher$/)

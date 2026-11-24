@@ -70,7 +70,7 @@ export function CameraMonitoringBadge({
   faceCount = 0,
   headDirection = "forward",
   confidence = 0,
-  currentFps = 2,
+  currentFps: _currentFps = 2,
   offlineQueueSize = 0,
   userConsent = true,
   onConsentChange,
@@ -141,7 +141,7 @@ export function CameraMonitoringBadge({
             className="gap-1.5 text-xs border-transparent bg-danger-soft text-danger"
           >
             <AlertCircle className="size-3.5" aria-hidden="true" />
-            Lỗi cảm biến
+            Không mở được camera
           </Badge>
         )
       default:
@@ -157,15 +157,15 @@ export function CameraMonitoringBadge({
   const getMediaPipeStatusLabel = () => {
     switch (mediaPipeStatus) {
       case "active":
-        return `MediaPipe cục bộ (${currentFps} FPS)`
+        return "Camera hoạt động ổn định"
       case "initializing":
-        return "Đang tải mô hình MediaPipe..."
+        return "Đang chuẩn bị camera..."
       case "fallback_unavailable":
-        return "Chế độ cơ bản (Không phân tích CV)"
+        return "Chế độ cơ bản"
       case "paused":
-        return "CV tạm dừng"
+        return "Đang tạm dừng"
       case "stopped":
-        return "CV đã dừng"
+        return "Đã dừng"
       default:
         return "Chờ kích hoạt"
     }
@@ -320,9 +320,9 @@ export function CameraMonitoringBadge({
             )}
           </div>
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            MediaPipe xử lý hình ảnh cục bộ ngay trên trình duyệt để ghi nhận
-            tín hiệu quan sát ẩn danh; không lưu video thô và không tự động kết
-            luận gian lận.
+            Hình ảnh chỉ được xử lý ngay trên thiết bị của bạn để ghi nhận tín
+            hiệu quan sát; hệ thống không lưu video và không tự động kết luận vi
+            phạm.
           </p>
           {lastAnomaly && (
             <p className="text-[11px] text-warning font-medium">

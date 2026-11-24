@@ -135,7 +135,7 @@ function GeminiAnalysisCard({
         <div className="flex items-center gap-2">
           <Sparkles className="size-4 text-primary" aria-hidden="true" />
           <h4 className="font-semibold text-sm text-foreground">
-            Phân tích Hành vi Quan sát bằng Google Gemini AI
+            Tóm tắt Quan sát bằng Trợ lý AI
           </h4>
         </div>
         <Button
@@ -150,10 +150,10 @@ function GeminiAnalysisCard({
             aria-hidden="true"
           />
           {isPending
-            ? "Đang phân tích..."
+            ? "Đang tổng hợp..."
             : latest
-              ? "Phân tích lại với Gemini"
-              : "Chạy phân tích Gemini AI"}
+              ? "Cập nhật tóm tắt AI"
+              : "Tạo tóm tắt AI"}
         </Button>
       </div>
 
@@ -164,9 +164,9 @@ function GeminiAnalysisCard({
             aria-hidden="true"
           />
           <span>
-            Chưa có báo cáo phân tích từ Gemini AI cho phiên này. Nhấn
-            &ldquo;Chạy phân tích Gemini AI&rdquo; để tổng hợp chuỗi tín hiệu
-            quan sát (chỉ gửi số liệu ẩn danh, không gửi hình ảnh/video).
+            Chưa có bản tóm tắt quan sát cho phiên này. Nhấn &ldquo;Tạo tóm tắt
+            AI&rdquo; để tổng hợp chuỗi tín hiệu quan sát (không sử dụng hình
+            ảnh/video).
           </span>
         </div>
       )}
@@ -179,37 +179,25 @@ function GeminiAnalysisCard({
                 className="size-3.5 text-warning"
                 aria-hidden="true"
               />
-              Trạng thái phân tích: {latest.status}
+              Chưa thể tạo tóm tắt AI
             </span>
-            <Badge variant="outline" className="text-[10px] font-mono">
-              {latest.error_code || "UNAVAILABLE"}
-            </Badge>
           </div>
           <p className="text-muted-foreground">
             {latest.error_message ||
-              "Không thể hoàn tất phân tích Gemini. Dữ liệu thống kê cục bộ vẫn được bảo toàn đầy đủ."}
+              "Không thể hoàn tất tóm tắt tự động lúc này. Dữ liệu thống kê của phiên vẫn được lưu đầy đủ."}
           </p>
         </div>
       )}
 
       {latest && latest.status === "COMPLETED" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span>
-              Model:{" "}
-              <strong className="font-mono text-foreground">
-                {latest.model_name}
-              </strong>
-              {latest.latency_ms
-                ? ` • ${Math.round(latest.latency_ms)} ms`
-                : ""}
-            </span>
-            {latest.analyzed_at && (
+          {latest.analyzed_at && (
+            <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] text-muted-foreground">
               <span>
                 Cập nhật: {new Date(latest.analyzed_at).toLocaleString("vi-VN")}
               </span>
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="rounded-lg bg-muted/50 border p-3 text-xs leading-relaxed text-foreground">
             {latest.structured_output?.analysis_summary ||
@@ -383,12 +371,9 @@ export function MonitoringIntelligencePanel({
       MonitoringService.analyzeSessionWithGemini(sessionId, force),
     onSuccess: (res) => {
       if (res.status === "COMPLETED") {
-        showSuccessToast("Đã hoàn tất phân tích Gemini AI cho phiên quan sát.")
+        showSuccessToast("Đã hoàn tất tóm tắt AI cho phiên quan sát.")
       } else {
-        showErrorToast(
-          res.error_message ||
-            `Phân tích Gemini kết thúc với trạng thái: ${res.status}`,
-        )
+        showErrorToast(res.error_message || "Không thể tạo tóm tắt AI lúc này.")
       }
       void queryClient.invalidateQueries({
         queryKey: ["monitoringSessionAnalyses", sessionId],
@@ -397,9 +382,7 @@ export function MonitoringIntelligencePanel({
     },
     onError: (err: unknown) => {
       const msg =
-        err instanceof Error
-          ? err.message
-          : "Không thể kích hoạt phân tích Gemini AI."
+        err instanceof Error ? err.message : "Không thể kích hoạt tóm tắt AI."
       showErrorToast(msg)
     },
   })
@@ -437,8 +420,8 @@ export function MonitoringIntelligencePanel({
           Nguyên tắc Đạo đức Giám sát: Tín hiệu Quan sát ≠ Kết luận Gian lận
         </div>
         <p className="text-[11px] text-muted-foreground leading-relaxed">
-          Mọi thông số MediaPipe (khuôn mặt, hướng đầu, ước lượng hướng nhìn) và
-          báo cáo Gemini chỉ phục vụ giảng viên xem xét hỗ trợ người học. Hệ
+          Mọi thông số quan sát qua camera (khuôn mặt, hướng đầu, hướng nhìn) và
+          bản tóm tắt AI chỉ phục vụ giảng viên xem xét hỗ trợ người học. Hệ
           thống không tự động trừ điểm hay kết luận vi phạm.
         </p>
       </div>

@@ -377,9 +377,14 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     ).toBeVisible()
     await page.getByRole("link", { name: /Vào phòng học/i }).click()
 
-    // 2. Lobby renders room metadata and Student enters meeting
+    // 2. Lobby renders friendly room metadata (without internal transport or permission jargon) and Student enters meeting
     await expect(page).toHaveURL(new RegExp(`/classroom/${SESSION_ID}$`))
     await expect(page.getByTestId("classroom-lobby")).toBeVisible()
+    await expect(
+      page.getByText(
+        /Khả năng kết nối thực tế|WEBRTC_P2P_MESH|Quyền phòng học|Quyền Giảng viên|Quyền Học viên|Signaling/,
+      ),
+    ).toHaveCount(0)
     await page.getByRole("button", { name: /Tham gia buổi học/i }).click()
 
     // 3. Active meeting renders participant grid, chat, AI disclosure & honest status, and strict student permissions

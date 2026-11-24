@@ -111,7 +111,7 @@ function getSessionStatusBadge(status: string) {
           variant="outline"
           className="border-primary/40 bg-primary-soft text-primary text-[11px]"
         >
-          Phòng chờ sẵn sàng
+          Phòng chờ đang mở
         </Badge>
       )
     case "SCHEDULED":
@@ -1262,23 +1262,9 @@ export function OnlineClassroomHub({
               </div>
             )}
 
-            <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-1">
-              <p className="text-xs font-medium text-foreground">
-                Hình thức phòng học hỗ trợ
-              </p>
-              <p className="text-xs text-muted-foreground">
-                <strong>
-                  WebRTC trực tiếp (P2P Mesh + WebSocket Signaling)
-                </strong>{" "}
-                — Hỗ trợ Micro, Camera, Chia sẻ màn hình và Trò chuyện trong
-                phòng cho nhóm nhỏ. Phù hợp nhất ≤ 6 người tham gia đồng thời
-                khi chưa cấu hình SFU/TURN chuyên biệt.
-              </p>
-            </div>
-
             <div className="space-y-2 pt-1">
               <p className="text-xs font-medium text-foreground">
-                Quyền mặc định của học viên trong phòng
+                Tùy chọn cho học viên trong phòng
               </p>
               <div className="flex items-center gap-2">
                 <Checkbox
@@ -1361,7 +1347,7 @@ export function OnlineClassroomHub({
           <DialogHeader>
             <DialogTitle>Chỉnh sửa buổi học</DialogTitle>
             <DialogDescription>
-              Cập nhật tên, lịch bắt đầu hoặc quyền thiết bị trong phòng.
+              Cập nhật tên, lịch bắt đầu hoặc tùy chọn thiết bị trong buổi học.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-1">

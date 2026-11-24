@@ -49,8 +49,8 @@ function ResetPassword() {
           <ShieldAlert className="h-4 w-4" />
           <AlertTitle>Chức năng đặt lại mật khẩu chưa khả dụng</AlertTitle>
           <AlertDescription>
-            Tính năng đặt lại mật khẩu bằng mã xác thực chưa được kích hoạt. Vui
-            lòng liên hệ quản trị viên để được cấp lại mật khẩu.
+            Tính năng tự đặt lại mật khẩu hiện chưa được kích hoạt. Vui lòng
+            liên hệ quản trị viên để được hỗ trợ đặt lại mật khẩu.
           </AlertDescription>
         </Alert>
 
