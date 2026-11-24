@@ -1208,3 +1208,38 @@ async def test_course_progress_caps_to_published_lessons_only(
     assert match["total_lessons"] == 1
     assert match["completed_lessons"] == 1
     assert match["progress_percentage"] == 100.0
+
+
+@pytest.mark.asyncio
+async def test_self_enrollment_rejected_when_parent_course_is_draft(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify learners cannot self-enroll in a published class of a DRAFT course."""
+    client, _, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+
+    c = (
+        await client.post(
+            "/api/v1/courses",
+            json={"title": "Unpublished Draft Course"},
+            headers=t1_headers,
+        )
+    ).json()
+    cls = (
+        await client.post(
+            f"/api/v1/courses/{c['id']}/classes",
+            json={"name": "Premature Published Cohort", "status": "PUBLISHED"},
+            headers=t1_headers,
+        )
+    ).json()
+
+    enroll_res = await client.post(
+        f"/api/v1/classes/{cls['id']}/enrollments",
+        json={},
+        headers=s1_headers,
+    )
+    assert enroll_res.status_code == 403
+    assert enroll_res.json()["error"]["code"] == "COURSE_NOT_PUBLISHED"

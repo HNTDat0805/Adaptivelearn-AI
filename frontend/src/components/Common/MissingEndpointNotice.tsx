@@ -32,7 +32,7 @@ export function MissingEndpointNotice({
     GET: "bg-info/10 text-info border-info/30",
     POST: "bg-success/10 text-success border-success/30",
     PUT: "bg-warning/12 text-warning border-warning/30",
-    PATCH: "bg-ai-soft text-ai-accent border-ai-accent/30",
+    PATCH: "bg-primary-soft text-primary border-primary/30",
     DELETE: "bg-danger/10 text-danger border-danger/30",
   }[method]
 

@@ -30,7 +30,6 @@ graph TB
             CourseCtrl["Course & Content Endpoints"]
             AssessCtrl["Assessment Endpoints"]
             StudentCtrl["Student Experience Endpoints"]
-            AdaptiveCtrl["Adaptive Engine Endpoints"]
             MonitorCtrl["Monitoring Endpoints (/api/v1/monitoring)"]
         end
 
@@ -38,14 +37,14 @@ graph TB
             AuthSvc["Security & JWT Service"]
             CourseSvc["Course & Content Service"]
             GradingSvc["Grading Service"]
-            AdaptiveSvc["Adaptive Learning Engine"]
+            AnalyticsSvc["Descriptive Analytics Service"]
             MonitorSvc["Monitoring Service & Detectors"]
         end
 
         subgraph Data Access Layer
             CourseRepo["Course Repository"]
             AssessRepo["Assessment Repository"]
-            AdaptiveRepo["Student Activity Queries"]
+            AnalyticsRepo["Analytics Repository"]
             MonitorRepo["Monitoring Repository"]
         end
     end
@@ -59,23 +58,22 @@ graph TB
     WebClient -->|HTTP/REST & WebSockets| CORS
     CORS --> Correlation
     Correlation --> APIRouter
-    APIRouter --> AuthCtrl & CourseCtrl & AssessCtrl & StudentCtrl & AdaptiveCtrl & MonitorCtrl
+    APIRouter --> AuthCtrl & CourseCtrl & AssessCtrl & StudentCtrl & MonitorCtrl
     
     AuthCtrl --> AuthSvc
     CourseCtrl --> CourseSvc
     AssessCtrl --> GradingSvc
-    StudentCtrl --> CourseSvc & AdaptiveSvc
-    AdaptiveCtrl --> AdaptiveSvc
+    StudentCtrl --> CourseSvc & AnalyticsSvc
     MonitorCtrl --> MonitorSvc
 
     CourseSvc --> CourseRepo
     GradingSvc --> AssessRepo
-    AdaptiveSvc --> AdaptiveRepo
+    AnalyticsSvc --> AnalyticsRepo
     MonitorSvc --> MonitorRepo
 
     AuthSvc --> RedisPool
     CourseSvc --> Storage
-    CourseRepo & AssessRepo & AdaptiveRepo & MonitorRepo --> PostgreSQL
+    CourseRepo & AssessRepo & AnalyticsRepo & MonitorRepo --> PostgreSQL
 ```
 
 ---
@@ -204,23 +202,8 @@ sequenceDiagram
     Grading-->>Student: Returns Immediate Feedback Scorecard
 ```
 
-### 4.4. Adaptive Learning & Guidance Flow
-```mermaid
-sequenceDiagram
-    participant Student
-    participant API as /adaptive
-    participant Engine as AdaptiveLearningEngine
-    participant DB as PostgreSQL
-    
-    Student->>API: POST /adaptive/evaluate { course_id }
-    API->>DB: Query completed lessons (LessonProgress) & assessment history (AssessmentResult)
-    API->>Engine: evaluate_student_state(history, current_course)
-    Engine->>Engine: Computes Topic Mastery, Accuracy %, and Response Latency
-    Engine->>Engine: Applies Difficulty Rules (Beginner / Intermediate / Advanced)
-    Engine->>Engine: Formulates Next-Best Lessons & Remediation Actions
-    Engine-->>API: Returns Structured Evaluation & Action List
-    API-->>Student: Delivers Realtime Adaptive Guidance Widget Data
-```
+### 4.4. Student Dashboard & Standard LMS Progression Flow
+Students advance through `PUBLISHED` course lessons in syllabus order via `CourseService.get_course_progress` (`next_lesson_id` selects the first incomplete published lesson), while descriptive performance metrics are served by `AnalyticsService` (`/api/v1/student/analytics`). Historical Phase 08 adaptive difficulty/recommendation endpoints have been retired.
 
 ### 4.5. Observational Monitoring Telemetry & Gemini Analysis Flow (`Implemented`)
 ```mermaid
@@ -393,7 +376,7 @@ All error responses (4xx and 5xx) strictly follow:
 | **Admin** | `PATCH` | `/api/v1/admin/users/{user_id}` | `ADMIN` | Update target user's `USER`/`ADMIN` role assignment or active status (with self-lockout protection). |
 | **Admin** | `GET` | `/api/v1/admin/roles` | `ADMIN` | Inspect active system roles (`USER`, `ADMIN`) and their assigned permissions. |
 | **Admin** | `PUT` | `/api/v1/admin/roles/{role_name}/permissions` | `ADMIN` | Update permissions granted to `USER` or `ADMIN` (retaining `system:admin` on `ADMIN`). |
-| **Admin** | `GET` | `/api/v1/admin/ai/config` | `ADMIN` | Inspect active startup-configured AI adaptive and monitoring policies. |
+| **Admin** | `GET` | `/api/v1/admin/ai/config` | `ADMIN` | Inspect active startup-configured AI attention monitoring policies. |
 | **Courses** | `GET` | `/api/v1/courses` | Authenticated | List published courses with pagination (`page`, `page_size`). |
 | **Courses** | `POST` | `/api/v1/courses` | `USER` / `ADMIN` | Create new course curriculum (sets caller as `creator_id`). |
 | **Courses** | `GET` | `/api/v1/courses/{course_id}` | Authenticated | Fetch course syllabus and content. |
@@ -416,11 +399,8 @@ All error responses (4xx and 5xx) strictly follow:
 | **Student** | `GET` | `/api/v1/lessons/{lesson_id}` | Enrolled `USER` / Owner / `ADMIN` | Fetch lesson detail and media (verifies enrollment or course ownership). |
 | **Student** | `POST` | `/api/v1/lessons/{lesson_id}/progress` | Enrolled `USER` / `ADMIN` | Record or toggle lesson completion status. |
 | **Student** | `GET` | `/api/v1/student/history` | `USER` / `ADMIN` | Chronological learning and assessment event timeline. |
-| **Analytics** | `GET` | `/api/v1/student/analytics` | `USER` / `ADMIN` | Performance metrics (Score, Accuracy, Response Time, Mastery). |
+| **Analytics** | `GET` | `/api/v1/student/analytics` | `USER` / `ADMIN` | Descriptive LMS performance metrics (Score, Accuracy, Response Time, Completion). |
 | **Analytics** | `GET` | `/api/v1/student/courses/{course_id}/analytics` | Enrolled `USER` / Instructor / `ADMIN` | Scoped course performance analytics. |
-| **Adaptive** | `POST` | `/api/v1/adaptive/me/evaluate` | `USER` / `ADMIN` | Evaluate learner mastery, difficulty calibration, pacing. |
-| **Adaptive** | `GET` | `/api/v1/adaptive/me/recommendations` | `USER` / `ADMIN` | Returns next-best lesson and targeted remediation exercises. |
-| **Adaptive** | `GET` | `/api/v1/adaptive/me/topics/{topic_id}` | `USER` / `ADMIN` | Topic-level mastery percentage and adaptive status badge. |
 | **Monitoring**| `POST` | `/api/v1/monitoring/sessions` | Attempt Owner / `ADMIN` | Register active exam monitoring session with camera status. |
 | **Monitoring**| `GET` | `/api/v1/monitoring/sessions/{session_id}` | Session Owner / Instructor / `ADMIN` | Query session status, duration, telemetry counts. |
 | **Monitoring**| `POST` | `/api/v1/monitoring/sessions/{session_id}/pause` | Session Owner | Pause active monitoring session cleanly. |
@@ -437,7 +417,7 @@ All error responses (4xx and 5xx) strictly follow:
 | **Teacher** | `GET` | `/api/v1/teacher/classes` | Class Instructor / `ADMIN` | List classes taught by current user (or all classes for `ADMIN`). |
 | **Teacher** | `GET` | `/api/v1/teacher/classes/{class_id}/live` | Class Instructor / `ADMIN` | Real-time session telemetry monitor for class cohort. |
 | **Teacher** | `GET` | `/api/v1/teacher/alerts` | Class Instructor / `ADMIN` | Filterable anomaly alert feed for owned classes. |
-| **Teacher** | `POST` | `/api/v1/teacher/interventions` | Class Instructor / `ADMIN` | Dispatch guidance, remediation, or extensions. |
+| **Teacher** | `POST` | `/api/v1/teacher/interventions` | Class Instructor / `ADMIN` | Dispatch manual educator outreach and intervention logs. |
 | **Teacher** | `GET` | `/api/v1/teacher/classes/{class_id}/analytics` | Class Instructor / `ADMIN` | Class cohort mastery heatmaps and performance metrics. |
 
 ---

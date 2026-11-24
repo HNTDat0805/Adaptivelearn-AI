@@ -76,13 +76,13 @@ test.describe("AdaptiveLearn AI Visual Identity & Devtools Removal", () => {
       bodyBg: getComputedStyle(document.body).backgroundColor,
     }))
     expect(themeInfo.htmlClass).toContain("light")
-    expect(themeInfo.bodyBg).toBe("rgb(244, 245, 240)") // #F4F5F0 Warm Mist
+    expect(themeInfo.bodyBg).toBe("rgb(246, 247, 244)") // #F6F7F4 Application background
 
     await assertNoTanStackDevtools(page)
     await assertNoHorizontalOverflow(page)
   })
 
-  test("USER workspace renders branded tokens, adaptive guidance, zero devtools, and two-role boundaries", async ({
+  test("USER workspace renders top navbar, prescribed tokens, zero sidebar, zero devtools, and two-role boundaries", async ({
     page,
   }) => {
     test.skip(!firstUser || !firstUserPassword, "FIRST_USER not configured")
@@ -93,22 +93,24 @@ test.describe("AdaptiveLearn AI Visual Identity & Devtools Removal", () => {
     await expect(
       page.getByRole("heading", { name: /Chào mừng trở lại,/i }),
     ).toBeVisible()
+    await expect(page.getByTestId("top-navbar")).toBeVisible()
+    await expect(page.locator('[data-sidebar="sidebar"]')).toHaveCount(0)
     await assertNoTanStackDevtools(page)
 
-    // Verify Warm Mist canvas + Deep Teal sidebar + Crisp White card
+    // Verify #F6F7F4 canvas + #FFFFFF top navbar & surface cards
     const paletteStyles = await page.evaluate(() => {
-      const sidebar = document.querySelector('[data-sidebar="sidebar"]')
+      const topNav = document.querySelector('[data-testid="top-navbar"]')
       const card = document.querySelector('[data-slot="card"]')
       const h1 = document.querySelector("h1")
       return {
         bodyBg: getComputedStyle(document.body).backgroundColor,
-        sidebarBg: sidebar ? getComputedStyle(sidebar).backgroundColor : null,
+        topNavBg: topNav ? getComputedStyle(topNav).backgroundColor : null,
         cardBg: card ? getComputedStyle(card).backgroundColor : null,
         h1Font: h1 ? getComputedStyle(h1).fontFamily : "",
       }
     })
-    expect(paletteStyles.bodyBg).toBe("rgb(244, 245, 240)") // #F4F5F0
-    expect(paletteStyles.sidebarBg).toBe("rgb(16, 47, 54)") // #102F36 Deep Teal
+    expect(paletteStyles.bodyBg).toBe("rgb(246, 247, 244)") // #F6F7F4
+    expect(paletteStyles.topNavBg).toBe("rgb(255, 255, 255)") // #FFFFFF
     expect(paletteStyles.cardBg).toBe("rgb(255, 255, 255)") // #FFFFFF
     expect(paletteStyles.h1Font.toLowerCase()).toContain("manrope")
 

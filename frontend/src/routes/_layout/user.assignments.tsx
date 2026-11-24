@@ -7,21 +7,18 @@ import {
   Clock,
   FileText,
   PlayCircle,
-  RefreshCw,
 } from "lucide-react"
 
 import { type StudentEnrolledCourseItem, StudentService } from "@/client"
+import {
+  EmptyStateCard,
+  ErrorStateCard,
+  MasteryIndicator,
+  PageHeader,
+} from "@/components/DesignSystem/AdaptivePrimitives"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
+import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export const Route = createFileRoute("/_layout/user/assignments")({
@@ -53,10 +50,10 @@ export function UserAssignmentsPage() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-12 w-64" />
         <div className="grid gap-4 md:grid-cols-2">
-          <Skeleton className="h-44 w-full" />
-          <Skeleton className="h-44 w-full" />
+          <Skeleton className="h-44 rounded-xl" />
+          <Skeleton className="h-44 rounded-xl" />
         </div>
       </div>
     )
@@ -64,21 +61,12 @@ export function UserAssignmentsPage() {
 
   if (isError || !dashboard) {
     return (
-      <Card className="border-destructive/40 bg-destructive/5">
-        <CardHeader>
-          <CardTitle className="text-base text-destructive">
-            Không thể tải danh sách bài tập
-          </CardTitle>
-          <CardDescription>
-            Không thể truy xuất dữ liệu bài tập từ máy chủ.
-          </CardDescription>
-        </CardHeader>
-        <CardFooter>
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            <RefreshCw className="mr-2 size-4" />
-            Thử lại
-          </Button>
-        </CardFooter>
+      <Card>
+        <ErrorStateCard
+          title="Không thể tải danh sách bài tập"
+          message="Không thể truy xuất dữ liệu bài tập từ máy chủ. Vui lòng thử lại."
+          onRetry={() => refetch()}
+        />
       </Card>
     )
   }
@@ -90,144 +78,127 @@ export function UserAssignmentsPage() {
     ) || enrolledCourses.find((c) => c.last_accessed_lesson_id)
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight">
-            Bài tập &amp; Nhiệm vụ học tập
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Theo dõi các bài học đang triển khai, tài liệu đọc và cột mốc hoàn
-            thành trong các lớp học của bạn.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" asChild>
-          <Link to="/user/courses">
-            <BookOpen className="mr-2 size-4" />
-            Khám phá Khóa học
-          </Link>
-        </Button>
-      </div>
+    <div className="mx-auto max-w-5xl space-y-6">
+      <PageHeader
+        title="Bài tập & Nhiệm vụ học tập"
+        description="Theo dõi tiến độ bài học cần hoàn thành theo từng lớp bạn đã tham gia."
+        actions={
+          <Button variant="outline" size="sm" asChild className="bg-surface">
+            <Link to="/user/courses" className="gap-1.5">
+              <BookOpen className="size-4" aria-hidden="true" />
+              Khám phá Khóa học
+            </Link>
+          </Button>
+        }
+      />
 
       {continueCandidate?.last_accessed_lesson_id && (
-        <Card className="border-primary/30 bg-primary/5">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <Badge variant="default" className="text-xs">
-                Nhiệm vụ Ưu tiên
-              </Badge>
-              <span className="text-xs text-muted-foreground font-mono">
-                {continueCandidate.course_title}
+        <Card className="border-border bg-surface p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-1">
+              <span className="inline-flex items-center rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                Nhiệm vụ ưu tiên · {continueCandidate.class_name}
               </span>
+              <h2 className="truncate text-base font-semibold text-foreground pt-0.5">
+                {continueCandidate.course_title}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Mở lại bài học gần nhất để giữ mạch tiến độ.
+              </p>
             </div>
-            <CardTitle className="text-lg mt-2">
-              {continueCandidate.course_title}
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Học phần tiếp theo được đề xuất trong lộ trình học của bạn
-            </CardDescription>
-          </CardHeader>
-          <CardFooter>
-            <Button size="sm" asChild>
+            <Button size="sm" asChild className="shrink-0">
               <Link
                 to="/user/learn/$lessonId"
                 params={{
                   lessonId: continueCandidate.last_accessed_lesson_id,
                 }}
+                className="gap-1.5"
               >
-                <PlayCircle className="mr-2 size-4" />
+                <PlayCircle className="size-4" aria-hidden="true" />
                 Tiếp tục bài học
               </Link>
             </Button>
-          </CardFooter>
+          </div>
         </Card>
       )}
 
       {enrolledCourses.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12 text-center gap-3">
-            <FileText className="size-10 text-muted-foreground/50" />
-            <div className="text-base font-semibold">
-              Chưa có bài tập nào đang hoạt động
-            </div>
-            <p className="text-xs text-muted-foreground max-w-md">
-              Hãy tham gia một lớp học để nhận danh sách bài học và nhiệm vụ học
-              tập có cấu trúc.
-            </p>
-            <Button size="sm" asChild className="mt-2">
-              <Link to="/user/courses">Mở Danh mục Khóa học</Link>
-            </Button>
-          </CardContent>
+        <Card className="border-dashed">
+          <EmptyStateCard
+            icon={FileText}
+            title="Chưa có nhiệm vụ học tập nào"
+            description="Hãy tham gia một lớp học để nhận danh sách bài học và nhiệm vụ theo lộ trình."
+            action={
+              <Button size="sm" asChild>
+                <Link to="/user/courses">Mở Danh mục Khóa học</Link>
+              </Button>
+            }
+          />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <Card className="py-0 gap-0 divide-y divide-border overflow-hidden">
           {enrolledCourses.map((course) => {
             const pct = course.progress_percentage ?? 0
             const isDone =
               course.total_lessons > 0 &&
               course.completed_lessons >= course.total_lessons
             return (
-              <Card
+              <div
                 key={`${course.course_id}-${course.class_id}`}
-                className="flex flex-col justify-between"
+                className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between"
               >
-                <CardHeader>
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge
-                      variant={isDone ? "secondary" : "outline"}
-                      className="text-[10px] font-mono"
-                    >
-                      {course.class_name}
-                    </Badge>
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-sm font-semibold text-foreground">
+                      {course.course_title}
+                    </span>
+                    <span className="text-xs text-muted-foreground truncate">
+                      · {course.class_name}
+                    </span>
                     {isDone ? (
-                      <span className="flex items-center gap-1 text-xs text-success font-medium">
-                        <CheckCircle2 className="size-3.5" aria-hidden="true" />{" "}
+                      <Badge
+                        variant="outline"
+                        className="border-success/25 bg-success-soft text-success text-[11px] font-medium gap-1"
+                      >
+                        <CheckCircle2 className="size-3" aria-hidden="true" />
                         Đã hoàn thành
-                      </span>
+                      </Badge>
                     ) : (
-                      <span className="flex items-center gap-1 text-xs text-warning font-medium">
-                        <Clock className="size-3.5" aria-hidden="true" /> Đang
-                        thực hiện
-                      </span>
+                      <Badge
+                        variant="outline"
+                        className="border-warning/25 bg-warning-soft text-warning text-[11px] font-medium gap-1"
+                      >
+                        <Clock className="size-3" aria-hidden="true" />
+                        Đang thực hiện
+                      </Badge>
                     )}
                   </div>
-                  <CardTitle className="text-lg mt-2">
-                    {course.course_title}
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Đã hoàn thành {course.completed_lessons} /{" "}
-                    {course.total_lessons} bài học
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground">
-                      Mức độ hoàn thành
-                    </span>
-                    <span className="font-semibold">{Math.round(pct)}%</span>
-                  </div>
-                  <Progress value={pct} className="h-2" />
-                </CardContent>
-                <CardFooter className="border-t pt-4">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    asChild
-                    className="w-full"
+                  <MasteryIndicator
+                    label="Mức độ hoàn thành"
+                    value={pct}
+                    tone={isDone ? "success" : "learning"}
+                    meta={`${course.completed_lessons}/${course.total_lessons} bài`}
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  asChild
+                  className="shrink-0 bg-surface"
+                >
+                  <Link
+                    to="/user/courses/$courseId"
+                    params={{ courseId: course.course_id }}
+                    className="gap-1.5"
                   >
-                    <Link
-                      to="/user/courses/$courseId"
-                      params={{ courseId: course.course_id }}
-                    >
-                      Mở danh sách học phần
-                      <ArrowRight className="ml-2 size-4" />
-                    </Link>
-                  </Button>
-                </CardFooter>
-              </Card>
+                    Mở học phần
+                    <ArrowRight className="size-3.5" aria-hidden="true" />
+                  </Link>
+                </Button>
+              </div>
             )
           })}
-        </div>
+        </Card>
       )}
     </div>
   )

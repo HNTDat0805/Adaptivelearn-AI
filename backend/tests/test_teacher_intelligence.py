@@ -1399,7 +1399,9 @@ async def test_teacher_analytics_real_response_time_accuracy_and_active_days(
         class_analytics = await repo.get_class_analytics(cls.id)
 
         assert student_detail["average_response_time_seconds"] == 15.0
-        assert len(student_detail["adaptive_recommendations"]) >= 1
+        assert "adaptive_recommendations" not in student_detail
+        assert "difficulty_tier" not in student_detail
+        assert "pacing_state" not in student_detail
         assert class_analytics["engagement"]["average_response_time_seconds"] == 15.0
         assert class_analytics["engagement"]["active_learning_days_avg"] == 3.0
         struggling = class_analytics["progression"]["struggling_students"]
@@ -1408,3 +1410,124 @@ async def test_teacher_analytics_real_response_time_accuracy_and_active_days(
 
     await engine.dispose()
     assert jwt_svc is not None
+
+
+@pytest.mark.asyncio
+async def test_teacher_cross_class_intervention_idor_and_monitoring_course_isolation(
+    teacher_test_env: dict[str, Any],
+) -> None:
+    """Verify IDOR guards on create_intervention and cross-course monitoring privacy."""
+    app = teacher_test_env["app"]
+    session_factory = teacher_test_env["session_factory"]
+    teacher_b = teacher_test_env["teacher_b"]
+    token_a = teacher_test_env["token_teacher_a"]
+    class_a = teacher_test_env["class_a"]
+    class_b = teacher_test_env["class_b"]
+    student_1 = teacher_test_env["student_1"]
+
+    outsider_id = uuid.uuid4()
+    course_b_session_id = uuid.uuid4()
+    alert_b_id = uuid.uuid4()
+
+    async with session_factory() as session:
+        outsider = User(
+            id=outsider_id,
+            email="outsider@adaptivelearn.ai",
+            password_hash=hash_password("TeacherPass123!"),
+            full_name="Unenrolled User",
+            is_active=True,
+        )
+        session.add(outsider)
+
+        assessment_b = Assessment(
+            title="Physics Midterm",
+            course_id=class_b.course_id,
+            class_id=class_b.id,
+            assessment_type=AssessmentType.QUIZ.value,
+            status=AssessmentStatus.PUBLISHED.value,
+            creator_id=teacher_b.id,
+        )
+        session.add(assessment_b)
+        await session.flush()
+
+        attempt_b = AssessmentAttempt(
+            assessment_id=assessment_b.id,
+            student_id=student_1.id,
+            attempt_number=1,
+            status=AttemptStatus.IN_PROGRESS.value,
+            started_at=datetime.now(UTC),
+        )
+        session.add(attempt_b)
+        await session.flush()
+
+        session.add(
+            MonitoringSession(
+                id=course_b_session_id,
+                attempt_id=attempt_b.id,
+                student_id=student_1.id,
+                status=MonitoringSessionStatus.ACTIVE.value,
+                camera_state=CameraState.CAMERA_AVAILABLE.value,
+            )
+        )
+        session.add(
+            TeacherAlert(
+                id=alert_b_id,
+                class_id=class_b.id,
+                student_id=student_1.id,
+                alert_type=AlertType.ENGAGEMENT_DROP.value,
+                severity=AlertSeverity.MEDIUM.value,
+                status=AlertStatus.ACTIVE.value,
+                title="Physics Alert",
+                message="Alert belonging strictly to Class B",
+            )
+        )
+        await session.commit()
+
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        # 1. Creating intervention for non-enrolled user must return 404
+        res_outsider = await client.post(
+            "/api/v1/teacher/interventions",
+            headers={"Authorization": f"Bearer {token_a}"},
+            json={
+                "student_id": str(outsider_id),
+                "class_id": str(class_a.id),
+                "intervention_type": InterventionType.CONTACTED_STUDENT.value,
+                "notes": "Attempted cross-roster intervention",
+            },
+        )
+        assert res_outsider.status_code == status.HTTP_404_NOT_FOUND
+
+        # 2. Linking an alert from Class B inside Class A intervention must be forbidden
+        res_cross_alert = await client.post(
+            "/api/v1/teacher/interventions",
+            headers={"Authorization": f"Bearer {token_a}"},
+            json={
+                "student_id": str(student_1.id),
+                "class_id": str(class_a.id),
+                "alert_id": str(alert_b_id),
+                "intervention_type": InterventionType.CONTACTED_STUDENT.value,
+                "notes": "Attempted cross-class alert acknowledgment",
+            },
+        )
+        assert res_cross_alert.status_code == status.HTTP_403_FORBIDDEN
+        assert res_cross_alert.json()["error"]["code"] == "ALERT_CLASS_MISMATCH"
+
+        # 3. Student detail in Class A must include Class A attempts & exclude Course B
+        res_detail = await client.get(
+            f"/api/v1/teacher/classes/{class_a.id}/students/{student_1.id}",
+            headers={"Authorization": f"Bearer {token_a}"},
+        )
+        assert res_detail.status_code == status.HTTP_200_OK
+        detail = res_detail.json()
+        assert len(detail["attempts"]) == 1
+        assert detail["attempts"][0]["assessment_title"] == "Quiz 1: Limits"
+        returned_session_ids = {
+            s["session_id"] for s in detail["recent_monitoring_sessions"]
+        }
+        assert str(course_b_session_id) not in returned_session_ids
+
+    async with session_factory() as session:
+        alert_b = await session.get(TeacherAlert, alert_b_id)
+        assert alert_b is not None
+        assert alert_b.status == AlertStatus.ACTIVE.value

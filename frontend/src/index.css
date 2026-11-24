@@ -9,56 +9,69 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
-  /* Brand & Identity Colors */
+  /* Brand & Identity */
   --color-brand-deep-teal: var(--brand-deep-teal);
   --color-brand-jade: var(--brand-jade);
   --color-brand-mint: var(--brand-mint);
   --color-brand-warm-mist: var(--brand-warm-mist);
   --color-brand-amber: var(--brand-amber);
 
-  /* AI-Specific Accents */
+  /* AI accents share the brand teal (no separate hue) */
   --color-ai-accent: var(--ai-accent);
   --color-ai-soft: var(--ai-soft);
 
-  /* Core Surface & Text Semantics */
+  /* Surfaces & text */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
+  --color-surface-secondary: var(--surface-secondary);
+  --color-surface-muted: var(--surface-muted);
   --color-surface-elevated: var(--surface-elevated);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+
+  /* Interactive */
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-primary-soft: var(--primary-soft);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-subtle: var(--text-muted);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
 
-  /* Semantic Status Colors */
+  /* Semantic status colors (+ soft backgrounds) */
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
   --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
 
-  /* Neutral Structure */
+  /* Structure */
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  /* Chart Palette */
+  /* Chart palette */
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
 
-  /* Sidebar Shell */
+  /* Sidebar */
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -72,128 +85,147 @@
 :root {
   --radius: 0.625rem;
 
-  /* Adaptive Intelligence — Premium Human-centered Education (Light Default) */
-  --brand-deep-teal: #102f36;
-  --brand-jade: #176b68;
-  --brand-mint: #53b8a5;
-  --brand-warm-mist: #f4f5f0;
-  --brand-amber: #e8b86d;
+  /* Brand */
+  --brand-deep-teal: #103b3b;
+  --brand-jade: #167c78;
+  /* Derived tint of Primary (35% toward white) for decorative use on Deep Teal surfaces */
+  --brand-mint: #67aaa7;
+  --brand-warm-mist: #f6f7f4;
+  --brand-amber: #b7791f;
 
-  /* AI-Specific Accents */
-  --ai-accent: #7867d5;
-  --ai-soft: #f0edfc;
-
-  /* Canvas, Surfaces & Neutrals */
-  --background: #f4f5f0;
-  --foreground: #172b2d;
-  --surface: #ffffff;
-  --surface-elevated: #ffffff;
-  --card: #ffffff;
-  --card-foreground: #172b2d;
-  --popover: #ffffff;
-  --popover-foreground: #172b2d;
-
-  /* Primary Interactive = Jade */
-  --primary: #176b68;
+  --primary: #167c78;
+  --primary-hover: #126b67;
+  --primary-active: #0f5c59;
+  --primary-soft: #e8f4f2;
   --primary-foreground: #ffffff;
 
-  /* Secondary / Muted Surface */
-  --secondary: #edf1ed;
-  --secondary-foreground: #102f36;
-  --muted: #edf1ed;
-  --muted-foreground: #5b6b6e;
+  --ai-accent: #167c78;
+  --ai-soft: #e8f4f2;
 
-  /* Subtle Surface Accent */
-  --accent: #e9f3f1;
-  --accent-foreground: #102f36;
+  /* Background & surfaces */
+  --background: #f6f7f4;
+  --surface: #ffffff;
+  --surface-secondary: #f0f3f1;
+  --surface-muted: #e9eeeb;
+  --surface-elevated: #ffffff;
+  --card: #ffffff;
+  --popover: #ffffff;
 
-  /* Semantic Status Colors */
-  --success: #27866e;
-  --warning: #d69b43;
-  --danger: #c75c60;
-  --destructive: #c75c60;
+  /* Text */
+  --foreground: #172b2a;
+  --card-foreground: #172b2a;
+  --popover-foreground: #172b2a;
+  --muted-foreground: #637472;
+  --text-muted: #8a9895;
+
+  --secondary: #f0f3f1;
+  --secondary-foreground: #172b2a;
+  --muted: #e9eeeb;
+  --accent: #e8f4f2;
+  --accent-foreground: #0f5c59;
+
+  /* Semantic */
+  --success: #27845a;
+  --success-soft: #eaf5ee;
+  --warning: #b7791f;
+  --warning-soft: #fff5e5;
+  --danger: #c2413b;
+  --danger-soft: #fcedec;
+  --destructive: #c2413b;
   --destructive-foreground: #ffffff;
-  --info: #5486a8;
+  --info: #3976a8;
+  --info-soft: #eaf2fa;
 
-  /* Neutral Structural Borders */
-  --border: #e3e9e5;
-  --input: #d4ddd7;
-  --ring: #176b68;
+  /* Borders */
+  --border: #e1e8e5;
+  --border-strong: #cbd6d1;
+  --input: #cbd6d1;
+  --ring: #167c78;
 
   /* Charts */
-  --chart-1: #176b68;
-  --chart-2: #53b8a5;
-  --chart-3: #e8b86d;
-  --chart-4: #7867d5;
-  --chart-5: #5486a8;
+  --chart-1: #167c78;
+  --chart-2: #67aaa7;
+  --chart-3: #b7791f;
+  --chart-4: #3976a8;
+  --chart-5: #27845a;
 
-  /* Sidebar Shell — Refined Deep Teal (#102F36) */
-  --sidebar: #102f36;
-  --sidebar-foreground: #ecf1ef;
-  --sidebar-primary: #53b8a5;
-  --sidebar-primary-foreground: #102f36;
-  --sidebar-accent: #18424b;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #1c4852;
-  --sidebar-ring: #53b8a5;
+  /* Sidebar: a quiet white rail so content leads; teal appears only on the active item */
+  --sidebar: #ffffff;
+  --sidebar-foreground: #172b2a;
+  --sidebar-primary: #167c78;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8f4f2;
+  --sidebar-accent-foreground: #0f5c59;
+  --sidebar-border: #e1e8e5;
+  --sidebar-ring: #167c78;
 }
 
 .dark {
-  /* Coordinated Accessible Dark Mode Preserving Brand Character */
-  --brand-deep-teal: #102f36;
-  --brand-jade: #289691;
-  --brand-mint: #53b8a5;
-  --brand-warm-mist: #0d191c;
-  --brand-amber: #e8b86d;
+  --brand-deep-teal: #103b3b;
+  --brand-jade: #4db6af;
+  --brand-mint: #67aaa7;
+  --brand-warm-mist: #0e1b1b;
+  --brand-amber: #d9a441;
 
-  --ai-accent: #9587e8;
-  --ai-soft: #231f3d;
+  --primary: #4db6af;
+  --primary-hover: #63c4bd;
+  --primary-active: #3fa39d;
+  --primary-soft: #17302f;
+  --primary-foreground: #0b1f1f;
 
-  --background: #0d191c;
-  --foreground: #ecf1ef;
-  --surface: #132328;
-  --surface-elevated: #182c32;
-  --card: #132328;
-  --card-foreground: #ecf1ef;
-  --popover: #182c32;
-  --popover-foreground: #ecf1ef;
+  --ai-accent: #4db6af;
+  --ai-soft: #17302f;
 
-  --primary: #53b8a5;
-  --primary-foreground: #102f36;
+  --background: #0e1b1b;
+  --surface: #142524;
+  --surface-secondary: #1a2e2d;
+  --surface-muted: #213837;
+  --surface-elevated: #1a2e2d;
+  --card: #142524;
+  --popover: #1a2e2d;
 
-  --secondary: #1b3036;
-  --secondary-foreground: #ecf1ef;
-  --muted: #1b3036;
-  --muted-foreground: #9ba9ac;
+  --foreground: #e8efed;
+  --card-foreground: #e8efed;
+  --popover-foreground: #e8efed;
+  --muted-foreground: #9db0ac;
+  --text-muted: #7c908c;
 
-  --accent: #1b393e;
-  --accent-foreground: #ecf1ef;
+  --secondary: #1a2e2d;
+  --secondary-foreground: #e8efed;
+  --muted: #213837;
+  --accent: #17302f;
+  --accent-foreground: #e8efed;
 
-  --success: #3ab092;
-  --warning: #e8b86d;
-  --danger: #df7b7f;
-  --destructive: #df7b7f;
-  --destructive-foreground: #102f36;
-  --info: #74a6c9;
+  --success: #4cb583;
+  --success-soft: #14291f;
+  --warning: #d9a441;
+  --warning-soft: #2c2210;
+  --danger: #e0716b;
+  --danger-soft: #2f1a19;
+  --destructive: #e0716b;
+  --destructive-foreground: #0b1f1f;
+  --info: #6ca5d4;
+  --info-soft: #162533;
 
-  --border: #21383f;
-  --input: #2a464f;
-  --ring: #53b8a5;
+  --border: #233b39;
+  --border-strong: #31504d;
+  --input: #31504d;
+  --ring: #4db6af;
 
-  --chart-1: #53b8a5;
-  --chart-2: #e8b86d;
-  --chart-3: #9587e8;
-  --chart-4: #74a6c9;
-  --chart-5: #3ab092;
+  --chart-1: #4db6af;
+  --chart-2: #67aaa7;
+  --chart-3: #d9a441;
+  --chart-4: #6ca5d4;
+  --chart-5: #4cb583;
 
-  --sidebar: #0b1b1f;
-  --sidebar-foreground: #ecf1ef;
-  --sidebar-primary: #53b8a5;
-  --sidebar-primary-foreground: #102f36;
-  --sidebar-accent: #16333a;
+  --sidebar: #0b1717;
+  --sidebar-foreground: #e8efed;
+  --sidebar-primary: #4db6af;
+  --sidebar-primary-foreground: #0b1f1f;
+  --sidebar-accent: #17302f;
   --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #1c3a42;
-  --sidebar-ring: #53b8a5;
+  --sidebar-border: #1c3534;
+  --sidebar-ring: #4db6af;
 }
 
 @layer base {

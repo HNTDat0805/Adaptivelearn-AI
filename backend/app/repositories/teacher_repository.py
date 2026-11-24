@@ -48,9 +48,6 @@ from backend.app.models.teacher import (
     TeacherAlert,
     TeacherIntervention,
 )
-from backend.app.repositories.adaptive_repository import AdaptiveRepository
-from backend.app.services.adaptive_engine import AdaptiveEngine
-from backend.app.services.adaptive_policy import AdaptivePolicy
 from backend.app.services.monitoring.aggregator import EventAggregationService
 
 
@@ -101,6 +98,19 @@ class TeacherRepository:
                 code="TEACHER_CLASS_ACCESS_DENIED",
             )
         return cls
+
+    async def is_student_enrolled_in_class(
+        self,
+        class_id: uuid.UUID,
+        student_id: uuid.UUID,
+    ) -> bool:
+        """Return True if student has an ACTIVE enrollment in class_id."""
+        stmt = select(Enrollment.id).where(
+            Enrollment.class_id == class_id,
+            Enrollment.student_id == student_id,
+            Enrollment.status == EnrollmentStatus.ACTIVE.value,
+        )
+        return (await self._session.scalar(stmt)) is not None
 
     async def get_teacher_classes(
         self,
@@ -551,17 +561,6 @@ class TeacherRepository:
             else:
                 learning_status = "INACTIVE"
 
-            # Determine difficulty tier
-            acc = s["accuracy"]
-            if acc is None:
-                diff_tier = "Uncalibrated"
-            elif acc >= self._settings.TEACHER_MASTERY_ADVANCED_THRESHOLD:
-                diff_tier = "Advanced"
-            elif acc >= self._settings.TEACHER_MASTERY_INTERMEDIATE_THRESHOLD:
-                diff_tier = "Intermediate"
-            else:
-                diff_tier = "Beginner"
-
             # Filter check if status_filter is applied
             if status_filter and status_filter.upper() != learning_status:
                 continue
@@ -582,7 +581,6 @@ class TeacherRepository:
                     if s["accuracy"] is not None
                     else None,
                     "last_activity_at": last_act,
-                    "difficulty_tier": diff_tier,
                     "monitoring_signal_summary": monitoring_map.get(u.id),
                     "active_alerts_count": a["count"],
                     "has_critical_alert": a["has_critical"],
@@ -683,44 +681,7 @@ class TeacherRepository:
             round(sum(durations) / len(durations), 1) if durations else None
         )
 
-        # Compute real AdaptiveEngine recommendations scoped to this student & course
-        adaptive_repo = AdaptiveRepository(self._session)
-        adaptive_topics = await adaptive_repo.get_topics(student_id, [course_id])
-        adaptive_assessments = await adaptive_repo.get_published_assessments(
-            [course_id]
-        )
-        adaptive_answers = await adaptive_repo.get_graded_answers(
-            student_id, [course_id]
-        )
-        adaptive_attempts = await adaptive_repo.get_graded_attempts(
-            student_id, [course_id]
-        )
-        adaptive_decision = AdaptiveEngine(AdaptivePolicy()).decide(
-            student_id=student_id,
-            topics=adaptive_topics,
-            assessments=adaptive_assessments,
-            answers=adaptive_answers,
-            attempts=adaptive_attempts,
-        )
-        adaptive_recommendations = [
-            rec.model_dump(mode="json") for rec in adaptive_decision.recommendations
-        ]
-
-        # 4. Difficulty tier & pacing heuristic
-        if avg_acc is None:
-            difficulty_tier = "Uncalibrated"
-            pacing_state = "normal"
-        elif avg_acc >= self._settings.TEACHER_MASTERY_ADVANCED_THRESHOLD:
-            difficulty_tier = "Advanced"
-            pacing_state = "accelerated"
-        elif avg_acc >= self._settings.TEACHER_MASTERY_INTERMEDIATE_THRESHOLD:
-            difficulty_tier = "Intermediate"
-            pacing_state = "normal"
-        else:
-            difficulty_tier = "Beginner"
-            pacing_state = "supported"
-
-        # 5. Topic mastery breakdown across lessons
+        # 4. Topic mastery breakdown across lessons (LMS completion metrics)
         topic_masteries = []
         weak_topics = []
         strong_topics = []
@@ -775,10 +736,18 @@ class TeacherRepository:
         )
         interventions = list((await self._session.scalars(interventions_stmt)).all())
 
-        # 8. Recent monitoring sessions (if any)
+        # 8. Recent monitoring sessions strictly scoped to this student & course
         monitoring_stmt = (
             select(MonitoringSession)
-            .where(MonitoringSession.student_id == student_id)
+            .join(
+                AssessmentAttempt,
+                MonitoringSession.attempt_id == AssessmentAttempt.id,
+            )
+            .join(Assessment, AssessmentAttempt.assessment_id == Assessment.id)
+            .where(
+                MonitoringSession.student_id == student_id,
+                Assessment.course_id == course_id,
+            )
             .options(
                 selectinload(MonitoringSession.signals),
                 selectinload(MonitoringSession.aggregates),
@@ -788,6 +757,24 @@ class TeacherRepository:
             .limit(5)
         )
         sessions = list((await self._session.scalars(monitoring_stmt)).all())
+        attempt_summaries = [
+            {
+                "attempt_id": str(a.id),
+                "assessment_id": str(a.assessment_id),
+                "assessment_title": (
+                    a.assessment.title if a.assessment else "Assessment"
+                ),
+                "score": float(a.result.total_score) if a.result else 0.0,
+                "max_score": float(a.result.max_score) if a.result else 0.0,
+                "percentage": float(a.result.percentage) if a.result else 0.0,
+                "passed": bool(a.result.passed) if a.result else False,
+                "submitted_at": (
+                    a.submitted_at.isoformat() if a.submitted_at else None
+                ),
+            }
+            for a in attempts
+            if a.result is not None
+        ]
         aggregator = EventAggregationService(self._settings)
         session_summaries = []
         for s in sessions:
@@ -839,12 +826,10 @@ class TeacherRepository:
             "average_score": avg_score,
             "accuracy_percent": avg_acc,
             "average_response_time_seconds": avg_response_time_seconds,
-            "difficulty_tier": difficulty_tier,
-            "pacing_state": pacing_state,
             "mastery_topics": topic_masteries,
             "weak_topics": weak_topics[:5],
             "strong_topics": strong_topics[:5],
-            "adaptive_recommendations": adaptive_recommendations,
+            "attempts": attempt_summaries,
             "recent_monitoring_sessions": session_summaries,
             "active_alerts": alerts,
             "interventions": interventions,

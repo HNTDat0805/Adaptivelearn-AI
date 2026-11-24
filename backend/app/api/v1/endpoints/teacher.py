@@ -7,9 +7,12 @@ and authorized WebSocket feeds.
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import (
@@ -331,12 +334,48 @@ async def list_interventions(
     )
 
 
+@asynccontextmanager
+async def _open_ws_db_session(websocket: WebSocket) -> AsyncIterator[AsyncSession]:
+    """Yield a short-lived AsyncSession for WebSocket handshake authorization."""
+    provider = websocket.app.dependency_overrides.get(get_db_session, get_db_session)
+    raw = provider()
+    if inspect.isasyncgen(raw):
+        try:
+            session = await anext(raw)
+        except Exception:
+            await raw.aclose()
+            raise
+        try:
+            yield session
+        except BaseException:
+            if session.in_transaction():
+                await session.rollback()
+            await raw.aclose()
+            raise
+        else:
+            try:
+                await anext(raw)
+            except StopAsyncIteration:
+                pass
+            finally:
+                await raw.aclose()
+    else:
+        session = await raw
+        try:
+            yield session
+        except BaseException:
+            if session.in_transaction():
+                await session.rollback()
+            raise
+        finally:
+            await session.close()
+
+
 @router.websocket("/ws/classes/{class_id}")
 async def teacher_realtime_websocket(
     websocket: WebSocket,
     class_id: uuid.UUID,
     token: str | None = Query(default=None),
-    db: AsyncSession = Depends(get_db_session),
     jwt_svc: JWTService = Depends(get_jwt_service),
     redis_svc: RedisService = Depends(get_redis_service),
 ) -> None:
@@ -368,31 +407,31 @@ async def teacher_realtime_websocket(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # 2. Authorize user existence and USER / ADMIN role
-    user_stmt = (
-        select(User)
-        .options(selectinload(User.roles))
-        .where(User.id == user_id, User.is_active.is_(True))
-    )
-    user = await db.scalar(user_stmt)
-    if not user:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-
-    if not has_authenticated_role(user):
-        logger.warning(
-            "teacher_ws_rejected_forbidden_role", extra={"user_id": str(user_id)}
-        )
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-
-    # 3. Authorize class access
-    service = TeacherService(session=db)
+    # 2. Authorize user & class access in a short-lived handshake DB session
     try:
-        await service.repo.verify_teacher_class_access(
-            user=user,
-            class_id=class_id,
-        )
+        async with _open_ws_db_session(websocket) as handshake_db:
+            user_stmt = (
+                select(User)
+                .options(selectinload(User.roles))
+                .where(User.id == user_id, User.is_active.is_(True))
+            )
+            user = await handshake_db.scalar(user_stmt)
+            if not user:
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                return
+
+            if not has_authenticated_role(user):
+                logger.warning(
+                    "teacher_ws_rejected_forbidden_role",
+                    extra={"user_id": str(user_id)},
+                )
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                return
+
+            service = TeacherService(session=handshake_db)
+            await service.verify_class_access(user=user, class_id=class_id)
+            if handshake_db.in_transaction():
+                await handshake_db.rollback()
     except (ForbiddenError, NotFoundError) as exc:
         logger.warning(
             "teacher_ws_rejected_unauthorized_class",
@@ -405,7 +444,7 @@ async def teacher_realtime_websocket(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # 4. Accept connection and register with connection broker
+    # 3. Accept connection after handshake DB session is cleanly released
     await websocket.accept()
     await teacher_realtime_manager.connect(class_id, websocket)
 

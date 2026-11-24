@@ -6,7 +6,6 @@ import {
   useChildMatches,
 } from "@tanstack/react-router"
 import {
-  ArrowRight,
   BookOpen,
   CheckCircle2,
   GraduationCap,
@@ -16,6 +15,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react"
+import type { ReactNode } from "react"
 import { useEffect, useState } from "react"
 
 import {
@@ -33,18 +33,9 @@ import {
   EmptyStateCard,
   MasteryIndicator,
   PageHeader,
-  StatusBadge,
 } from "@/components/DesignSystem/AdaptivePrimitives"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -81,6 +72,35 @@ export const Route = createFileRoute("/_layout/courses")({
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** One scannable line per item: identity on the left, the single action on the right. */
+function ListRow({
+  children,
+  action,
+}: {
+  children: ReactNode
+  action: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4">
+      <div className="min-w-0 flex-1">{children}</div>
+      <div className="flex shrink-0 items-center gap-2">{action}</div>
+    </div>
+  )
+}
+
+function ListSkeleton() {
+  return (
+    <Card className="gap-0 divide-y divide-border overflow-hidden py-0">
+      {[1, 2, 3].map((i) => (
+        <div key={i} className="px-4 py-4">
+          <Skeleton className="h-4 w-1/3" />
+          <Skeleton className="mt-2 h-3 w-1/2" />
+        </div>
+      ))}
+    </Card>
+  )
+}
+
 function CoursesPage() {
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
@@ -99,7 +119,6 @@ function CoursesPage() {
     }
   }, [])
 
-  // 1. Fetch Enrolled Courses
   const { data: enrolledData, isLoading: isLoadingEnrolled } = useQuery({
     queryKey: ["studentCourses"],
     queryFn: async () => {
@@ -109,13 +128,11 @@ function CoursesPage() {
     },
   })
 
-  // 2. Fetch Available Open Classes (PUBLISHED)
   const { data: availableClassesData, isLoading: isLoadingClasses } = useQuery({
     queryKey: ["availableClasses"],
     queryFn: () => TeacherService.listAvailableClasses({ pageSize: 100 }),
   })
 
-  // 3. Fetch All Available Courses
   const { data: catalogData, isLoading: isLoadingCatalog } = useQuery({
     queryKey: ["courseCatalog"],
     queryFn: async () => {
@@ -126,7 +143,6 @@ function CoursesPage() {
     },
   })
 
-  // Join Class Mutation
   const joinClassMutation = useMutation({
     mutationFn: async (classId: string) => {
       return await ClassesService.enrollStudentApiV1ClassesClassIdEnrollmentsPost(
@@ -178,12 +194,10 @@ function CoursesPage() {
     availableClassesData?.items || []
   const catalogCourses: CourseResponse[] = catalogData?.items || []
 
-  // Check enrollment map
   const enrolledCourseIds = new Set(
     enrolledCourses.map((c: StudentEnrolledCourseItem) => c.course_id),
   )
 
-  // Filtered lists
   const normalizedSearch = searchTerm.trim().toLowerCase()
   const filteredEnrolled = enrolledCourses.filter(
     (c: StudentEnrolledCourseItem) =>
@@ -191,7 +205,6 @@ function CoursesPage() {
       c.course_title.toLowerCase().includes(normalizedSearch) ||
       c.class_name.toLowerCase().includes(normalizedSearch),
   )
-
   const filteredClasses = availableClasses.filter(
     (cls: AvailableClassItem) =>
       !normalizedSearch ||
@@ -199,7 +212,6 @@ function CoursesPage() {
       cls.course_title.toLowerCase().includes(normalizedSearch) ||
       cls.description?.toLowerCase().includes(normalizedSearch),
   )
-
   const filteredCatalog = catalogCourses.filter(
     (c: CourseResponse) =>
       !normalizedSearch ||
@@ -209,28 +221,26 @@ function CoursesPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <PageHeader
         title="Khóa học & Lớp học"
-        description="Khám phá các lớp học đang mở, nhập mã lớp để tham gia nhanh hoặc theo dõi tiến độ giáo trình của bạn."
         actions={
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+          <div className="flex w-full flex-col items-stretch gap-2.5 sm:w-auto sm:flex-row sm:items-center">
             <div className="relative w-full sm:w-64">
               <Search
                 className="absolute left-2.5 top-2.5 size-4 text-muted-foreground"
                 aria-hidden="true"
               />
               <Input
-                placeholder="Tìm kiếm khóa học, lớp học..."
+                placeholder="Tìm khóa học, lớp học..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9 bg-surface"
+                className="h-9 bg-surface pl-9 text-xs"
                 aria-label="Tìm kiếm khóa học hoặc lớp học"
               />
             </div>
             <Button
               size="sm"
-              className="gap-1.5 shrink-0 h-9"
+              className="h-9 shrink-0 gap-1.5"
               onClick={() => setJoinDialogOpen(true)}
             >
               <KeyRound className="size-4" aria-hidden="true" />
@@ -240,44 +250,41 @@ function CoursesPage() {
         }
       />
 
-      {/* Tabs */}
       <Tabs
         value={activeTab}
         onValueChange={setActiveTab}
-        className="space-y-6"
+        className="space-y-4"
       >
-        <TabsList className="bg-muted p-1 border border-border/60">
-          <TabsTrigger value="enrolled" className="gap-2">
-            <BookOpen className="size-4" aria-hidden="true" />
-            Lớp đã tham gia ({enrolledCourses.length})
-          </TabsTrigger>
-          <TabsTrigger value="classes" className="gap-2">
-            <Users className="size-4" aria-hidden="true" />
-            Lớp học đang mở ({availableClasses.length})
-          </TabsTrigger>
-          <TabsTrigger value="catalog" className="gap-2">
-            <Layers className="size-4" aria-hidden="true" />
-            Danh mục Khóa học ({catalogCourses.length})
-          </TabsTrigger>
-        </TabsList>
+        <div className="overflow-x-auto pb-1">
+          <TabsList className="border border-border/60 bg-muted p-1">
+            <TabsTrigger value="enrolled" className="gap-1.5">
+              <BookOpen className="size-3.5" aria-hidden="true" />
+              Lớp đã tham gia ({enrolledCourses.length})
+            </TabsTrigger>
+            <TabsTrigger value="classes" className="gap-1.5">
+              <Users className="size-3.5" aria-hidden="true" />
+              Lớp học đang mở ({availableClasses.length})
+            </TabsTrigger>
+            <TabsTrigger value="catalog" className="gap-1.5">
+              <Layers className="size-3.5" aria-hidden="true" />
+              Danh mục khóa học ({catalogCourses.length})
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
-        {/* Tab 1: Enrolled Courses */}
-        <TabsContent value="enrolled" className="space-y-6">
+        {/* Enrolled: progress is the point, so progress is inline */}
+        <TabsContent value="enrolled">
           {isLoadingEnrolled ? (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-64 rounded-xl" />
-              ))}
-            </div>
+            <ListSkeleton />
           ) : filteredEnrolled.length === 0 ? (
-            <Card className="border-dashed border-border bg-card shadow-none">
+            <Card className="border-dashed">
               <EmptyStateCard
                 icon={GraduationCap}
                 title="Bạn chưa tham gia lớp học nào"
                 description={
                   searchTerm
                     ? "Không có lớp học nào phù hợp với từ khóa tìm kiếm."
-                    : "Hãy duyệt danh sách Lớp học đang mở hoặc nhập Mã lớp để tham gia học ngay."
+                    : "Duyệt danh sách lớp đang mở hoặc nhập mã lớp để bắt đầu học."
                 }
                 action={
                   <div className="flex flex-wrap items-center justify-center gap-2">
@@ -287,7 +294,7 @@ function CoursesPage() {
                       onClick={() => setActiveTab("classes")}
                     >
                       <UserPlus className="size-4" aria-hidden="true" />
-                      Xem Lớp học đang mở
+                      Xem lớp học đang mở
                     </Button>
                     <Button
                       size="sm"
@@ -303,82 +310,58 @@ function CoursesPage() {
               />
             </Card>
           ) : (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {filteredEnrolled.map((course: StudentEnrolledCourseItem) => (
-                <Card
-                  key={course.course_id}
-                  className="flex flex-col justify-between border-border bg-card shadow-none transition-colors hover:border-primary/40"
-                >
-                  <CardHeader>
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <Badge
-                        variant="secondary"
-                        className="text-xs truncate max-w-[170px]"
+            <Card className="gap-0 divide-y divide-border overflow-hidden py-0">
+              {filteredEnrolled.map((course: StudentEnrolledCourseItem) => {
+                const isDone = (course.progress_percentage ?? 0) === 100
+                return (
+                  <ListRow
+                    key={`${course.course_id}-${course.class_id}`}
+                    action={
+                      <Link
+                        to="/courses/$courseId"
+                        params={{ courseId: course.course_id }}
                       >
-                        Lớp: {course.class_name}
-                      </Badge>
-                      <span className="text-xs font-mono font-bold text-primary tabular-nums">
-                        {course.progress_percentage}%
-                      </span>
-                    </div>
-                    <CardTitle className="text-lg font-bold line-clamp-1">
+                        <Button
+                          size="sm"
+                          variant={isDone ? "outline" : "default"}
+                        >
+                          Vào học ngay
+                        </Button>
+                      </Link>
+                    }
+                  >
+                    <p className="truncate text-sm font-medium text-foreground">
                       {course.course_title}
-                    </CardTitle>
-                    {course.course_description && (
-                      <CardDescription className="text-xs line-clamp-2 mt-1">
-                        {course.course_description}
-                      </CardDescription>
-                    )}
-                  </CardHeader>
-
-                  <CardContent className="space-y-3">
+                    </p>
+                    <p className="mb-2 truncate text-xs text-muted-foreground">
+                      {course.class_name}
+                    </p>
                     <MasteryIndicator
-                      label="Mức độ hoàn thành"
+                      label="Tiến độ"
                       value={course.progress_percentage ?? 0}
-                      tone={
-                        course.progress_percentage === 100
-                          ? "success"
-                          : "learning"
-                      }
-                      meta={`${course.completed_lessons} / ${course.total_lessons} bài học`}
+                      tone={isDone ? "success" : "learning"}
+                      meta={`${course.completed_lessons}/${course.total_lessons} bài`}
                     />
-                  </CardContent>
-
-                  <CardFooter className="pt-2 flex gap-2">
-                    <Link
-                      to="/courses/$courseId"
-                      params={{ courseId: course.course_id }}
-                      className="w-full"
-                    >
-                      <Button className="w-full gap-2 font-medium shadow-none">
-                        Vào học ngay
-                        <ArrowRight className="size-4" aria-hidden="true" />
-                      </Button>
-                    </Link>
-                  </CardFooter>
-                </Card>
-              ))}
-            </div>
+                  </ListRow>
+                )
+              })}
+            </Card>
           )}
         </TabsContent>
 
-        {/* Tab 2: Open Published Classes (Join Class Hub) */}
-        <TabsContent value="classes" className="space-y-6">
+        {/* Open classes: the decision is "join or not", so teacher + size are shown */}
+        <TabsContent value="classes">
           {isLoadingClasses ? (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-64 rounded-xl" />
-              ))}
-            </div>
+            <ListSkeleton />
           ) : filteredClasses.length === 0 ? (
-            <Card className="border-dashed border-border bg-card shadow-none">
+            <Card className="border-dashed">
               <EmptyStateCard
                 icon={Users}
                 title="Chưa có lớp học nào đang mở"
                 description={
                   searchTerm
                     ? "Không có lớp học nào khớp với từ khóa tìm kiếm."
-                    : "Hiện chưa có lớp học công khai nào được mở ghi danh. Bạn có thể dùng Mã lớp nếu được người quản lý cung cấp."
+                    : "Hiện chưa có lớp học công khai. Bạn có thể nhập mã lớp được giảng viên chia sẻ."
                 }
                 action={
                   <Button
@@ -394,67 +377,30 @@ function CoursesPage() {
               />
             </Card>
           ) : (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <Card className="gap-0 divide-y divide-border overflow-hidden py-0">
               {filteredClasses.map((cls: AvailableClassItem) => (
-                <Card
+                <ListRow
                   key={cls.id}
-                  className="flex flex-col justify-between border-border bg-card shadow-none transition-colors hover:border-primary/40"
-                >
-                  <CardHeader>
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <StatusBadge status={cls.status} />
-                      {cls.is_enrolled ? (
-                        <Badge
-                          variant="outline"
-                          className="text-[11px] text-success bg-success/10 border-success/25 flex items-center gap-1"
-                        >
-                          <CheckCircle2 className="size-3" aria-hidden="true" />
-                          Đã tham gia
-                        </Badge>
-                      ) : (
-                        <Badge variant="secondary" className="text-[11px]">
-                          {cls.student_count} người học
-                        </Badge>
-                      )}
-                    </div>
-                    <CardTitle className="text-lg font-bold line-clamp-1">
-                      {cls.name}
-                    </CardTitle>
-                    <CardDescription className="text-xs font-medium text-primary line-clamp-1">
-                      Khóa học: {cls.course_title}
-                    </CardDescription>
-                    {cls.description && (
-                      <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
-                        {cls.description}
-                      </p>
-                    )}
-                  </CardHeader>
-
-                  <CardContent className="space-y-1.5 text-xs text-muted-foreground">
-                    {cls.teacher_name && (
-                      <div>Phụ trách: {cls.teacher_name}</div>
-                    )}
-                    <div className="font-mono text-[11px] truncate">
-                      Mã lớp: {cls.id}
-                    </div>
-                  </CardContent>
-
-                  <CardFooter className="pt-2 flex gap-2">
-                    {cls.is_enrolled ? (
+                  action={
+                    cls.is_enrolled ? (
                       <Link
                         to="/courses/$courseId"
                         params={{ courseId: cls.course_id }}
-                        className="w-full"
                       >
-                        <Button className="w-full gap-2 font-medium shadow-none">
-                          Vào học ngay
-                          <ArrowRight className="size-4" aria-hidden="true" />
-                        </Button>
+                        <Button size="sm">Vào học ngay</Button>
                       </Link>
                     ) : (
                       <>
+                        <Link
+                          to="/courses/$courseId"
+                          params={{ courseId: cls.course_id }}
+                          className="text-xs font-medium text-primary hover:underline"
+                        >
+                          Đề cương
+                        </Link>
                         <Button
-                          className="flex-1 gap-1.5 font-medium shadow-none"
+                          size="sm"
+                          className="gap-1.5"
                           disabled={joinClassMutation.isPending}
                           onClick={() => joinClassMutation.mutate(cls.id)}
                         >
@@ -463,37 +409,41 @@ function CoursesPage() {
                             ? "Đang tham gia..."
                             : "Tham gia lớp học"}
                         </Button>
-                        <Link
-                          to="/courses/$courseId"
-                          params={{ courseId: cls.course_id }}
-                        >
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            title="Xem đề cương"
-                          >
-                            <BookOpen className="size-4" />
-                          </Button>
-                        </Link>
                       </>
-                    )}
-                  </CardFooter>
-                </Card>
+                    )
+                  }
+                >
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {cls.name}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {cls.course_title}
+                    {cls.teacher_name && ` · ${cls.teacher_name}`}
+                    {` · ${cls.student_count} học viên`}
+                  </p>
+                  {cls.description && (
+                    <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
+                      {cls.description}
+                    </p>
+                  )}
+                  {cls.is_enrolled && (
+                    <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-success">
+                      <CheckCircle2 className="size-3" aria-hidden="true" />
+                      Đã tham gia
+                    </p>
+                  )}
+                </ListRow>
               ))}
-            </div>
+            </Card>
           )}
         </TabsContent>
 
-        {/* Tab 3: Catalog Courses */}
-        <TabsContent value="catalog" className="space-y-6">
+        {/* Catalog: browse by title; enrol happens inside the syllabus page */}
+        <TabsContent value="catalog">
           {isLoadingCatalog ? (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-64 rounded-xl" />
-              ))}
-            </div>
+            <ListSkeleton />
           ) : filteredCatalog.length === 0 ? (
-            <Card className="border-dashed border-border bg-card shadow-none">
+            <Card className="border-dashed">
               <EmptyStateCard
                 icon={BookOpen}
                 title="Không có khóa học trong danh mục"
@@ -505,99 +455,64 @@ function CoursesPage() {
               />
             </Card>
           ) : (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <Card className="gap-0 divide-y divide-border overflow-hidden py-0">
               {filteredCatalog.map((course: CourseResponse) => {
                 const isEnrolled = enrolledCourseIds.has(course.id)
-
                 return (
-                  <Card
+                  <ListRow
                     key={course.id}
-                    className="flex flex-col justify-between border-border bg-card shadow-none transition-colors hover:border-primary/40"
-                  >
-                    <CardHeader>
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <Badge variant="outline" className="text-xs font-mono">
-                          {course.slug || "Khóa học"}
-                        </Badge>
-                        {isEnrolled && (
-                          <Badge
-                            variant="outline"
-                            className="text-[11px] text-success bg-success/10 border-success/25 flex items-center gap-1"
-                          >
-                            <CheckCircle2
-                              className="size-3"
-                              aria-hidden="true"
-                            />{" "}
-                            Đã đăng ký
-                          </Badge>
-                        )}
-                      </div>
-                      <CardTitle className="text-lg font-bold line-clamp-1">
-                        {course.title}
-                      </CardTitle>
-                      {course.description && (
-                        <CardDescription className="text-xs line-clamp-2 mt-1">
-                          {course.description}
-                        </CardDescription>
-                      )}
-                    </CardHeader>
-
-                    <CardContent className="space-y-2 text-xs text-muted-foreground">
-                      <div className="flex items-center gap-2">
-                        <BookOpen className="size-3.5 text-primary" />
-                        <StatusBadge status={course.status} />
-                      </div>
-                    </CardContent>
-
-                    <CardFooter className="pt-2">
+                    action={
                       <Link
                         to="/courses/$courseId"
                         params={{ courseId: course.id }}
-                        className="w-full"
                       >
                         <Button
-                          variant={isEnrolled ? "default" : "secondary"}
-                          className="w-full gap-2 font-medium"
+                          size="sm"
+                          variant={isEnrolled ? "default" : "outline"}
                         >
-                          {isEnrolled
-                            ? "Đi tới khóa học"
-                            : "Xem Đề cương & Tham gia lớp"}
-                          <ArrowRight className="size-4" />
+                          {isEnrolled ? "Vào học ngay" : "Xem đề cương"}
                         </Button>
                       </Link>
-                    </CardFooter>
-                  </Card>
+                    }
+                  >
+                    <p className="truncate text-sm font-medium text-foreground">
+                      {course.title}
+                      {isEnrolled && (
+                        <span className="ml-2 text-xs font-medium text-success">
+                          Đã tham gia
+                        </span>
+                      )}
+                    </p>
+                    {course.description && (
+                      <p className="line-clamp-1 text-xs text-muted-foreground">
+                        {course.description}
+                      </p>
+                    )}
+                  </ListRow>
                 )
               })}
-            </div>
+            </Card>
           )}
         </TabsContent>
       </Tabs>
 
-      {/* Join by Class Code Modal */}
       <Dialog open={joinDialogOpen} onOpenChange={setJoinDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <KeyRound className="size-5 text-primary" /> Tham gia lớp học bằng
-              mã
-            </DialogTitle>
+            <DialogTitle>Tham gia lớp học bằng mã</DialogTitle>
             <DialogDescription className="text-xs">
-              Nhập Mã lớp học (UUID) được quản trị viên hoặc người phụ trách lớp
-              chia sẻ để ghi danh trực tiếp.
+              Nhập mã lớp học được giảng viên hoặc quản trị viên chia sẻ.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 py-2 text-xs">
-            <div className="space-y-1.5">
-              <Label htmlFor="join-class-code">Mã Lớp học</Label>
-              <Input
-                id="join-class-code"
-                placeholder="VD: 44ec3be9-df85-44a7-8d88-4e5a34ac51a0"
-                value={joinClassCode}
-                onChange={(e) => setJoinClassCode(e.target.value)}
-                className="font-mono text-xs"
-              />
-            </div>
+          <div className="space-y-1.5 py-2 text-xs">
+            <Label htmlFor="join-class-code">Mã lớp học</Label>
+            <Input
+              id="join-class-code"
+              placeholder="Dán mã lớp học vào đây..."
+              value={joinClassCode}
+              onChange={(e) => setJoinClassCode(e.target.value)}
+              className="font-mono text-xs"
+            />
           </div>
           <DialogFooter>
             <Button
@@ -613,7 +528,7 @@ function CoursesPage() {
               onClick={() => {
                 const trimmed = joinClassCode.trim()
                 if (!UUID_PATTERN.test(trimmed)) {
-                  showErrorToast("Mã lớp học không đúng định dạng UUID.")
+                  showErrorToast("Mã lớp học chưa đúng định dạng.")
                   return
                 }
                 joinClassMutation.mutate(trimmed)

@@ -35,7 +35,6 @@ from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
 from backend.app.infrastructure.storage import get_storage_service
 from backend.app.models.auth import Role, User
-from backend.app.services.adaptive_service import AdaptiveService
 from backend.app.services.analytics_service import AnalyticsService
 from backend.app.services.assessment_service import AssessmentService
 from backend.app.services.course_service import CourseService
@@ -232,13 +231,6 @@ def get_analytics_service(
 ) -> AnalyticsService:
     """FastAPI dependency providing AnalyticsService with active DB session."""
     return AnalyticsService(session=db)
-
-
-def get_adaptive_service(
-    db: Annotated[AsyncSession, Depends(get_db_session)],
-) -> AdaptiveService:
-    """FastAPI dependency providing AdaptiveService with active DB session."""
-    return AdaptiveService(session=db)
 
 
 def get_monitoring_service(

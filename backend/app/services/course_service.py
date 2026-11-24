@@ -436,7 +436,15 @@ class CourseService:
         if target_student_id != current_user.id:
             self._check_class_ownership(class_, current_user)
         else:
-            # Self-enrollment: class must be published
+            # Self-enrollment: both class and parent course must be published
+            if (
+                class_.course is None
+                or class_.course.status != CourseStatus.PUBLISHED.value
+            ):
+                raise ForbiddenError(
+                    "Cannot enroll in an unpublished course",
+                    code="COURSE_NOT_PUBLISHED",
+                )
             if class_.status != ClassStatus.PUBLISHED.value:
                 raise ForbiddenError(
                     "Cannot enroll in an unpublished class",
@@ -1180,51 +1188,13 @@ class CourseService:
             completed_count = len(set(completed_ids))
             pct = round((completed_count / total_lessons * 100.0), 1)
 
-        # Determine next incomplete published lesson, prioritizing adaptive remediation
+        # Determine next incomplete published lesson in standard LMS curriculum order
         incomplete_lesson_ids = [
             lsn.id for lsn in published_lessons if lsn.id not in completed_ids
         ]
         next_lesson_id: uuid.UUID | None = (
             incomplete_lesson_ids[0] if incomplete_lesson_ids else None
         )
-        if published_lessons:
-            try:
-                from backend.app.repositories.adaptive_repository import (
-                    AdaptiveRepository,
-                )
-                from backend.app.services.adaptive_engine import AdaptiveEngine
-                from backend.app.services.adaptive_policy import AdaptivePolicy
-
-                adaptive_repo = AdaptiveRepository(self._repo.session)
-                topics = await adaptive_repo.get_topics(current_user.id, [course_id])
-                assessments = await adaptive_repo.get_published_assessments([course_id])
-                answers = await adaptive_repo.get_graded_answers(
-                    current_user.id, [course_id]
-                )
-                attempts = await adaptive_repo.get_graded_attempts(
-                    current_user.id, [course_id]
-                )
-                if attempts:
-                    decision = AdaptiveEngine(AdaptivePolicy()).decide(
-                        student_id=current_user.id,
-                        topics=topics,
-                        assessments=assessments,
-                        answers=answers,
-                        attempts=attempts,
-                    )
-                    remediation_lesson_ids = {
-                        plan.topic_id for plan in decision.remediation_plans
-                    }
-                    for lsn in published_lessons:
-                        if lsn.id in remediation_lesson_ids:
-                            next_lesson_id = lsn.id
-                            break
-            except Exception as exc:
-                logger.warning(
-                    "Adaptive lesson prioritization fallback for course=%s: %s",
-                    course_id,
-                    exc,
-                )
 
         return CourseProgressResponse(
             course_id=course_id,

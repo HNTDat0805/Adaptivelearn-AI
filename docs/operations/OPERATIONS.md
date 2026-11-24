@@ -42,7 +42,7 @@ AdaptiveLearn AI enforces graceful degradation across secondary dependencies so 
 | **Redis Cache** | Process crash, network partition, or OOM. | App remains online. Cache reads return safe defaults (`None`, `False`, `0`); session blacklist lookups fail open with logged warnings; `/ready` returns `degraded` (HTTP 200). | Restart Redis container; app reconnects automatically via connection pool. |
 | **Object Storage (S3)** | Network timeout or provider outage. | Assessment attempts and syllabus navigation continue normally; video/document streaming returns service unavailable; errors logged with correlation ID. | Automatic retry via client or switch to local storage provider in staging. |
 | **Telemetry Ingestion** | High network latency during exam session. | Client buffers telemetry packets locally; assessment timer and answer submission are unimpeded. | Client flushes buffered telemetry when connection resumes. |
-| **Adaptive Engine** | Rule computation exception. | Logs error with `request_id`; falls back to standard sequential syllabus order. Student learning is never blocked. | Inspect error logs by `request_id` to patch edge case. |
+| **Gemini Attention Analyzer** | External API timeout, quota error, or open circuit. | Deterministic `EventAggregationService` still computes and stores session attention aggregates; assessment workflows remain unblocked. | Inspect `gemini_analyses` status/logs and verify `GEMINI_API_KEY` & circuit breaker cooldown. |
 
 ---
 

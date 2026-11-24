@@ -1,6 +1,5 @@
 """Business domain services module boundary."""
 
-from backend.app.services.adaptive_service import AdaptiveService
 from backend.app.services.analytics_service import AnalyticsService
 from backend.app.services.assessment_service import AssessmentService
 from backend.app.services.course_service import CourseService
@@ -21,7 +20,6 @@ from backend.app.services.teacher_realtime import (
 from backend.app.services.teacher_service import TeacherService
 
 __all__ = [
-    "AdaptiveService",
     "AnalyticsService",
     "AssessmentService",
     "CourseService",

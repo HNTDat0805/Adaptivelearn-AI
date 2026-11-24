@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createFileRoute, Link, redirect } from "@tanstack/react-router"
+import {
+  createFileRoute,
+  Link,
+  redirect,
+  useRouterState,
+} from "@tanstack/react-router"
 import {
   AlertTriangle,
   ArrowDown,
@@ -113,10 +118,41 @@ export const Route = createFileRoute("/_layout/teacher")({
 function TeacherDashboardPage() {
   const { user: currentUser, isUserLoading, isAdmin, hasValidRole } = useAuth()
   const queryClient = useQueryClient()
+  const routerSearch = useRouterState({
+    select: (s) => (s.location.search as { tab?: string } | undefined)?.tab,
+  })
 
   // State
   const [selectedClassId, setSelectedClassId] = useState<string>("")
-  const [activeTab, setActiveTab] = useState("overview")
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    const valid = [
+      "overview",
+      "roster",
+      "courses",
+      "assessments",
+      "analytics",
+      "monitoring",
+      "interventions",
+    ]
+    return routerSearch && valid.includes(routerSearch)
+      ? routerSearch
+      : "overview"
+  })
+
+  useEffect(() => {
+    const valid = [
+      "overview",
+      "roster",
+      "courses",
+      "assessments",
+      "analytics",
+      "monitoring",
+      "interventions",
+    ]
+    if (routerSearch && valid.includes(routerSearch)) {
+      setActiveTab(routerSearch)
+    }
+  }, [routerSearch])
   const [studentSearch, setStudentSearch] = useState("")
   const [studentPage, setStudentPage] = useState(1)
   const [wsStatus, setWsStatus] = useState<
@@ -1304,37 +1340,35 @@ function TeacherDashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* Top Header & Cohort Selection */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <GraduationCap className="h-8 w-8 text-primary" /> Trung tâm Quản lý
-            Lớp học
-          </h1>
-          <p className="text-muted-foreground">
-            Phân tích lớp học thời gian thực, dữ liệu quan sát và hỗ trợ can
-            thiệp học tập.
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between border-b border-border/80 pb-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+              Trung tâm Quản lý Lớp học
+            </h1>
+            <Badge
+              variant="outline"
+              className="flex items-center gap-1.5 py-0.5 px-2 text-[11px] font-medium bg-surface"
+            >
+              <Radio
+                className={`size-3 ${
+                  wsStatus === "connected" ? "text-success" : "text-warning"
+                }`}
+                aria-hidden="true"
+              />
+              {wsStatus === "connected"
+                ? "Luồng trực tiếp Hoạt động"
+                : "Chế độ Cập nhật định kỳ"}
+            </Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Theo dõi tiến độ người học, xử lý cảnh báo và quản lý học liệu theo
+            lớp.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Realtime Stream Status */}
-          <Badge
-            variant={wsStatus === "connected" ? "default" : "secondary"}
-            className="flex items-center gap-1.5 py-1 px-2.5 font-medium"
-          >
-            <Radio
-              className={`h-3.5 w-3.5 ${
-                wsStatus === "connected" ? "text-brand-mint" : "text-warning"
-              }`}
-              aria-hidden="true"
-            />
-            {wsStatus === "connected"
-              ? "Luồng trực tiếp Hoạt động"
-              : "Chế độ Cập nhật định kỳ"}
-          </Badge>
-
-          {/* Class Cohort Picker */}
-          <div className="w-[220px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-full sm:w-[220px]">
             <Select
               value={selectedClassId}
               onValueChange={(val) => {
@@ -1342,7 +1376,7 @@ function TeacherDashboardPage() {
                 setStudentPage(1)
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger className="h-9 bg-surface text-xs">
                 <SelectValue placeholder="Chọn Lớp học" />
               </SelectTrigger>
               <SelectContent>
@@ -1359,7 +1393,7 @@ function TeacherDashboardPage() {
             <Button
               variant="outline"
               size="sm"
-              className="gap-1.5 text-xs"
+              className="gap-1.5 text-xs h-9 bg-surface"
               onClick={() => {
                 navigator.clipboard?.writeText(selectedClass.id)
                 toast.success("Đã sao chép mã lớp học để chia sẻ")
@@ -1375,7 +1409,7 @@ function TeacherDashboardPage() {
             <Button
               size="sm"
               variant="secondary"
-              className="text-xs"
+              className="text-xs h-9"
               disabled={toggleClassPublishMutation.isPending}
               onClick={() =>
                 toggleClassPublishMutation.mutate({
@@ -1389,6 +1423,17 @@ function TeacherDashboardPage() {
           )}
 
           <Button
+            variant="outline"
+            size="sm"
+            onClick={() => evaluateMutation.mutate()}
+            disabled={evaluateMutation.isPending || !selectedClassId}
+            className="gap-1.5 text-xs h-9 bg-surface"
+          >
+            <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+            Quét tín hiệu
+          </Button>
+
+          <Button
             size="sm"
             onClick={() => {
               if (!newClassCourseId && manageableCourses.length > 0) {
@@ -1396,148 +1441,96 @@ function TeacherDashboardPage() {
               }
               setNewClassDialogOpen(true)
             }}
-            className="gap-1.5 text-xs"
+            className="gap-1.5 text-xs h-9"
           >
             <Plus className="size-3.5" aria-hidden="true" />
             Tạo lớp
           </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => evaluateMutation.mutate()}
-            disabled={evaluateMutation.isPending || !selectedClassId}
-            className="gap-2"
-          >
-            <Sparkles className="h-4 w-4 text-ai-accent" aria-hidden="true" />
-            Quét tín hiệu
-          </Button>
         </div>
-      </div>
+      </header>
 
-      {/* High-Level Class KPIs */}
+      {/* Class pulse: one quiet strip instead of a wall of cards. Deeper metrics live in "Phân tích". */}
       {dashboard && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          <Card>
-            <CardHeader className="p-4 pb-2">
-              <CardDescription>Người học đã ghi danh</CardDescription>
-              <CardTitle className="text-2xl font-bold flex items-center justify-between">
-                {dashboard.total_students}
-                <Users className="h-4 w-4 text-muted-foreground" />
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              <p className="text-xs text-muted-foreground">
-                {dashboard.active_students} hoạt động tuần này
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="p-4 pb-2">
-              <CardDescription>Đang học Hôm nay</CardDescription>
-              <CardTitle className="text-2xl font-bold text-success">
-                {dashboard.currently_learning_students}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              <p className="text-xs text-muted-foreground">
-                Hoạt động trong 24 giờ qua
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="p-4 pb-2">
-              <CardDescription>Cần chú ý</CardDescription>
-              <CardTitle className="text-2xl font-bold text-warning">
-                {dashboard.students_requiring_attention}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              <p className="text-xs text-muted-foreground">
-                {dashboard.inactive_students} không hoạt động &gt; 7 ngày
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="p-4 pb-2">
-              <CardDescription>Tiến độ Trung bình</CardDescription>
-              <CardTitle className="text-2xl font-bold">
-                {dashboard.average_progress_percent}%
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              <Progress
-                value={dashboard.average_progress_percent}
-                className="h-1.5"
-              />
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="p-4 pb-2">
-              <CardDescription>Độ chính xác Lớp học</CardDescription>
-              <CardTitle className="text-2xl font-bold">
-                {dashboard.average_accuracy_percent}%
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              <p className="text-xs text-muted-foreground">
-                Điểm TB: {dashboard.average_assessment_score} điểm
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card
-            className={
-              dashboard.active_alerts_count > 0 ? "border-warning/60" : ""
-            }
-          >
-            <CardHeader className="p-4 pb-2">
-              <CardDescription>Cảnh báo Đang mở</CardDescription>
-              <CardTitle className="text-2xl font-bold text-danger flex items-center justify-between">
-                {dashboard.active_alerts_count}
-                <Bell className="h-4 w-4" aria-hidden="true" />
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              <p className="text-xs text-muted-foreground">
-                {dashboard.critical_alerts_count} mức độ khẩn cấp
-              </p>
-            </CardContent>
-          </Card>
-        </div>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-border bg-surface px-5 py-4 sm:grid-cols-3 lg:grid-cols-5">
+          <div>
+            <dt className="text-xs text-muted-foreground">
+              Người học đã ghi danh
+            </dt>
+            <dd className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">
+              {dashboard.total_students}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Đang học hôm nay</dt>
+            <dd className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">
+              {dashboard.currently_learning_students}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Cần chú ý</dt>
+            <dd
+              className={`mt-0.5 text-xl font-semibold tabular-nums ${
+                dashboard.students_requiring_attention > 0
+                  ? "text-warning"
+                  : "text-foreground"
+              }`}
+            >
+              {dashboard.students_requiring_attention}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">
+              Tiến độ trung bình
+            </dt>
+            <dd className="mt-0.5 text-xl font-semibold tabular-nums text-foreground">
+              {dashboard.average_progress_percent}%
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Cảnh báo đang mở</dt>
+            <dd
+              className={`mt-0.5 text-xl font-semibold tabular-nums ${
+                dashboard.active_alerts_count > 0
+                  ? "text-danger"
+                  : "text-foreground"
+              }`}
+            >
+              {dashboard.active_alerts_count}
+              {dashboard.critical_alerts_count > 0 && (
+                <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                  ({dashboard.critical_alerts_count} khẩn cấp)
+                </span>
+              )}
+            </dd>
+          </div>
+        </dl>
       )}
 
       {/* Main Tabs Navigation */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <div className="overflow-x-auto pb-1">
-          <TabsList className="grid grid-cols-4 sm:grid-cols-7 w-full min-w-[720px]">
-            <TabsTrigger value="overview" className="gap-1.5 text-xs">
-              <Bell className="size-3.5" /> Tổng quan &amp; Cảnh báo
-            </TabsTrigger>
-            <TabsTrigger value="roster" className="gap-1.5 text-xs">
-              <Users className="size-3.5" /> Danh sách Người học
-            </TabsTrigger>
-            <TabsTrigger value="courses" className="gap-1.5 text-xs">
-              <BookOpen className="size-3.5" /> Khóa học &amp; Nội dung
-            </TabsTrigger>
-            <TabsTrigger value="assessments" className="gap-1.5 text-xs">
-              <Sparkles className="size-3.5" /> Ngân hàng Câu hỏi
-            </TabsTrigger>
-            <TabsTrigger value="analytics" className="gap-1.5 text-xs">
-              <TrendingUp className="size-3.5" /> Phân tích
-            </TabsTrigger>
-            <TabsTrigger value="monitoring" className="gap-1.5 text-xs">
-              <Video className="size-3.5" /> Giám sát Trực tiếp
-            </TabsTrigger>
-            <TabsTrigger value="interventions" className="gap-1.5 text-xs">
-              <History className="size-3.5" /> Can thiệp Hỗ trợ
-            </TabsTrigger>
-          </TabsList>
-        </div>
+        <TabsList className="flex flex-wrap h-auto gap-1 bg-muted p-1 border border-border/60 w-full justify-start">
+          <TabsTrigger value="overview" className="gap-1.5 text-xs">
+            <Bell className="size-3.5" /> Tổng quan &amp; Cảnh báo
+          </TabsTrigger>
+          <TabsTrigger value="roster" className="gap-1.5 text-xs">
+            <Users className="size-3.5" /> Danh sách Người học
+          </TabsTrigger>
+          <TabsTrigger value="courses" className="gap-1.5 text-xs">
+            <BookOpen className="size-3.5" /> Khóa học &amp; Nội dung
+          </TabsTrigger>
+          <TabsTrigger value="assessments" className="gap-1.5 text-xs">
+            <Sparkles className="size-3.5" /> Ngân hàng Câu hỏi
+          </TabsTrigger>
+          <TabsTrigger value="analytics" className="gap-1.5 text-xs">
+            <TrendingUp className="size-3.5" /> Phân tích
+          </TabsTrigger>
+          <TabsTrigger value="monitoring" className="gap-1.5 text-xs">
+            <Video className="size-3.5" /> Giám sát Trực tiếp
+          </TabsTrigger>
+          <TabsTrigger value="interventions" className="gap-1.5 text-xs">
+            <History className="size-3.5" /> Can thiệp Hỗ trợ
+          </TabsTrigger>
+        </TabsList>
 
         {/* ============================================================== */}
         {/* TAB 1: ALERTS & LIVE OBSERVATIONAL MONITORING                  */}
@@ -1568,11 +1561,11 @@ function TeacherDashboardPage() {
                   {alertsData.items.map((alert) => (
                     <Card
                       key={alert.id}
-                      className={`transition-all ${
+                      className={`transition-colors ${
                         alert.severity === "CRITICAL"
-                          ? "border-danger bg-danger/5"
+                          ? "border-danger/35 bg-danger-soft/45"
                           : alert.severity === "HIGH"
-                            ? "border-warning bg-warning/5"
+                            ? "border-warning/35 bg-warning-soft/45"
                             : ""
                       }`}
                     >
@@ -1791,7 +1784,6 @@ function TeacherDashboardPage() {
                   <TableHead>Trạng thái</TableHead>
                   <TableHead>Tiến độ</TableHead>
                   <TableHead>Độ chính xác</TableHead>
-                  <TableHead>Cấp độ Khó</TableHead>
                   <TableHead>Dấu hiệu Giám sát</TableHead>
                   <TableHead className="text-right">Thao tác</TableHead>
                 </TableRow>
@@ -1844,11 +1836,6 @@ function TeacherDashboardPage() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline">
-                          {labelStatus(student.difficulty_tier)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
                         {student.monitoring_signal_summary ? (
                           <Badge variant="secondary" className="text-xs">
                             {student.monitoring_signal_summary}
@@ -1886,7 +1873,7 @@ function TeacherDashboardPage() {
                 ) : (
                   <TableRow>
                     <TableCell
-                      colSpan={7}
+                      colSpan={6}
                       className="text-center py-6 text-muted-foreground"
                     >
                       Không tìm thấy người học nào khớp với tiêu chí lọc.
@@ -2130,7 +2117,7 @@ function TeacherDashboardPage() {
             {teacherCoursesData?.items?.map((c: CourseResponse) => (
               <Card
                 key={c.id}
-                className="flex flex-col justify-between border-border/70 bg-card/60"
+                className="flex flex-col justify-between bg-card"
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between gap-2">
@@ -2205,7 +2192,7 @@ function TeacherDashboardPage() {
           </div>
 
           {authorCourseId && (
-            <Card className="border-primary/30 bg-card/80">
+            <Card className="border-primary/30 bg-card">
               <CardHeader className="pb-3 border-b border-border/50">
                 <div className="flex items-center justify-between gap-2">
                   <div>
@@ -2772,7 +2759,7 @@ function TeacherDashboardPage() {
           </div>
 
           {managingAssessmentId && managingAssessmentDetail && (
-            <Card className="border-primary/30 bg-card/80">
+            <Card className="border-primary/30 bg-card">
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-sm font-semibold">
@@ -2861,12 +2848,12 @@ function TeacherDashboardPage() {
               </p>
             </div>
             <Badge
-              variant={wsStatus === "connected" ? "default" : "secondary"}
-              className="flex items-center gap-1.5 py-1 px-3 text-xs"
+              variant="outline"
+              className="flex items-center gap-1.5 py-1 px-3 text-xs bg-surface"
             >
               <Radio
                 className={`size-3.5 ${
-                  wsStatus === "connected" ? "text-brand-mint" : "text-warning"
+                  wsStatus === "connected" ? "text-success" : "text-warning"
                 }`}
                 aria-hidden="true"
               />
@@ -2877,7 +2864,7 @@ function TeacherDashboardPage() {
           </div>
 
           {/* Ethics Banner */}
-          <div className="rounded-lg border border-warning/35 bg-warning/12 p-4 text-xs text-foreground space-y-1.5">
+          <div className="rounded-lg border border-warning/30 bg-warning-soft p-4 text-xs text-foreground space-y-1.5">
             <div className="font-bold flex items-center gap-1.5 text-sm">
               <ShieldAlert className="size-4" /> Nguyên tắc Quản trị Giám sát
               Quan sát
@@ -3116,9 +3103,6 @@ function TeacherDashboardPage() {
               <SheetHeader>
                 <SheetTitle className="text-2xl font-bold flex items-center justify-between">
                   {selectedStudentDetail.student_name}
-                  <Badge variant="outline">
-                    {labelStatus(selectedStudentDetail.current_difficulty_tier)}
-                  </Badge>
                 </SheetTitle>
                 <SheetDescription>
                   {selectedStudentDetail.student_email} • Lớp:{" "}
@@ -3147,9 +3131,6 @@ function TeacherDashboardPage() {
                   </div>
                   <div className="text-xl font-bold mt-1">
                     {selectedStudentDetail.accuracy_percent ?? 0}%
-                  </div>
-                  <div className="text-xs text-muted-foreground mt-1">
-                    Nhịp độ: {selectedStudentDetail.adaptive_pacing_state}
                   </div>
                 </Card>
               </div>
@@ -3182,27 +3163,32 @@ function TeacherDashboardPage() {
                 <h3 className="font-semibold text-sm mb-2">
                   Các lượt Kiểm tra Gần đây
                 </h3>
-                {selectedStudentDetail.attempts.length > 0 ? (
+                {(selectedStudentDetail.attempts ?? []).length > 0 ? (
                   <div className="flex flex-col gap-2">
-                    {selectedStudentDetail.attempts.slice(0, 5).map((att) => (
-                      <div
-                        key={att.attempt_id}
-                        className="p-3 border rounded text-xs flex justify-between items-center"
-                      >
-                        <div>
-                          <div className="font-medium">
-                            {att.assessment_title}
+                    {(selectedStudentDetail.attempts ?? [])
+                      .slice(0, 5)
+                      .map((att) => (
+                        <div
+                          key={att.attempt_id}
+                          className="p-3 border rounded text-xs flex justify-between items-center"
+                        >
+                          <div>
+                            <div className="font-medium">
+                              {att.assessment_title}
+                            </div>
+                            <div className="text-muted-foreground">
+                              {att.score} / {att.max_score} điểm (
+                              {att.percentage}
+                              %)
+                            </div>
                           </div>
-                          <div className="text-muted-foreground">
-                            {att.score} / {att.max_score} điểm ({att.percentage}
-                            %)
-                          </div>
+                          <Badge
+                            variant={att.passed ? "default" : "destructive"}
+                          >
+                            {att.passed ? "Đạt" : "Chưa đạt"}
+                          </Badge>
                         </div>
-                        <Badge variant={att.passed ? "default" : "destructive"}>
-                          {att.passed ? "Đạt" : "Chưa đạt"}
-                        </Badge>
-                      </div>
-                    ))}
+                      ))}
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
@@ -3216,9 +3202,10 @@ function TeacherDashboardPage() {
                 <h3 className="font-semibold text-sm mb-2">
                   Lịch sử Thông số Giám sát
                 </h3>
-                {selectedStudentDetail.monitoring_sessions.length > 0 ? (
+                {(selectedStudentDetail.recent_monitoring_sessions ?? [])
+                  .length > 0 ? (
                   <div className="flex flex-col gap-2">
-                    {selectedStudentDetail.monitoring_sessions
+                    {(selectedStudentDetail.recent_monitoring_sessions ?? [])
                       .slice(0, 3)
                       .map((sess) => (
                         <div

@@ -1,0 +1,238 @@
+import { expect, type Page, test } from "@playwright/test"
+
+test.use({ storageState: { cookies: [], origins: [] } })
+
+const LEARNER_USER = {
+  id: "11111111-1111-4111-8111-111111111111",
+  email: "learner@adaptivelearn.ai",
+  full_name: "Nguyễn Thị Học",
+  roles: ["USER"],
+  permissions: [
+    "profile:read",
+    "profile:update",
+    "course:read",
+    "lesson:read",
+    "assessment:read",
+    "assessment:submit",
+  ],
+  is_active: true,
+  is_verified: true,
+  created_at: "2026-10-01T00:00:00Z",
+}
+
+const EDUCATOR_USER = {
+  ...LEARNER_USER,
+  id: "22222222-2222-4222-8222-222222222222",
+  email: "lecturer@adaptivelearn.ai",
+  full_name: "Trần Văn Giảng",
+  permissions: [
+    ...LEARNER_USER.permissions,
+    "student:read",
+    "assessment:grade",
+    "course:create",
+  ],
+}
+
+const ADMIN_USER = {
+  id: "00000000-0000-0000-0000-000000000001",
+  email: "admin@adaptivelearn.ai",
+  full_name: "System Administrator",
+  roles: ["ADMIN"],
+  permissions: ["system:admin"],
+  is_active: true,
+  is_verified: true,
+  created_at: "2026-10-01T00:00:00Z",
+}
+
+async function setupMockSession(page: Page, userProfile: typeof LEARNER_USER) {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("access_token", "mock-jwt-token")
+  })
+
+  await page.route("**/api/v1/**", async (route) => {
+    await route.fulfill({ json: { items: [], total: 0 } })
+  })
+
+  await page.route("**/api/v1/auth/me", async (route) => {
+    await route.fulfill({ json: userProfile })
+  })
+
+  await page.route("**/api/v1/student/dashboard", async (route) => {
+    await route.fulfill({
+      json: {
+        total_courses: 1,
+        average_progress_percent: 40,
+        courses: [
+          {
+            course_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            course_title: "Kỹ thuật Phần mềm Hiện đại",
+            class_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            class_name: "SE101 - K22",
+            total_lessons: 5,
+            completed_lessons: 2,
+            progress_percentage: 40,
+            last_accessed_lesson_id: "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
+          },
+        ],
+        recent_lessons: [
+          {
+            lesson_id: "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
+            lesson_title: "Bài 2: Kiến trúc Mô-đun",
+          },
+        ],
+      },
+    })
+  })
+
+  await page.route("**/api/v1/teacher/classes", async (route) => {
+    await route.fulfill({ json: [] })
+  })
+}
+
+async function assertNoHorizontalOverflow(page: Page) {
+  const dims = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }))
+  expect(dims.scrollWidth).toBeLessThanOrEqual(dims.innerWidth + 1)
+}
+
+test.describe("Top Navigation Bar & Responsive Shell", () => {
+  test("USER learner uses top navbar with zero persistent sidebar and reaches grouped routes", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await setupMockSession(page, LEARNER_USER)
+    await page.goto("/")
+
+    const topNav = page.getByTestId("top-navbar")
+    await expect(topNav).toBeVisible()
+    await expect(page.locator('[data-sidebar="sidebar"]')).toHaveCount(0)
+
+    // Primary links + dropdowns visible; no teacher/admin links exposed
+    const desktopNav = topNav.getByRole("navigation", {
+      name: "Điều hướng chính",
+    })
+    await expect(
+      desktopNav.getByRole("link", { name: "Tổng quan" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("link", { name: "Khóa học" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("button", { name: "Đánh giá" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("link", { name: "Phân tích" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("link", { name: "Giảng dạy" }),
+    ).toHaveCount(0)
+
+    // Verify prescribed color palette on shell
+    const colors = await page.evaluate(() => {
+      const nav = document.querySelector('[data-testid="top-navbar"]')
+      return {
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        navBg: nav ? getComputedStyle(nav).backgroundColor : null,
+      }
+    })
+    expect(colors.bodyBg).toBe("rgb(246, 247, 244)")
+    expect(colors.navBg).toBe("rgb(255, 255, 255)")
+
+    // Navigate via Đánh giá dropdown -> Lịch sử học tập
+    await desktopNav.getByRole("button", { name: "Đánh giá" }).click()
+    await page.getByRole("menuitem", { name: "Lịch sử học tập" }).click()
+    await expect(page).toHaveURL(/\/history$/)
+
+    // User menu & theme switcher remain accessible in header
+    await expect(page.getByTestId("theme-button")).toBeVisible()
+    await expect(page.getByTestId("user-menu")).toBeVisible()
+    await assertNoHorizontalOverflow(page)
+  })
+
+  test("USER with class-intelligence permission sees Giảng dạy in top navbar while remaining USER role", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await setupMockSession(page, EDUCATOR_USER)
+    await page.goto("/")
+
+    const desktopNav = page
+      .getByTestId("top-navbar")
+      .getByRole("navigation", { name: "Điều hướng chính" })
+    await expect(
+      desktopNav.getByRole("link", { name: "Giảng dạy" }),
+    ).toBeVisible()
+    await expect(
+      page.getByTestId("top-navbar").getByText("USER", { exact: true }),
+    ).toBeVisible()
+
+    await desktopNav.getByRole("link", { name: "Giảng dạy" }).click()
+    await expect(page).toHaveURL(/\/teacher$/)
+    await assertNoHorizontalOverflow(page)
+  })
+
+  test("ADMIN top navbar groups platform sections cleanly and preserves Account switcher", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await setupMockSession(page, ADMIN_USER)
+    await page.goto("/admin/dashboard")
+
+    const desktopNav = page
+      .getByTestId("top-navbar")
+      .getByRole("navigation", { name: "Điều hướng chính" })
+    await expect(
+      desktopNav.getByRole("link", { name: "Tổng quan" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("button", { name: "Học vụ" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("button", { name: "Trí tuệ & Giám sát" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("button", { name: "Hệ thống" }),
+    ).toBeVisible()
+
+    await desktopNav.getByRole("button", { name: "Hệ thống" }).click()
+    await page.getByRole("menuitem", { name: "Nhật ký kiểm tra" }).click()
+    await expect(page).toHaveURL(/\/admin\/audit-logs$/)
+    await assertNoHorizontalOverflow(page)
+  })
+
+  test("Mobile & Tablet viewports render accessible mobile top menu without horizontal overflow", async ({
+    page,
+  }) => {
+    await setupMockSession(page, LEARNER_USER)
+
+    for (const vp of [
+      { width: 768, height: 1024 },
+      { width: 375, height: 812 },
+    ]) {
+      await page.setViewportSize(vp)
+      await page.goto("/")
+      await expect(page.locator('[data-sidebar="sidebar"]')).toHaveCount(0)
+      await assertNoHorizontalOverflow(page)
+    }
+
+    // Exercise mobile menu toggle, keyboard Escape, and route navigation close
+    await page.setViewportSize({ width: 375, height: 812 })
+    const menuBtn = page.getByRole("button", { name: "Mở menu điều hướng" })
+    await expect(menuBtn).toBeVisible()
+    await menuBtn.click()
+
+    const mobileNav = page.locator("#mobile-primary-nav")
+    await expect(mobileNav).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(mobileNav).toBeHidden()
+
+    await menuBtn.click()
+    await expect(mobileNav).toBeVisible()
+    await mobileNav.getByRole("link", { name: "Khóa học" }).click()
+    await expect(page).toHaveURL(/\/user\/courses$/)
+    await expect(mobileNav).toBeHidden()
+    await assertNoHorizontalOverflow(page)
+  })
+})

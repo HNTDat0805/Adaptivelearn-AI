@@ -135,7 +135,7 @@ class AdminRolePermissionsUpdateRequest(BaseModel):
 
 
 class AdminAiPolicyConfigResponse(BaseModel):
-    """Read-only snapshot of active startup AI adaptive and monitoring policies."""
+    """Read-only snapshot of active startup AI attention monitoring policies."""
 
     mutable_at_runtime: bool = False
     engine_mode: str
@@ -147,14 +147,6 @@ class AdminAiPolicyConfigResponse(BaseModel):
     gemini_max_input_size_bytes: int = 32768
     mediapipe_enabled: bool = True
     mediapipe_processing_fps: float = 2.0
-    mastery_advanced_threshold_percent: float
-    mastery_intermediate_threshold_percent: float
-    struggle_score_threshold_percent: float
-    high_struggle_score_threshold_percent: float
-    proficient_mastery_score: float
-    developing_mastery_score: float
-    struggling_mastery_score: float
-    recency_half_life_days: float
     monitoring_retention_days: int
     monitoring_telemetry_throttle_seconds: float
     monitoring_face_absence_threshold_seconds: float

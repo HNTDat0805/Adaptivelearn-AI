@@ -414,9 +414,9 @@ function AdminOverviewDashboard() {
         className="grid gap-6 lg:grid-cols-12"
       >
         {/* Recent Users Table */}
-        <Card className="lg:col-span-6 shadow-none">
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
+        <Card className="lg:col-span-6 min-w-0 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <div className="min-w-0">
               <CardTitle className="text-base font-semibold">
                 Tài khoản Người dùng Gần đây
               </CardTitle>
@@ -424,13 +424,18 @@ function AdminOverviewDashboard() {
                 Các tài khoản đăng ký mới nhất trong danh bạ người dùng
               </CardDescription>
             </div>
-            <Button variant="ghost" size="sm" asChild className="text-xs h-8">
+            <Button
+              variant="ghost"
+              size="sm"
+              asChild
+              className="text-xs h-8 shrink-0"
+            >
               <Link to="/admin/$section" params={{ section: "users" }}>
                 Xem tất cả
               </Link>
             </Button>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="p-0 overflow-x-auto">
             {isUsersLoading ? (
               <div className="p-5 space-y-2">
                 <Skeleton className="h-9 w-full" />
@@ -492,9 +497,9 @@ function AdminOverviewDashboard() {
         </Card>
 
         {/* Active Class Cohorts */}
-        <Card className="lg:col-span-6 shadow-none">
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
+        <Card className="lg:col-span-6 min-w-0 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <div className="min-w-0">
               <CardTitle className="text-base font-semibold">
                 Hoạt động Lớp học &amp; Khóa học
               </CardTitle>
@@ -502,13 +507,18 @@ function AdminOverviewDashboard() {
                 Các lớp học đang hoạt động và số lượng ghi danh
               </CardDescription>
             </div>
-            <Button variant="ghost" size="sm" asChild className="text-xs h-8">
+            <Button
+              variant="ghost"
+              size="sm"
+              asChild
+              className="text-xs h-8 shrink-0"
+            >
               <Link to="/admin/$section" params={{ section: "classes" }}>
                 Quản lý lớp học
               </Link>
             </Button>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="p-0 overflow-x-auto">
             {isClassesLoading ? (
               <div className="p-5 space-y-2">
                 <Skeleton className="h-9 w-full" />
@@ -566,11 +576,14 @@ function AdminOverviewDashboard() {
         className="grid gap-6 lg:grid-cols-12"
       >
         {/* System Health */}
-        <Card className="lg:col-span-7 shadow-none">
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
+        <Card className="lg:col-span-7 min-w-0 shadow-none">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <div className="min-w-0">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <Server className="size-4 text-primary" aria-hidden="true" />
+                <Server
+                  className="size-4 text-primary shrink-0"
+                  aria-hidden="true"
+                />
                 Hạ tầng &amp; Độ sẵn sàng Dịch vụ
               </CardTitle>
               <CardDescription className="text-xs">
@@ -578,6 +591,7 @@ function AdminOverviewDashboard() {
               </CardDescription>
             </div>
             <StatusBadge
+              className="shrink-0"
               status={
                 isHealthLoading || isReadyLoading
                   ? "LOADING"
@@ -631,9 +645,9 @@ function AdminOverviewDashboard() {
         {/* AI Platform Status */}
         <AiInsightCard
           title="Trạng thái Nền tảng AI"
-          subtitle="Bộ máy thích ứng đang hoạt động & chính sách giám sát quan sát"
-          badgeLabel="Bộ máy Hoạt động"
-          className="lg:col-span-5"
+          subtitle="Giám sát mức độ tập trung (Attention Monitoring) & chính sách chỉ quan sát"
+          badgeLabel="Chỉ Quan sát"
+          className="lg:col-span-5 min-w-0"
           headerAction={
             <Button variant="ghost" size="sm" asChild className="text-xs h-8">
               <Link
@@ -657,21 +671,27 @@ function AdminOverviewDashboard() {
                 <div className="rounded-lg border border-border bg-surface p-3 space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-foreground">
-                      Bộ máy Học tập Thích ứng
+                      Hệ thống Giám sát Tập trung AI
                     </span>
-                    <StatusBadge status="ACTIVE" />
+                    <StatusBadge
+                      status={
+                        aiConfig.mediapipe_enabled !== false
+                          ? "ACTIVE"
+                          : "DISABLED"
+                      }
+                    />
                   </div>
                   <p className="text-[11px] text-muted-foreground">
                     {aiConfig.engine_mode}
                   </p>
                   <div className="flex items-center justify-between pt-1 font-mono text-[11px] text-muted-foreground">
                     <span>
-                      Ngưỡng thành thạo:{" "}
-                      {aiConfig.mastery_advanced_threshold_percent}%
+                      MediaPipe:{" "}
+                      {aiConfig.mediapipe_enabled === false ? "Tắt" : "Bật"} (
+                      {aiConfig.mediapipe_processing_fps ?? 2} FPS)
                     </span>
                     <span>
-                      Bổ trợ: &lt;
-                      {aiConfig.struggle_score_threshold_percent}%
+                      Gemini: {aiConfig.gemini_analysis_enabled ? "Bật" : "Tắt"}
                     </span>
                   </div>
                 </div>
@@ -2845,7 +2865,7 @@ function AiConfigSection() {
     <div className="space-y-6">
       <PageHeader
         title="Cấu hình AI"
-        description="Ngưỡng học tập thích ứng AI và giám sát quan sát đang hoạt động theo cấu hình khởi động."
+        description="Cấu hình chính sách Giám sát Mức độ Tập trung (Attention Monitoring) đang hoạt động theo cấu hình khởi động."
       />
 
       {isLoading ? (
@@ -2874,7 +2894,7 @@ function AiConfigSection() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base font-semibold">
-                  Hiệu chỉnh Bộ máy Thích ứng
+                  Chính sách AI Giám sát Tập trung
                 </CardTitle>
                 <Badge variant="outline" className="text-[10px] font-mono">
                   Chính sách Khởi động
@@ -2886,35 +2906,31 @@ function AiConfigSection() {
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
               <div className="flex justify-between border-b pb-2">
-                <span className="text-muted-foreground">
-                  Ngưỡng Thành thạo Nâng cao
-                </span>
+                <span className="text-muted-foreground">Phạm vi AI</span>
                 <span className="font-mono font-semibold">
-                  {aiConfig?.mastery_advanced_threshold_percent}%
+                  Attention Monitoring Only
                 </span>
               </div>
               <div className="flex justify-between border-b pb-2">
                 <span className="text-muted-foreground">
-                  Ngưỡng Thành thạo Trung bình
+                  Ngưỡng cảnh báo chệch hướng
                 </span>
                 <span className="font-mono font-semibold">
-                  {aiConfig?.mastery_intermediate_threshold_percent}%
+                  {aiConfig?.monitoring_attention_diverted_threshold_seconds}s
                 </span>
               </div>
               <div className="flex justify-between border-b pb-2">
                 <span className="text-muted-foreground">
-                  Ngưỡng Cần Bổ trợ / Khó khăn
+                  Chu kỳ phân tích Gemini
                 </span>
                 <span className="font-mono font-semibold">
-                  {aiConfig?.struggle_score_threshold_percent}%
+                  {aiConfig?.gemini_analysis_interval_seconds ?? 60}s
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">
-                  Chu kỳ suy giảm theo thời gian
-                </span>
+                <span className="text-muted-foreground">Mô hình Gemini</span>
                 <span className="font-mono font-semibold">
-                  {aiConfig?.recency_half_life_days} Ngày
+                  {aiConfig?.gemini_model}
                 </span>
               </div>
             </CardContent>
@@ -3140,24 +3156,24 @@ function AuditLogsSection() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <PageHeader
-          title="Nhật ký Kiểm tra & Lưu trữ"
-          description="Nhật ký kiểm tra bảo mật, RBAC và dọn dẹp lưu trữ theo chính sách DATA_RETENTION_*."
-        />
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-1.5 text-xs shrink-0"
-          disabled={purgeMutation.isPending}
-          onClick={() => purgeMutation.mutate()}
-        >
-          <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
-          {purgeMutation.isPending
-            ? "Đang dọn dẹp..."
-            : "Thực thi Dọn dẹp Lưu trữ"}
-        </Button>
-      </div>
+      <PageHeader
+        title="Nhật ký Kiểm tra & Lưu trữ"
+        description="Nhật ký kiểm tra bảo mật, RBAC và dọn dẹp lưu trữ theo chính sách DATA_RETENTION_*."
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs shrink-0 bg-surface"
+            disabled={purgeMutation.isPending}
+            onClick={() => purgeMutation.mutate()}
+          >
+            <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
+            {purgeMutation.isPending
+              ? "Đang dọn dẹp..."
+              : "Thực thi Dọn dẹp Lưu trữ"}
+          </Button>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <Select

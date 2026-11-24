@@ -31,7 +31,6 @@ import { Route as LayoutUserAnalyticsRouteImport } from './routes/_layout/user.a
 import { Route as LayoutUserAssignmentsRouteImport } from './routes/_layout/user.assignments'
 import { Route as LayoutUserDashboardRouteImport } from './routes/_layout/user.dashboard'
 import { Route as LayoutUserProfileRouteImport } from './routes/_layout/user.profile'
-import { Route as LayoutUserRecommendationsRouteImport } from './routes/_layout/user.recommendations'
 import { Route as LayoutUserAssessmentsIndexRouteImport } from './routes/_layout/user.assessments.index'
 import { Route as LayoutUserAssessmentsAssessmentIdRouteImport } from './routes/_layout/user.assessments.$assessmentId'
 import { Route as LayoutUserCoursesIndexRouteImport } from './routes/_layout/user.courses.index'
@@ -151,12 +150,6 @@ const LayoutUserProfileRoute = LayoutUserProfileRouteImport.update({
   path: '/user/profile',
   getParentRoute: () => LayoutRoute,
 } as any)
-const LayoutUserRecommendationsRoute =
-  LayoutUserRecommendationsRouteImport.update({
-    id: '/user/recommendations',
-    path: '/user/recommendations',
-    getParentRoute: () => LayoutRoute,
-  } as any)
 const LayoutUserAssessmentsIndexRoute =
   LayoutUserAssessmentsIndexRouteImport.update({
     id: '/user/assessments/',
@@ -225,7 +218,6 @@ export interface FileRoutesByFullPath {
   '/user/assignments': typeof LayoutUserAssignmentsRoute
   '/user/dashboard': typeof LayoutUserDashboardRoute
   '/user/profile': typeof LayoutUserProfileRoute
-  '/user/recommendations': typeof LayoutUserRecommendationsRoute
   '/admin/': typeof LayoutAdminIndexRoute
   '/user/assessments/$assessmentId': typeof LayoutUserAssessmentsAssessmentIdRoute
   '/user/courses/$courseId': typeof LayoutUserCoursesCourseIdRoute
@@ -257,7 +249,6 @@ export interface FileRoutesByTo {
   '/user/assignments': typeof LayoutUserAssignmentsRoute
   '/user/dashboard': typeof LayoutUserDashboardRoute
   '/user/profile': typeof LayoutUserProfileRoute
-  '/user/recommendations': typeof LayoutUserRecommendationsRoute
   '/admin': typeof LayoutAdminIndexRoute
   '/user/assessments/$assessmentId': typeof LayoutUserAssessmentsAssessmentIdRoute
   '/user/courses/$courseId': typeof LayoutUserCoursesCourseIdRoute
@@ -291,7 +282,6 @@ export interface FileRoutesById {
   '/_layout/user/assignments': typeof LayoutUserAssignmentsRoute
   '/_layout/user/dashboard': typeof LayoutUserDashboardRoute
   '/_layout/user/profile': typeof LayoutUserProfileRoute
-  '/_layout/user/recommendations': typeof LayoutUserRecommendationsRoute
   '/_layout/admin/': typeof LayoutAdminIndexRoute
   '/_layout/user/assessments/$assessmentId': typeof LayoutUserAssessmentsAssessmentIdRoute
   '/_layout/user/courses/$courseId': typeof LayoutUserCoursesCourseIdRoute
@@ -325,7 +315,6 @@ export interface FileRouteTypes {
     | '/user/assignments'
     | '/user/dashboard'
     | '/user/profile'
-    | '/user/recommendations'
     | '/admin/'
     | '/user/assessments/$assessmentId'
     | '/user/courses/$courseId'
@@ -357,7 +346,6 @@ export interface FileRouteTypes {
     | '/user/assignments'
     | '/user/dashboard'
     | '/user/profile'
-    | '/user/recommendations'
     | '/admin'
     | '/user/assessments/$assessmentId'
     | '/user/courses/$courseId'
@@ -390,7 +378,6 @@ export interface FileRouteTypes {
     | '/_layout/user/assignments'
     | '/_layout/user/dashboard'
     | '/_layout/user/profile'
-    | '/_layout/user/recommendations'
     | '/_layout/admin/'
     | '/_layout/user/assessments/$assessmentId'
     | '/_layout/user/courses/$courseId'
@@ -568,13 +555,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutUserProfileRouteImport
       parentRoute: typeof LayoutRoute
     }
-    '/_layout/user/recommendations': {
-      id: '/_layout/user/recommendations'
-      path: '/user/recommendations'
-      fullPath: '/user/recommendations'
-      preLoaderRoute: typeof LayoutUserRecommendationsRouteImport
-      parentRoute: typeof LayoutRoute
-    }
     '/_layout/user/assessments/': {
       id: '/_layout/user/assessments/'
       path: '/user/assessments'
@@ -692,7 +672,6 @@ interface LayoutRouteChildren {
   LayoutUserAssignmentsRoute: typeof LayoutUserAssignmentsRoute
   LayoutUserDashboardRoute: typeof LayoutUserDashboardRoute
   LayoutUserProfileRoute: typeof LayoutUserProfileRoute
-  LayoutUserRecommendationsRoute: typeof LayoutUserRecommendationsRoute
   LayoutAdminIndexRoute: typeof LayoutAdminIndexRoute
   LayoutUserAssessmentsAssessmentIdRoute: typeof LayoutUserAssessmentsAssessmentIdRoute
   LayoutUserCoursesCourseIdRoute: typeof LayoutUserCoursesCourseIdRoute
@@ -716,7 +695,6 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutUserAssignmentsRoute: LayoutUserAssignmentsRoute,
   LayoutUserDashboardRoute: LayoutUserDashboardRoute,
   LayoutUserProfileRoute: LayoutUserProfileRoute,
-  LayoutUserRecommendationsRoute: LayoutUserRecommendationsRoute,
   LayoutAdminIndexRoute: LayoutAdminIndexRoute,
   LayoutUserAssessmentsAssessmentIdRoute:
     LayoutUserAssessmentsAssessmentIdRoute,

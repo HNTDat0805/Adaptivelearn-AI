@@ -53,14 +53,6 @@ export interface AdminAiPolicyConfigResponse {
   gemini_max_input_size_bytes?: number
   mediapipe_enabled?: boolean
   mediapipe_processing_fps?: number
-  mastery_advanced_threshold_percent: number
-  mastery_intermediate_threshold_percent: number
-  struggle_score_threshold_percent: number
-  high_struggle_score_threshold_percent: number
-  proficient_mastery_score: number
-  developing_mastery_score: number
-  struggling_mastery_score: number
-  recency_half_life_days: number
   monitoring_retention_days: number
   monitoring_telemetry_throttle_seconds: number
   monitoring_face_absence_threshold_seconds: number

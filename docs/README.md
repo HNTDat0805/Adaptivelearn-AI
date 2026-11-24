@@ -32,7 +32,7 @@ docs/
 │   └── PRODUCT.md                 # Product requirements, actors, scope, and decision matrix
 │
 ├── ai/
-│   └── AI.md                      # AI adaptive engine, analytics, monitoring, and ethics
+│   └── AI.md                      # AI attention monitoring specification, detectors, Gemini analyzer, and ethics
 │
 ├── security/
 │   └── SECURITY.md                # Authentication, RBAC, IDOR defense, and privacy guardrails
@@ -62,7 +62,7 @@ docs/
 
 ### AI
 - **Location**: [AI.md](ai/AI.md)
-- **Scope**: Defines how the AI Adaptive Learning Engine, Learning Analytics, and Observational Monitoring subsystems operate. Details feature ingestion, deterministic difficulty calibration, explainable recommendation schemas, telemetry signal normalization, camera/focus state detection, and the foundational ethical invariant: **Observation Signal $\neq$ Cheating Verdict**.
+- **Scope**: Defines how the AI Attention Monitoring subsystem (and supporting descriptive LMS telemetry) operates. Details observational telemetry signal normalization, client-side MediaPipe FaceLandmarker processing, bounded interval aggregation, optional anonymized Gemini observational summaries, and the foundational ethical invariant: **Observation Signal $\neq$ Cheating Verdict**. AI does **not** perform adaptive learning, difficulty calibration, knowledge tracing, or lesson recommendations.
 
 ### Security
 - **Location**: [SECURITY.md](security/SECURITY.md)
@@ -120,6 +120,6 @@ When modifying documentation or resolving architectural questions, refer to the 
 
 - **Engineering & Independent Verification Status (Phases 01–12)**:
   - **Core Platform (Phases 01–07, 10 — `VERIFIED` at codebase, live PostgreSQL 16/Redis 7 & Docker runtime level)**: Modular monolith backend, PostgreSQL 16 Alembic migrations (`0001`–`0009` + downgrade/upgrade verified live), Redis 7 pooling + atomic Lua rate limiting + atomic single-use `consume_token_jti` (`/auth/refresh` race verified), RBAC (`USER`/`ADMIN`), document download streaming (`/api/v1/documents/{document_id}/download`), nested `/courses/*` `<Outlet />` routing with `PUBLISHED`-intersected `completed_lesson_ids` tracking, real Teacher analytics metrics & authoring UI, Student timed attempt countdown (`server_now`) with concurrent submit protection (`409`), and platform audit logs (`/admin/audit-logs`).
-  - **Adaptive & AI Monitoring (Phases 08–09 — `PARTIALLY VERIFIED`)**: Deterministic `AdaptiveEngine` remediation & query invalidation verified locally; MediaPipe WASM + Gemini circuit-breaker pipeline verified locally (`monitoring-unit.spec.ts` & multi-worker PostgreSQL 16 + Redis 7 benchmark), while live `GEMINI_API_KEY` calls and live physical webcam E2E remain `UNVERIFIED`.
+  - **AI Attention Monitoring (Phase 09 — `PARTIALLY VERIFIED`)**: MediaPipe WASM + detector/aggregator + Gemini circuit-breaker pipeline verified locally (`monitoring-unit.spec.ts` & multi-worker PostgreSQL 16 + Redis 7 benchmark), while live `GEMINI_API_KEY` calls and live physical webcam E2E remain `UNVERIFIED`. Historical Phase 08 Adaptive Learning Engine has been retired and removed from product scope.
   - **Hardening, Retention & Release (Phases 11–12 — `PARTIALLY VERIFIED` / remote target `BLOCKED`)**: `POST /api/v1/admin/retention/purge` verified manually on SQLite & PostgreSQL 16 (no automatic cron scheduler yet); `restore.sh` + live `pg_dump`/`pg_restore`, local `docker/Dockerfile` & `docker/gateway.Dockerfile`, and 4-container Docker release stack (`postgres` + `redis` + hardened `backend` + Caddy `gateway`) verified live; remote CI run logs (`UNVERIFIED`) and remote staging/production SSH deployment (`BLOCKED` pending host/SSH secrets) remain unexecuted.
-- **Verified Local & Live Container Suites**: `408` passing backend `pytest` tests (`SQLite` async harness), `ruff`/`mypy --strict` (`91` backend source files), live PostgreSQL 16 + Redis 7 integration & backup/restore verification, `biome` (`97` frontend files, `0` warnings), `tsc` + `vite build`, `20` Playwright unit tests (`rbac-roles.spec.ts`, `monitoring-unit.spec.ts`), `5` Playwright Chromium E2E tests (`courses-nested-flow.spec.ts`, `auth-refresh.spec.ts`, `teacher-authoring-and-timer.spec.ts` with `page.route()` mocks), and 4-container release Docker stack verification (`http://127.0.0.1:18080`).
+- **Verified Local & Live Container Suites**: `408` passing backend `pytest` tests (`SQLite` async harness), `ruff`/`mypy --strict` (`91` backend source files), live PostgreSQL 16 + Redis 7 integration & backup/restore verification, `biome` (`97` frontend files, `0` warnings), `tsc` + `vite build`, `20` Playwright unit tests (`rbac-roles.spec.ts`, `monitoring-unit.spec.ts`), `16` Playwright Chromium mocked E2E tests (`admin.spec.ts`, `auth-refresh.spec.ts`, `classes-join-flow.spec.ts`, `courses-nested-flow.spec.ts`, `teacher-authoring-and-timer.spec.ts`, `top-navigation.spec.ts`), `1` `visual-identity.spec.ts` `/login` check, `36/36` Chrome responsive, top-navbar (`0` sidebar) & color-token checks (`Desktop`/`Tablet`/`Mobile`), and 4-container release Docker stack verification (`http://127.0.0.1:18080`).

@@ -8,94 +8,37 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "@/components/ui/sidebar"
-
-type LucideIcon = React.FC<React.SVGProps<SVGSVGElement>>
-
-const ICON_MAP: Record<Theme, LucideIcon> = {
-  system: Monitor,
-  light: Sun,
-  dark: Moon,
-}
-
-export const SidebarAppearance = () => {
-  const { isMobile } = useSidebar()
-  const { setTheme, theme } = useTheme()
-  const Icon = ICON_MAP[theme]
-
-  return (
-    <SidebarMenuItem>
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <SidebarMenuButton tooltip="Giao diện" data-testid="theme-button">
-            <Icon className="size-4 text-sidebar-foreground/80" />
-            <span>Giao diện</span>
-            <span className="sr-only">Chuyển đổi giao diện</span>
-          </SidebarMenuButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          side={isMobile ? "top" : "right"}
-          align="end"
-          className="w-(--radix-dropdown-menu-trigger-width) min-w-56"
-        >
-          <DropdownMenuItem
-            data-testid="light-mode"
-            onClick={() => setTheme("light")}
-          >
-            <Sun className="mr-2 h-4 w-4" />
-            Sáng
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            data-testid="dark-mode"
-            onClick={() => setTheme("dark")}
-          >
-            <Moon className="mr-2 h-4 w-4" />
-            Tối
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setTheme("system")}>
-            <Monitor className="mr-2 h-4 w-4" />
-            Theo hệ thống
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </SidebarMenuItem>
-  )
-}
 
 export const Appearance = () => {
-  const { setTheme } = useTheme()
+  const { setTheme, theme } = useTheme()
+  const Icon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor
 
   return (
     <div className="flex items-center justify-center">
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button data-testid="theme-button" variant="outline" size="icon">
-            <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-            <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+            <Icon className="h-[1.2rem] w-[1.2rem]" aria-hidden="true" />
             <span className="sr-only">Chuyển đổi giao diện</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem
             data-testid="light-mode"
-            onClick={() => setTheme("light")}
+            onClick={() => setTheme("light" as Theme)}
           >
-            <Sun className="mr-2 h-4 w-4" />
+            <Sun className="mr-2 h-4 w-4" aria-hidden="true" />
             Sáng
           </DropdownMenuItem>
           <DropdownMenuItem
             data-testid="dark-mode"
-            onClick={() => setTheme("dark")}
+            onClick={() => setTheme("dark" as Theme)}
           >
-            <Moon className="mr-2 h-4 w-4" />
+            <Moon className="mr-2 h-4 w-4" aria-hidden="true" />
             Tối
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setTheme("system")}>
-            <Monitor className="mr-2 h-4 w-4" />
+          <DropdownMenuItem onClick={() => setTheme("system" as Theme)}>
+            <Monitor className="mr-2 h-4 w-4" aria-hidden="true" />
             Theo hệ thống
           </DropdownMenuItem>
         </DropdownMenuContent>

@@ -139,7 +139,7 @@ export function UserSettings() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Cài đặt Tài khoản</h1>
         <p className="text-muted-foreground">
@@ -149,7 +149,7 @@ export function UserSettings() {
       </div>
 
       <Tabs defaultValue="my-profile">
-        <TabsList>
+        <TabsList className="flex flex-wrap h-auto justify-start">
           {finalTabs.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value}>
               {tab.title}

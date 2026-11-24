@@ -3,12 +3,11 @@ import { createFileRoute, Link, useParams } from "@tanstack/react-router"
 import {
   AlertCircle,
   ArrowLeft,
+  BarChart3,
   BookOpen,
   CheckCircle2,
-  FileCheck2,
   Home,
   RotateCcw,
-  Sparkles,
   XCircle,
 } from "lucide-react"
 import { useEffect } from "react"
@@ -66,10 +65,6 @@ function AssessmentResultPage() {
 
   useEffect(() => {
     if (result) {
-      void queryClient.invalidateQueries({ queryKey: ["adaptiveState"] })
-      void queryClient.invalidateQueries({
-        queryKey: ["adaptiveRecommendations"],
-      })
       void queryClient.invalidateQueries({ queryKey: ["studentDashboard"] })
       void queryClient.invalidateQueries({ queryKey: ["studentAnalytics"] })
       void queryClient.invalidateQueries({ queryKey: ["studentCourses"] })
@@ -173,7 +168,7 @@ function AssessmentResultPage() {
 
         <CardContent className="space-y-6 pt-4">
           {/* Score breakdown metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 rounded-xl border border-border bg-muted/35 p-4 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 rounded-xl border border-border bg-surface-secondary p-4 text-center">
             <div>
               <p className="text-xs text-muted-foreground">Điểm số</p>
               <p className="text-2xl font-mono font-bold text-foreground tabular-nums">
@@ -209,8 +204,8 @@ function AssessmentResultPage() {
             </div>
             <Progress
               value={percentage}
-              className="h-3"
-              indicatorClassName={isPassed ? "bg-success" : "bg-brand-amber"}
+              className="h-2.5"
+              indicatorClassName={isPassed ? "bg-success" : "bg-warning"}
             />
           </div>
         </CardContent>
@@ -229,8 +224,8 @@ function AssessmentResultPage() {
           )}
           <Link to="/analytics">
             <Button variant="secondary" className="gap-2">
-              <Sparkles className="size-4" />
-              Lộ trình Thích ứng Đề xuất
+              <BarChart3 className="size-4" />
+              Xem Thống kê Kết quả
             </Button>
           </Link>
           <Link to="/assessments/$assessmentId" params={{ assessmentId }}>
@@ -246,16 +241,6 @@ function AssessmentResultPage() {
             </Button>
           </Link>
         </CardFooter>
-      </Card>
-
-      {/* Summary note */}
-      <Card className="border-border/60 bg-card/60 backdrop-blur-xs p-6 text-center space-y-2">
-        <FileCheck2 className="size-6 text-primary mx-auto" />
-        <h4 className="font-semibold text-sm">Đã hoàn tất chấm điểm</h4>
-        <p className="text-xs text-muted-foreground max-w-md mx-auto">
-          Câu trả lời của bạn đã được hệ thống kiểm tra đánh giá và lưu kết quả.
-          Bạn có thể quay lại đề cương khóa học để tiếp tục học tập.
-        </p>
       </Card>
     </div>
   )

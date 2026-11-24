@@ -83,7 +83,7 @@ function getMasteryBadge(level: string) {
       return (
         <Badge
           variant="outline"
-          className="bg-ai-soft text-ai-accent border-ai-accent/25"
+          className="bg-primary-soft text-primary border-primary/25"
         >
           Vững kiến thức
         </Badge>
@@ -149,7 +149,13 @@ function LearningAnalyticsPage() {
     )
   }
 
-  if (!analytics) {
+  if (
+    !analytics?.score ||
+    !analytics.accuracy ||
+    !analytics.response_time ||
+    !analytics.mastery ||
+    !analytics.engagement
+  ) {
     return (
       <Card className="border-border bg-card shadow-none">
         <EmptyStateCard
@@ -213,8 +219,8 @@ function LearningAnalyticsPage() {
         }
       />
 
-      {/* Top Level Metric Dimension Cards (5 Dimensions) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      {/* Top Level Metric Dimension Cards (4 Balanced Dimensions) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiMetricCard
           label="Điểm Trung bình"
           value={
@@ -232,7 +238,7 @@ function LearningAnalyticsPage() {
         />
 
         <KpiMetricCard
-          label="Độ chính xác"
+          label="Độ chính xác & Tốc độ"
           value={
             accuracy.overall_accuracy !== null &&
             accuracy.overall_accuracy !== undefined
@@ -241,24 +247,11 @@ function LearningAnalyticsPage() {
           }
           subtext={
             accuracy.total_questions_evaluated > 0
-              ? `Đúng ${accuracy.total_correct_answers} / ${accuracy.total_questions_evaluated} câu`
+              ? `Đúng ${accuracy.total_correct_answers}/${accuracy.total_questions_evaluated} • TB ${formatDuration(response_time.average_response_time_seconds)}`
               : "Chưa có câu trả lời"
           }
           icon={Target}
           tone="success"
-        />
-
-        <KpiMetricCard
-          label="Thời lượng TB"
-          value={formatDuration(response_time.average_response_time_seconds)}
-          subtext={
-            response_time.median_response_time_seconds !== null &&
-            response_time.median_response_time_seconds !== undefined
-              ? `Trung vị: ${formatDuration(response_time.median_response_time_seconds)}`
-              : "Chưa có dữ liệu thời gian"
-          }
-          icon={Clock}
-          tone="ai"
         />
 
         <KpiMetricCard
@@ -275,7 +268,7 @@ function LearningAnalyticsPage() {
               : "Chưa đủ dữ liệu"
           }
           icon={GraduationCap}
-          tone="learning"
+          tone="ai"
         />
 
         <KpiMetricCard
@@ -389,16 +382,13 @@ function LearningAnalyticsPage() {
             <Card className="shadow-none">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
-                  <Award
-                    className="w-5 h-5 text-brand-amber"
-                    aria-hidden="true"
-                  />
+                  <Award className="w-5 h-5 text-primary" aria-hidden="true" />
                   Tổng hợp Kết quả
                 </CardTitle>
                 <CardDescription>Tổng hợp các lần chấm điểm.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="p-3 rounded-lg border border-border bg-muted/25 flex justify-between items-center">
+                <div className="p-3 rounded-lg border border-border bg-surface-secondary flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">
                     Tổng bài đã chấm
                   </span>
@@ -406,7 +396,7 @@ function LearningAnalyticsPage() {
                     {score.total_assessments_taken}
                   </span>
                 </div>
-                <div className="p-3 rounded-lg border border-border bg-muted/25 flex justify-between items-center">
+                <div className="p-3 rounded-lg border border-border bg-surface-secondary flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">
                     Số bài Đạt
                   </span>
@@ -414,7 +404,7 @@ function LearningAnalyticsPage() {
                     {score.assessments_passed}
                   </span>
                 </div>
-                <div className="p-3 rounded-lg border border-border bg-muted/25 flex justify-between items-center">
+                <div className="p-3 rounded-lg border border-border bg-surface-secondary flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">
                     Tỷ lệ Đạt chung
                   </span>
@@ -479,7 +469,7 @@ function LearningAnalyticsPage() {
                     </div>
 
                     <div className="grid grid-cols-3 gap-3 text-center">
-                      <div className="p-3 rounded-lg border border-border bg-muted/25">
+                      <div className="p-3 rounded-lg border border-border bg-surface-secondary">
                         <div className="text-lg font-mono font-bold text-foreground tabular-nums">
                           {accuracy.total_questions_evaluated}
                         </div>
@@ -487,7 +477,7 @@ function LearningAnalyticsPage() {
                           Tổng đã chấm
                         </div>
                       </div>
-                      <div className="p-3 rounded-lg border border-success/25 bg-success/10">
+                      <div className="p-3 rounded-lg border border-success/25 bg-success-soft">
                         <div className="text-lg font-mono font-bold text-success tabular-nums">
                           {accuracy.total_correct_answers}
                         </div>
@@ -495,7 +485,7 @@ function LearningAnalyticsPage() {
                           Trả lời đúng
                         </div>
                       </div>
-                      <div className="p-3 rounded-lg border border-danger/25 bg-danger/10">
+                      <div className="p-3 rounded-lg border border-danger/25 bg-danger-soft">
                         <div className="text-lg font-mono font-bold text-danger tabular-nums">
                           {accuracy.total_incorrect_answers}
                         </div>
@@ -552,10 +542,7 @@ function LearningAnalyticsPage() {
             <Card className="shadow-none">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
-                  <Clock
-                    className="w-5 h-5 text-ai-accent"
-                    aria-hidden="true"
-                  />
+                  <Clock className="w-5 h-5 text-primary" aria-hidden="true" />
                   Thời gian Phản hồi
                 </CardTitle>
                 <CardDescription>
@@ -572,7 +559,7 @@ function LearningAnalyticsPage() {
                 ) : (
                   <>
                     <div className="grid grid-cols-2 gap-3 text-center">
-                      <div className="p-3 rounded-lg border border-border bg-muted/25">
+                      <div className="p-3 rounded-lg border border-border bg-surface-secondary">
                         <div className="text-lg font-mono font-bold tabular-nums">
                           {formatDuration(
                             response_time.fastest_response_time_seconds,
@@ -582,7 +569,7 @@ function LearningAnalyticsPage() {
                           Nhanh nhất
                         </div>
                       </div>
-                      <div className="p-3 rounded-lg border border-border bg-muted/25">
+                      <div className="p-3 rounded-lg border border-border bg-surface-secondary">
                         <div className="text-lg font-mono font-bold tabular-nums">
                           {formatDuration(
                             response_time.slowest_response_time_seconds,
@@ -595,8 +582,8 @@ function LearningAnalyticsPage() {
                     </div>
 
                     <div className="grid grid-cols-2 gap-3 text-center">
-                      <div className="p-3 rounded-lg border border-ai-accent/25 bg-ai-soft/65">
-                        <div className="text-lg font-mono font-bold text-ai-accent tabular-nums">
+                      <div className="p-3 rounded-lg border border-primary/20 bg-primary-soft">
+                        <div className="text-lg font-mono font-bold text-primary tabular-nums">
                           {formatDuration(
                             response_time.average_response_time_seconds,
                           )}
@@ -605,8 +592,8 @@ function LearningAnalyticsPage() {
                           Thời gian Trung bình
                         </div>
                       </div>
-                      <div className="p-3 rounded-lg border border-ai-accent/25 bg-ai-soft/65">
-                        <div className="text-lg font-mono font-bold text-ai-accent tabular-nums">
+                      <div className="p-3 rounded-lg border border-primary/20 bg-primary-soft">
+                        <div className="text-lg font-mono font-bold text-primary tabular-nums">
                           {formatDuration(
                             response_time.median_response_time_seconds,
                           )}
@@ -663,7 +650,7 @@ function LearningAnalyticsPage() {
             <CardHeader>
               <CardTitle className="text-lg flex items-center gap-2">
                 <GraduationCap
-                  className="w-5 h-5 text-ai-accent"
+                  className="w-5 h-5 text-primary"
                   aria-hidden="true"
                 />
                 Tổng quan Thành thạo Khóa học
@@ -728,7 +715,7 @@ function LearningAnalyticsPage() {
                           <Progress
                             value={item.lesson_completion_rate}
                             className="h-2"
-                            indicatorClassName="bg-brand-amber"
+                            indicatorClassName="bg-primary"
                           />
                         </div>
                         <div className="space-y-1.5">
@@ -741,7 +728,7 @@ function LearningAnalyticsPage() {
                           <Progress
                             value={item.assessment_pass_rate ?? 0}
                             className="h-2"
-                            indicatorClassName="bg-brand-mint"
+                            indicatorClassName="bg-success"
                           />
                         </div>
                       </div>
@@ -858,10 +845,7 @@ function LearningAnalyticsPage() {
             <Card className="shadow-none">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
-                  <Flame
-                    className="w-5 h-5 text-brand-amber"
-                    aria-hidden="true"
-                  />
+                  <Flame className="w-5 h-5 text-warning" aria-hidden="true" />
                   Kỷ luật Học tập
                 </CardTitle>
                 <CardDescription>
@@ -869,7 +853,7 @@ function LearningAnalyticsPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="p-3.5 rounded-lg border border-brand-amber/35 bg-brand-amber/15 flex items-center justify-between">
+                <div className="p-3.5 rounded-lg border border-warning/30 bg-warning-soft flex items-center justify-between">
                   <div>
                     <div className="text-xs text-muted-foreground">
                       Chuỗi hiện tại
@@ -878,13 +862,10 @@ function LearningAnalyticsPage() {
                       {engagement.current_streak_days} Ngày
                     </div>
                   </div>
-                  <Flame
-                    className="w-7 h-7 text-brand-amber"
-                    aria-hidden="true"
-                  />
+                  <Flame className="w-7 h-7 text-warning" aria-hidden="true" />
                 </div>
 
-                <div className="p-3 rounded-lg border border-border bg-muted/25 flex justify-between items-center text-sm">
+                <div className="p-3 rounded-lg border border-border bg-surface-secondary flex justify-between items-center text-sm">
                   <span className="text-muted-foreground">
                     Tổng số ngày học tích cực
                   </span>
@@ -893,7 +874,7 @@ function LearningAnalyticsPage() {
                   </span>
                 </div>
 
-                <div className="p-3 rounded-lg border border-border bg-muted/25 flex justify-between items-center text-sm">
+                <div className="p-3 rounded-lg border border-border bg-surface-secondary flex justify-between items-center text-sm">
                   <span className="text-muted-foreground">
                     Tương tác gần đây (7 ngày)
                   </span>
@@ -902,7 +883,7 @@ function LearningAnalyticsPage() {
                   </span>
                 </div>
 
-                <div className="p-3 rounded-lg border border-border bg-muted/25 flex justify-between items-center text-sm">
+                <div className="p-3 rounded-lg border border-border bg-surface-secondary flex justify-between items-center text-sm">
                   <span className="text-muted-foreground">
                     Tương tác gần đây (30 ngày)
                   </span>
@@ -911,7 +892,7 @@ function LearningAnalyticsPage() {
                   </span>
                 </div>
 
-                <div className="p-3 rounded-lg border border-border bg-muted/25 flex justify-between items-center text-sm">
+                <div className="p-3 rounded-lg border border-border bg-surface-secondary flex justify-between items-center text-sm">
                   <span className="text-muted-foreground">
                     Bài học đã hoàn thành
                   </span>
@@ -920,7 +901,7 @@ function LearningAnalyticsPage() {
                   </span>
                 </div>
 
-                <div className="p-3 rounded-lg border border-border bg-muted/25 flex justify-between items-center text-sm">
+                <div className="p-3 rounded-lg border border-border bg-surface-secondary flex justify-between items-center text-sm">
                   <span className="text-muted-foreground">
                     Lượt làm bài kiểm tra
                   </span>

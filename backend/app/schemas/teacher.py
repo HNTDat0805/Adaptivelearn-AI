@@ -85,7 +85,6 @@ class StudentStatusItem(BaseModel):
     average_score: float | None = None
     accuracy_percent: float | None = None
     last_activity_at: datetime | None = None
-    difficulty_tier: str = Field(default="Uncalibrated")
     monitoring_signal_summary: str | None = Field(
         default=None,
         description="Status: 'Normal', 'Camera Inactive', 'Review Suggested', or None",
@@ -209,12 +208,10 @@ class TeacherStudentDetailResponse(BaseModel):
     average_score: float | None = None
     accuracy_percent: float | None = None
     average_response_time_seconds: float | None = None
-    difficulty_tier: str
-    pacing_state: str
     mastery_topics: list[dict[str, Any]] = Field(default_factory=list)
     weak_topics: list[str] = Field(default_factory=list)
     strong_topics: list[str] = Field(default_factory=list)
-    adaptive_recommendations: list[dict[str, Any]] = Field(default_factory=list)
+    attempts: list[dict[str, Any]] = Field(default_factory=list)
     recent_monitoring_sessions: list[dict[str, Any]] = Field(default_factory=list)
     active_alerts: list[TeacherAlertResponse] = Field(default_factory=list)
     interventions: list[TeacherInterventionResponse] = Field(default_factory=list)

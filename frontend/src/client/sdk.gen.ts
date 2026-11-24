@@ -2,7 +2,7 @@
 
 import { type Client, formDataBodySerializer, type Options as Options2, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostData, addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostErrors, addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostResponses, createAssessmentApiV1AssessmentsPostData, createAssessmentApiV1AssessmentsPostErrors, createAssessmentApiV1AssessmentsPostResponses, createClassApiV1CoursesCourseIdClassesPostData, createClassApiV1CoursesCourseIdClassesPostErrors, createClassApiV1CoursesCourseIdClassesPostResponses, createCourseApiV1CoursesPostData, createCourseApiV1CoursesPostErrors, createCourseApiV1CoursesPostResponses, createLessonApiV1CoursesCourseIdLessonsPostData, createLessonApiV1CoursesCourseIdLessonsPostErrors, createLessonApiV1CoursesCourseIdLessonsPostResponses, createQuestionApiV1QuestionsPostData, createQuestionApiV1QuestionsPostErrors, createQuestionApiV1QuestionsPostResponses, createVideoApiV1LessonsLessonIdVideosPostData, createVideoApiV1LessonsLessonIdVideosPostErrors, createVideoApiV1LessonsLessonIdVideosPostResponses, deleteAssessmentApiV1AssessmentsAssessmentIdDeleteData, deleteAssessmentApiV1AssessmentsAssessmentIdDeleteErrors, deleteAssessmentApiV1AssessmentsAssessmentIdDeleteResponses, deleteClassApiV1ClassesClassIdDeleteData, deleteClassApiV1ClassesClassIdDeleteErrors, deleteClassApiV1ClassesClassIdDeleteResponses, deleteCourseApiV1CoursesCourseIdDeleteData, deleteCourseApiV1CoursesCourseIdDeleteErrors, deleteCourseApiV1CoursesCourseIdDeleteResponses, deleteDocumentApiV1DocumentsDocumentIdDeleteData, deleteDocumentApiV1DocumentsDocumentIdDeleteErrors, deleteDocumentApiV1DocumentsDocumentIdDeleteResponses, deleteLessonApiV1LessonsLessonIdDeleteData, deleteLessonApiV1LessonsLessonIdDeleteErrors, deleteLessonApiV1LessonsLessonIdDeleteResponses, deleteQuestionApiV1QuestionsQuestionIdDeleteData, deleteQuestionApiV1QuestionsQuestionIdDeleteErrors, deleteQuestionApiV1QuestionsQuestionIdDeleteResponses, deleteVideoApiV1VideosVideoIdDeleteData, deleteVideoApiV1VideosVideoIdDeleteErrors, deleteVideoApiV1VideosVideoIdDeleteResponses, enrollStudentApiV1ClassesClassIdEnrollmentsPostData, enrollStudentApiV1ClassesClassIdEnrollmentsPostErrors, enrollStudentApiV1ClassesClassIdEnrollmentsPostResponses, evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostData, evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostErrors, evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponses, getApiRootApiV1GetData, getApiRootApiV1GetResponses, getAssessmentApiV1AssessmentsAssessmentIdGetData, getAssessmentApiV1AssessmentsAssessmentIdGetErrors, getAssessmentApiV1AssessmentsAssessmentIdGetResponses, getAssessmentResultApiV1AttemptsAttemptIdResultGetData, getAssessmentResultApiV1AttemptsAttemptIdResultGetErrors, getAssessmentResultApiV1AttemptsAttemptIdResultGetResponses, getAttemptApiV1AttemptsAttemptIdGetData, getAttemptApiV1AttemptsAttemptIdGetErrors, getAttemptApiV1AttemptsAttemptIdGetResponses, getClassApiV1ClassesClassIdGetData, getClassApiV1ClassesClassIdGetErrors, getClassApiV1ClassesClassIdGetResponses, getCourseApiV1CoursesCourseIdGetData, getCourseApiV1CoursesCourseIdGetErrors, getCourseApiV1CoursesCourseIdGetResponses, getCourseProgressApiV1CoursesCourseIdProgressGetData, getCourseProgressApiV1CoursesCourseIdProgressGetErrors, getCourseProgressApiV1CoursesCourseIdProgressGetResponses, getDocumentApiV1DocumentsDocumentIdGetData, getDocumentApiV1DocumentsDocumentIdGetErrors, getDocumentApiV1DocumentsDocumentIdGetResponses, getHealthApiV1HealthGetData, getHealthApiV1HealthGetResponses, getHealthHealthGetData, getHealthHealthGetResponses, getLessonApiV1LessonsLessonIdGetData, getLessonApiV1LessonsLessonIdGetErrors, getLessonApiV1LessonsLessonIdGetResponses, getMeApiV1AuthMeGetData, getMeApiV1AuthMeGetResponses, getMyAdaptiveStateApiV1AdaptiveMeStateGetData, getMyAdaptiveStateApiV1AdaptiveMeStateGetErrors, getMyAdaptiveStateApiV1AdaptiveMeStateGetResponses, getMyRecommendationsApiV1AdaptiveMeRecommendationsGetData, getMyRecommendationsApiV1AdaptiveMeRecommendationsGetErrors, getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponses, getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetData, getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetErrors, getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponses, getQuestionApiV1QuestionsQuestionIdGetData, getQuestionApiV1QuestionsQuestionIdGetErrors, getQuestionApiV1QuestionsQuestionIdGetResponses, getReadyApiV1ReadyGetData, getReadyApiV1ReadyGetErrors, getReadyApiV1ReadyGetResponses, getReadyReadyGetData, getReadyReadyGetErrors, getReadyReadyGetResponses, getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetData, getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetErrors, getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponses, getStudentAnalyticsApiV1StudentAnalyticsGetData, getStudentAnalyticsApiV1StudentAnalyticsGetErrors, getStudentAnalyticsApiV1StudentAnalyticsGetResponses, getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetData, getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetErrors, getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponses, getStudentDashboardApiV1StudentDashboardGetData, getStudentDashboardApiV1StudentDashboardGetResponses, getStudentHistoryApiV1StudentHistoryGetData, getStudentHistoryApiV1StudentHistoryGetErrors, getStudentHistoryApiV1StudentHistoryGetResponses, getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetData, getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetErrors, getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponses, getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetData, getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetErrors, getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponses, getVideoApiV1VideosVideoIdGetData, getVideoApiV1VideosVideoIdGetErrors, getVideoApiV1VideosVideoIdGetResponses, listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetData, listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetErrors, listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetResponses, listAssessmentsApiV1AssessmentsGetData, listAssessmentsApiV1AssessmentsGetErrors, listAssessmentsApiV1AssessmentsGetResponses, listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetData, listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetErrors, listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetResponses, listCourseClassesApiV1CoursesCourseIdClassesGetData, listCourseClassesApiV1CoursesCourseIdClassesGetErrors, listCourseClassesApiV1CoursesCourseIdClassesGetResponses, listCourseLessonsApiV1CoursesCourseIdLessonsGetData, listCourseLessonsApiV1CoursesCourseIdLessonsGetErrors, listCourseLessonsApiV1CoursesCourseIdLessonsGetResponses, listCourseQuestionsApiV1QuestionsCourseCourseIdGetData, listCourseQuestionsApiV1QuestionsCourseCourseIdGetErrors, listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponses, listCourseQuestionsApiV1QuestionsGetData, listCourseQuestionsApiV1QuestionsGetErrors, listCourseQuestionsApiV1QuestionsGetResponses, listCoursesApiV1CoursesGetData, listCoursesApiV1CoursesGetErrors, listCoursesApiV1CoursesGetResponses, listMyEnrollmentsApiV1ClassesEnrollmentsMeGetData, listMyEnrollmentsApiV1ClassesEnrollmentsMeGetErrors, listMyEnrollmentsApiV1ClassesEnrollmentsMeGetResponses, listStudentCoursesApiV1StudentCoursesGetData, listStudentCoursesApiV1StudentCoursesGetResponses, loginApiV1AuthLoginPostData, loginApiV1AuthLoginPostErrors, loginApiV1AuthLoginPostResponses, logoutApiV1AuthLogoutPostData, logoutApiV1AuthLogoutPostResponses, refreshApiV1AuthRefreshPostData, refreshApiV1AuthRefreshPostErrors, refreshApiV1AuthRefreshPostResponses, registerApiV1AuthRegisterPostData, registerApiV1AuthRegisterPostErrors, registerApiV1AuthRegisterPostResponses, registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostData, registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostErrors, registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostResponses, removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteData, removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteErrors, removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteResponses, reorderLessonsApiV1CoursesCourseIdLessonsReorderPostData, reorderLessonsApiV1CoursesCourseIdLessonsReorderPostErrors, reorderLessonsApiV1CoursesCourseIdLessonsReorderPostResponses, startAttemptApiV1AssessmentsAssessmentIdAttemptsPostData, startAttemptApiV1AssessmentsAssessmentIdAttemptsPostErrors, startAttemptApiV1AssessmentsAssessmentIdAttemptsPostResponses, submitAttemptApiV1AttemptsAttemptIdSubmitPostData, submitAttemptApiV1AttemptsAttemptIdSubmitPostErrors, submitAttemptApiV1AttemptsAttemptIdSubmitPostResponses, unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteData, unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteErrors, unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteResponses, updateAssessmentApiV1AssessmentsAssessmentIdPatchData, updateAssessmentApiV1AssessmentsAssessmentIdPatchErrors, updateAssessmentApiV1AssessmentsAssessmentIdPatchResponses, updateClassApiV1ClassesClassIdPatchData, updateClassApiV1ClassesClassIdPatchErrors, updateClassApiV1ClassesClassIdPatchResponses, updateCourseApiV1CoursesCourseIdPatchData, updateCourseApiV1CoursesCourseIdPatchErrors, updateCourseApiV1CoursesCourseIdPatchResponses, updateDocumentApiV1DocumentsDocumentIdPatchData, updateDocumentApiV1DocumentsDocumentIdPatchErrors, updateDocumentApiV1DocumentsDocumentIdPatchResponses, updateLessonApiV1LessonsLessonIdPatchData, updateLessonApiV1LessonsLessonIdPatchErrors, updateLessonApiV1LessonsLessonIdPatchResponses, updateLessonProgressApiV1LessonsLessonIdProgressPostData, updateLessonProgressApiV1LessonsLessonIdProgressPostErrors, updateLessonProgressApiV1LessonsLessonIdProgressPostResponses, updateQuestionApiV1QuestionsQuestionIdPatchData, updateQuestionApiV1QuestionsQuestionIdPatchErrors, updateQuestionApiV1QuestionsQuestionIdPatchResponses, updateVideoApiV1VideosVideoIdPatchData, updateVideoApiV1VideosVideoIdPatchErrors, updateVideoApiV1VideosVideoIdPatchResponses, uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostData, uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostErrors, uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponses } from './types.gen';
+import type { acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostData, acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostErrors, acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostResponses, addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostData, addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostErrors, addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPostResponses, analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostData, analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostErrors, analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponses, createAssessmentApiV1AssessmentsPostData, createAssessmentApiV1AssessmentsPostErrors, createAssessmentApiV1AssessmentsPostResponses, createClassApiV1CoursesCourseIdClassesPostData, createClassApiV1CoursesCourseIdClassesPostErrors, createClassApiV1CoursesCourseIdClassesPostResponses, createCourseApiV1CoursesPostData, createCourseApiV1CoursesPostErrors, createCourseApiV1CoursesPostResponses, createInterventionApiV1TeacherInterventionsPostData, createInterventionApiV1TeacherInterventionsPostErrors, createInterventionApiV1TeacherInterventionsPostResponses, createLessonApiV1CoursesCourseIdLessonsPostData, createLessonApiV1CoursesCourseIdLessonsPostErrors, createLessonApiV1CoursesCourseIdLessonsPostResponses, createQuestionApiV1QuestionsPostData, createQuestionApiV1QuestionsPostErrors, createQuestionApiV1QuestionsPostResponses, createVideoApiV1LessonsLessonIdVideosPostData, createVideoApiV1LessonsLessonIdVideosPostErrors, createVideoApiV1LessonsLessonIdVideosPostResponses, deleteAssessmentApiV1AssessmentsAssessmentIdDeleteData, deleteAssessmentApiV1AssessmentsAssessmentIdDeleteErrors, deleteAssessmentApiV1AssessmentsAssessmentIdDeleteResponses, deleteClassApiV1ClassesClassIdDeleteData, deleteClassApiV1ClassesClassIdDeleteErrors, deleteClassApiV1ClassesClassIdDeleteResponses, deleteCourseApiV1CoursesCourseIdDeleteData, deleteCourseApiV1CoursesCourseIdDeleteErrors, deleteCourseApiV1CoursesCourseIdDeleteResponses, deleteDocumentApiV1DocumentsDocumentIdDeleteData, deleteDocumentApiV1DocumentsDocumentIdDeleteErrors, deleteDocumentApiV1DocumentsDocumentIdDeleteResponses, deleteLessonApiV1LessonsLessonIdDeleteData, deleteLessonApiV1LessonsLessonIdDeleteErrors, deleteLessonApiV1LessonsLessonIdDeleteResponses, deleteQuestionApiV1QuestionsQuestionIdDeleteData, deleteQuestionApiV1QuestionsQuestionIdDeleteErrors, deleteQuestionApiV1QuestionsQuestionIdDeleteResponses, deleteVideoApiV1VideosVideoIdDeleteData, deleteVideoApiV1VideosVideoIdDeleteErrors, deleteVideoApiV1VideosVideoIdDeleteResponses, downloadDocumentApiV1DocumentsDocumentIdDownloadGetData, downloadDocumentApiV1DocumentsDocumentIdDownloadGetErrors, downloadDocumentApiV1DocumentsDocumentIdDownloadGetResponses, enrollStudentApiV1ClassesClassIdEnrollmentsPostData, enrollStudentApiV1ClassesClassIdEnrollmentsPostErrors, enrollStudentApiV1ClassesClassIdEnrollmentsPostResponses, evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostData, evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostErrors, evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostResponses, getAdminAiConfigApiV1AdminAiConfigGetData, getAdminAiConfigApiV1AdminAiConfigGetResponses, getApiRootApiV1GetData, getApiRootApiV1GetResponses, getAssessmentApiV1AssessmentsAssessmentIdGetData, getAssessmentApiV1AssessmentsAssessmentIdGetErrors, getAssessmentApiV1AssessmentsAssessmentIdGetResponses, getAssessmentResultApiV1AttemptsAttemptIdResultGetData, getAssessmentResultApiV1AttemptsAttemptIdResultGetErrors, getAssessmentResultApiV1AttemptsAttemptIdResultGetResponses, getAttemptApiV1AttemptsAttemptIdGetData, getAttemptApiV1AttemptsAttemptIdGetErrors, getAttemptApiV1AttemptsAttemptIdGetResponses, getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetData, getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetErrors, getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetResponses, getClassApiV1ClassesClassIdGetData, getClassApiV1ClassesClassIdGetErrors, getClassApiV1ClassesClassIdGetResponses, getClassDashboardApiV1TeacherClassesClassIdDashboardGetData, getClassDashboardApiV1TeacherClassesClassIdDashboardGetErrors, getClassDashboardApiV1TeacherClassesClassIdDashboardGetResponses, getClassStudentsApiV1TeacherClassesClassIdStudentsGetData, getClassStudentsApiV1TeacherClassesClassIdStudentsGetErrors, getClassStudentsApiV1TeacherClassesClassIdStudentsGetResponses, getCourseApiV1CoursesCourseIdGetData, getCourseApiV1CoursesCourseIdGetErrors, getCourseApiV1CoursesCourseIdGetResponses, getCourseProgressApiV1CoursesCourseIdProgressGetData, getCourseProgressApiV1CoursesCourseIdProgressGetErrors, getCourseProgressApiV1CoursesCourseIdProgressGetResponses, getDocumentApiV1DocumentsDocumentIdGetData, getDocumentApiV1DocumentsDocumentIdGetErrors, getDocumentApiV1DocumentsDocumentIdGetResponses, getHealthApiV1HealthGetData, getHealthApiV1HealthGetResponses, getHealthHealthGetData, getHealthHealthGetResponses, getLessonApiV1LessonsLessonIdGetData, getLessonApiV1LessonsLessonIdGetErrors, getLessonApiV1LessonsLessonIdGetResponses, getLiveMonitoringApiV1TeacherClassesClassIdLiveGetData, getLiveMonitoringApiV1TeacherClassesClassIdLiveGetErrors, getLiveMonitoringApiV1TeacherClassesClassIdLiveGetResponses, getMeApiV1AuthMeGetData, getMeApiV1AuthMeGetResponses, getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetData, getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetErrors, getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetResponses, getMonitoringConfigurationApiV1MonitoringConfigGetData, getMonitoringConfigurationApiV1MonitoringConfigGetErrors, getMonitoringConfigurationApiV1MonitoringConfigGetResponses, getMonitoringSessionApiV1MonitoringSessionsSessionIdGetData, getMonitoringSessionApiV1MonitoringSessionsSessionIdGetErrors, getMonitoringSessionApiV1MonitoringSessionsSessionIdGetResponses, getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetData, getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetErrors, getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetResponses, getMonitoringVersionsApiV1MonitoringVersionsGetData, getMonitoringVersionsApiV1MonitoringVersionsGetResponses, getQuestionApiV1QuestionsQuestionIdGetData, getQuestionApiV1QuestionsQuestionIdGetErrors, getQuestionApiV1QuestionsQuestionIdGetResponses, getReadyApiV1ReadyGetData, getReadyApiV1ReadyGetErrors, getReadyApiV1ReadyGetResponses, getReadyReadyGetData, getReadyReadyGetErrors, getReadyReadyGetResponses, getStudentAnalyticsApiV1StudentAnalyticsGetData, getStudentAnalyticsApiV1StudentAnalyticsGetErrors, getStudentAnalyticsApiV1StudentAnalyticsGetResponses, getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetData, getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetErrors, getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponses, getStudentDashboardApiV1StudentDashboardGetData, getStudentDashboardApiV1StudentDashboardGetResponses, getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetData, getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetErrors, getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetResponses, getStudentHistoryApiV1StudentHistoryGetData, getStudentHistoryApiV1StudentHistoryGetErrors, getStudentHistoryApiV1StudentHistoryGetResponses, getVideoApiV1VideosVideoIdGetData, getVideoApiV1VideosVideoIdGetErrors, getVideoApiV1VideosVideoIdGetResponses, ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostData, ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostErrors, ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostResponses, listAdminAuditLogsApiV1AdminAuditLogsGetData, listAdminAuditLogsApiV1AdminAuditLogsGetErrors, listAdminAuditLogsApiV1AdminAuditLogsGetResponses, listAdminRolesApiV1AdminRolesGetData, listAdminRolesApiV1AdminRolesGetResponses, listAdminUsersApiV1AdminUsersGetData, listAdminUsersApiV1AdminUsersGetErrors, listAdminUsersApiV1AdminUsersGetResponses, listAlertsApiV1TeacherAlertsGetData, listAlertsApiV1TeacherAlertsGetErrors, listAlertsApiV1TeacherAlertsGetResponses, listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetData, listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetErrors, listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetResponses, listAssessmentsApiV1AssessmentsGetData, listAssessmentsApiV1AssessmentsGetErrors, listAssessmentsApiV1AssessmentsGetResponses, listAvailableClassesApiV1ClassesGetData, listAvailableClassesApiV1ClassesGetErrors, listAvailableClassesApiV1ClassesGetResponses, listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetData, listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetErrors, listClassEnrollmentsApiV1ClassesClassIdEnrollmentsGetResponses, listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetData, listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetErrors, listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetResponses, listCourseClassesApiV1CoursesCourseIdClassesGetData, listCourseClassesApiV1CoursesCourseIdClassesGetErrors, listCourseClassesApiV1CoursesCourseIdClassesGetResponses, listCourseLessonsApiV1CoursesCourseIdLessonsGetData, listCourseLessonsApiV1CoursesCourseIdLessonsGetErrors, listCourseLessonsApiV1CoursesCourseIdLessonsGetResponses, listCourseQuestionsApiV1QuestionsCourseCourseIdGetData, listCourseQuestionsApiV1QuestionsCourseCourseIdGetErrors, listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponses, listCourseQuestionsApiV1QuestionsGetData, listCourseQuestionsApiV1QuestionsGetErrors, listCourseQuestionsApiV1QuestionsGetResponses, listCoursesApiV1CoursesGetData, listCoursesApiV1CoursesGetErrors, listCoursesApiV1CoursesGetResponses, listInterventionsApiV1TeacherClassesClassIdInterventionsGetData, listInterventionsApiV1TeacherClassesClassIdInterventionsGetErrors, listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponses, listMonitoringAuditLogsApiV1MonitoringAuditLogsGetData, listMonitoringAuditLogsApiV1MonitoringAuditLogsGetErrors, listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponses, listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetData, listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetErrors, listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponses, listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetData, listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetErrors, listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetResponses, listMyEnrollmentsApiV1ClassesEnrollmentsMeGetData, listMyEnrollmentsApiV1ClassesEnrollmentsMeGetErrors, listMyEnrollmentsApiV1ClassesEnrollmentsMeGetResponses, listStudentCoursesApiV1StudentCoursesGetData, listStudentCoursesApiV1StudentCoursesGetResponses, listTeacherClassesApiV1TeacherClassesGetData, listTeacherClassesApiV1TeacherClassesGetResponses, loginApiV1AuthLoginPostData, loginApiV1AuthLoginPostErrors, loginApiV1AuthLoginPostResponses, logoutApiV1AuthLogoutPostData, logoutApiV1AuthLogoutPostErrors, logoutApiV1AuthLogoutPostResponses, pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostData, pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostErrors, pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostResponses, purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePostData, purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePostResponses, refreshApiV1AuthRefreshPostData, refreshApiV1AuthRefreshPostErrors, refreshApiV1AuthRefreshPostResponses, registerApiV1AuthRegisterPostData, registerApiV1AuthRegisterPostErrors, registerApiV1AuthRegisterPostResponses, registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostData, registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostErrors, registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostResponses, removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteData, removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteErrors, removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteResponses, reorderLessonsApiV1CoursesCourseIdLessonsReorderPostData, reorderLessonsApiV1CoursesCourseIdLessonsReorderPostErrors, reorderLessonsApiV1CoursesCourseIdLessonsReorderPostResponses, resolveAlertApiV1TeacherAlertsAlertIdResolvePostData, resolveAlertApiV1TeacherAlertsAlertIdResolvePostErrors, resolveAlertApiV1TeacherAlertsAlertIdResolvePostResponses, resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostData, resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostErrors, resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostResponses, runAdminRetentionPurgeApiV1AdminRetentionPurgePostData, runAdminRetentionPurgeApiV1AdminRetentionPurgePostResponses, startAttemptApiV1AssessmentsAssessmentIdAttemptsPostData, startAttemptApiV1AssessmentsAssessmentIdAttemptsPostErrors, startAttemptApiV1AssessmentsAssessmentIdAttemptsPostResponses, startMonitoringSessionApiV1MonitoringSessionsPostData, startMonitoringSessionApiV1MonitoringSessionsPostErrors, startMonitoringSessionApiV1MonitoringSessionsPostResponses, stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostData, stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostErrors, stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostResponses, submitAttemptApiV1AttemptsAttemptIdSubmitPostData, submitAttemptApiV1AttemptsAttemptIdSubmitPostErrors, submitAttemptApiV1AttemptsAttemptIdSubmitPostResponses, unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteData, unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteErrors, unenrollStudentApiV1ClassesClassIdEnrollmentsStudentIdDeleteResponses, updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutData, updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutErrors, updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutResponses, updateAdminUserApiV1AdminUsersUserIdPatchData, updateAdminUserApiV1AdminUsersUserIdPatchErrors, updateAdminUserApiV1AdminUsersUserIdPatchResponses, updateAssessmentApiV1AssessmentsAssessmentIdPatchData, updateAssessmentApiV1AssessmentsAssessmentIdPatchErrors, updateAssessmentApiV1AssessmentsAssessmentIdPatchResponses, updateClassApiV1ClassesClassIdPatchData, updateClassApiV1ClassesClassIdPatchErrors, updateClassApiV1ClassesClassIdPatchResponses, updateCourseApiV1CoursesCourseIdPatchData, updateCourseApiV1CoursesCourseIdPatchErrors, updateCourseApiV1CoursesCourseIdPatchResponses, updateDocumentApiV1DocumentsDocumentIdPatchData, updateDocumentApiV1DocumentsDocumentIdPatchErrors, updateDocumentApiV1DocumentsDocumentIdPatchResponses, updateLessonApiV1LessonsLessonIdPatchData, updateLessonApiV1LessonsLessonIdPatchErrors, updateLessonApiV1LessonsLessonIdPatchResponses, updateLessonProgressApiV1LessonsLessonIdProgressPostData, updateLessonProgressApiV1LessonsLessonIdProgressPostErrors, updateLessonProgressApiV1LessonsLessonIdProgressPostResponses, updateMonitoringConfigurationApiV1MonitoringConfigPutData, updateMonitoringConfigurationApiV1MonitoringConfigPutErrors, updateMonitoringConfigurationApiV1MonitoringConfigPutResponses, updateQuestionApiV1QuestionsQuestionIdPatchData, updateQuestionApiV1QuestionsQuestionIdPatchErrors, updateQuestionApiV1QuestionsQuestionIdPatchResponses, updateVideoApiV1VideosVideoIdPatchData, updateVideoApiV1VideosVideoIdPatchErrors, updateVideoApiV1VideosVideoIdPatchResponses, uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostData, uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostErrors, uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -136,7 +136,7 @@ export class AuthService {
     /**
      * Exchange refresh token for a newly issued access token
      *
-     * Validate refresh token and issue a fresh access token.
+     * Validate and rotate refresh token, then issue a fresh token pair.
      */
     public static refreshApiV1AuthRefreshPost<ThrowOnError extends boolean = true>(options: Options<refreshApiV1AuthRefreshPostData, ThrowOnError>) {
         return (options.client ?? client).post<refreshApiV1AuthRefreshPostResponses, refreshApiV1AuthRefreshPostErrors, ThrowOnError>({
@@ -151,15 +151,19 @@ export class AuthService {
     }
     
     /**
-     * Logout user session
+     * Logout user session and revoke active tokens
      *
-     * Acknowledge logout request cleanly.
+     * Revoke caller tokens in Redis with bounded TTL matching expiration.
      */
     public static logoutApiV1AuthLogoutPost<ThrowOnError extends boolean = true>(options?: Options<logoutApiV1AuthLogoutPostData, ThrowOnError>) {
-        return (options?.client ?? client).post<logoutApiV1AuthLogoutPostResponses, unknown, ThrowOnError>({
+        return (options?.client ?? client).post<logoutApiV1AuthLogoutPostResponses, logoutApiV1AuthLogoutPostErrors, ThrowOnError>({
             responseType: 'json',
             url: '/api/v1/auth/logout',
-            ...options
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options?.headers
+            }
         });
     }
     
@@ -172,6 +176,107 @@ export class AuthService {
         return (options?.client ?? client).get<getMeApiV1AuthMeGetResponses, unknown, ThrowOnError>({
             responseType: 'json',
             url: '/api/v1/auth/me',
+            ...options
+        });
+    }
+}
+
+export class AdminService {
+    /**
+     * List platform users with search, role filtering, and pagination
+     *
+     * Return paginated directory of registered platform accounts for administrators.
+     */
+    public static listAdminUsersApiV1AdminUsersGet<ThrowOnError extends boolean = true>(options?: Options<listAdminUsersApiV1AdminUsersGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<listAdminUsersApiV1AdminUsersGetResponses, listAdminUsersApiV1AdminUsersGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/admin/users',
+            ...options
+        });
+    }
+    
+    /**
+     * Update a user's assigned system roles or active status
+     *
+     * Allow an administrator to update user roles (USER, ADMIN) or account status.
+     */
+    public static updateAdminUserApiV1AdminUsersUserIdPatch<ThrowOnError extends boolean = true>(options: Options<updateAdminUserApiV1AdminUsersUserIdPatchData, ThrowOnError>) {
+        return (options.client ?? client).patch<updateAdminUserApiV1AdminUsersUserIdPatchResponses, updateAdminUserApiV1AdminUsersUserIdPatchErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/admin/users/{user_id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * List the two system roles (USER, ADMIN) and their permission mappings
+     *
+     * Return all active system roles (USER, ADMIN) with assigned permissions.
+     */
+    public static listAdminRolesApiV1AdminRolesGet<ThrowOnError extends boolean = true>(options?: Options<listAdminRolesApiV1AdminRolesGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<listAdminRolesApiV1AdminRolesGetResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/admin/roles',
+            ...options
+        });
+    }
+    
+    /**
+     * Update backend permissions assigned to a system role
+     *
+     * Update the set of permissions granted to USER or ADMIN.
+     */
+    public static updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPut<ThrowOnError extends boolean = true>(options: Options<updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutData, ThrowOnError>) {
+        return (options.client ?? client).put<updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutResponses, updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/admin/roles/{role_name}/permissions',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Inspect active startup-configured AI attention monitoring policies
+     *
+     * Return read-only active AI attention monitoring policy thresholds.
+     */
+    public static getAdminAiConfigApiV1AdminAiConfigGet<ThrowOnError extends boolean = true>(options?: Options<getAdminAiConfigApiV1AdminAiConfigGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<getAdminAiConfigApiV1AdminAiConfigGetResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/admin/ai/config',
+            ...options
+        });
+    }
+    
+    /**
+     * List sanitized platform audit logs
+     *
+     * Return newest-first paginated audit log entries for system governance.
+     */
+    public static listAdminAuditLogsApiV1AdminAuditLogsGet<ThrowOnError extends boolean = true>(options?: Options<listAdminAuditLogsApiV1AdminAuditLogsGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<listAdminAuditLogsApiV1AdminAuditLogsGetResponses, listAdminAuditLogsApiV1AdminAuditLogsGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/admin/audit-logs',
+            ...options
+        });
+    }
+    
+    /**
+     * Execute DATA_RETENTION_* policy cleanup
+     *
+     * Purge expired historical logs/attempts/dropped records per retention settings.
+     */
+    public static runAdminRetentionPurgeApiV1AdminRetentionPurgePost<ThrowOnError extends boolean = true>(options?: Options<runAdminRetentionPurgeApiV1AdminRetentionPurgePostData, ThrowOnError>) {
+        return (options?.client ?? client).post<runAdminRetentionPurgeApiV1AdminRetentionPurgePostResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/admin/retention/purge',
             ...options
         });
     }
@@ -339,6 +444,19 @@ export class CoursesService {
 }
 
 export class ClassesService {
+    /**
+     * List open published classes available for enrollment
+     *
+     * List published classes under published courses for discovery and joining.
+     */
+    public static listAvailableClassesApiV1ClassesGet<ThrowOnError extends boolean = true>(options?: Options<listAvailableClassesApiV1ClassesGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<listAvailableClassesApiV1ClassesGetResponses, listAvailableClassesApiV1ClassesGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/classes',
+            ...options
+        });
+    }
+    
     /**
      * Delete a class
      *
@@ -582,6 +700,15 @@ export class ContentService {
     }
     
     /**
+     * Download document binary content
+     *
+     * Authorize user access and stream document binary content via StorageService.
+     */
+    public static downloadDocumentApiV1DocumentsDocumentIdDownloadGet<ThrowOnError extends boolean = true>(options: Options<downloadDocumentApiV1DocumentsDocumentIdDownloadGetData, ThrowOnError>) {
+        return (options.client ?? client).get<downloadDocumentApiV1DocumentsDocumentIdDownloadGetResponses, downloadDocumentApiV1DocumentsDocumentIdDownloadGetErrors, ThrowOnError>({ url: '/api/v1/documents/{document_id}/download', ...options });
+    }
+    
+    /**
      * Delete document
      *
      * Delete document and remove binary object from storage.
@@ -748,7 +875,7 @@ export class AssessmentsService {
     /**
      * Get assessment details
      *
-     * Retrieve assessment details. Students receive sanitized schema.
+     * Retrieve assessment details. Learners receive sanitized schema.
      */
     public static getAssessmentApiV1AssessmentsAssessmentIdGet<ThrowOnError extends boolean = true>(options: Options<getAssessmentApiV1AssessmentsAssessmentIdGetData, ThrowOnError>) {
         return (options.client ?? client).get<getAssessmentApiV1AssessmentsAssessmentIdGetResponses, getAssessmentApiV1AssessmentsAssessmentIdGetErrors, ThrowOnError>({
@@ -805,7 +932,7 @@ export class AssessmentsService {
     /**
      * List attempts for an assessment
      *
-     * List student attempts. Non-teachers only see their own attempts.
+     * List student attempts. Non-instructors only see their own attempts.
      */
     public static listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGet<ThrowOnError extends boolean = true>(options: Options<listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetData, ThrowOnError>) {
         return (options.client ?? client).get<listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetResponses, listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetErrors, ThrowOnError>({
@@ -941,101 +1068,422 @@ export class StudentService {
     }
 }
 
-export class AdaptiveService {
+export class MonitoringService {
     /**
-     * Get the authenticated student's adaptive learning state
+     * Start monitoring session for assessment attempt
      *
-     * Mastery, difficulty, remediation, pacing and recommendations for me.
+     * Initiates an active monitoring session for an assessment attempt.
      */
-    public static getMyAdaptiveStateApiV1AdaptiveMeStateGet<ThrowOnError extends boolean = true>(options?: Options<getMyAdaptiveStateApiV1AdaptiveMeStateGetData, ThrowOnError>) {
-        return (options?.client ?? client).get<getMyAdaptiveStateApiV1AdaptiveMeStateGetResponses, getMyAdaptiveStateApiV1AdaptiveMeStateGetErrors, ThrowOnError>({
+    public static startMonitoringSessionApiV1MonitoringSessionsPost<ThrowOnError extends boolean = true>(options: Options<startMonitoringSessionApiV1MonitoringSessionsPostData, ThrowOnError>) {
+        return (options.client ?? client).post<startMonitoringSessionApiV1MonitoringSessionsPostResponses, startMonitoringSessionApiV1MonitoringSessionsPostErrors, ThrowOnError>({
             responseType: 'json',
-            url: '/api/v1/adaptive/me/state',
-            ...options
-        });
-    }
-    
-    /**
-     * Get the authenticated student's learning recommendations
-     *
-     * Explainable, prioritized next-step recommendations for me.
-     */
-    public static getMyRecommendationsApiV1AdaptiveMeRecommendationsGet<ThrowOnError extends boolean = true>(options?: Options<getMyRecommendationsApiV1AdaptiveMeRecommendationsGetData, ThrowOnError>) {
-        return (options?.client ?? client).get<getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponses, getMyRecommendationsApiV1AdaptiveMeRecommendationsGetErrors, ThrowOnError>({
-            responseType: 'json',
-            url: '/api/v1/adaptive/me/recommendations',
-            ...options
-        });
-    }
-    
-    /**
-     * Get adaptive status for one of my topics
-     *
-     * Topic (lesson) mastery, remediation plan and guidance for me.
-     */
-    public static getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGet<ThrowOnError extends boolean = true>(options: Options<getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetData, ThrowOnError>) {
-        return (options.client ?? client).get<getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponses, getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetErrors, ThrowOnError>({
-            responseType: 'json',
-            url: '/api/v1/adaptive/me/topics/{topic_id}',
-            ...options
-        });
-    }
-    
-    /**
-     * Trigger an adaptive re-evaluation from the latest learning data
-     *
-     * Recompute adaptive state after new learning events.
-     *
-     * The body may only scope the evaluation to a course; mastery and difficulty are
-     * never accepted from the client (unknown fields are rejected with 422).
-     */
-    public static evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePost<ThrowOnError extends boolean = true>(options?: Options<evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostData, ThrowOnError>) {
-        return (options?.client ?? client).post<evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponses, evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostErrors, ThrowOnError>({
-            responseType: 'json',
-            url: '/api/v1/adaptive/me/evaluate',
+            url: '/api/v1/monitoring/sessions',
             ...options,
             headers: {
                 'Content-Type': 'application/json',
-                ...options?.headers
+                ...options.headers
             }
         });
     }
     
     /**
-     * Get a student's adaptive state (self, authorized teacher, or admin)
+     * Pause active monitoring session
      *
-     * Adaptive state for a student the requester is authorized to view.
+     * Pauses an active monitoring session cleanly.
      */
-    public static getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGet<ThrowOnError extends boolean = true>(options: Options<getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetData, ThrowOnError>) {
-        return (options.client ?? client).get<getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponses, getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetErrors, ThrowOnError>({
+    public static pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePost<ThrowOnError extends boolean = true>(options: Options<pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostData, ThrowOnError>) {
+        return (options.client ?? client).post<pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostResponses, pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostErrors, ThrowOnError>({
             responseType: 'json',
-            url: '/api/v1/adaptive/students/{student_id}/state',
+            url: '/api/v1/monitoring/sessions/{session_id}/pause',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Resume paused monitoring session
+     *
+     * Resumes a paused monitoring session and updates paused duration.
+     */
+    public static resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePost<ThrowOnError extends boolean = true>(options: Options<resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostData, ThrowOnError>) {
+        return (options.client ?? client).post<resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostResponses, resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/sessions/{session_id}/resume',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Batch ingest observation telemetry signals
+     *
+     * Ingests a throttled, deduplicated batch of signals and synthesizes anomalies.
+     */
+    public static ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPost<ThrowOnError extends boolean = true>(options: Options<ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostData, ThrowOnError>) {
+        return (options.client ?? client).post<ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostResponses, ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/sessions/{session_id}/signals',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Get monitoring session detail and recent telemetry
+     *
+     * Retrieves session state and recent telemetry with IDOR authorization.
+     */
+    public static getMonitoringSessionApiV1MonitoringSessionsSessionIdGet<ThrowOnError extends boolean = true>(options: Options<getMonitoringSessionApiV1MonitoringSessionsSessionIdGetData, ThrowOnError>) {
+        return (options.client ?? client).get<getMonitoringSessionApiV1MonitoringSessionsSessionIdGetResponses, getMonitoringSessionApiV1MonitoringSessionsSessionIdGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/sessions/{session_id}',
             ...options
         });
     }
     
     /**
-     * Get a student's recommendations (self, authorized teacher, or admin)
+     * Retrieve standardized temporal monitoring events for a session
      *
-     * Recommendations for a student the requester is authorized to view.
+     * Retrieves standardized Phase 09 temporal monitoring events with lineage.
      */
-    public static getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGet<ThrowOnError extends boolean = true>(options: Options<getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetData, ThrowOnError>) {
-        return (options.client ?? client).get<getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponses, getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetErrors, ThrowOnError>({
+    public static listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGet<ThrowOnError extends boolean = true>(options: Options<listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetData, ThrowOnError>) {
+        return (options.client ?? client).get<listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetResponses, listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetErrors, ThrowOnError>({
             responseType: 'json',
-            url: '/api/v1/adaptive/students/{student_id}/recommendations',
+            url: '/api/v1/monitoring/sessions/{session_id}/events',
             ...options
         });
     }
     
     /**
-     * Get a student's topic adaptive status (self, teacher, or admin)
+     * Get aggregated session telemetry summary
      *
-     * Topic adaptive status for a student the requester may view.
+     * Retrieves signal breakdown, aggregate metrics, and Gemini summary.
      */
-    public static getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGet<ThrowOnError extends boolean = true>(options: Options<getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetData, ThrowOnError>) {
-        return (options.client ?? client).get<getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponses, getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetErrors, ThrowOnError>({
+    public static getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGet<ThrowOnError extends boolean = true>(options: Options<getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetData, ThrowOnError>) {
+        return (options.client ?? client).get<getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetResponses, getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetErrors, ThrowOnError>({
             responseType: 'json',
-            url: '/api/v1/adaptive/students/{student_id}/topics/{topic_id}',
+            url: '/api/v1/monitoring/sessions/{session_id}/summary',
+            ...options
+        });
+    }
+    
+    /**
+     * Compute and retrieve session observational aggregate
+     *
+     * Computes aggregated duration, presence, gaze, and quality metrics.
+     */
+    public static getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGet<ThrowOnError extends boolean = true>(options: Options<getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetData, ThrowOnError>) {
+        return (options.client ?? client).get<getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetResponses, getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/sessions/{session_id}/aggregate',
+            ...options
+        });
+    }
+    
+    /**
+     * Trigger Gemini AI observational analysis on session telemetry
+     *
+     * Runs Gemini AI temporal analysis for an authorized instructor or admin.
+     */
+    public static analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePost<ThrowOnError extends boolean = true>(options: Options<analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostData, ThrowOnError>) {
+        return (options.client ?? client).post<analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponses, analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/sessions/{session_id}/analyze',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * List Gemini AI monitoring analyses and aggregate for a session
+     *
+     * Retrieves latest aggregate and Gemini analysis history for teacher review.
+     */
+    public static listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGet<ThrowOnError extends boolean = true>(options: Options<listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetData, ThrowOnError>) {
+        return (options.client ?? client).get<listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponses, listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/sessions/{session_id}/analyses',
+            ...options
+        });
+    }
+    
+    /**
+     * Finalize monitoring session
+     *
+     * Stops an active monitoring session upon attempt submission or window close.
+     */
+    public static stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPost<ThrowOnError extends boolean = true>(options: Options<stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostData, ThrowOnError>) {
+        return (options.client ?? client).post<stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostResponses, stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/sessions/{session_id}/stop',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Retrieve supported monitoring schema and CV model versions
+     *
+     * Returns supported observation schema, CV model, and client versions.
+     */
+    public static getMonitoringVersionsApiV1MonitoringVersionsGet<ThrowOnError extends boolean = true>(options?: Options<getMonitoringVersionsApiV1MonitoringVersionsGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<getMonitoringVersionsApiV1MonitoringVersionsGetResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/versions',
+            ...options
+        });
+    }
+    
+    /**
+     * Retrieve effective client and backend monitoring thresholds
+     *
+     * Returns centralized non-secret MediaPipe and monitoring thresholds.
+     */
+    public static getMonitoringConfigurationApiV1MonitoringConfigGet<ThrowOnError extends boolean = true>(options?: Options<getMonitoringConfigurationApiV1MonitoringConfigGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<getMonitoringConfigurationApiV1MonitoringConfigGetResponses, getMonitoringConfigurationApiV1MonitoringConfigGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/config',
+            ...options
+        });
+    }
+    
+    /**
+     * Update centralized monitoring configuration (ADMIN only)
+     *
+     * Updates GLOBAL or per-class monitoring thresholds (ADMIN only).
+     */
+    public static updateMonitoringConfigurationApiV1MonitoringConfigPut<ThrowOnError extends boolean = true>(options: Options<updateMonitoringConfigurationApiV1MonitoringConfigPutData, ThrowOnError>) {
+        return (options.client ?? client).put<updateMonitoringConfigurationApiV1MonitoringConfigPutResponses, updateMonitoringConfigurationApiV1MonitoringConfigPutErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/config',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Purge expired non-active monitoring sessions (ADMIN only)
+     *
+     * Applies data retention policy by removing expired monitoring telemetry.
+     */
+    public static purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePost<ThrowOnError extends boolean = true>(options?: Options<purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePostData, ThrowOnError>) {
+        return (options?.client ?? client).post<purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePostResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/retention/purge',
+            ...options
+        });
+    }
+    
+    /**
+     * List monitoring access and governance audit logs (ADMIN only)
+     *
+     * Retrieves audit trail entries for monitoring data accesses.
+     */
+    public static listMonitoringAuditLogsApiV1MonitoringAuditLogsGet<ThrowOnError extends boolean = true>(options?: Options<listMonitoringAuditLogsApiV1MonitoringAuditLogsGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponses, listMonitoringAuditLogsApiV1MonitoringAuditLogsGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/monitoring/audit-logs',
+            ...options
+        });
+    }
+}
+
+export class TeacherService {
+    /**
+     * List classes accessible to the teacher
+     *
+     * Retrieve cohorts assigned to teacher, or all active for admins.
+     */
+    public static listTeacherClassesApiV1TeacherClassesGet<ThrowOnError extends boolean = true>(options?: Options<listTeacherClassesApiV1TeacherClassesGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<listTeacherClassesApiV1TeacherClassesGetResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/classes',
+            ...options
+        });
+    }
+    
+    /**
+     * Get teacher class overview dashboard metrics
+     *
+     * Fetch class KPIs: counts, average scores, alerts, and live sessions.
+     */
+    public static getClassDashboardApiV1TeacherClassesClassIdDashboardGet<ThrowOnError extends boolean = true>(options: Options<getClassDashboardApiV1TeacherClassesClassIdDashboardGetData, ThrowOnError>) {
+        return (options.client ?? client).get<getClassDashboardApiV1TeacherClassesClassIdDashboardGetResponses, getClassDashboardApiV1TeacherClassesClassIdDashboardGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/classes/{class_id}/dashboard',
+            ...options
+        });
+    }
+    
+    /**
+     * Get paginated student roster with intelligence signals
+     *
+     * Fetch paginated student list with progress, mastery, and risk status.
+     */
+    public static getClassStudentsApiV1TeacherClassesClassIdStudentsGet<ThrowOnError extends boolean = true>(options: Options<getClassStudentsApiV1TeacherClassesClassIdStudentsGetData, ThrowOnError>) {
+        return (options.client ?? client).get<getClassStudentsApiV1TeacherClassesClassIdStudentsGetResponses, getClassStudentsApiV1TeacherClassesClassIdStudentsGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/classes/{class_id}/students',
+            ...options
+        });
+    }
+    
+    /**
+     * Get comprehensive diagnostic details for a specific student
+     *
+     * Fetch student detail including attempt history, topics, and alerts.
+     */
+    public static getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGet<ThrowOnError extends boolean = true>(options: Options<getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetData, ThrowOnError>) {
+        return (options.client ?? client).get<getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetResponses, getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/classes/{class_id}/students/{student_id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Get aggregated class-level analytics
+     *
+     * Compute aggregated performance distributions, mastery, and engagement.
+     */
+    public static getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGet<ThrowOnError extends boolean = true>(options: Options<getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetData, ThrowOnError>) {
+        return (options.client ?? client).get<getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetResponses, getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/classes/{class_id}/analytics',
+            ...options
+        });
+    }
+    
+    /**
+     * Get live exam monitoring telemetry for the class
+     *
+     * Retrieve active exam sessions with observational telemetry indicators.
+     */
+    public static getLiveMonitoringApiV1TeacherClassesClassIdLiveGet<ThrowOnError extends boolean = true>(options: Options<getLiveMonitoringApiV1TeacherClassesClassIdLiveGetData, ThrowOnError>) {
+        return (options.client ?? client).get<getLiveMonitoringApiV1TeacherClassesClassIdLiveGetResponses, getLiveMonitoringApiV1TeacherClassesClassIdLiveGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/classes/{class_id}/live',
+            ...options
+        });
+    }
+    
+    /**
+     * List live and historical monitoring sessions for a class
+     *
+     * List monitoring sessions with aggregated metrics and Gemini summaries.
+     */
+    public static listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGet<ThrowOnError extends boolean = true>(options: Options<listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetData, ThrowOnError>) {
+        return (options.client ?? client).get<listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetResponses, listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/classes/{class_id}/monitoring-sessions',
+            ...options
+        });
+    }
+    
+    /**
+     * List teacher alerts with optional status/severity filters
+     *
+     * List operational alerts scoped to the requesting teacher's classes.
+     */
+    public static listAlertsApiV1TeacherAlertsGet<ThrowOnError extends boolean = true>(options?: Options<listAlertsApiV1TeacherAlertsGetData, ThrowOnError>) {
+        return (options?.client ?? client).get<listAlertsApiV1TeacherAlertsGetResponses, listAlertsApiV1TeacherAlertsGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/alerts',
+            ...options
+        });
+    }
+    
+    /**
+     * Trigger rule-based alert evaluation and deduplication
+     *
+     * Scan class telemetry for inactivity, struggle, or monitoring signals.
+     */
+    public static evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePost<ThrowOnError extends boolean = true>(options: Options<evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostData, ThrowOnError>) {
+        return (options.client ?? client).post<evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostResponses, evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/classes/{class_id}/alerts/evaluate',
+            ...options
+        });
+    }
+    
+    /**
+     * Acknowledge an active alert
+     *
+     * Mark an alert as acknowledged by the teacher.
+     */
+    public static acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePost<ThrowOnError extends boolean = true>(options: Options<acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostData, ThrowOnError>) {
+        return (options.client ?? client).post<acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostResponses, acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/alerts/{alert_id}/acknowledge',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Resolve an alert with resolution notes
+     *
+     * Mark an alert as resolved and document audit resolution notes.
+     */
+    public static resolveAlertApiV1TeacherAlertsAlertIdResolvePost<ThrowOnError extends boolean = true>(options: Options<resolveAlertApiV1TeacherAlertsAlertIdResolvePostData, ThrowOnError>) {
+        return (options.client ?? client).post<resolveAlertApiV1TeacherAlertsAlertIdResolvePostResponses, resolveAlertApiV1TeacherAlertsAlertIdResolvePostErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/alerts/{alert_id}/resolve',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Record a teacher pedagogical intervention
+     *
+     * Record a structured teacher intervention (remediation, contact).
+     */
+    public static createInterventionApiV1TeacherInterventionsPost<ThrowOnError extends boolean = true>(options: Options<createInterventionApiV1TeacherInterventionsPostData, ThrowOnError>) {
+        return (options.client ?? client).post<createInterventionApiV1TeacherInterventionsPostResponses, createInterventionApiV1TeacherInterventionsPostErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/interventions',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * List intervention audit history for a class or student
+     *
+     * Retrieve historical teacher interventions.
+     */
+    public static listInterventionsApiV1TeacherClassesClassIdInterventionsGet<ThrowOnError extends boolean = true>(options: Options<listInterventionsApiV1TeacherClassesClassIdInterventionsGetData, ThrowOnError>) {
+        return (options.client ?? client).get<listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponses, listInterventionsApiV1TeacherClassesClassIdInterventionsGetErrors, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/teacher/classes/{class_id}/interventions',
             ...options
         });
     }

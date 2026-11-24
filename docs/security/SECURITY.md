@@ -133,6 +133,6 @@ AdaptiveLearn AI adheres strictly to the **Data Minimization Principle**: we col
 - Automatically redacts passwords, tokens, `x-goog-api-key` headers, Gemini API keys, and JWT string signatures (`[REDACTED]`, `[REDACTED_JWT]`) before output to stdout.
 
 ### 5.6. AI Failure Isolation & Graceful Fallback
-- Adaptive learning engine computations are isolated with deterministic error containment.
-- Calculation exceptions or timeouts activate `_build_fallback_decision`, providing the student with safe sequential curriculum pacing without raising unhandled 500 errors.
+- Attention monitoring detectors, interval aggregation, and optional Gemini observational analysis are strictly isolated from core LMS and assessment grading paths.
+- Gemini API errors, invalid payloads, or timeouts open the circuit breaker cleanly without interrupting assessment timers, submissions, or database transactions.
 

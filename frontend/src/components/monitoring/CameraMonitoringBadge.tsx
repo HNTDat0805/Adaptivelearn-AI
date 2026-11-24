@@ -2,16 +2,15 @@ import {
   AlertCircle,
   Camera,
   CameraOff,
-  Cpu,
-  Eye,
+  ChevronDown,
   Pause,
   Play,
   ShieldCheck,
   Square,
-  Users,
   WifiOff,
 } from "lucide-react"
 import type React from "react"
+import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type {
@@ -52,6 +51,11 @@ const HEAD_DIRECTION_LABELS: Record<HeadDirection, string> = {
   down: "Cúi đầu",
 }
 
+/**
+ * Calm assessment-mode monitoring strip (progressive disclosure):
+ * keeps primary exam questions dominant, while allowing the learner to inspect
+ * camera preview, local MediaPipe status, and pause/stop controls on demand.
+ */
 export function CameraMonitoringBadge({
   cameraState,
   isStreaming,
@@ -74,10 +78,15 @@ export function CameraMonitoringBadge({
   onResume,
   onStop,
 }: CameraMonitoringBadgeProps) {
+  const [expanded, setExpanded] = useState(false)
+
   const getStatusBadge = () => {
     if (!userConsent || sessionStatus === "STOPPED") {
       return (
-        <Badge variant="secondary" className="gap-1.5 text-xs">
+        <Badge
+          variant="outline"
+          className="gap-1.5 text-xs border-transparent bg-surface-secondary text-muted-foreground"
+        >
           <CameraOff className="size-3.5" aria-hidden="true" />
           Đã dừng giám sát
         </Badge>
@@ -87,7 +96,7 @@ export function CameraMonitoringBadge({
       return (
         <Badge
           variant="outline"
-          className="gap-1.5 text-xs border-warning/40 text-warning"
+          className="gap-1.5 text-xs border-transparent bg-warning-soft text-warning"
         >
           <Pause className="size-3.5" aria-hidden="true" />
           Đang tạm dừng
@@ -99,29 +108,38 @@ export function CameraMonitoringBadge({
         return (
           <Badge
             variant="outline"
-            className="bg-success/10 text-success border-success/30 gap-1.5 text-xs"
+            className="gap-1.5 text-xs border-transparent bg-success-soft text-success"
           >
-            <span className="size-2 rounded-full bg-success animate-pulse" />
-            Camera đang bật ({signalsCount} tín hiệu)
+            <span className="size-1.5 rounded-full bg-success" />
+            Camera đang bật · {signalsCount} tín hiệu
           </Badge>
         )
       case "camera_permission_denied":
         return (
-          <Badge variant="destructive" className="gap-1.5 text-xs">
+          <Badge
+            variant="outline"
+            className="gap-1.5 text-xs border-transparent bg-danger-soft text-danger"
+          >
             <CameraOff className="size-3.5" aria-hidden="true" />
-            Từ chối quyền Camera
+            Từ chối quyền camera
           </Badge>
         )
       case "camera_unavailable":
         return (
-          <Badge variant="secondary" className="gap-1.5 text-xs">
+          <Badge
+            variant="outline"
+            className="gap-1.5 text-xs border-transparent bg-surface-secondary text-muted-foreground"
+          >
             <CameraOff className="size-3.5" aria-hidden="true" />
             Camera không khả dụng
           </Badge>
         )
       case "camera_error":
         return (
-          <Badge variant="destructive" className="gap-1.5 text-xs">
+          <Badge
+            variant="outline"
+            className="gap-1.5 text-xs border-transparent bg-danger-soft text-danger"
+          >
             <AlertCircle className="size-3.5" aria-hidden="true" />
             Lỗi cảm biến
           </Badge>
@@ -143,45 +161,131 @@ export function CameraMonitoringBadge({
       case "initializing":
         return "Đang tải mô hình MediaPipe..."
       case "fallback_unavailable":
-        return "Chế độ cơ bản (Không có phân tích CV)"
+        return "Chế độ cơ bản (Không phân tích CV)"
       case "paused":
         return "CV tạm dừng"
       case "stopped":
         return "CV đã dừng"
       default:
-        return "Chờ kích hoạt CV"
+        return "Chờ kích hoạt"
     }
   }
 
   return (
     <div
       data-testid="camera-monitoring-badge"
-      className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-none"
+      className="rounded-xl border border-border bg-surface px-4 py-3 space-y-3"
     >
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-foreground">
-            Giám sát Quan sát (MediaPipe + Telemetry)
+      {/* Always-mounted video element kept discreetly inside expanded view or off-canvas */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <ShieldCheck
+            className="size-4 text-primary shrink-0"
+            aria-hidden="true"
+          />
+          <span className="text-xs font-medium text-foreground">
+            Quan sát bài thi
           </span>
-          <Badge variant="outline" className="text-[10px] font-mono gap-1">
-            <Cpu className="size-3" aria-hidden="true" />
-            {getMediaPipeStatusLabel()}
-          </Badge>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
+          {getStatusBadge()}
           {offlineQueueSize > 0 && (
-            <Badge variant="outline" className="text-[10px] gap-1 text-warning">
+            <Badge
+              variant="outline"
+              className="text-[11px] gap-1 border-transparent bg-warning-soft text-warning"
+            >
               <WifiOff className="size-3" aria-hidden="true" />
               Chờ đồng bộ: {offlineQueueSize}
             </Badge>
           )}
-          {getStatusBadge()}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onConsentChange && !userConsent && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs gap-1"
+              onClick={() => onConsentChange(true)}
+            >
+              <Camera className="size-3" aria-hidden="true" />
+              Bật camera
+            </Button>
+          )}
+          {userConsent && sessionStatus !== "STOPPED" && (
+            <>
+              {!isPaused && onPause && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs gap-1"
+                  onClick={onPause}
+                >
+                  <Pause className="size-3" aria-hidden="true" />
+                  Tạm dừng
+                </Button>
+              )}
+              {isPaused && onResume && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs gap-1"
+                  onClick={onResume}
+                >
+                  <Play className="size-3" aria-hidden="true" />
+                  Tiếp tục
+                </Button>
+              )}
+              {onStop && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs gap-1 text-danger hover:text-danger"
+                  onClick={onStop}
+                >
+                  <Square className="size-3" aria-hidden="true" />
+                  Dừng
+                </Button>
+              )}
+            </>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs gap-1 text-muted-foreground"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            <span>Chi tiết</span>
+            <ChevronDown
+              className={`size-3.5 transition-transform ${
+                expanded ? "rotate-180" : ""
+              }`}
+              aria-hidden="true"
+            />
+          </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
-        <div className="relative aspect-video sm:aspect-square sm:size-24 rounded-lg overflow-hidden bg-muted border border-border flex items-center justify-center">
+      {(errorMessage || modelInitError) && (
+        <div className="text-xs text-danger space-y-0.5">
+          {errorMessage && <p>Camera: {errorMessage}</p>}
+          {modelInitError && <p>CV cục bộ: {modelInitError}</p>}
+        </div>
+      )}
+
+      {/* Keep video ref mounted cleanly while collapsing details visually */}
+      <div
+        className={
+          expanded
+            ? "grid grid-cols-1 sm:grid-cols-[88px_1fr] gap-3 pt-2 border-t border-border/70 items-center"
+            : "sr-only"
+        }
+      >
+        <div className="relative size-22 rounded-lg overflow-hidden bg-surface-muted border border-border flex items-center justify-center shrink-0">
           <video
             ref={videoRef}
             playsInline
@@ -190,123 +294,41 @@ export function CameraMonitoringBadge({
             className={`w-full h-full object-cover ${!isStreaming ? "hidden" : ""}`}
           />
           {!isStreaming && (
-            <div className="flex flex-col items-center justify-center p-2 text-center text-muted-foreground">
-              <CameraOff
-                className="size-6 mb-1 opacity-50"
-                aria-hidden="true"
-              />
-              <span className="text-[10px]">Không có hình</span>
-            </div>
-          )}
-          {isStreaming && (
-            <div className="absolute top-1 left-1 bg-brand-deep-teal/85 text-white text-[9px] px-1.5 py-0.5 rounded font-mono flex items-center gap-1">
-              <Eye className="size-2.5 text-brand-mint" aria-hidden="true" />
-              CỤC BỘ
-            </div>
+            <CameraOff className="size-5 text-subtle" aria-hidden="true" />
           )}
         </div>
 
-        <div className="sm:col-span-3 space-y-2">
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <div className="space-y-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {getMediaPipeStatusLabel()}
+            </span>
             {mediaPipeStatus === "active" && (
               <>
-                <Badge variant="secondary" className="text-[10px] gap-1">
-                  <Users className="size-3" aria-hidden="true" />
-                  Khuôn mặt: {faceCount}
-                </Badge>
+                <span className="text-border">•</span>
+                <span className="text-foreground">Khuôn mặt: {faceCount}</span>
                 {faceCount === 1 && (
                   <>
-                    <Badge variant="outline" className="text-[10px]">
-                      Hướng đầu: {HEAD_DIRECTION_LABELS[headDirection]}
-                    </Badge>
-                    <Badge variant="outline" className="text-[10px] font-mono">
-                      Độ tin cậy: {Math.round(confidence * 100)}%
-                    </Badge>
+                    <span className="text-border">•</span>
+                    <span className="text-muted-foreground">
+                      {HEAD_DIRECTION_LABELS[headDirection]} (
+                      {Math.round(confidence * 100)}%)
+                    </span>
                   </>
                 )}
               </>
             )}
           </div>
-
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Hình ảnh camera chỉ được MediaPipe xử lý cục bộ ngay trên trình
-            duyệt của bạn để tạo tín hiệu quan sát ẩn danh (sự hiện diện khuôn
-            mặt, hướng đầu ước lượng, chuyển cửa sổ). Không ghi hình, không nhận
-            diện danh tính hay cảm xúc, và tuyệt đối không tự động kết luận gian
-            lận.
+          <p className="text-[11px] text-muted-foreground leading-relaxed">
+            MediaPipe xử lý hình ảnh cục bộ ngay trên trình duyệt để ghi nhận
+            tín hiệu quan sát ẩn danh; không lưu video thô và không tự động kết
+            luận gian lận.
           </p>
-
-          {errorMessage && (
-            <p className="text-[11px] text-destructive font-medium">
-              Camera: {errorMessage}
-            </p>
-          )}
-          {modelInitError && (
-            <p className="text-[11px] text-warning font-medium">
-              CV cục bộ: {modelInitError}
-            </p>
-          )}
           {lastAnomaly && (
-            <div className="flex items-center gap-1.5 text-[11px] text-warning font-medium">
-              <AlertCircle className="size-3" aria-hidden="true" />
-              <span>Tín hiệu gần nhất: {lastAnomaly}</span>
-            </div>
+            <p className="text-[11px] text-warning font-medium">
+              Tín hiệu gần nhất: {lastAnomaly}
+            </p>
           )}
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {onConsentChange && !userConsent && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 text-xs gap-1"
-                onClick={() => onConsentChange(true)}
-              >
-                <Camera className="size-3" aria-hidden="true" />
-                Cho phép bật giám sát camera
-              </Button>
-            )}
-            {userConsent && sessionStatus !== "STOPPED" && (
-              <>
-                {!isPaused && onPause && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-xs gap-1"
-                    onClick={onPause}
-                  >
-                    <Pause className="size-3" aria-hidden="true" />
-                    Tạm dừng giám sát
-                  </Button>
-                )}
-                {isPaused && onResume && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-xs gap-1"
-                    onClick={onResume}
-                  >
-                    <Play className="size-3" aria-hidden="true" />
-                    Tiếp tục giám sát
-                  </Button>
-                )}
-                {onStop && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 text-xs gap-1 text-destructive hover:text-destructive"
-                    onClick={onStop}
-                  >
-                    <Square className="size-3" aria-hidden="true" />
-                    Dừng giám sát
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
         </div>
       </div>
     </div>

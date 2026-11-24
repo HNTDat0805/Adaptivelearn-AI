@@ -141,10 +141,6 @@ function AssessmentRunnerPage() {
     },
     onSuccess: () => {
       setIsSubmitConfirmOpen(false)
-      void queryClient.invalidateQueries({ queryKey: ["adaptiveState"] })
-      void queryClient.invalidateQueries({
-        queryKey: ["adaptiveRecommendations"],
-      })
       void queryClient.invalidateQueries({ queryKey: ["studentDashboard"] })
       void queryClient.invalidateQueries({ queryKey: ["studentAnalytics"] })
       void queryClient.invalidateQueries({ queryKey: ["studentCourses"] })
@@ -283,43 +279,73 @@ function AssessmentRunnerPage() {
 
   return (
     <div className="max-w-3xl mx-auto space-y-8 pb-16">
-      {/* Sticky Active Attempt Header */}
-      <div className="sticky top-16 z-20 rounded-xl border border-border/70 bg-background/90 backdrop-blur-md p-4 shadow-sm flex items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-primary uppercase tracking-wider">
-              Lần làm bài #{attempt.attempt_number}
-            </span>
-            <Badge variant="outline" className="text-[10px]">
-              {attempt.status}
-            </Badge>
-            {remainingSeconds !== null && (
-              <Badge
-                data-testid="attempt-countdown"
-                variant={remainingSeconds <= 60 ? "destructive" : "secondary"}
-                className="text-[11px] font-mono gap-1 tabular-nums"
-              >
-                <Clock className="size-3" />
-                {formatCountdown(remainingSeconds)}
-              </Badge>
-            )}
+      {/* Sticky Active Attempt Header & Question Navigator */}
+      <div className="sticky top-15 z-20 rounded-xl border border-border bg-surface p-4 space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-semibold text-primary uppercase tracking-wider">
+                Lần làm bài #{attempt.attempt_number}
+              </span>
+              {remainingSeconds !== null && (
+                <Badge
+                  data-testid="attempt-countdown"
+                  variant={remainingSeconds <= 60 ? "destructive" : "secondary"}
+                  className="text-xs font-mono gap-1 tabular-nums"
+                >
+                  <Clock className="size-3" aria-hidden="true" />
+                  {formatCountdown(remainingSeconds)}
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Đã trả lời {answeredCount} / {totalQuestions} câu hỏi
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Tiến độ: Đã trả lời {answeredCount} / {totalQuestions} câu hỏi
-          </p>
+
+          <Button
+            onClick={() => setIsSubmitConfirmOpen(true)}
+            disabled={
+              submitMutation.isPending ||
+              (remainingSeconds !== null && remainingSeconds <= 0)
+            }
+            size="sm"
+            className="gap-1.5 font-semibold"
+          >
+            <Send className="size-3.5" aria-hidden="true" />
+            Nộp bài kiểm tra
+          </Button>
         </div>
 
-        <Button
-          onClick={() => setIsSubmitConfirmOpen(true)}
-          disabled={
-            submitMutation.isPending ||
-            (remainingSeconds !== null && remainingSeconds <= 0)
-          }
-          className="gap-2 font-semibold shadow-xs"
-        >
-          <Send className="size-4" />
-          Nộp bài kiểm tra
-        </Button>
+        {questions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border/70">
+            <span className="text-[11px] text-muted-foreground mr-1">
+              Điều hướng:
+            </span>
+            {questions.map((q, qIdx) => {
+              const answered = (selectedAnswers[q.id] || []).length > 0
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById(`question-${q.id}`)
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                  }
+                  className={`size-6 rounded text-[11px] font-mono font-semibold border transition-colors ${
+                    answered
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-muted/60 text-muted-foreground border-border hover:border-primary/40"
+                  }`}
+                  aria-label={`Đến câu hỏi ${qIdx + 1}`}
+                >
+                  {qIdx + 1}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {/* Integrity & Observational Telemetry Camera Status */}
@@ -363,7 +389,8 @@ function AssessmentRunnerPage() {
             return (
               <Card
                 key={q.id}
-                className="border-border/70 bg-card/60 backdrop-blur-xs shadow-xs"
+                id={`question-${q.id}`}
+                className="py-4 gap-3 scroll-mt-40"
               >
                 <CardHeader className="pb-3 border-b border-border/30">
                   <div className="flex items-center justify-between gap-2">

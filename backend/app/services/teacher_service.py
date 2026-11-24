@@ -12,7 +12,7 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import Settings, get_settings
-from backend.app.core.errors import NotFoundError
+from backend.app.core.errors import ForbiddenError, NotFoundError
 from backend.app.models.auth import User
 from backend.app.models.teacher import (
     AlertSeverity,
@@ -105,6 +105,14 @@ class TeacherService:
         self.settings = settings or get_settings()
         self.repo = TeacherRepository(session, settings=self.settings)
         self.realtime = realtime
+
+    async def verify_class_access(
+        self,
+        user: User,
+        class_id: uuid.UUID,
+    ) -> None:
+        """Verify that user is authorized to manage or subscribe to class_id."""
+        await self.repo.verify_teacher_class_access(user=user, class_id=class_id)
 
     async def get_teacher_classes(self, user: User) -> list[TeacherClassItem]:
         """Fetch all classes assigned to teacher or all active if admin."""
@@ -395,6 +403,31 @@ class TeacherService:
         """Record a structured teacher intervention with audit trail."""
         await self.repo.verify_teacher_class_access(user, payload.class_id)
 
+        enrolled = await self.repo.is_student_enrolled_in_class(
+            class_id=payload.class_id,
+            student_id=payload.student_id,
+        )
+        if not enrolled:
+            raise NotFoundError(
+                message="Student is not actively enrolled in this class"
+            )
+
+        linked_alert: TeacherAlert | None = None
+        if payload.alert_id:
+            linked_alert = await self.repo.get_alert_by_id(payload.alert_id)
+            if not linked_alert:
+                raise NotFoundError(message="Alert not found")
+            if (
+                linked_alert.class_id != payload.class_id
+                or linked_alert.student_id != payload.student_id
+            ):
+                raise ForbiddenError(
+                    message=(
+                        "Alert does not belong to the specified class and student"
+                    ),
+                    code="ALERT_CLASS_MISMATCH",
+                )
+
         intervention = await self.repo.create_intervention(
             teacher_id=user.id,
             student_id=payload.student_id,
@@ -405,15 +438,13 @@ class TeacherService:
             action_taken=payload.action_taken,
         )
 
-        # If linked to an alert, acknowledge the alert automatically
-        if payload.alert_id:
-            alert = await self.repo.get_alert_by_id(payload.alert_id)
-            if alert:
-                await self.repo.acknowledge_alert(
-                    alert=alert,
-                    teacher=user,
-                    notes=f"Intervention recorded: {payload.intervention_type}",
-                )
+        # If linked to a verified alert in this class, acknowledge automatically
+        if linked_alert:
+            await self.repo.acknowledge_alert(
+                alert=linked_alert,
+                teacher=user,
+                notes=f"Intervention recorded: {payload.intervention_type}",
+            )
 
         resp = _map_intervention(intervention, user)
         await self.realtime.broadcast_to_class(

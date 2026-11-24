@@ -5,28 +5,25 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Download,
   FileText,
-  Layers,
   PlayCircle,
-  Video as VideoIcon,
 } from "lucide-react"
-
 import { useState } from "react"
+
 import { CoursesService, LessonsService } from "@/client"
 import { downloadDocumentFile } from "@/client/documentService"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+  EmptyStateCard,
+  MasteryIndicator,
+} from "@/components/DesignSystem/AdaptivePrimitives"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import useCustomToast from "@/hooks/useCustomToast"
+import { cn } from "@/lib/utils"
 
 export const Route = createFileRoute(
   "/_layout/courses/$courseId/lessons/$lessonId",
@@ -41,6 +38,15 @@ export const Route = createFileRoute(
   }),
 })
 
+/**
+ * Design intent: this is a reading/watching surface, so the lesson owns the
+ * page. Navigation is context-aware:
+ *  - desktop: the lesson outline is a persistent side rail (like a course index)
+ *  - phone/tablet: the outline folds into one disclosure row, and the three
+ *    actions used every lesson (previous / complete / next) sit in a thumb-reach
+ *    bar. Prev/next stays visible because removing it forces learners to open
+ *    the index after every lesson.
+ */
 export function LessonLearningPage() {
   const { courseId: routeCourseId, lessonId = "" } = useParams({
     strict: false,
@@ -52,7 +58,6 @@ export function LessonLearningPage() {
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null)
 
-  // 1. Fetch Lesson Detail (includes videos, documents, and progress)
   const {
     data: lesson,
     isLoading: isLoadingLesson,
@@ -70,7 +75,6 @@ export function LessonLearningPage() {
 
   const courseId = routeCourseId || lesson?.course_id || ""
 
-  // 2. Fetch all Course Lessons for Prev/Next sequence navigation
   const { data: lessonsData } = useQuery({
     queryKey: ["courseLessons", courseId],
     queryFn: async () => {
@@ -83,7 +87,25 @@ export function LessonLearningPage() {
     enabled: Boolean(courseId),
   })
 
-  // Progress Toggle Mutation
+  const { data: courseProgress } = useQuery({
+    queryKey: ["courseProgress", courseId],
+    queryFn: async () => {
+      try {
+        const res =
+          await CoursesService.getCourseProgressApiV1CoursesCourseIdProgressGet(
+            {
+              path: { course_id: courseId },
+            },
+          )
+        return res.data
+      } catch {
+        return null
+      }
+    },
+    enabled: Boolean(courseId),
+    retry: false,
+  })
+
   const progressMutation = useMutation({
     mutationFn: async (isCompleted: boolean) => {
       const res =
@@ -114,36 +136,39 @@ export function LessonLearningPage() {
 
   if (isLoadingLesson) {
     return (
-      <div className="space-y-6 animate-pulse max-w-4xl mx-auto">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-10 w-3/4" />
-        <Skeleton className="h-72 w-full rounded-xl" />
-        <Skeleton className="h-40 w-full rounded-xl" />
+      <div className="space-y-6">
+        <Skeleton className="h-5 w-48" />
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+          <div className="space-y-5">
+            <Skeleton className="h-10 w-3/4" />
+            <Skeleton className="h-80 w-full rounded-xl" />
+          </div>
+          <Skeleton className="hidden h-96 w-full rounded-xl lg:block" />
+        </div>
       </div>
     )
   }
 
   if (isLessonError || !lesson) {
     return (
-      <div className="text-center py-16 space-y-4 max-w-md mx-auto">
-        <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
-          <BookOpen className="size-8" />
-        </div>
-        <h2 className="text-xl font-bold">Bài học không khả dụng</h2>
-        <p className="text-sm text-muted-foreground">
-          Không thể tải nội dung bài học này hoặc bạn chưa có quyền truy cập.
-        </p>
-        <Link to="/courses/$courseId" params={{ courseId }}>
-          <Button variant="outline" className="gap-2">
-            <ArrowLeft className="size-4" />
-            Quay lại Đề cương Khóa học
-          </Button>
-        </Link>
-      </div>
+      <Card className="mx-auto max-w-md">
+        <EmptyStateCard
+          icon={BookOpen}
+          title="Bài học không khả dụng"
+          description="Không thể tải nội dung bài học này hoặc bạn chưa có quyền truy cập."
+          action={
+            <Link to="/courses/$courseId" params={{ courseId }}>
+              <Button variant="outline" size="sm" className="gap-1.5">
+                <ArrowLeft className="size-4" aria-hidden="true" />
+                Quay lại đề cương khóa học
+              </Button>
+            </Link>
+          }
+        />
+      </Card>
     )
   }
 
-  // Calculate Previous and Next lessons in sequence
   const allLessons = lessonsData?.items || []
   const currentIndex = allLessons.findIndex((l) => l.id === lessonId)
   const prevLesson = currentIndex > 0 ? allLessons[currentIndex - 1] : null
@@ -155,27 +180,78 @@ export function LessonLearningPage() {
   const isCompleted = !!lesson.is_completed
   const videos = lesson.videos || []
   const documents = lesson.documents || []
+  const completedIds = new Set(courseProgress?.completed_lesson_ids ?? [])
+  if (isCompleted) {
+    completedIds.add(lesson.id)
+  }
+  const progressPct =
+    courseProgress?.progress_percentage ??
+    (allLessons.length > 0
+      ? Math.round((completedIds.size / allLessons.length) * 100)
+      : 0)
+
+  const outline = (
+    <nav aria-label="Danh sách bài học" className="space-y-0.5">
+      {allLessons.map((item, idx) => {
+        const isCurrent = item.id === lessonId
+        const itemDone = completedIds.has(item.id)
+        return (
+          <Link
+            key={item.id}
+            to="/courses/$courseId/lessons/$lessonId"
+            params={{ courseId, lessonId: item.id }}
+            aria-current={isCurrent ? "page" : undefined}
+            className={cn(
+              "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors",
+              isCurrent
+                ? "bg-primary-soft font-semibold text-accent-foreground"
+                : "text-foreground hover:bg-surface-secondary",
+            )}
+          >
+            <span className="shrink-0">
+              {itemDone ? (
+                <CheckCircle2
+                  className="size-4 text-success"
+                  aria-label="Đã hoàn thành"
+                />
+              ) : (
+                <span
+                  className={cn(
+                    "flex size-4 items-center justify-center rounded-full text-[10px] font-medium",
+                    isCurrent
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-surface-muted text-muted-foreground",
+                  )}
+                >
+                  {idx + 1}
+                </span>
+              )}
+            </span>
+            <span className="flex-1 truncate">{item.title}</span>
+          </Link>
+        )
+      })}
+    </nav>
+  )
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 pb-12">
-      {/* Top Breadcrumb & Actions */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-5 pb-4">
+      <div className="flex items-center justify-between gap-3">
         <Link
           to="/courses/$courseId"
           params={{ courseId }}
-          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
-          <ArrowLeft className="size-3.5" />
-          Quay lại Tổng quan Khóa học
+          <ArrowLeft className="size-3.5" aria-hidden="true" />
+          Đề cương khóa học
         </Link>
 
-        {/* Mark Completed Toggle */}
         <Button
-          variant={isCompleted ? "secondary" : "default"}
+          variant={isCompleted ? "outline" : "default"}
           size="sm"
           onClick={() => progressMutation.mutate(!isCompleted)}
           disabled={progressMutation.isPending}
-          className="gap-2 shadow-xs"
+          className="hidden gap-2 sm:inline-flex"
         >
           {isCompleted ? (
             <>
@@ -183,228 +259,296 @@ export function LessonLearningPage() {
                 className="size-4 text-success"
                 aria-hidden="true"
               />
-              Đã hoàn thành (Nhấn để hoàn tác)
+              Đã hoàn thành (nhấn để hoàn tác)
             </>
           ) : (
             <>
               <Circle className="size-4" aria-hidden="true" />
-              Đánh dấu Hoàn thành
+              Đánh dấu hoàn thành
             </>
           )}
         </Button>
       </div>
 
-      {/* Lesson Header */}
-      <div className="space-y-2 border-b border-border pb-6">
-        <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-xs font-mono">
-            Bài học #{lesson.position}
-          </Badge>
-          {isCompleted && (
-            <Badge
-              variant="outline"
-              className="bg-success/12 text-success border-success/30 text-xs gap-1"
-            >
-              <CheckCircle2 className="size-3" aria-hidden="true" /> Đã hoàn
-              thành
-            </Badge>
-          )}
-        </div>
-        <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">
-          {lesson.title}
-        </h1>
-      </div>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0 space-y-5">
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">
+              {currentIndex >= 0
+                ? `Bài ${currentIndex + 1} / ${allLessons.length}`
+                : `Bài #${lesson.position}`}
+              {isCompleted && " · Đã hoàn thành"}
+            </p>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              {lesson.title}
+            </h1>
+          </div>
 
-      {/* Video Content Section */}
-      {videos.length > 0 && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-bold flex items-center gap-2">
-            <VideoIcon className="size-5 text-primary" />
-            Bài giảng Video
-          </h2>
+          {allLessons.length > 0 && (
+            <details className="group rounded-lg border border-border bg-surface lg:hidden">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-medium">
+                <span>Danh sách bài học ({completedIds.size} đã xong)</span>
+                <ChevronDown
+                  className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="border-t border-border p-2">{outline}</div>
+            </details>
+          )}
+
           {videos.map((vid) => (
-            <Card
+            <div
               key={vid.id}
-              className="overflow-hidden border-border/70 bg-card/60"
+              className="space-y-2 overflow-hidden rounded-xl border border-border bg-surface"
             >
-              <div className="aspect-video w-full bg-black/80 flex items-center justify-center">
+              <div className="flex aspect-video w-full items-center justify-center bg-brand-deep-teal">
                 {vid.storage_path?.includes("http") ? (
                   <iframe
                     src={vid.storage_path}
                     title={vid.title}
-                    className="w-full h-full border-0"
+                    className="h-full w-full border-0"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
                   />
                 ) : (
-                  <div className="text-center p-8 text-muted-foreground space-y-2">
-                    <PlayCircle className="size-12 mx-auto text-primary opacity-80" />
-                    <p className="text-sm font-medium">{vid.title}</p>
-                    <p className="text-xs">
-                      Trình phát video ({vid.storage_path})
+                  <div className="space-y-2 p-6 text-center">
+                    <PlayCircle
+                      className="mx-auto size-11 text-primary-soft"
+                      aria-hidden="true"
+                    />
+                    <p className="text-sm font-medium text-white">
+                      {vid.title}
                     </p>
                   </div>
                 )}
               </div>
-              <CardHeader className="py-3 px-4">
-                <CardTitle className="text-sm font-semibold">
-                  {vid.title}
-                </CardTitle>
+              <p className="px-4 pb-3 text-sm font-medium text-foreground">
+                {vid.title}
                 {vid.description && (
-                  <CardDescription className="text-xs">
+                  <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
                     {vid.description}
-                  </CardDescription>
+                  </span>
                 )}
-              </CardHeader>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Text / Notes Content Section */}
-      <Card className="border-border/60 bg-card/60 backdrop-blur-xs">
-        <CardHeader className="pb-3 border-b border-border/40">
-          <CardTitle className="text-base font-bold flex items-center gap-2">
-            <FileText className="size-4 text-primary" />
-            Nội dung &amp; Hướng dẫn Bài học
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="pt-6">
-          {lesson.description ? (
-            <div className="prose prose-neutral dark:prose-invert max-w-none text-sm md:text-base leading-relaxed space-y-4 whitespace-pre-line font-sans">
-              {lesson.description}
+              </p>
             </div>
-          ) : (
-            <p className="text-xs text-muted-foreground italic py-4">
-              Chưa có ghi chú hoặc hướng dẫn đính kèm cho bài học này.
-            </p>
-          )}
-        </CardContent>
-      </Card>
+          ))}
 
-      {/* Documents / Study Materials Section */}
-      {documents.length > 0 && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-bold flex items-center gap-2">
-            <Layers className="size-5 text-primary" />
-            Tài liệu Đọc &amp; Tệp đính kèm
-          </h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {documents.map((doc) => (
-              <Card
-                key={doc.id}
-                className="border-border/60 bg-card/60 backdrop-blur-xs hover:border-primary/40 transition"
-              >
-                <CardContent className="p-4 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex size-9 items-center justify-center rounded-lg bg-secondary text-primary">
-                      <FileText className="size-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold truncate text-foreground">
-                        {doc.title}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {doc.mime_type || "Tài liệu"}
-                        {doc.file_size &&
-                          ` • ${(doc.file_size / 1024).toFixed(1)} KB`}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="size-8 p-0 shrink-0"
-                    disabled={downloadingDocId === doc.id}
-                    aria-label={`Tải tài liệu ${doc.title}`}
-                    title={`Tải xuống ${doc.file_name || doc.title}`}
-                    onClick={async () => {
-                      setDownloadingDocId(doc.id)
-                      try {
-                        await downloadDocumentFile(doc)
-                      } catch {
-                        showErrorToast(
-                          "Không thể tải xuống tài liệu. Vui lòng thử lại.",
-                        )
-                      } finally {
-                        setDownloadingDocId(null)
-                      }
-                    }}
+          <Card className="gap-0 py-0">
+            <CardHeader className="border-b border-border/70 px-5 py-3.5">
+              <CardTitle className="text-sm font-semibold">
+                Nội dung bài học
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-5">
+              {lesson.description ? (
+                <div className="max-w-none whitespace-pre-line font-sans text-sm leading-relaxed text-foreground sm:text-base">
+                  {lesson.description}
+                </div>
+              ) : (
+                <p className="py-2 text-xs italic text-muted-foreground">
+                  Chưa có ghi chú văn bản cho bài học này.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          {documents.length > 0 && (
+            <section className="space-y-2" aria-label="Tài liệu đính kèm">
+              <h2 className="text-sm font-semibold text-foreground">
+                Tài liệu đính kèm ({documents.length})
+              </h2>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {documents.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3"
                   >
-                    <Download className="size-4" />
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <FileText
+                        className="size-4 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {doc.title}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {doc.mime_type || "Tài liệu"}
+                          {doc.file_size
+                            ? ` · ${(doc.file_size / 1024).toFixed(1)} KB`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      size="icon-sm"
+                      variant="outline"
+                      className="shrink-0"
+                      disabled={downloadingDocId === doc.id}
+                      aria-label={`Tải tài liệu ${doc.title}`}
+                      title={`Tải xuống ${doc.file_name || doc.title}`}
+                      onClick={async () => {
+                        setDownloadingDocId(doc.id)
+                        try {
+                          await downloadDocumentFile(doc)
+                        } catch {
+                          showErrorToast(
+                            "Không thể tải xuống tài liệu. Vui lòng thử lại.",
+                          )
+                        } finally {
+                          setDownloadingDocId(null)
+                        }
+                      }}
+                    >
+                      <Download className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Previous / next for tablet and desktop */}
+          <div className="hidden items-center justify-between gap-3 pt-2 sm:flex">
+            {prevLesson ? (
+              <Link
+                to="/courses/$courseId/lessons/$lessonId"
+                params={{ courseId, lessonId: prevLesson.id }}
+                className="min-w-0 max-w-xs flex-1"
+              >
+                <Button
+                  variant="outline"
+                  className="h-auto w-full justify-start gap-2 py-2.5 text-left"
+                >
+                  <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 truncate">
+                    <span className="block text-[11px] text-muted-foreground">
+                      Bài trước
+                    </span>
+                    <span className="block truncate text-xs font-medium">
+                      {prevLesson.title}
+                    </span>
+                  </span>
+                </Button>
+              </Link>
+            ) : (
+              <span />
+            )}
+
+            {nextLesson ? (
+              <Link
+                to="/courses/$courseId/lessons/$lessonId"
+                params={{ courseId, lessonId: nextLesson.id }}
+                className="min-w-0 max-w-xs flex-1"
+              >
+                <Button
+                  variant="outline"
+                  className="h-auto w-full justify-end gap-2 py-2.5 text-right"
+                >
+                  <span className="min-w-0 truncate">
+                    <span className="block text-[11px] text-muted-foreground">
+                      Bài tiếp theo
+                    </span>
+                    <span className="block truncate text-xs font-medium">
+                      {nextLesson.title}
+                    </span>
+                  </span>
+                  <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+                </Button>
+              </Link>
+            ) : (
+              <Link to="/courses/$courseId" params={{ courseId }}>
+                <Button size="sm" className="gap-1.5">
+                  <CheckCircle2 className="size-4" aria-hidden="true" />
+                  Về đề cương khóa học
+                </Button>
+              </Link>
+            )}
           </div>
         </div>
-      )}
 
-      {/* Sequential Navigation Footer */}
-      <div className="border-t border-border/60 pt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        {allLessons.length > 0 && (
+          <aside className="hidden lg:sticky lg:top-18 lg:block">
+            <Card className="gap-0 overflow-hidden py-0">
+              <CardHeader className="space-y-2.5 border-b border-border/70 p-4">
+                <CardTitle className="text-sm font-semibold">
+                  Danh sách bài học
+                </CardTitle>
+                <MasteryIndicator
+                  label="Tiến độ"
+                  value={progressPct}
+                  tone={progressPct === 100 ? "success" : "learning"}
+                  meta={`${completedIds.size}/${allLessons.length}`}
+                />
+              </CardHeader>
+              <CardContent className="max-h-[60vh] overflow-y-auto p-2">
+                {outline}
+              </CardContent>
+            </Card>
+          </aside>
+        )}
+      </div>
+
+      {/* Phone action bar: the three actions used on every lesson, within thumb reach */}
+      <div className="sticky bottom-0 z-20 -mx-4 flex items-center gap-2 border-t border-border bg-surface px-4 py-2.5 sm:hidden">
         {prevLesson ? (
           <Link
             to="/courses/$courseId/lessons/$lessonId"
             params={{ courseId, lessonId: prevLesson.id }}
-            className="flex-1 sm:max-w-xs"
+            aria-label="Bài trước"
           >
-            <Button
-              variant="outline"
-              className="w-full justify-start gap-2 text-left h-auto py-2.5"
-            >
-              <ArrowLeft className="size-4 shrink-0" />
-              <div className="min-w-0 truncate">
-                <div className="text-[10px] text-muted-foreground uppercase">
-                  Bài học trước
-                </div>
-                <div className="text-xs font-medium truncate">
-                  {prevLesson.title}
-                </div>
-              </div>
+            <Button variant="outline" size="icon">
+              <ArrowLeft className="size-4" aria-hidden="true" />
             </Button>
           </Link>
         ) : (
-          <div className="hidden sm:block flex-1 sm:max-w-xs" />
+          <Button variant="outline" size="icon" disabled aria-label="Bài trước">
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </Button>
         )}
 
-        <div className="flex items-center justify-center gap-2">
-          <Link to="/courses/$courseId" params={{ courseId }}>
-            <Button variant="ghost" size="sm" className="text-xs">
-              Xem Đề cương
-            </Button>
-          </Link>
-        </div>
+        <Button
+          variant={isCompleted ? "outline" : "default"}
+          onClick={() => progressMutation.mutate(!isCompleted)}
+          disabled={progressMutation.isPending}
+          className="flex-1 gap-2"
+        >
+          {isCompleted ? (
+            <>
+              <CheckCircle2
+                className="size-4 text-success"
+                aria-hidden="true"
+              />
+              Đã hoàn thành
+            </>
+          ) : (
+            <>
+              <Circle className="size-4" aria-hidden="true" />
+              Hoàn thành bài
+            </>
+          )}
+        </Button>
 
         {nextLesson ? (
           <Link
             to="/courses/$courseId/lessons/$lessonId"
             params={{ courseId, lessonId: nextLesson.id }}
-            className="flex-1 sm:max-w-xs"
+            aria-label="Bài tiếp theo"
           >
-            <Button
-              variant="outline"
-              className="w-full justify-end gap-2 text-right h-auto py-2.5"
-            >
-              <div className="min-w-0 truncate">
-                <div className="text-[10px] text-muted-foreground uppercase">
-                  Bài học tiếp theo
-                </div>
-                <div className="text-xs font-medium truncate">
-                  {nextLesson.title}
-                </div>
-              </div>
-              <ArrowRight className="size-4 shrink-0" />
+            <Button variant="outline" size="icon">
+              <ArrowRight className="size-4" aria-hidden="true" />
             </Button>
           </Link>
         ) : (
-          <div className="flex-1 sm:max-w-xs text-right">
-            <Link to="/courses/$courseId" params={{ courseId }}>
-              <Button className="gap-2">
-                <CheckCircle2 className="size-4" />
-                Hoàn tất Khóa học
-              </Button>
-            </Link>
-          </div>
+          <Button
+            variant="outline"
+            size="icon"
+            disabled
+            aria-label="Bài tiếp theo"
+          >
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Button>
         )}
       </div>
     </div>

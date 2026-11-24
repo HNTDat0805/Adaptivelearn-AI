@@ -253,10 +253,10 @@ async def test_admin_ai_config_returns_readonly_startup_policy(
     cfg = res.json()
     assert cfg["mutable_at_runtime"] is False
     assert cfg["observational_only_invariant"] is True
-    assert cfg["mastery_advanced_threshold_percent"] == 85.0
-    assert cfg["struggle_score_threshold_percent"] == 50.0
-    assert cfg["recency_half_life_days"] == 30.0
+    assert cfg["mediapipe_enabled"] is True
     assert cfg["monitoring_retention_days"] == 90
+    assert "mastery_advanced_threshold_percent" not in cfg
+    assert "recency_half_life_days" not in cfg
 
 
 @pytest.mark.asyncio

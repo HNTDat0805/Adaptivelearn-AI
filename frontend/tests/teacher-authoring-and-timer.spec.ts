@@ -34,7 +34,7 @@ const QUESTION_1_ID = "ffffffff-ffff-4fff-8fff-fffffffffff1"
 const OPT_1_ID = "11111111-2222-4333-8444-555555555551"
 const OPT_2_ID = "11111111-2222-4333-8444-555555555552"
 
-test.describe("Teacher Authoring UI & Student Assessment Timer / Adaptive Sync", () => {
+test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
   test("teacher creates/reorders lessons, uploads doc, creates multi-correct MCQ, and attaches to assessment", async ({
@@ -385,10 +385,10 @@ test.describe("Teacher Authoring UI & Student Assessment Timer / Adaptive Sync",
     ).toBeVisible()
   })
 
-  test("student runner renders server-anchored countdown timer and invalidates adaptive queries on submit", async ({
+  test("student runner renders server-anchored countdown timer and navigates to LMS results without adaptive calls", async ({
     page,
   }) => {
-    let adaptiveStateRequests = 0
+    let adaptiveRequests = 0
 
     await page.addInitScript(() => {
       window.localStorage.setItem("access_token", "mock-student-jwt")
@@ -499,16 +499,9 @@ test.describe("Teacher Authoring UI & Student Assessment Timer / Adaptive Sync",
       },
     )
 
-    await page.route("**/api/v1/adaptive/me/state", async (route) => {
-      adaptiveStateRequests += 1
-      await route.fulfill({
-        json: {
-          student_id: TEACHER_USER.id,
-          topics: [],
-          pacing: { level: "STANDARD", has_sufficient_data: false },
-          remediation_plans: [],
-        },
-      })
+    await page.route("**/api/v1/adaptive/**", async (route) => {
+      adaptiveRequests += 1
+      await route.fulfill({ status: 404, json: { detail: "Not Found" } })
     })
 
     await page.goto(`/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`)
@@ -525,8 +518,8 @@ test.describe("Teacher Authoring UI & Student Assessment Timer / Adaptive Sync",
       `**/assessments/${ASSESSMENT_ID}/result/${ATTEMPT_ID}`,
     )
     await expect(
-      page.getByRole("link", { name: /Lộ trình Thích ứng Đề xuất/i }),
+      page.getByRole("link", { name: /Xem Thống kê Kết quả/i }),
     ).toBeVisible()
-    expect(adaptiveStateRequests).toBeGreaterThanOrEqual(0)
+    expect(adaptiveRequests).toBe(0)
   })
 })

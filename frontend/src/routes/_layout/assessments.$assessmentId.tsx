@@ -168,17 +168,22 @@ export function AssessmentLaunchPage() {
       </div>
 
       {/* Assessment Header Card */}
-      <Card className="border-border/70 bg-card/60 backdrop-blur-sm shadow-xs">
-        <CardHeader className="space-y-3">
+      <Card>
+        <CardHeader className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="text-xs font-semibold">
               {assessment.assessment_type}
             </Badge>
-            <Badge variant="secondary" className="text-xs">
-              {assessment.status}
-            </Badge>
+            {assessment.status === "DRAFT" && (
+              <Badge
+                variant="outline"
+                className="text-xs border-warning/35 text-warning bg-warning/10"
+              >
+                Bản nháp
+              </Badge>
+            )}
           </div>
-          <CardTitle className="text-2xl md:text-3xl font-extrabold tracking-tight">
+          <CardTitle className="text-2xl font-bold tracking-tight">
             {assessment.title}
           </CardTitle>
           {assessment.description && (
@@ -277,7 +282,7 @@ export function AssessmentLaunchPage() {
             {attempts.map((att) => (
               <Card
                 key={att.id}
-                className="border-border/60 bg-card/50 backdrop-blur-xs flex items-center justify-between p-4"
+                className="flex flex-row items-center justify-between p-4 gap-3"
               >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">

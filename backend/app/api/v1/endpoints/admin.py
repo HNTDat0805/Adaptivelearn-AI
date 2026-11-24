@@ -36,7 +36,6 @@ from backend.app.schemas.admin import (
     AdminUserUpdateRequest,
 )
 from backend.app.services import audit_service
-from backend.app.services.adaptive_policy import AdaptivePolicy
 
 router = APIRouter()
 
@@ -304,19 +303,18 @@ async def update_admin_role_permissions(
     "/ai/config",
     response_model=AdminAiPolicyConfigResponse,
     status_code=status.HTTP_200_OK,
-    summary="Inspect active startup-configured AI adaptive and monitoring policies",
+    summary="Inspect active startup-configured AI attention monitoring policies",
     dependencies=[Depends(require_admin)],
 )
 async def get_admin_ai_config(
     _current_user: Annotated[User, Depends(get_current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AdminAiPolicyConfigResponse:
-    """Return read-only active AI adaptive and monitoring policy thresholds."""
-    policy = AdaptivePolicy()
+    """Return read-only active AI attention monitoring policy thresholds."""
     engine_mode = (
-        f"Hybrid Deterministic + Gemini ({settings.GEMINI_MODEL})"
+        f"MediaPipe + Gemini Attention Monitoring ({settings.GEMINI_MODEL})"
         if settings.is_gemini_monitoring_enabled
-        else "Deterministic Rule & Bayesian Heuristic Engine"
+        else "MediaPipe Observational Attention Monitoring"
     )
     return AdminAiPolicyConfigResponse(
         mutable_at_runtime=False,
@@ -329,14 +327,6 @@ async def get_admin_ai_config(
         gemini_max_input_size_bytes=settings.GEMINI_MAX_INPUT_SIZE,
         mediapipe_enabled=settings.MONITORING_MEDIAPIPE_ENABLED,
         mediapipe_processing_fps=settings.MONITORING_MEDIAPIPE_FPS,
-        mastery_advanced_threshold_percent=settings.TEACHER_MASTERY_ADVANCED_THRESHOLD,
-        mastery_intermediate_threshold_percent=settings.TEACHER_MASTERY_INTERMEDIATE_THRESHOLD,
-        struggle_score_threshold_percent=settings.TEACHER_STRUGGLE_SCORE_THRESHOLD,
-        high_struggle_score_threshold_percent=settings.TEACHER_HIGH_STRUGGLE_SCORE_THRESHOLD,
-        proficient_mastery_score=policy.proficient_below,
-        developing_mastery_score=policy.developing_below,
-        struggling_mastery_score=policy.struggling_below,
-        recency_half_life_days=policy.recency_half_life_days,
         monitoring_retention_days=settings.MONITORING_RETENTION_DAYS,
         monitoring_telemetry_throttle_seconds=settings.MONITORING_TELEMETRY_THROTTLE_SECONDS,
         monitoring_face_absence_threshold_seconds=settings.MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS,

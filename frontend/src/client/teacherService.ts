@@ -44,7 +44,6 @@ export interface StudentStatusItem {
   average_score: number | null
   accuracy_percent: number | null
   last_activity_at: string | null
-  difficulty_tier: string
   monitoring_signal_summary: string | null
   active_alerts_count: number
   has_critical_alert: boolean
@@ -214,10 +213,8 @@ export interface TeacherStudentDetailResponse {
   total_lessons: number
   average_score: number | null
   accuracy_percent: number | null
-  current_difficulty_tier: string
   learning_status: string
   last_activity_at: string | null
-  adaptive_pacing_state: string
   weak_topics: string[]
   strong_topics: string[]
   attempts: Array<{
@@ -230,7 +227,7 @@ export interface TeacherStudentDetailResponse {
     passed: boolean
     submitted_at: string | null
   }>
-  monitoring_sessions: Array<{
+  recent_monitoring_sessions: Array<{
     session_id: string
     attempt_id: string
     status: string

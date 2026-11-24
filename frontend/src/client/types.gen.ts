@@ -43,103 +43,329 @@ export type AccuracyAnalytics = {
 };
 
 /**
- * AdaptiveDecision
+ * AdminAiPolicyConfigResponse
  *
- * Complete structured adaptive decision for one student.
+ * Read-only snapshot of active startup AI attention monitoring policies.
  */
-export type AdaptiveDecision = {
+export type AdminAiPolicyConfigResponse = {
     /**
-     * Student Id
+     * Mutable At Runtime
      */
-    student_id: string;
+    mutable_at_runtime?: boolean;
     /**
-     * Generated At
+     * Engine Mode
      */
-    generated_at: string;
+    engine_mode: string;
     /**
-     * Engine Version
+     * Gemini Enabled
      */
-    engine_version?: string;
-    status: AdaptiveLearningStatus;
+    gemini_enabled: boolean;
     /**
-     * Has Data
+     * Gemini Model
      */
-    has_data: boolean;
-    mastery_summary: MasterySummary;
+    gemini_model: string;
     /**
-     * Topics
+     * Gemini Analysis Enabled
      */
-    topics: Array<TopicMastery>;
+    gemini_analysis_enabled?: boolean;
     /**
-     * Weak Topics
+     * Gemini Request Timeout Seconds
      */
-    weak_topics: Array<TopicMastery>;
-    pacing: PacingRecommendation;
+    gemini_request_timeout_seconds?: number;
     /**
-     * Remediation Plans
+     * Gemini Analysis Interval Seconds
      */
-    remediation_plans: Array<RemediationPlan>;
+    gemini_analysis_interval_seconds?: number;
     /**
-     * Recommendations
+     * Gemini Max Input Size Bytes
      */
-    recommendations: Array<LearningRecommendation>;
+    gemini_max_input_size_bytes?: number;
     /**
-     * Content Gaps
+     * Mediapipe Enabled
      */
-    content_gaps?: Array<ContentGap>;
+    mediapipe_enabled?: boolean;
+    /**
+     * Mediapipe Processing Fps
+     */
+    mediapipe_processing_fps?: number;
+    /**
+     * Monitoring Retention Days
+     */
+    monitoring_retention_days: number;
+    /**
+     * Monitoring Telemetry Throttle Seconds
+     */
+    monitoring_telemetry_throttle_seconds: number;
+    /**
+     * Monitoring Face Absence Threshold Seconds
+     */
+    monitoring_face_absence_threshold_seconds: number;
+    /**
+     * Monitoring Attention Diverted Threshold Seconds
+     */
+    monitoring_attention_diverted_threshold_seconds: number;
+    /**
+     * Observational Only Invariant
+     */
+    observational_only_invariant?: boolean;
 };
 
 /**
- * AdaptiveEvaluateRequest
+ * AdminAuditLogItem
  *
- * Optional scope for an adaptive re-evaluation trigger.
- *
- * Unknown fields are rejected so clients cannot inject mastery or difficulty.
+ * Structured platform security and governance audit log entry.
  */
-export type AdaptiveEvaluateRequest = {
+export type AdminAuditLogItem = {
     /**
-     * Course Id
-     *
-     * Restrict evaluation to a single enrolled course
+     * Id
      */
-    course_id?: string | null;
+    id: string;
+    /**
+     * Actor User Id
+     */
+    actor_user_id?: string | null;
+    /**
+     * Actor Email
+     */
+    actor_email?: string | null;
+    /**
+     * Session Id
+     */
+    session_id?: string | null;
+    /**
+     * Action
+     */
+    action: string;
+    /**
+     * Resource Type
+     */
+    resource_type: string;
+    /**
+     * Resource Id
+     */
+    resource_id?: string | null;
+    /**
+     * Audit Metadata
+     */
+    audit_metadata?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Created At
+     */
+    created_at: string;
 };
 
 /**
- * AdaptiveLearningStatus
+ * AdminAuditLogsListResponse
  *
- * Overall learning status summarising the adaptive evaluation.
+ * Paginated response of platform audit logs.
  */
-export type AdaptiveLearningStatus = 'NO_DATA' | 'NEEDS_SUPPORT' | 'IN_PROGRESS' | 'ON_TRACK' | 'ADVANCING';
+export type AdminAuditLogsListResponse = {
+    /**
+     * Items
+     */
+    items: Array<AdminAuditLogItem>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+};
 
 /**
- * AdaptiveRecommendationsResponse
+ * AdminRetentionPurgeResponse
  *
- * Recommendation-focused view of the adaptive decision.
+ * Summary of records purged under DATA_RETENTION_* policies.
  */
-export type AdaptiveRecommendationsResponse = {
+export type AdminRetentionPurgeResponse = {
     /**
-     * Student Id
+     * Audit Logs Purged
      */
-    student_id: string;
+    audit_logs_purged: number;
     /**
-     * Generated At
+     * Expired Attempts Purged
      */
-    generated_at: string;
+    expired_attempts_purged: number;
     /**
-     * Engine Version
+     * Dropped Enrollments Purged
      */
-    engine_version?: string;
-    status: AdaptiveLearningStatus;
-    pacing: PacingRecommendation;
+    dropped_enrollments_purged: number;
     /**
-     * Recommendations
+     * Monitoring Sessions Purged
      */
-    recommendations: Array<LearningRecommendation>;
+    monitoring_sessions_purged: number;
     /**
-     * Remediation Plans
+     * Executed At
      */
-    remediation_plans: Array<RemediationPlan>;
+    executed_at: string;
+};
+
+/**
+ * AdminRoleItem
+ *
+ * Representation of a system role and its granted permissions.
+ */
+export type AdminRoleItem = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Permissions
+     */
+    permissions?: Array<string>;
+};
+
+/**
+ * AdminRolePermissionsUpdateRequest
+ *
+ * Request payload to update permissions assigned to a system role.
+ */
+export type AdminRolePermissionsUpdateRequest = {
+    /**
+     * Permissions
+     */
+    permissions: Array<string>;
+};
+
+/**
+ * AdminRolesListResponse
+ *
+ * Response listing system roles and the full permission catalog.
+ */
+export type AdminRolesListResponse = {
+    /**
+     * Roles
+     */
+    roles: Array<AdminRoleItem>;
+    /**
+     * Available Permissions
+     */
+    available_permissions: Array<string>;
+};
+
+/**
+ * AdminUserItem
+ *
+ * Safe administrative view of a platform user account without credentials.
+ */
+export type AdminUserItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Full Name
+     */
+    full_name?: string | null;
+    /**
+     * Roles
+     */
+    roles?: Array<string>;
+    /**
+     * Permissions
+     */
+    permissions?: Array<string>;
+    /**
+     * Is Active
+     */
+    is_active: boolean;
+    /**
+     * Is Verified
+     */
+    is_verified: boolean;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * AdminUserListResponse
+ *
+ * Paginated response for administrative user directory queries.
+ */
+export type AdminUserListResponse = {
+    /**
+     * Items
+     */
+    items: Array<AdminUserItem>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    /**
+     * Total Pages
+     */
+    total_pages: number;
+};
+
+/**
+ * AdminUserUpdateRequest
+ *
+ * Payload schema for administrative updates to user roles or active status.
+ */
+export type AdminUserUpdateRequest = {
+    /**
+     * Roles
+     */
+    roles?: Array<string> | null;
+    /**
+     * Is Active
+     */
+    is_active?: boolean | null;
+};
+
+/**
+ * AlertAcknowledgeRequest
+ *
+ * Payload to acknowledge an active alert.
+ */
+export type AlertAcknowledgeRequest = {
+    /**
+     * Notes
+     */
+    notes?: string | null;
+};
+
+/**
+ * AlertResolveRequest
+ *
+ * Payload to mark an alert resolved.
+ */
+export type AlertResolveRequest = {
+    /**
+     * Resolution Notes
+     */
+    resolution_notes?: string | null;
 };
 
 /**
@@ -643,7 +869,7 @@ export type AttemptStartResponse = {
     /**
      * Server Now
      */
-    server_now?: string | null;
+    server_now?: string;
     /**
      * Questions
      */
@@ -697,6 +923,80 @@ export type AuthResponse = {
 };
 
 /**
+ * AvailableClassListResponse
+ *
+ * Paginated list response of open published classes.
+ */
+export type AvailableClassListResponse = {
+    /**
+     * Items
+     */
+    items: Array<AvailableClassResponse>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * AvailableClassResponse
+ *
+ * Public/discoverable Class cohort item for learner enrollment.
+ */
+export type AvailableClassResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Course Slug
+     */
+    course_slug: string;
+    /**
+     * Course Description
+     */
+    course_description?: string | null;
+    /**
+     * Teacher Id
+     */
+    teacher_id: string;
+    /**
+     * Teacher Name
+     */
+    teacher_name?: string | null;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    status: ClassStatus;
+    /**
+     * Student Count
+     */
+    student_count?: number;
+    /**
+     * Is Enrolled
+     */
+    is_enrolled?: boolean;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
  * Body_upload_document_api_v1_lessons__lesson_id__documents_upload_post
  */
 export type Body_upload_document_api_v1_lessons__lesson_id__documents_upload_post = {
@@ -714,6 +1014,38 @@ export type Body_upload_document_api_v1_lessons__lesson_id__documents_upload_pos
      * Description
      */
     description?: string | null;
+};
+
+/**
+ * ClassAnalyticsResponse
+ *
+ * Comprehensive class-level aggregated analytics for the teaching cohort.
+ */
+export type ClassAnalyticsResponse = {
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Class Name
+     */
+    class_name: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Total Enrolled
+     */
+    total_enrolled: number;
+    performance: PerformanceAnalyticsSection;
+    mastery: MasteryAnalyticsSection;
+    engagement: EngagementAnalyticsSection;
+    progression: ProgressionAnalyticsSection;
 };
 
 /**
@@ -738,6 +1070,10 @@ export type ClassCreate = {
      * Assigned educator (defaults to creator if teacher)
      */
     teacher_id?: string | null;
+    /**
+     * Initial cohort publication status (defaults to DRAFT)
+     */
+    status?: ClassStatus;
 };
 
 /**
@@ -751,6 +1087,102 @@ export type ClassListResponse = {
      */
     items: Array<ClassResponse>;
     pagination: PaginationMeta;
+};
+
+/**
+ * ClassMonitoringSessionItem
+ *
+ * Monitoring session summary (live or historical) within a class cohort.
+ */
+export type ClassMonitoringSessionItem = {
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Student Name
+     */
+    student_name: string;
+    /**
+     * Student Email
+     */
+    student_email: string;
+    /**
+     * Assessment Id
+     */
+    assessment_id: string;
+    /**
+     * Assessment Title
+     */
+    assessment_title: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Camera State
+     */
+    camera_state: string;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Stopped At
+     */
+    stopped_at?: string | null;
+    /**
+     * Total Signals
+     */
+    total_signals?: number;
+    /**
+     * Anomalies Count
+     */
+    anomalies_count?: number;
+    /**
+     * Observation Status
+     */
+    observation_status?: string;
+    /**
+     * Observation Data Quality
+     */
+    observation_data_quality?: string;
+    /**
+     * Average Confidence
+     */
+    average_confidence?: number | null;
+    /**
+     * Multiple Faces Count
+     */
+    multiple_faces_count?: number;
+    /**
+     * Head Direction Changes
+     */
+    head_direction_changes?: number;
+    /**
+     * Off Screen Gaze Seconds
+     */
+    off_screen_gaze_seconds?: number;
+    /**
+     * Latest Gemini Status
+     */
+    latest_gemini_status?: string | null;
+    /**
+     * Latest Gemini Summary
+     */
+    latest_gemini_summary?: string | null;
+    /**
+     * Latest Gemini Analyzed At
+     */
+    latest_gemini_analyzed_at?: string | null;
 };
 
 /**
@@ -817,34 +1249,6 @@ export type ClassUpdate = {
     teacher_id?: string | null;
     status?: ClassStatus | null;
 };
-
-/**
- * ContentGap
- *
- * Missing content metadata that limits how actionable guidance can be.
- */
-export type ContentGap = {
-    /**
-     * Topic Id
-     */
-    topic_id: string;
-    /**
-     * Topic Title
-     */
-    topic_title: string;
-    gap_type: ContentGapType;
-    /**
-     * Message
-     */
-    message: string;
-};
-
-/**
- * ContentGapType
- *
- * Content metadata gaps that prevent a fully actionable recommendation.
- */
-export type ContentGapType = 'NO_PRACTICE_ASSESSMENT';
 
 /**
  * ContentStatus
@@ -1308,6 +1712,32 @@ export type EngagementAnalytics = {
 };
 
 /**
+ * EngagementAnalyticsSection
+ */
+export type EngagementAnalyticsSection = {
+    /**
+     * Active Learning Days Avg
+     */
+    active_learning_days_avg: number;
+    /**
+     * Lesson Completion Rate
+     */
+    lesson_completion_rate: number;
+    /**
+     * Average Response Time Seconds
+     */
+    average_response_time_seconds?: number | null;
+    /**
+     * Inactivity Distribution
+     *
+     * Breakdown of active_today, active_this_week, inactive_7d_plus
+     */
+    inactivity_distribution?: {
+        [key: string]: number;
+    };
+};
+
+/**
  * EnrollmentCreate
  *
  * Request payload to enroll a student into a class.
@@ -1383,6 +1813,215 @@ export type EnrollmentResponse = {
 export type EnrollmentStatus = 'ACTIVE' | 'DROPPED' | 'COMPLETED';
 
 /**
+ * GeminiAnalysisRequest
+ *
+ * Request payload to trigger a periodic or manual Gemini session analysis.
+ */
+export type GeminiAnalysisRequest = {
+    /**
+     * Force
+     *
+     * Bypass interval cooldown when explicitly requested by a teacher/admin.
+     */
+    force?: boolean;
+};
+
+/**
+ * GeminiAnalysisResponse
+ *
+ * Persisted Gemini AI monitoring analysis entry.
+ */
+export type GeminiAnalysisResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Aggregate Id
+     */
+    aggregate_id?: string | null;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Requested By User Id
+     */
+    requested_by_user_id?: string | null;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Model Name
+     */
+    model_name: string;
+    /**
+     * Prompt Version
+     */
+    prompt_version: string;
+    /**
+     * Input Payload Bytes
+     */
+    input_payload_bytes: number;
+    /**
+     * Analysis Summary
+     */
+    analysis_summary?: string | null;
+    structured_output?: GeminiStructuredAnalysisOutput | null;
+    /**
+     * Observation Status
+     */
+    observation_status?: string | null;
+    /**
+     * Error Code
+     */
+    error_code?: string | null;
+    /**
+     * Error Message
+     */
+    error_message?: string | null;
+    /**
+     * Retry Count
+     */
+    retry_count?: number;
+    /**
+     * Latency Ms
+     */
+    latency_ms?: number | null;
+    /**
+     * Analyzed At
+     */
+    analyzed_at?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * GeminiEngagementSignals
+ *
+ * Qualitative engagement signal dimensions synthesized from telemetry.
+ */
+export type GeminiEngagementSignals = {
+    /**
+     * Face Presence
+     */
+    face_presence: string;
+    /**
+     * Head Direction
+     */
+    head_direction: string;
+    /**
+     * Possible Off Screen Gaze
+     */
+    possible_off_screen_gaze: string;
+    /**
+     * Data Quality
+     */
+    data_quality: string;
+};
+
+/**
+ * GeminiObservationItem
+ *
+ * Single observational finding extracted by Gemini from telemetry.
+ */
+export type GeminiObservationItem = {
+    /**
+     * Event Type
+     */
+    event_type: string;
+    /**
+     * Frequency
+     */
+    frequency: number;
+    time_range: GeminiTimeRange;
+    /**
+     * Confidence
+     */
+    confidence: number;
+    /**
+     * Interpretation
+     */
+    interpretation: string;
+};
+
+/**
+ * GeminiRecommendationItem
+ *
+ * Supportive instructor recommendation produced by Gemini.
+ */
+export type GeminiRecommendationItem = {
+    /**
+     * Action
+     */
+    action: string;
+    /**
+     * Reason
+     */
+    reason: string;
+    /**
+     * Priority
+     */
+    priority: 'low' | 'medium' | 'high';
+};
+
+/**
+ * GeminiStructuredAnalysisOutput
+ *
+ * Target strict JSON contract expected from Gemini monitoring analysis.
+ */
+export type GeminiStructuredAnalysisOutput = {
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Analysis Summary
+     */
+    analysis_summary: string;
+    /**
+     * Observations
+     */
+    observations?: Array<GeminiObservationItem>;
+    engagement_signals: GeminiEngagementSignals;
+    /**
+     * Recommendations
+     */
+    recommendations?: Array<GeminiRecommendationItem>;
+    /**
+     * Limitations
+     */
+    limitations: Array<string>;
+};
+
+/**
+ * GeminiTimeRange
+ *
+ * ISO-8601 time interval cited in a structured Gemini observation.
+ */
+export type GeminiTimeRange = {
+    /**
+     * Start
+     */
+    start: string;
+    /**
+     * End
+     */
+    end: string;
+};
+
+/**
  * HTTPValidationError
  */
 export type HTTPValidationError = {
@@ -1416,64 +2055,6 @@ export type HealthResponse = {
      * Runtime environment name
      */
     environment: string;
-};
-
-/**
- * LearningRecommendation
- *
- * Explainable next-step recommendation grounded in learner data.
- */
-export type LearningRecommendation = {
-    recommendation_type: RecommendationType;
-    target_type: TargetType;
-    /**
-     * Target Id
-     */
-    target_id: string;
-    /**
-     * Course Id
-     */
-    course_id: string;
-    /**
-     * Topic Id
-     */
-    topic_id?: string | null;
-    /**
-     * Title
-     */
-    title: string;
-    /**
-     * Reason
-     */
-    reason: string;
-    /**
-     * Reason Codes
-     */
-    reason_codes: Array<ReasonCode>;
-    /**
-     * Priority
-     *
-     * 1 is the highest priority
-     */
-    priority: number;
-    /**
-     * Confidence
-     */
-    confidence: number;
-    /**
-     * Suggested Difficulty
-     */
-    suggested_difficulty?: string | null;
-    /**
-     * Generated At
-     */
-    generated_at: string;
-    /**
-     * Context
-     */
-    context?: {
-        [key: string]: number | number | string | null;
-    };
 };
 
 /**
@@ -1716,6 +2297,94 @@ export type LessonUpdate = {
 };
 
 /**
+ * LiveSessionMonitoringItem
+ *
+ * Realtime monitoring telemetry status for a student actively taking an exam.
+ */
+export type LiveSessionMonitoringItem = {
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Student Name
+     */
+    student_name: string;
+    /**
+     * Assessment Id
+     */
+    assessment_id: string;
+    /**
+     * Assessment Title
+     */
+    assessment_title: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Camera State
+     */
+    camera_state: string;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Recent Anomalies Count
+     */
+    recent_anomalies_count: number;
+    /**
+     * Latest Signal Type
+     */
+    latest_signal_type?: string | null;
+    /**
+     * Attention Status
+     *
+     * Objective indicator: 'NORMAL' or 'REVIEW_SUGGESTED'
+     */
+    attention_status?: string;
+    /**
+     * Observation Status
+     *
+     * Objective tier: 'NORMAL_OBSERVATION', 'OBSERVATION_REQUIRES_ATTENTION', 'INSUFFICIENT_OBSERVATION_DATA', or 'MONITORING_UNAVAILABLE'
+     */
+    observation_status?: string;
+    /**
+     * Average Confidence
+     */
+    average_confidence?: number | null;
+    /**
+     * Multiple Faces Count
+     */
+    multiple_faces_count?: number;
+    /**
+     * Head Direction Changes
+     */
+    head_direction_changes?: number;
+    /**
+     * Off Screen Gaze Seconds
+     */
+    off_screen_gaze_seconds?: number;
+    /**
+     * Latest Gemini Status
+     */
+    latest_gemini_status?: string | null;
+    /**
+     * Latest Gemini Summary
+     */
+    latest_gemini_summary?: string | null;
+};
+
+/**
  * LoginRequest
  *
  * Payload schema for user authentication.
@@ -1731,6 +2400,20 @@ export type LoginRequest = {
      * User password credential.
      */
     password: string;
+};
+
+/**
+ * LogoutRequest
+ *
+ * Optional payload schema for session logout to also revoke a refresh token.
+ */
+export type LogoutRequest = {
+    /**
+     * Refresh Token
+     *
+     * Optional refresh token to revoke alongside Bearer access token.
+     */
+    refresh_token?: string | null;
 };
 
 /**
@@ -1778,88 +2461,916 @@ export type MasteryAnalytics = {
 };
 
 /**
- * MasteryLevel
- *
- * Qualitative mastery bands derived from the numeric mastery score.
+ * MasteryAnalyticsSection
  */
-export type MasteryLevel = 'NOT_ASSESSED' | 'INSUFFICIENT_DATA' | 'STRUGGLING' | 'DEVELOPING' | 'PROFICIENT' | 'MASTERED';
-
-/**
- * MasterySummary
- *
- * Aggregate view over per-topic mastery.
- */
-export type MasterySummary = {
+export type MasteryAnalyticsSection = {
     /**
      * Average Mastery
      */
-    average_mastery?: number | null;
+    average_mastery: number;
     /**
-     * Assessed Topics
+     * Strong Topics
      */
-    assessed_topics: number;
+    strong_topics?: Array<TopicMasteryOverview>;
     /**
-     * Total Topics
+     * Weak Topics
      */
-    total_topics: number;
+    weak_topics?: Array<TopicMasteryOverview>;
     /**
-     * Weak Topic Ids
+     * All Topics
      */
-    weak_topic_ids?: Array<string>;
+    all_topics?: Array<TopicMasteryOverview>;
     /**
-     * Strong Topic Ids
+     * Students Below Threshold
+     *
+     * Students with avg mastery < 0.60
      */
-    strong_topic_ids?: Array<string>;
+    students_below_threshold: number;
 };
 
 /**
- * PacingLevel
+ * MonitoringAggregateResponse
  *
- * Suggested learning pace; the UI/application layer decides how to apply it.
+ * Aggregated observational statistics across a monitoring session.
  */
-export type PacingLevel = 'SLOWER' | 'NORMAL' | 'FASTER';
+export type MonitoringAggregateResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Window Start
+     */
+    window_start: string;
+    /**
+     * Window End
+     */
+    window_end: string;
+    /**
+     * Total Monitoring Duration Seconds
+     */
+    total_monitoring_duration_seconds: number;
+    /**
+     * Face Presence Duration Seconds
+     */
+    face_presence_duration_seconds: number;
+    /**
+     * No Face Duration Seconds
+     */
+    no_face_duration_seconds: number;
+    /**
+     * Multiple Face Occurrences
+     */
+    multiple_face_occurrences: number;
+    /**
+     * Head Direction Changes
+     */
+    head_direction_changes: number;
+    /**
+     * Possible Off Screen Gaze Duration Seconds
+     */
+    possible_off_screen_gaze_duration_seconds: number;
+    /**
+     * Average Detection Confidence
+     */
+    average_detection_confidence: number;
+    /**
+     * Camera Availability Ratio
+     */
+    camera_availability_ratio: number;
+    /**
+     * Low Confidence Count
+     */
+    low_confidence_count: number;
+    /**
+     * Total Events Count
+     */
+    total_events_count: number;
+    /**
+     * Observation Data Quality
+     */
+    observation_data_quality: string;
+    /**
+     * Observation Status
+     */
+    observation_status: string;
+    /**
+     * Event Counts
+     */
+    event_counts: {
+        [key: string]: number;
+    };
+    /**
+     * Head Direction Distribution
+     */
+    head_direction_distribution: {
+        [key: string]: number;
+    };
+    /**
+     * Timeline Segments
+     */
+    timeline_segments?: Array<TimelineSegment>;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
 
 /**
- * PacingRecommendation
+ * MonitoringAuditLogResponse
  *
- * Structured pacing suggestion derived from performance and speed signals.
+ * Audit log entry for monitoring session inspection and retention actions.
  */
-export type PacingRecommendation = {
-    level: PacingLevel;
+export type MonitoringAuditLogResponse = {
     /**
-     * Has Sufficient Data
+     * Id
      */
-    has_sufficient_data: boolean;
+    id: string;
+    /**
+     * Actor User Id
+     */
+    actor_user_id?: string | null;
+    /**
+     * Session Id
+     */
+    session_id?: string | null;
+    /**
+     * Action
+     */
+    action: string;
+    /**
+     * Resource Type
+     */
+    resource_type: string;
+    /**
+     * Resource Id
+     */
+    resource_id?: string | null;
+    /**
+     * Audit Metadata
+     */
+    audit_metadata?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * MonitoringConfigurationResponse
+ *
+ * Effective AI monitoring threshold configuration (public/runtime safe).
+ */
+export type MonitoringConfigurationResponse = {
+    /**
+     * Scope Type
+     */
+    scope_type?: string;
+    /**
+     * Class Id
+     */
+    class_id?: string | null;
+    /**
+     * Mediapipe Enabled
+     */
+    mediapipe_enabled: boolean;
+    /**
+     * Processing Fps
+     */
+    processing_fps: number;
+    /**
+     * Face Absence Threshold Seconds
+     */
+    face_absence_threshold_seconds: number;
+    /**
+     * Off Screen Gaze Threshold Seconds
+     */
+    off_screen_gaze_threshold_seconds: number;
+    /**
+     * Head Yaw Threshold Degrees
+     */
+    head_yaw_threshold_degrees: number;
+    /**
+     * Head Pitch Threshold Degrees
+     */
+    head_pitch_threshold_degrees: number;
+    /**
+     * Confidence Threshold
+     */
+    confidence_threshold: number;
+    /**
+     * Gemini Analysis Enabled
+     */
+    gemini_analysis_enabled: boolean;
+    /**
+     * Gemini Analysis Interval Seconds
+     */
+    gemini_analysis_interval_seconds: number;
+    /**
+     * Retention Days
+     */
+    retention_days: number;
+    /**
+     * Default Schema Version
+     */
+    default_schema_version?: string;
+    /**
+     * Supported Schema Versions
+     */
+    supported_schema_versions?: Array<string>;
+    /**
+     * Default Model Version
+     */
+    default_model_version?: string;
+    /**
+     * Supported Model Versions
+     */
+    supported_model_versions?: Array<string>;
+    /**
+     * Default Client Processing Version
+     */
+    default_client_processing_version?: string;
+    /**
+     * Supported Client Processing Versions
+     */
+    supported_client_processing_versions?: Array<string>;
+};
+
+/**
+ * MonitoringConfigurationUpdate
+ *
+ * Administrative update payload for centralized monitoring thresholds.
+ */
+export type MonitoringConfigurationUpdate = {
+    /**
+     * Class Id
+     */
+    class_id?: string | null;
+    /**
+     * Mediapipe Enabled
+     */
+    mediapipe_enabled?: boolean | null;
+    /**
+     * Processing Fps
+     */
+    processing_fps?: number | null;
+    /**
+     * Face Absence Threshold Seconds
+     */
+    face_absence_threshold_seconds?: number | null;
+    /**
+     * Off Screen Gaze Threshold Seconds
+     */
+    off_screen_gaze_threshold_seconds?: number | null;
+    /**
+     * Head Yaw Threshold Degrees
+     */
+    head_yaw_threshold_degrees?: number | null;
+    /**
+     * Head Pitch Threshold Degrees
+     */
+    head_pitch_threshold_degrees?: number | null;
+    /**
+     * Confidence Threshold
+     */
+    confidence_threshold?: number | null;
+    /**
+     * Gemini Analysis Enabled
+     */
+    gemini_analysis_enabled?: boolean | null;
+    /**
+     * Gemini Analysis Interval Seconds
+     */
+    gemini_analysis_interval_seconds?: number | null;
+    /**
+     * Retention Days
+     */
+    retention_days?: number | null;
+};
+
+/**
+ * MonitoringEventListResponse
+ *
+ * Paginated response of standardized MonitoringEvents for a session.
+ */
+export type MonitoringEventListResponse = {
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Items
+     */
+    items?: Array<MonitoringEventResponse>;
+    /**
+     * Total
+     */
+    total?: number;
+    /**
+     * Limit
+     */
+    limit?: number;
+    /**
+     * Offset
+     */
+    offset?: number;
+};
+
+/**
+ * MonitoringEventResponse
+ *
+ * Standardized Phase 09 temporal MonitoringEvent representation.
+ */
+export type MonitoringEventResponse = {
+    /**
+     * Event Id
+     */
+    event_id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Type
+     *
+     * Canonical MonitoringEventType (NORMAL_OBSERVATION, POSSIBLE_ATTENTION_DROP, PROLONGED_ABSENCE_SIGNAL, MULTIPLE_PERSON_SIGNAL, CAMERA_QUALITY_WARNING, INSUFFICIENT_EVIDENCE).
+     */
+    type: string;
+    /**
+     * Event Type
+     *
+     * Alias of type per Phase 09 Section 4.3 specification.
+     */
+    event_type: string;
+    /**
+     * Legacy Signal Type
+     *
+     * Backward-compatible signal_type (e.g. ANOMALY_SUSTAINED_ABSENCE).
+     */
+    legacy_signal_type?: string | null;
+    /**
+     * Occurred At
+     */
+    occurred_at: string;
     /**
      * Confidence
      */
     confidence: number;
     /**
-     * Reason
+     * Evidence Summary
      */
-    reason: string;
+    evidence_summary: string;
     /**
-     * Reason Codes
+     * Source Observation Ids
      */
-    reason_codes?: Array<ReasonCode>;
+    source_observation_ids?: Array<string>;
     /**
-     * Mean Mastery
+     * Schema Version
      */
-    mean_mastery?: number | null;
+    schema_version?: string;
     /**
-     * Recent Accuracy
+     * Model Version
      */
-    recent_accuracy?: number | null;
+    model_version?: string;
+};
+
+/**
+ * MonitoringSessionAnalysesResponse
+ *
+ * Combined monitoring aggregate and Gemini analysis history for a session.
+ */
+export type MonitoringSessionAnalysesResponse = {
     /**
-     * Completion Rate
+     * Session Id
      */
-    completion_rate?: number | null;
+    session_id: string;
+    aggregate?: MonitoringAggregateResponse | null;
     /**
-     * Average Time Ratio
+     * Analyses
+     */
+    analyses?: Array<GeminiAnalysisResponse>;
+};
+
+/**
+ * MonitoringSessionCreate
+ *
+ * Payload to initiate an active monitoring session for an assessment attempt.
+ */
+export type MonitoringSessionCreate = {
+    /**
+     * Attempt Id
      *
-     * Mean attempt duration divided by the assessment time limit
+     * Assessment attempt UUID this session monitors.
      */
-    average_time_ratio?: number | null;
+    attempt_id: string;
+    /**
+     * Camera State
+     *
+     * Initial camera state observed on client device.
+     */
+    camera_state?: string;
+    /**
+     * Client Metadata
+     *
+     * Client device environment (browser name, OS, screen dimensions).
+     */
+    client_metadata?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+/**
+ * MonitoringSessionDetailResponse
+ *
+ * Detailed monitoring session view with signal count and recent telemetry.
+ */
+export type MonitoringSessionDetailResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Camera State
+     */
+    camera_state: string;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Stopped At
+     */
+    stopped_at: string | null;
+    /**
+     * Paused At
+     */
+    paused_at?: string | null;
+    /**
+     * Resumed At
+     */
+    resumed_at?: string | null;
+    /**
+     * Total Paused Seconds
+     */
+    total_paused_seconds?: number;
+    /**
+     * Retention Expires At
+     */
+    retention_expires_at?: string | null;
+    /**
+     * Client Metadata
+     */
+    client_metadata: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Signals Count
+     */
+    signals_count?: number;
+    /**
+     * Anomalies Count
+     */
+    anomalies_count?: number;
+    /**
+     * Recent Signals
+     */
+    recent_signals?: Array<ObservationSignalResponse>;
+};
+
+/**
+ * MonitoringSessionPause
+ *
+ * Payload to pause an active monitoring session.
+ */
+export type MonitoringSessionPause = {
+    /**
+     * Reason
+     *
+     * Optional pause reason (e.g., student_paused_camera).
+     */
+    reason?: string | null;
+};
+
+/**
+ * MonitoringSessionResponse
+ *
+ * Response model for a monitoring session.
+ */
+export type MonitoringSessionResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Camera State
+     */
+    camera_state: string;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Stopped At
+     */
+    stopped_at: string | null;
+    /**
+     * Paused At
+     */
+    paused_at?: string | null;
+    /**
+     * Resumed At
+     */
+    resumed_at?: string | null;
+    /**
+     * Total Paused Seconds
+     */
+    total_paused_seconds?: number;
+    /**
+     * Retention Expires At
+     */
+    retention_expires_at?: string | null;
+    /**
+     * Client Metadata
+     */
+    client_metadata: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * MonitoringSessionResume
+ *
+ * Payload to resume a paused monitoring session.
+ */
+export type MonitoringSessionResume = {
+    /**
+     * Camera State
+     *
+     * Optional updated camera state upon resuming.
+     */
+    camera_state?: string | null;
+};
+
+/**
+ * MonitoringSessionStop
+ *
+ * Payload to finalize an active monitoring session.
+ */
+export type MonitoringSessionStop = {
+    /**
+     * Reason
+     *
+     * Optional termination reason (e.g., attempt_submitted).
+     */
+    reason?: string | null;
+};
+
+/**
+ * MonitoringSummaryResponse
+ *
+ * Aggregated telemetry metrics and observational signals for human review.
+ */
+export type MonitoringSummaryResponse = {
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Camera State
+     */
+    camera_state: string;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Stopped At
+     */
+    stopped_at: string | null;
+    /**
+     * Duration Seconds
+     */
+    duration_seconds: number | null;
+    /**
+     * Total Signals
+     */
+    total_signals: number;
+    /**
+     * Signal Counts
+     */
+    signal_counts: {
+        [key: string]: number;
+    };
+    /**
+     * Anomalies
+     */
+    anomalies: Array<ObservationSignalResponse>;
+    aggregate?: MonitoringAggregateResponse | null;
+    latest_gemini_analysis?: GeminiAnalysisResponse | null;
+};
+
+/**
+ * MonitoringVersionInfoResponse
+ *
+ * Supported monitoring schema, CV model, and client processing versions.
+ */
+export type MonitoringVersionInfoResponse = {
+    /**
+     * Default Schema Version
+     */
+    default_schema_version?: string;
+    /**
+     * Supported Schema Versions
+     */
+    supported_schema_versions?: Array<string>;
+    /**
+     * Default Model Version
+     */
+    default_model_version?: string;
+    /**
+     * Supported Model Versions
+     */
+    supported_model_versions?: Array<string>;
+    /**
+     * Default Client Processing Version
+     */
+    default_client_processing_version?: string;
+    /**
+     * Supported Client Processing Versions
+     */
+    supported_client_processing_versions?: Array<string>;
+};
+
+/**
+ * ObservationSignalBatchCreate
+ *
+ * Batch packet of observational telemetry signals to optimize throughput.
+ */
+export type ObservationSignalBatchCreate = {
+    /**
+     * Schema Version
+     *
+     * Optional batch-level schema version override.
+     */
+    schema_version?: string | null;
+    /**
+     * Model Version
+     *
+     * Optional batch-level CV model version override.
+     */
+    model_version?: string | null;
+    /**
+     * Client Processing Version
+     *
+     * Optional batch-level client processing version override.
+     */
+    client_processing_version?: string | null;
+    /**
+     * Signals
+     *
+     * List of observation signals to ingest.
+     */
+    signals: Array<ObservationSignalCreate>;
+};
+
+/**
+ * ObservationSignalCreate
+ *
+ * Telemetry observation signal emitted by client sensors or detectors.
+ */
+export type ObservationSignalCreate = {
+    /**
+     * Signal Type
+     *
+     * Telemetry signal identifier (e.g. FACE_PRESENT, NO_FACE_DETECTED).
+     */
+    signal_type: string;
+    /**
+     * Signal Value
+     *
+     * Contextual string value (e.g. looking_left, camera_disabled).
+     */
+    signal_value?: string | null;
+    /**
+     * Confidence
+     *
+     * Detection confidence score between 0.0 and 1.0.
+     */
+    confidence?: number;
+    /**
+     * Quality
+     *
+     * Observation quality tier (HIGH, MEDIUM, LOW, INSUFFICIENT, UNKNOWN).
+     */
+    quality?: string | null;
+    /**
+     * Timestamp
+     *
+     * Time the observation was recorded in UTC (alias of captured_at).
+     */
+    timestamp?: string;
+    /**
+     * Captured At
+     *
+     * Explicit client capture timestamp in UTC.
+     */
+    captured_at?: string | null;
+    /**
+     * Source
+     *
+     * Originating subsystem (e.g. mediapipe_face_landmarker).
+     */
+    source?: string;
+    /**
+     * Client Event Id
+     *
+     * Optional client-generated idempotency identifier to prevent duplicates.
+     */
+    client_event_id?: string | null;
+    /**
+     * Observation Id
+     *
+     * Alias for client_event_id per Phase 09 observation contract.
+     */
+    observation_id?: string | null;
+    /**
+     * Schema Version
+     *
+     * Observation payload schema version (e.g. '1.0').
+     */
+    schema_version?: string | null;
+    /**
+     * Model Version
+     *
+     * Browser CV model version (e.g. 'face_landmarker_float16_v1').
+     */
+    model_version?: string | null;
+    /**
+     * Client Processing Version
+     *
+     * Browser CV processing pipeline version (e.g. 'mediapipe_cv_v1').
+     */
+    client_processing_version?: string | null;
+    /**
+     * Signal Metadata
+     *
+     * Minimal non-sensitive telemetry attributes (e.g. duration_ms).
+     */
+    signal_metadata?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+/**
+ * ObservationSignalResponse
+ *
+ * Response representation of an ingested observation signal.
+ */
+export type ObservationSignalResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Signal Type
+     */
+    signal_type: string;
+    /**
+     * Signal Value
+     */
+    signal_value: string | null;
+    /**
+     * Confidence
+     */
+    confidence: number;
+    /**
+     * Quality
+     */
+    quality?: string;
+    /**
+     * Timestamp
+     */
+    timestamp: string;
+    /**
+     * Captured At
+     */
+    captured_at?: string | null;
+    /**
+     * Received At
+     */
+    received_at?: string | null;
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Client Event Id
+     */
+    client_event_id?: string | null;
+    /**
+     * Observation Id
+     */
+    observation_id?: string | null;
+    /**
+     * Schema Version
+     */
+    schema_version?: string;
+    /**
+     * Model Version
+     */
+    model_version?: string;
+    /**
+     * Client Processing Version
+     */
+    client_processing_version?: string;
+    /**
+     * Signal Metadata
+     */
+    signal_metadata: {
+        [key: string]: unknown;
+    } | null;
 };
 
 /**
@@ -1895,11 +3406,58 @@ export type PaginationMeta = {
 };
 
 /**
- * PerformanceTrend
- *
- * Direction of recent performance relative to earlier performance.
+ * PerformanceAnalyticsSection
  */
-export type PerformanceTrend = 'IMPROVING' | 'STABLE' | 'DECLINING' | 'UNKNOWN';
+export type PerformanceAnalyticsSection = {
+    /**
+     * Average Score
+     */
+    average_score: number;
+    /**
+     * Average Accuracy Percent
+     */
+    average_accuracy_percent: number;
+    /**
+     * Total Attempts
+     */
+    total_attempts: number;
+    /**
+     * Pass Rate Percent
+     */
+    pass_rate_percent: number;
+    /**
+     * Score Distribution
+     *
+     * Bucket breakdown, e.g. 0-59, 60-69, 70-79, 80-89, 90-100
+     */
+    score_distribution?: {
+        [key: string]: number;
+    };
+};
+
+/**
+ * ProgressionAnalyticsSection
+ */
+export type ProgressionAnalyticsSection = {
+    /**
+     * Progress Distribution
+     *
+     * Buckets: 0-25%, 26-50%, 51-75%, 76-100%
+     */
+    progress_distribution?: {
+        [key: string]: number;
+    };
+    /**
+     * Struggling Students
+     */
+    struggling_students?: Array<StrugglingStudentIndicator>;
+    /**
+     * Advanced Students
+     */
+    advanced_students?: Array<{
+        [key: string]: unknown;
+    }>;
+};
 
 /**
  * QuestionCreate
@@ -2174,20 +3732,6 @@ export type ReadyResponse = {
 };
 
 /**
- * ReasonCode
- *
- * Machine-readable explanation codes attached to adaptive decisions.
- */
-export type ReasonCode = 'NOT_STARTED' | 'NEXT_IN_SEQUENCE' | 'LESSON_COMPLETED_UNASSESSED' | 'INSUFFICIENT_EVIDENCE' | 'LOW_MASTERY' | 'DEVELOPING_MASTERY' | 'HIGH_MASTERY' | 'REPEATED_INCORRECT' | 'REPEATED_FAILURE' | 'PREREQUISITE_WEAKNESS' | 'PREREQUISITE_INCOMPLETE' | 'RECENT_IMPROVEMENT' | 'RECENT_DECLINE' | 'SLOW_RESPONSE' | 'FAST_RESPONSE';
-
-/**
- * RecommendationType
- *
- * Kinds of next-step learning recommendations.
- */
-export type RecommendationType = 'LESSON' | 'REVIEW' | 'PRACTICE' | 'ASSESSMENT' | 'REMEDIATION';
-
-/**
  * RefreshRequest
  *
  * Payload schema for token refresh.
@@ -2226,71 +3770,6 @@ export type RegisterRequest = {
 };
 
 /**
- * RemediationAction
- *
- * Actionable remediation step types.
- */
-export type RemediationAction = 'REVIEW_PREREQUISITE' | 'REVIEW_LESSON' | 'TARGETED_PRACTICE';
-
-/**
- * RemediationPlan
- *
- * Remediation plan for a weak topic.
- */
-export type RemediationPlan = {
-    /**
-     * Topic Id
-     */
-    topic_id: string;
-    /**
-     * Course Id
-     */
-    course_id: string;
-    /**
-     * Topic Title
-     */
-    topic_title: string;
-    /**
-     * Triggers
-     */
-    triggers: Array<ReasonCode>;
-    /**
-     * Summary
-     */
-    summary: string;
-    /**
-     * Steps
-     */
-    steps: Array<RemediationStep>;
-};
-
-/**
- * RemediationStep
- *
- * One concrete, actionable remediation step.
- */
-export type RemediationStep = {
-    action: RemediationAction;
-    target_type: TargetType;
-    /**
-     * Target Id
-     */
-    target_id: string;
-    /**
-     * Title
-     */
-    title: string;
-    /**
-     * Description
-     */
-    description: string;
-    /**
-     * Suggested Difficulty
-     */
-    suggested_difficulty?: string | null;
-};
-
-/**
  * ResponseTimeAnalytics
  *
  * Assessment completion duration and speed statistics.
@@ -2326,6 +3805,22 @@ export type ResponseTimeAnalytics = {
      * Itemized attempt durations ordered chronologically
      */
     response_time_by_assessment?: Array<AssessmentResponseTimeItem>;
+};
+
+/**
+ * RetentionPurgeResponse
+ *
+ * Result of executing expired monitoring telemetry purge policy.
+ */
+export type RetentionPurgeResponse = {
+    /**
+     * Purged Sessions Count
+     */
+    purged_sessions_count: number;
+    /**
+     * Executed At
+     */
+    executed_at: string;
 };
 
 /**
@@ -2501,7 +3996,7 @@ export type Settings = {
     /**
      * Allowed Origins
      */
-    ALLOWED_ORIGINS?: Array<string>;
+    ALLOWED_ORIGINS?: Array<string> | string;
     /**
      * Database Url
      */
@@ -2523,9 +4018,25 @@ export type Settings = {
      */
     DATABASE_POOL_RECYCLE?: number;
     /**
+     * Database Pool Pre Ping
+     */
+    DATABASE_POOL_PRE_PING?: boolean;
+    /**
+     * Database Pool Pre Ping Idle Seconds
+     */
+    DATABASE_POOL_PRE_PING_IDLE_SECONDS?: number;
+    /**
      * Database Echo
      */
     DATABASE_ECHO?: boolean;
+    /**
+     * Postgres Max Connections Budget
+     */
+    POSTGRES_MAX_CONNECTIONS_BUDGET?: number;
+    /**
+     * Postgres Reserved Connections
+     */
+    POSTGRES_RESERVED_CONNECTIONS?: number;
     /**
      * Redis Url
      */
@@ -2542,6 +4053,22 @@ export type Settings = {
      * Redis Max Connections
      */
     REDIS_MAX_CONNECTIONS?: number;
+    /**
+     * Redis Pool Timeout
+     */
+    REDIS_POOL_TIMEOUT?: number;
+    /**
+     * Redis Server Maxclients
+     */
+    REDIS_SERVER_MAXCLIENTS?: number;
+    /**
+     * App Expected Workers
+     */
+    APP_EXPECTED_WORKERS?: number;
+    /**
+     * App Expected Instances
+     */
+    APP_EXPECTED_INSTANCES?: number;
     /**
      * Storage Backend
      */
@@ -2603,6 +4130,62 @@ export type Settings = {
      */
     FIRST_SUPERUSER_PASSWORD?: string | null;
     /**
+     * First User
+     */
+    FIRST_USER?: string | null;
+    /**
+     * First User Password
+     */
+    FIRST_USER_PASSWORD?: string | null;
+    /**
+     * Gemini Enabled
+     */
+    GEMINI_ENABLED?: boolean;
+    /**
+     * Gemini Api Key
+     */
+    GEMINI_API_KEY?: null;
+    /**
+     * Gemini Model
+     */
+    GEMINI_MODEL?: string;
+    /**
+     * Gemini Timeout Seconds
+     */
+    GEMINI_TIMEOUT_SECONDS?: number;
+    /**
+     * Gemini Request Timeout
+     */
+    GEMINI_REQUEST_TIMEOUT?: number | null;
+    /**
+     * Gemini Max Retries
+     */
+    GEMINI_MAX_RETRIES?: number;
+    /**
+     * Gemini Analysis Enabled
+     */
+    GEMINI_ANALYSIS_ENABLED?: boolean;
+    /**
+     * Gemini Analysis Interval
+     */
+    GEMINI_ANALYSIS_INTERVAL?: number;
+    /**
+     * Gemini Max Input Size
+     */
+    GEMINI_MAX_INPUT_SIZE?: number;
+    /**
+     * Gemini Api Base Url
+     */
+    GEMINI_API_BASE_URL?: string;
+    /**
+     * Gemini Circuit Breaker Threshold
+     */
+    GEMINI_CIRCUIT_BREAKER_THRESHOLD?: number;
+    /**
+     * Gemini Circuit Breaker Cooldown Seconds
+     */
+    GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS?: number;
+    /**
      * Log Level
      */
     LOG_LEVEL?: 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
@@ -2618,6 +4201,248 @@ export type Settings = {
      * Allowed Document Extensions
      */
     ALLOWED_DOCUMENT_EXTENSIONS?: Array<string>;
+    /**
+     * Monitoring Face Absence Threshold Seconds
+     */
+    MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS?: number;
+    /**
+     * Monitoring Attention Diverted Threshold Seconds
+     */
+    MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS?: number;
+    /**
+     * Monitoring Telemetry Throttle Seconds
+     */
+    MONITORING_TELEMETRY_THROTTLE_SECONDS?: number;
+    /**
+     * Monitoring Confidence Threshold
+     */
+    MONITORING_CONFIDENCE_THRESHOLD?: number;
+    /**
+     * Monitoring Retention Days
+     */
+    MONITORING_RETENTION_DAYS?: number;
+    /**
+     * Monitoring Max Signals Per Batch
+     */
+    MONITORING_MAX_SIGNALS_PER_BATCH?: number;
+    /**
+     * Monitoring Stream Heartbeat Timeout Seconds
+     */
+    MONITORING_STREAM_HEARTBEAT_TIMEOUT_SECONDS?: number;
+    /**
+     * Monitoring Ingest Rate Limit Per Minute
+     */
+    MONITORING_INGEST_RATE_LIMIT_PER_MINUTE?: number;
+    /**
+     * Monitoring Max Timestamp Drift Seconds
+     */
+    MONITORING_MAX_TIMESTAMP_DRIFT_SECONDS?: number;
+    /**
+     * Monitoring Low Confidence Ratio Threshold
+     */
+    MONITORING_LOW_CONFIDENCE_RATIO_THRESHOLD?: number;
+    /**
+     * Monitoring Min Signals For Sufficient Data
+     */
+    MONITORING_MIN_SIGNALS_FOR_SUFFICIENT_DATA?: number;
+    /**
+     * Monitoring Mediapipe Enabled
+     */
+    MONITORING_MEDIAPIPE_ENABLED?: boolean;
+    /**
+     * Monitoring Mediapipe Fps
+     */
+    MONITORING_MEDIAPIPE_FPS?: number;
+    /**
+     * Monitoring Head Yaw Threshold Degrees
+     */
+    MONITORING_HEAD_YAW_THRESHOLD_DEGREES?: number;
+    /**
+     * Monitoring Head Pitch Threshold Degrees
+     */
+    MONITORING_HEAD_PITCH_THRESHOLD_DEGREES?: number;
+    /**
+     * Monitoring Default Schema Version
+     */
+    MONITORING_DEFAULT_SCHEMA_VERSION?: string;
+    /**
+     * Monitoring Supported Schema Versions
+     */
+    MONITORING_SUPPORTED_SCHEMA_VERSIONS?: Array<string>;
+    /**
+     * Monitoring Default Model Version
+     */
+    MONITORING_DEFAULT_MODEL_VERSION?: string;
+    /**
+     * Monitoring Supported Model Versions
+     */
+    MONITORING_SUPPORTED_MODEL_VERSIONS?: Array<string>;
+    /**
+     * Monitoring Default Client Processing Version
+     */
+    MONITORING_DEFAULT_CLIENT_PROCESSING_VERSION?: string;
+    /**
+     * Monitoring Supported Client Processing Versions
+     */
+    MONITORING_SUPPORTED_CLIENT_PROCESSING_VERSIONS?: Array<string>;
+    /**
+     * Teacher Alert Dedup Window Minutes
+     */
+    TEACHER_ALERT_DEDUP_WINDOW_MINUTES?: number;
+    /**
+     * Teacher Inactivity Threshold Days
+     */
+    TEACHER_INACTIVITY_THRESHOLD_DAYS?: number;
+    /**
+     * Teacher Learning Active Hours
+     */
+    TEACHER_LEARNING_ACTIVE_HOURS?: number;
+    /**
+     * Teacher Struggle Score Threshold
+     */
+    TEACHER_STRUGGLE_SCORE_THRESHOLD?: number;
+    /**
+     * Teacher High Struggle Score Threshold
+     */
+    TEACHER_HIGH_STRUGGLE_SCORE_THRESHOLD?: number;
+    /**
+     * Teacher Mastery Advanced Threshold
+     */
+    TEACHER_MASTERY_ADVANCED_THRESHOLD?: number;
+    /**
+     * Teacher Mastery Intermediate Threshold
+     */
+    TEACHER_MASTERY_INTERMEDIATE_THRESHOLD?: number;
+    /**
+     * Teacher Monitoring Anomaly Threshold
+     */
+    TEACHER_MONITORING_ANOMALY_THRESHOLD?: number;
+    /**
+     * Teacher Progression Struggling Threshold
+     */
+    TEACHER_PROGRESSION_STRUGGLING_THRESHOLD?: number;
+    /**
+     * Teacher Progression Advanced Threshold
+     */
+    TEACHER_PROGRESSION_ADVANCED_THRESHOLD?: number;
+    /**
+     * Teacher Default Page Size
+     */
+    TEACHER_DEFAULT_PAGE_SIZE?: number;
+    /**
+     * Teacher Max Page Size
+     */
+    TEACHER_MAX_PAGE_SIZE?: number;
+    /**
+     * Max Request Body Size Bytes
+     */
+    MAX_REQUEST_BODY_SIZE_BYTES?: number;
+    /**
+     * Slow Request Threshold Seconds
+     */
+    SLOW_REQUEST_THRESHOLD_SECONDS?: number;
+    /**
+     * Enable Security Headers
+     */
+    ENABLE_SECURITY_HEADERS?: boolean;
+    /**
+     * Content Security Policy
+     */
+    CONTENT_SECURITY_POLICY?: string | null;
+    /**
+     * Hsts Max Age Seconds
+     */
+    HSTS_MAX_AGE_SECONDS?: number;
+    /**
+     * Data Retention Student Data Days
+     */
+    DATA_RETENTION_STUDENT_DATA_DAYS?: number;
+    /**
+     * Data Retention Analytics Days
+     */
+    DATA_RETENTION_ANALYTICS_DAYS?: number;
+    /**
+     * Data Retention Audit Logs Days
+     */
+    DATA_RETENTION_AUDIT_LOGS_DAYS?: number;
+    /**
+     * Rate Limit Enabled
+     */
+    RATE_LIMIT_ENABLED?: boolean;
+    /**
+     * Rate Limit Trusted Proxy Ips
+     */
+    RATE_LIMIT_TRUSTED_PROXY_IPS?: Array<string> | string;
+    /**
+     * Rate Limit Fail Closed On Auth
+     */
+    RATE_LIMIT_FAIL_CLOSED_ON_AUTH?: boolean;
+    /**
+     * Rate Limit Login Max Requests
+     */
+    RATE_LIMIT_LOGIN_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Login Window Seconds
+     */
+    RATE_LIMIT_LOGIN_WINDOW_SECONDS?: number;
+    /**
+     * Rate Limit Register Max Requests
+     */
+    RATE_LIMIT_REGISTER_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Register Window Seconds
+     */
+    RATE_LIMIT_REGISTER_WINDOW_SECONDS?: number;
+    /**
+     * Rate Limit Refresh Max Requests
+     */
+    RATE_LIMIT_REFRESH_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Refresh Window Seconds
+     */
+    RATE_LIMIT_REFRESH_WINDOW_SECONDS?: number;
+    /**
+     * Rate Limit Auth Logout Max Requests
+     */
+    RATE_LIMIT_AUTH_LOGOUT_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Auth Logout Window Seconds
+     */
+    RATE_LIMIT_AUTH_LOGOUT_WINDOW_SECONDS?: number;
+    /**
+     * Rate Limit Sensitive Max Requests
+     */
+    RATE_LIMIT_SENSITIVE_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Sensitive Window Seconds
+     */
+    RATE_LIMIT_SENSITIVE_WINDOW_SECONDS?: number;
+};
+
+/**
+ * StrugglingStudentIndicator
+ */
+export type StrugglingStudentIndicator = {
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Progress Percent
+     */
+    progress_percent: number;
+    /**
+     * Accuracy Percent
+     */
+    accuracy_percent: number | null;
+    /**
+     * Primary Struggle
+     */
+    primary_struggle: string;
 };
 
 /**
@@ -3040,6 +4865,98 @@ export type StudentQuestionResponse = {
 };
 
 /**
+ * StudentStatusItem
+ *
+ * Summary row in the teacher's student roster view.
+ */
+export type StudentStatusItem = {
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Student Name
+     */
+    student_name: string;
+    /**
+     * Student Email
+     */
+    student_email: string;
+    /**
+     * Learning Status
+     *
+     * 'LEARNING' (last 24h), 'IDLE' (2-7d), 'INACTIVE' (>7d)
+     */
+    learning_status: string;
+    /**
+     * Progress Percent
+     */
+    progress_percent: number;
+    /**
+     * Completed Lessons Count
+     */
+    completed_lessons_count: number;
+    /**
+     * Total Lessons Count
+     */
+    total_lessons_count: number;
+    /**
+     * Average Score
+     */
+    average_score?: number | null;
+    /**
+     * Accuracy Percent
+     */
+    accuracy_percent?: number | null;
+    /**
+     * Last Activity At
+     */
+    last_activity_at?: string | null;
+    /**
+     * Monitoring Signal Summary
+     *
+     * Status: 'Normal', 'Camera Inactive', 'Review Suggested', or None
+     */
+    monitoring_signal_summary?: string | null;
+    /**
+     * Active Alerts Count
+     */
+    active_alerts_count?: number;
+    /**
+     * Has Critical Alert
+     */
+    has_critical_alert?: boolean;
+};
+
+/**
+ * StudentStatusListResponse
+ *
+ * Paginated list of student status items.
+ */
+export type StudentStatusListResponse = {
+    /**
+     * Items
+     */
+    items: Array<StudentStatusItem>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    /**
+     * Total Pages
+     */
+    total_pages: number;
+};
+
+/**
  * SubmitAnswerItem
  *
  * Submitted answer choices for an individual question.
@@ -3060,11 +4977,428 @@ export type SubmitAnswerItem = {
 };
 
 /**
- * TargetType
+ * TeacherAlertResponse
  *
- * Kinds of content a recommendation or remediation step points to.
+ * Authoritative actionable teacher alert.
  */
-export type TargetType = 'LESSON' | 'ASSESSMENT';
+export type TeacherAlertResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Student Name
+     */
+    student_name?: string | null;
+    /**
+     * Student Email
+     */
+    student_email?: string | null;
+    /**
+     * Alert Type
+     */
+    alert_type: string;
+    /**
+     * Severity
+     */
+    severity: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Signal Data
+     */
+    signal_data?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Acknowledged At
+     */
+    acknowledged_at?: string | null;
+    /**
+     * Acknowledged By
+     */
+    acknowledged_by?: string | null;
+    /**
+     * Resolved At
+     */
+    resolved_at?: string | null;
+    /**
+     * Resolved By
+     */
+    resolved_by?: string | null;
+    /**
+     * Resolution Notes
+     */
+    resolution_notes?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * TeacherAlertsListResponse
+ *
+ * Paginated list of alerts for the teacher.
+ */
+export type TeacherAlertsListResponse = {
+    /**
+     * Items
+     */
+    items: Array<TeacherAlertResponse>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+};
+
+/**
+ * TeacherClassItem
+ *
+ * Summary of a class taught by the authenticated teacher.
+ */
+export type TeacherClassItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Student Count
+     */
+    student_count?: number;
+};
+
+/**
+ * TeacherDashboardSummary
+ *
+ * High-level class operational metrics for the Teacher Intelligence dashboard.
+ */
+export type TeacherDashboardSummary = {
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Class Name
+     */
+    class_name: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Total Students
+     */
+    total_students: number;
+    /**
+     * Active Students
+     *
+     * Students active within the last 7 days
+     */
+    active_students: number;
+    /**
+     * Currently Learning Students
+     *
+     * Students active within the last 24 hours
+     */
+    currently_learning_students: number;
+    /**
+     * Inactive Students
+     *
+     * Students inactive for more than 7 days
+     */
+    inactive_students: number;
+    /**
+     * Students Requiring Attention
+     *
+     * Students with active alerts or risk signals
+     */
+    students_requiring_attention: number;
+    /**
+     * Average Progress Percent
+     */
+    average_progress_percent: number;
+    /**
+     * Average Assessment Score
+     */
+    average_assessment_score: number;
+    /**
+     * Average Accuracy Percent
+     */
+    average_accuracy_percent: number;
+    /**
+     * Active Alerts Count
+     */
+    active_alerts_count: number;
+    /**
+     * Critical Alerts Count
+     */
+    critical_alerts_count: number;
+    /**
+     * Mastery Distribution
+     *
+     * Counts per difficulty/mastery tier (e.g. Beginner, Advanced)
+     */
+    mastery_distribution?: {
+        [key: string]: number;
+    };
+};
+
+/**
+ * TeacherInterventionCreate
+ *
+ * Payload to record a teacher intervention for a student.
+ */
+export type TeacherInterventionCreate = {
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Alert Id
+     */
+    alert_id?: string | null;
+    /**
+     * Intervention Type
+     *
+     * Type of intervention performed
+     */
+    intervention_type?: string;
+    /**
+     * Notes
+     */
+    notes: string;
+    /**
+     * Action Taken
+     */
+    action_taken?: string | null;
+};
+
+/**
+ * TeacherInterventionResponse
+ *
+ * Recorded teacher intervention audit entry.
+ */
+export type TeacherInterventionResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Teacher Id
+     */
+    teacher_id: string;
+    /**
+     * Teacher Name
+     */
+    teacher_name?: string | null;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Student Name
+     */
+    student_name?: string | null;
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Alert Id
+     */
+    alert_id?: string | null;
+    /**
+     * Intervention Type
+     */
+    intervention_type: string;
+    /**
+     * Notes
+     */
+    notes: string;
+    /**
+     * Action Taken
+     */
+    action_taken?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * TeacherStudentDetailResponse
+ *
+ * Academic and observational profile of a student for an authorized teacher.
+ */
+export type TeacherStudentDetailResponse = {
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Student Name
+     */
+    student_name: string;
+    /**
+     * Student Email
+     */
+    student_email: string;
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Class Name
+     */
+    class_name: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Progress Percent
+     */
+    progress_percent: number;
+    /**
+     * Completed Lessons
+     */
+    completed_lessons: number;
+    /**
+     * Total Lessons
+     */
+    total_lessons: number;
+    /**
+     * Average Score
+     */
+    average_score?: number | null;
+    /**
+     * Accuracy Percent
+     */
+    accuracy_percent?: number | null;
+    /**
+     * Average Response Time Seconds
+     */
+    average_response_time_seconds?: number | null;
+    /**
+     * Mastery Topics
+     */
+    mastery_topics?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Weak Topics
+     */
+    weak_topics?: Array<string>;
+    /**
+     * Strong Topics
+     */
+    strong_topics?: Array<string>;
+    /**
+     * Recent Monitoring Sessions
+     */
+    recent_monitoring_sessions?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Active Alerts
+     */
+    active_alerts?: Array<TeacherAlertResponse>;
+    /**
+     * Interventions
+     */
+    interventions?: Array<TeacherInterventionResponse>;
+};
+
+/**
+ * TimelineSegment
+ *
+ * Contiguous interval segment representing face presence or sensor state.
+ */
+export type TimelineSegment = {
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Start
+     */
+    start: string;
+    /**
+     * End
+     */
+    end: string;
+    /**
+     * Duration Seconds
+     */
+    duration_seconds: number;
+    /**
+     * Events Count
+     */
+    events_count: number;
+};
 
 /**
  * TokenResponse
@@ -3077,6 +5411,10 @@ export type TokenResponse = {
      */
     access_token: string;
     /**
+     * Refresh Token
+     */
+    refresh_token?: string | null;
+    /**
      * Token Type
      */
     token_type?: string;
@@ -3087,149 +5425,25 @@ export type TokenResponse = {
 };
 
 /**
- * TopicAdaptiveStatus
- *
- * Adaptive status for a single topic, including remediation and guidance.
+ * TopicMasteryOverview
  */
-export type TopicAdaptiveStatus = {
-    /**
-     * Student Id
-     */
-    student_id: string;
-    /**
-     * Generated At
-     */
-    generated_at: string;
-    topic: TopicMastery;
-    remediation_plan?: RemediationPlan | null;
-    /**
-     * Recommendations
-     */
-    recommendations: Array<LearningRecommendation>;
-};
-
-/**
- * TopicMastery
- *
- * Computed mastery, difficulty adaptation and evidence for one topic (lesson).
- */
-export type TopicMastery = {
+export type TopicMasteryOverview = {
     /**
      * Topic Id
-     *
-     * Topic identifier (the lesson ID)
      */
-    topic_id: string;
+    topic_id: string | string;
     /**
-     * Course Id
-     *
-     * Owning course ID
+     * Title
      */
-    course_id: string;
+    title: string;
     /**
-     * Topic Title
-     *
-     * Lesson title used as topic name
+     * Average Mastery
      */
-    topic_title: string;
+    average_mastery: number;
     /**
-     * Position
-     *
-     * Lesson order within the course
+     * Struggling Students Count
      */
-    position: number;
-    /**
-     * Prerequisite Topic Id
-     *
-     * Preceding lesson treated as the prerequisite, if any
-     */
-    prerequisite_topic_id?: string | null;
-    /**
-     * Mastery Score
-     *
-     * Evidence-weighted mastery in [0, 1]; null when not assessed
-     */
-    mastery_score?: number | null;
-    /**
-     * Qualitative mastery band
-     */
-    mastery_level: MasteryLevel;
-    /**
-     * Confidence
-     *
-     * Reliability of the mastery estimate
-     */
-    confidence: number;
-    /**
-     * Evidence Count
-     *
-     * Graded answers used
-     */
-    evidence_count: number;
-    /**
-     * Correct Count
-     *
-     * Correct graded answers used
-     */
-    correct_count: number;
-    /**
-     * Raw Accuracy
-     *
-     * Unweighted correct/answered ratio, or null if no answers
-     */
-    raw_accuracy?: number | null;
-    /**
-     * Recent Accuracy
-     *
-     * Accuracy over the most recent answers, or null
-     */
-    recent_accuracy?: number | null;
-    /**
-     * Recent performance direction
-     */
-    trend: PerformanceTrend;
-    /**
-     * Consecutive Incorrect
-     *
-     * Incorrect answers in a row, most recent first
-     */
-    consecutive_incorrect: number;
-    /**
-     * Failed Attempts
-     *
-     * Graded assessment attempts not passed for this topic
-     */
-    failed_attempts: number;
-    /**
-     * Is Lesson Completed
-     *
-     * Whether the lesson is done
-     */
-    is_lesson_completed: boolean;
-    /**
-     * Recommended Difficulty
-     *
-     * Next question difficulty (EASY, MEDIUM or HARD)
-     */
-    recommended_difficulty: string;
-    /**
-     * Difficulty Reasons
-     *
-     * Why this difficulty was chosen
-     */
-    difficulty_reasons?: Array<ReasonCode>;
-    /**
-     * Last Assessed At
-     *
-     * Timestamp of the most recent graded evidence
-     */
-    last_assessed_at?: string | null;
-    /**
-     * Source
-     *
-     * Authoritative data source used for the estimate
-     */
-    source?: string;
+    struggling_students_count: number;
 };
 
 /**
@@ -3402,6 +5616,470 @@ export type VideoUpdate = {
     status?: ContentStatus | null;
 };
 
+/**
+ * Settings
+ *
+ * Application settings with environment variable support and validation.
+ */
+export type SettingsWritable = {
+    /**
+     * App Name
+     */
+    APP_NAME?: string;
+    /**
+     * App Env
+     */
+    APP_ENV?: 'local' | 'development' | 'staging' | 'production' | 'test';
+    /**
+     * App Version
+     */
+    APP_VERSION?: string;
+    /**
+     * Debug
+     */
+    DEBUG?: boolean;
+    /**
+     * Api Prefix
+     */
+    API_PREFIX?: string;
+    /**
+     * Host
+     */
+    HOST?: string;
+    /**
+     * Port
+     */
+    PORT?: number;
+    /**
+     * Secret Key
+     */
+    SECRET_KEY?: string;
+    /**
+     * Allowed Origins
+     */
+    ALLOWED_ORIGINS?: Array<string> | string;
+    /**
+     * Database Url
+     */
+    DATABASE_URL?: string;
+    /**
+     * Database Pool Size
+     */
+    DATABASE_POOL_SIZE?: number;
+    /**
+     * Database Max Overflow
+     */
+    DATABASE_MAX_OVERFLOW?: number;
+    /**
+     * Database Pool Timeout
+     */
+    DATABASE_POOL_TIMEOUT?: number;
+    /**
+     * Database Pool Recycle
+     */
+    DATABASE_POOL_RECYCLE?: number;
+    /**
+     * Database Pool Pre Ping
+     */
+    DATABASE_POOL_PRE_PING?: boolean;
+    /**
+     * Database Pool Pre Ping Idle Seconds
+     */
+    DATABASE_POOL_PRE_PING_IDLE_SECONDS?: number;
+    /**
+     * Database Echo
+     */
+    DATABASE_ECHO?: boolean;
+    /**
+     * Postgres Max Connections Budget
+     */
+    POSTGRES_MAX_CONNECTIONS_BUDGET?: number;
+    /**
+     * Postgres Reserved Connections
+     */
+    POSTGRES_RESERVED_CONNECTIONS?: number;
+    /**
+     * Redis Url
+     */
+    REDIS_URL?: string;
+    /**
+     * Redis Socket Timeout
+     */
+    REDIS_SOCKET_TIMEOUT?: number;
+    /**
+     * Redis Socket Connect Timeout
+     */
+    REDIS_SOCKET_CONNECT_TIMEOUT?: number;
+    /**
+     * Redis Max Connections
+     */
+    REDIS_MAX_CONNECTIONS?: number;
+    /**
+     * Redis Pool Timeout
+     */
+    REDIS_POOL_TIMEOUT?: number;
+    /**
+     * Redis Server Maxclients
+     */
+    REDIS_SERVER_MAXCLIENTS?: number;
+    /**
+     * App Expected Workers
+     */
+    APP_EXPECTED_WORKERS?: number;
+    /**
+     * App Expected Instances
+     */
+    APP_EXPECTED_INSTANCES?: number;
+    /**
+     * Storage Backend
+     */
+    STORAGE_BACKEND?: 'local' | 's3';
+    /**
+     * Storage Local Root
+     */
+    STORAGE_LOCAL_ROOT?: string;
+    /**
+     * Storage S3 Bucket
+     */
+    STORAGE_S3_BUCKET?: string | null;
+    /**
+     * Storage S3 Endpoint Url
+     */
+    STORAGE_S3_ENDPOINT_URL?: string | null;
+    /**
+     * Storage S3 Access Key
+     */
+    STORAGE_S3_ACCESS_KEY?: string | null;
+    /**
+     * Storage S3 Secret Key
+     */
+    STORAGE_S3_SECRET_KEY?: string | null;
+    /**
+     * Storage S3 Region
+     */
+    STORAGE_S3_REGION?: string;
+    /**
+     * Jwt Secret Key
+     */
+    JWT_SECRET_KEY?: string | null;
+    /**
+     * Jwt Algorithm
+     */
+    JWT_ALGORITHM?: string;
+    /**
+     * Jwt Access Token Expire Minutes
+     */
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES?: number;
+    /**
+     * Jwt Refresh Token Expire Days
+     */
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS?: number;
+    /**
+     * Jwt Issuer
+     */
+    JWT_ISSUER?: string;
+    /**
+     * Jwt Audience
+     */
+    JWT_AUDIENCE?: string;
+    /**
+     * First Superuser
+     */
+    FIRST_SUPERUSER?: string | null;
+    /**
+     * First Superuser Password
+     */
+    FIRST_SUPERUSER_PASSWORD?: string | null;
+    /**
+     * First User
+     */
+    FIRST_USER?: string | null;
+    /**
+     * First User Password
+     */
+    FIRST_USER_PASSWORD?: string | null;
+    /**
+     * Gemini Enabled
+     */
+    GEMINI_ENABLED?: boolean;
+    /**
+     * Gemini Api Key
+     */
+    GEMINI_API_KEY?: string | null;
+    /**
+     * Gemini Model
+     */
+    GEMINI_MODEL?: string;
+    /**
+     * Gemini Timeout Seconds
+     */
+    GEMINI_TIMEOUT_SECONDS?: number;
+    /**
+     * Gemini Request Timeout
+     */
+    GEMINI_REQUEST_TIMEOUT?: number | null;
+    /**
+     * Gemini Max Retries
+     */
+    GEMINI_MAX_RETRIES?: number;
+    /**
+     * Gemini Analysis Enabled
+     */
+    GEMINI_ANALYSIS_ENABLED?: boolean;
+    /**
+     * Gemini Analysis Interval
+     */
+    GEMINI_ANALYSIS_INTERVAL?: number;
+    /**
+     * Gemini Max Input Size
+     */
+    GEMINI_MAX_INPUT_SIZE?: number;
+    /**
+     * Gemini Api Base Url
+     */
+    GEMINI_API_BASE_URL?: string;
+    /**
+     * Gemini Circuit Breaker Threshold
+     */
+    GEMINI_CIRCUIT_BREAKER_THRESHOLD?: number;
+    /**
+     * Gemini Circuit Breaker Cooldown Seconds
+     */
+    GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS?: number;
+    /**
+     * Log Level
+     */
+    LOG_LEVEL?: 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
+    /**
+     * Max Document Upload Size Bytes
+     */
+    MAX_DOCUMENT_UPLOAD_SIZE_BYTES?: number;
+    /**
+     * Allowed Document Mime Types
+     */
+    ALLOWED_DOCUMENT_MIME_TYPES?: Array<string>;
+    /**
+     * Allowed Document Extensions
+     */
+    ALLOWED_DOCUMENT_EXTENSIONS?: Array<string>;
+    /**
+     * Monitoring Face Absence Threshold Seconds
+     */
+    MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS?: number;
+    /**
+     * Monitoring Attention Diverted Threshold Seconds
+     */
+    MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS?: number;
+    /**
+     * Monitoring Telemetry Throttle Seconds
+     */
+    MONITORING_TELEMETRY_THROTTLE_SECONDS?: number;
+    /**
+     * Monitoring Confidence Threshold
+     */
+    MONITORING_CONFIDENCE_THRESHOLD?: number;
+    /**
+     * Monitoring Retention Days
+     */
+    MONITORING_RETENTION_DAYS?: number;
+    /**
+     * Monitoring Max Signals Per Batch
+     */
+    MONITORING_MAX_SIGNALS_PER_BATCH?: number;
+    /**
+     * Monitoring Stream Heartbeat Timeout Seconds
+     */
+    MONITORING_STREAM_HEARTBEAT_TIMEOUT_SECONDS?: number;
+    /**
+     * Monitoring Ingest Rate Limit Per Minute
+     */
+    MONITORING_INGEST_RATE_LIMIT_PER_MINUTE?: number;
+    /**
+     * Monitoring Max Timestamp Drift Seconds
+     */
+    MONITORING_MAX_TIMESTAMP_DRIFT_SECONDS?: number;
+    /**
+     * Monitoring Low Confidence Ratio Threshold
+     */
+    MONITORING_LOW_CONFIDENCE_RATIO_THRESHOLD?: number;
+    /**
+     * Monitoring Min Signals For Sufficient Data
+     */
+    MONITORING_MIN_SIGNALS_FOR_SUFFICIENT_DATA?: number;
+    /**
+     * Monitoring Mediapipe Enabled
+     */
+    MONITORING_MEDIAPIPE_ENABLED?: boolean;
+    /**
+     * Monitoring Mediapipe Fps
+     */
+    MONITORING_MEDIAPIPE_FPS?: number;
+    /**
+     * Monitoring Head Yaw Threshold Degrees
+     */
+    MONITORING_HEAD_YAW_THRESHOLD_DEGREES?: number;
+    /**
+     * Monitoring Head Pitch Threshold Degrees
+     */
+    MONITORING_HEAD_PITCH_THRESHOLD_DEGREES?: number;
+    /**
+     * Monitoring Default Schema Version
+     */
+    MONITORING_DEFAULT_SCHEMA_VERSION?: string;
+    /**
+     * Monitoring Supported Schema Versions
+     */
+    MONITORING_SUPPORTED_SCHEMA_VERSIONS?: Array<string>;
+    /**
+     * Monitoring Default Model Version
+     */
+    MONITORING_DEFAULT_MODEL_VERSION?: string;
+    /**
+     * Monitoring Supported Model Versions
+     */
+    MONITORING_SUPPORTED_MODEL_VERSIONS?: Array<string>;
+    /**
+     * Monitoring Default Client Processing Version
+     */
+    MONITORING_DEFAULT_CLIENT_PROCESSING_VERSION?: string;
+    /**
+     * Monitoring Supported Client Processing Versions
+     */
+    MONITORING_SUPPORTED_CLIENT_PROCESSING_VERSIONS?: Array<string>;
+    /**
+     * Teacher Alert Dedup Window Minutes
+     */
+    TEACHER_ALERT_DEDUP_WINDOW_MINUTES?: number;
+    /**
+     * Teacher Inactivity Threshold Days
+     */
+    TEACHER_INACTIVITY_THRESHOLD_DAYS?: number;
+    /**
+     * Teacher Learning Active Hours
+     */
+    TEACHER_LEARNING_ACTIVE_HOURS?: number;
+    /**
+     * Teacher Struggle Score Threshold
+     */
+    TEACHER_STRUGGLE_SCORE_THRESHOLD?: number;
+    /**
+     * Teacher High Struggle Score Threshold
+     */
+    TEACHER_HIGH_STRUGGLE_SCORE_THRESHOLD?: number;
+    /**
+     * Teacher Mastery Advanced Threshold
+     */
+    TEACHER_MASTERY_ADVANCED_THRESHOLD?: number;
+    /**
+     * Teacher Mastery Intermediate Threshold
+     */
+    TEACHER_MASTERY_INTERMEDIATE_THRESHOLD?: number;
+    /**
+     * Teacher Monitoring Anomaly Threshold
+     */
+    TEACHER_MONITORING_ANOMALY_THRESHOLD?: number;
+    /**
+     * Teacher Progression Struggling Threshold
+     */
+    TEACHER_PROGRESSION_STRUGGLING_THRESHOLD?: number;
+    /**
+     * Teacher Progression Advanced Threshold
+     */
+    TEACHER_PROGRESSION_ADVANCED_THRESHOLD?: number;
+    /**
+     * Teacher Default Page Size
+     */
+    TEACHER_DEFAULT_PAGE_SIZE?: number;
+    /**
+     * Teacher Max Page Size
+     */
+    TEACHER_MAX_PAGE_SIZE?: number;
+    /**
+     * Max Request Body Size Bytes
+     */
+    MAX_REQUEST_BODY_SIZE_BYTES?: number;
+    /**
+     * Slow Request Threshold Seconds
+     */
+    SLOW_REQUEST_THRESHOLD_SECONDS?: number;
+    /**
+     * Enable Security Headers
+     */
+    ENABLE_SECURITY_HEADERS?: boolean;
+    /**
+     * Content Security Policy
+     */
+    CONTENT_SECURITY_POLICY?: string | null;
+    /**
+     * Hsts Max Age Seconds
+     */
+    HSTS_MAX_AGE_SECONDS?: number;
+    /**
+     * Data Retention Student Data Days
+     */
+    DATA_RETENTION_STUDENT_DATA_DAYS?: number;
+    /**
+     * Data Retention Analytics Days
+     */
+    DATA_RETENTION_ANALYTICS_DAYS?: number;
+    /**
+     * Data Retention Audit Logs Days
+     */
+    DATA_RETENTION_AUDIT_LOGS_DAYS?: number;
+    /**
+     * Rate Limit Enabled
+     */
+    RATE_LIMIT_ENABLED?: boolean;
+    /**
+     * Rate Limit Trusted Proxy Ips
+     */
+    RATE_LIMIT_TRUSTED_PROXY_IPS?: Array<string> | string;
+    /**
+     * Rate Limit Fail Closed On Auth
+     */
+    RATE_LIMIT_FAIL_CLOSED_ON_AUTH?: boolean;
+    /**
+     * Rate Limit Login Max Requests
+     */
+    RATE_LIMIT_LOGIN_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Login Window Seconds
+     */
+    RATE_LIMIT_LOGIN_WINDOW_SECONDS?: number;
+    /**
+     * Rate Limit Register Max Requests
+     */
+    RATE_LIMIT_REGISTER_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Register Window Seconds
+     */
+    RATE_LIMIT_REGISTER_WINDOW_SECONDS?: number;
+    /**
+     * Rate Limit Refresh Max Requests
+     */
+    RATE_LIMIT_REFRESH_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Refresh Window Seconds
+     */
+    RATE_LIMIT_REFRESH_WINDOW_SECONDS?: number;
+    /**
+     * Rate Limit Auth Logout Max Requests
+     */
+    RATE_LIMIT_AUTH_LOGOUT_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Auth Logout Window Seconds
+     */
+    RATE_LIMIT_AUTH_LOGOUT_WINDOW_SECONDS?: number;
+    /**
+     * Rate Limit Sensitive Max Requests
+     */
+    RATE_LIMIT_SENSITIVE_MAX_REQUESTS?: number;
+    /**
+     * Rate Limit Sensitive Window Seconds
+     */
+    RATE_LIMIT_SENSITIVE_WINDOW_SECONDS?: number;
+};
+
 export type getHealthHealthGetData = {
     body?: never;
     path?: never;
@@ -3422,7 +6100,7 @@ export type getReadyReadyGetData = {
     /**
      * Settings
      */
-    body?: Settings | null;
+    body?: SettingsWritable | null;
     path?: never;
     query?: never;
     url: '/ready';
@@ -3486,7 +6164,7 @@ export type getReadyApiV1ReadyGetData = {
     /**
      * Settings
      */
-    body?: Settings | null;
+    body?: SettingsWritable | null;
     path?: never;
     query?: never;
     url: '/api/v1/ready';
@@ -3590,11 +6268,23 @@ export type refreshApiV1AuthRefreshPostResponses = {
 export type refreshApiV1AuthRefreshPostResponse = refreshApiV1AuthRefreshPostResponses[keyof refreshApiV1AuthRefreshPostResponses];
 
 export type logoutApiV1AuthLogoutPostData = {
-    body?: never;
+    /**
+     * Payload
+     */
+    body?: LogoutRequest | null;
     path?: never;
     query?: never;
     url: '/api/v1/auth/logout';
 };
+
+export type logoutApiV1AuthLogoutPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type logoutApiV1AuthLogoutPostError = logoutApiV1AuthLogoutPostErrors[keyof logoutApiV1AuthLogoutPostErrors];
 
 export type logoutApiV1AuthLogoutPostResponses = {
     /**
@@ -3620,6 +6310,214 @@ export type getMeApiV1AuthMeGetResponses = {
 };
 
 export type getMeApiV1AuthMeGetResponse = getMeApiV1AuthMeGetResponses[keyof getMeApiV1AuthMeGetResponses];
+
+export type listAdminUsersApiV1AdminUsersGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         *
+         * 1-indexed page number
+         */
+        page?: number;
+        /**
+         * Page Size
+         *
+         * Maximum items per page
+         */
+        page_size?: number;
+        /**
+         * Search
+         *
+         * Case-insensitive filter on email or full_name
+         */
+        search?: string | null;
+        /**
+         * Role
+         *
+         * Optional system role filter (USER, ADMIN)
+         */
+        role?: string | null;
+    };
+    url: '/api/v1/admin/users';
+};
+
+export type listAdminUsersApiV1AdminUsersGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listAdminUsersApiV1AdminUsersGetError = listAdminUsersApiV1AdminUsersGetErrors[keyof listAdminUsersApiV1AdminUsersGetErrors];
+
+export type listAdminUsersApiV1AdminUsersGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminUserListResponse;
+};
+
+export type listAdminUsersApiV1AdminUsersGetResponse = listAdminUsersApiV1AdminUsersGetResponses[keyof listAdminUsersApiV1AdminUsersGetResponses];
+
+export type updateAdminUserApiV1AdminUsersUserIdPatchData = {
+    body: AdminUserUpdateRequest;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/users/{user_id}';
+};
+
+export type updateAdminUserApiV1AdminUsersUserIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateAdminUserApiV1AdminUsersUserIdPatchError = updateAdminUserApiV1AdminUsersUserIdPatchErrors[keyof updateAdminUserApiV1AdminUsersUserIdPatchErrors];
+
+export type updateAdminUserApiV1AdminUsersUserIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminUserItem;
+};
+
+export type updateAdminUserApiV1AdminUsersUserIdPatchResponse = updateAdminUserApiV1AdminUsersUserIdPatchResponses[keyof updateAdminUserApiV1AdminUsersUserIdPatchResponses];
+
+export type listAdminRolesApiV1AdminRolesGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/roles';
+};
+
+export type listAdminRolesApiV1AdminRolesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminRolesListResponse;
+};
+
+export type listAdminRolesApiV1AdminRolesGetResponse = listAdminRolesApiV1AdminRolesGetResponses[keyof listAdminRolesApiV1AdminRolesGetResponses];
+
+export type updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutData = {
+    body: AdminRolePermissionsUpdateRequest;
+    path: {
+        /**
+         * Role Name
+         */
+        role_name: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/roles/{role_name}/permissions';
+};
+
+export type updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutError = updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutErrors[keyof updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutErrors];
+
+export type updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminRoleItem;
+};
+
+export type updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutResponse = updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutResponses[keyof updateAdminRolePermissionsApiV1AdminRolesRoleNamePermissionsPutResponses];
+
+export type getAdminAiConfigApiV1AdminAiConfigGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/config';
+};
+
+export type getAdminAiConfigApiV1AdminAiConfigGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminAiPolicyConfigResponse;
+};
+
+export type getAdminAiConfigApiV1AdminAiConfigGetResponse = getAdminAiConfigApiV1AdminAiConfigGetResponses[keyof getAdminAiConfigApiV1AdminAiConfigGetResponses];
+
+export type listAdminAuditLogsApiV1AdminAuditLogsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+        /**
+         * Actor User Id
+         */
+        actor_user_id?: string | null;
+        /**
+         * Action
+         */
+        action?: string | null;
+        /**
+         * Resource Type
+         */
+        resource_type?: string | null;
+        /**
+         * Since
+         */
+        since?: string | null;
+    };
+    url: '/api/v1/admin/audit-logs';
+};
+
+export type listAdminAuditLogsApiV1AdminAuditLogsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listAdminAuditLogsApiV1AdminAuditLogsGetError = listAdminAuditLogsApiV1AdminAuditLogsGetErrors[keyof listAdminAuditLogsApiV1AdminAuditLogsGetErrors];
+
+export type listAdminAuditLogsApiV1AdminAuditLogsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminAuditLogsListResponse;
+};
+
+export type listAdminAuditLogsApiV1AdminAuditLogsGetResponse = listAdminAuditLogsApiV1AdminAuditLogsGetResponses[keyof listAdminAuditLogsApiV1AdminAuditLogsGetResponses];
+
+export type runAdminRetentionPurgeApiV1AdminRetentionPurgePostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/retention/purge';
+};
+
+export type runAdminRetentionPurgeApiV1AdminRetentionPurgePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminRetentionPurgeResponse;
+};
+
+export type runAdminRetentionPurgeApiV1AdminRetentionPurgePostResponse = runAdminRetentionPurgeApiV1AdminRetentionPurgePostResponses[keyof runAdminRetentionPurgeApiV1AdminRetentionPurgePostResponses];
 
 export type listCoursesApiV1CoursesGetData = {
     body?: never;
@@ -3968,6 +6866,48 @@ export type getCourseProgressApiV1CoursesCourseIdProgressGetResponses = {
 };
 
 export type getCourseProgressApiV1CoursesCourseIdProgressGetResponse = getCourseProgressApiV1CoursesCourseIdProgressGetResponses[keyof getCourseProgressApiV1CoursesCourseIdProgressGetResponses];
+
+export type listAvailableClassesApiV1ClassesGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Course Id
+         */
+        course_id?: string | null;
+        /**
+         * Search
+         */
+        search?: string | null;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/classes';
+};
+
+export type listAvailableClassesApiV1ClassesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listAvailableClassesApiV1ClassesGetError = listAvailableClassesApiV1ClassesGetErrors[keyof listAvailableClassesApiV1ClassesGetErrors];
+
+export type listAvailableClassesApiV1ClassesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AvailableClassListResponse;
+};
+
+export type listAvailableClassesApiV1ClassesGetResponse = listAvailableClassesApiV1ClassesGetResponses[keyof listAvailableClassesApiV1ClassesGetResponses];
 
 export type deleteClassApiV1ClassesClassIdDeleteData = {
     body?: never;
@@ -4503,6 +7443,34 @@ export type updateVideoApiV1VideosVideoIdPatchResponses = {
 };
 
 export type updateVideoApiV1VideosVideoIdPatchResponse = updateVideoApiV1VideosVideoIdPatchResponses[keyof updateVideoApiV1VideosVideoIdPatchResponses];
+
+export type downloadDocumentApiV1DocumentsDocumentIdDownloadGetData = {
+    body?: never;
+    path: {
+        /**
+         * Document Id
+         */
+        document_id: string;
+    };
+    query?: never;
+    url: '/api/v1/documents/{document_id}/download';
+};
+
+export type downloadDocumentApiV1DocumentsDocumentIdDownloadGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type downloadDocumentApiV1DocumentsDocumentIdDownloadGetError = downloadDocumentApiV1DocumentsDocumentIdDownloadGetErrors[keyof downloadDocumentApiV1DocumentsDocumentIdDownloadGetErrors];
+
+export type downloadDocumentApiV1DocumentsDocumentIdDownloadGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
 
 export type deleteDocumentApiV1DocumentsDocumentIdDeleteData = {
     body?: never;
@@ -5331,232 +8299,907 @@ export type getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResp
 
 export type getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponse = getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponses[keyof getStudentCourseAnalyticsApiV1StudentCoursesCourseIdAnalyticsGetResponses];
 
-export type getMyAdaptiveStateApiV1AdaptiveMeStateGetData = {
-    body?: never;
+export type startMonitoringSessionApiV1MonitoringSessionsPostData = {
+    body: MonitoringSessionCreate;
     path?: never;
-    query?: {
-        /**
-         * Course Id
-         *
-         * Restrict the evaluation to a single course
-         */
-        course_id?: string | null;
-    };
-    url: '/api/v1/adaptive/me/state';
-};
-
-export type getMyAdaptiveStateApiV1AdaptiveMeStateGetErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type getMyAdaptiveStateApiV1AdaptiveMeStateGetError = getMyAdaptiveStateApiV1AdaptiveMeStateGetErrors[keyof getMyAdaptiveStateApiV1AdaptiveMeStateGetErrors];
-
-export type getMyAdaptiveStateApiV1AdaptiveMeStateGetResponses = {
-    /**
-     * Successful Response
-     */
-    200: AdaptiveDecision;
-};
-
-export type getMyAdaptiveStateApiV1AdaptiveMeStateGetResponse = getMyAdaptiveStateApiV1AdaptiveMeStateGetResponses[keyof getMyAdaptiveStateApiV1AdaptiveMeStateGetResponses];
-
-export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetData = {
-    body?: never;
-    path?: never;
-    query?: {
-        /**
-         * Course Id
-         *
-         * Restrict the evaluation to a single course
-         */
-        course_id?: string | null;
-    };
-    url: '/api/v1/adaptive/me/recommendations';
-};
-
-export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetError = getMyRecommendationsApiV1AdaptiveMeRecommendationsGetErrors[keyof getMyRecommendationsApiV1AdaptiveMeRecommendationsGetErrors];
-
-export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponses = {
-    /**
-     * Successful Response
-     */
-    200: AdaptiveRecommendationsResponse;
-};
-
-export type getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponse = getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponses[keyof getMyRecommendationsApiV1AdaptiveMeRecommendationsGetResponses];
-
-export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetData = {
-    body?: never;
-    path: {
-        /**
-         * Topic Id
-         */
-        topic_id: string;
-    };
     query?: never;
-    url: '/api/v1/adaptive/me/topics/{topic_id}';
+    url: '/api/v1/monitoring/sessions';
 };
 
-export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetErrors = {
+export type startMonitoringSessionApiV1MonitoringSessionsPostErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetError = getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetErrors[keyof getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetErrors];
+export type startMonitoringSessionApiV1MonitoringSessionsPostError = startMonitoringSessionApiV1MonitoringSessionsPostErrors[keyof startMonitoringSessionApiV1MonitoringSessionsPostErrors];
 
-export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponses = {
+export type startMonitoringSessionApiV1MonitoringSessionsPostResponses = {
     /**
      * Successful Response
      */
-    200: TopicAdaptiveStatus;
+    201: MonitoringSessionResponse;
 };
 
-export type getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponse = getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponses[keyof getMyTopicStatusApiV1AdaptiveMeTopicsTopicIdGetResponses];
+export type startMonitoringSessionApiV1MonitoringSessionsPostResponse = startMonitoringSessionApiV1MonitoringSessionsPostResponses[keyof startMonitoringSessionApiV1MonitoringSessionsPostResponses];
 
-export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostData = {
+export type pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostData = {
     /**
      * Payload
      */
-    body?: AdaptiveEvaluateRequest | null;
+    body?: MonitoringSessionPause | null;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring/sessions/{session_id}/pause';
+};
+
+export type pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostError = pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostErrors[keyof pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostErrors];
+
+export type pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonitoringSessionResponse;
+};
+
+export type pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostResponse = pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostResponses[keyof pauseMonitoringSessionApiV1MonitoringSessionsSessionIdPausePostResponses];
+
+export type resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostData = {
+    /**
+     * Payload
+     */
+    body?: MonitoringSessionResume | null;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring/sessions/{session_id}/resume';
+};
+
+export type resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostError = resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostErrors[keyof resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostErrors];
+
+export type resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonitoringSessionResponse;
+};
+
+export type resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostResponse = resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostResponses[keyof resumeMonitoringSessionApiV1MonitoringSessionsSessionIdResumePostResponses];
+
+export type ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostData = {
+    body: ObservationSignalBatchCreate;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring/sessions/{session_id}/signals';
+};
+
+export type ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostError = ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostErrors[keyof ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostErrors];
+
+export type ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostResponses = {
+    /**
+     * Response Ingest Observation Signals Api V1 Monitoring Sessions  Session Id  Signals Post
+     *
+     * Successful Response
+     */
+    200: Array<ObservationSignalResponse>;
+};
+
+export type ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostResponse = ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostResponses[keyof ingestObservationSignalsApiV1MonitoringSessionsSessionIdSignalsPostResponses];
+
+export type getMonitoringSessionApiV1MonitoringSessionsSessionIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring/sessions/{session_id}';
+};
+
+export type getMonitoringSessionApiV1MonitoringSessionsSessionIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getMonitoringSessionApiV1MonitoringSessionsSessionIdGetError = getMonitoringSessionApiV1MonitoringSessionsSessionIdGetErrors[keyof getMonitoringSessionApiV1MonitoringSessionsSessionIdGetErrors];
+
+export type getMonitoringSessionApiV1MonitoringSessionsSessionIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonitoringSessionDetailResponse;
+};
+
+export type getMonitoringSessionApiV1MonitoringSessionsSessionIdGetResponse = getMonitoringSessionApiV1MonitoringSessionsSessionIdGetResponses[keyof getMonitoringSessionApiV1MonitoringSessionsSessionIdGetResponses];
+
+export type listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: {
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/v1/monitoring/sessions/{session_id}/events';
+};
+
+export type listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetError = listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetErrors[keyof listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetErrors];
+
+export type listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonitoringEventListResponse;
+};
+
+export type listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetResponse = listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetResponses[keyof listMonitoringSessionEventsApiV1MonitoringSessionsSessionIdEventsGetResponses];
+
+export type getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring/sessions/{session_id}/summary';
+};
+
+export type getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetError = getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetErrors[keyof getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetErrors];
+
+export type getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonitoringSummaryResponse;
+};
+
+export type getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetResponse = getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetResponses[keyof getMonitoringSummaryApiV1MonitoringSessionsSessionIdSummaryGetResponses];
+
+export type getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring/sessions/{session_id}/aggregate';
+};
+
+export type getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetError = getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetErrors[keyof getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetErrors];
+
+export type getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonitoringAggregateResponse;
+};
+
+export type getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetResponse = getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetResponses[keyof getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetResponses];
+
+export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostData = {
+    /**
+     * Payload
+     */
+    body?: GeminiAnalysisRequest | null;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring/sessions/{session_id}/analyze';
+};
+
+export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostError = analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostErrors[keyof analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostErrors];
+
+export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: GeminiAnalysisResponse;
+};
+
+export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponse = analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponses[keyof analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponses];
+
+export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring/sessions/{session_id}/analyses';
+};
+
+export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetError = listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetErrors[keyof listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetErrors];
+
+export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonitoringSessionAnalysesResponse;
+};
+
+export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponse = listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponses[keyof listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponses];
+
+export type stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostData = {
+    body: MonitoringSessionStop;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring/sessions/{session_id}/stop';
+};
+
+export type stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostError = stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostErrors[keyof stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostErrors];
+
+export type stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonitoringSessionResponse;
+};
+
+export type stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostResponse = stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostResponses[keyof stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostResponses];
+
+export type getMonitoringVersionsApiV1MonitoringVersionsGetData = {
+    body?: never;
     path?: never;
     query?: never;
-    url: '/api/v1/adaptive/me/evaluate';
+    url: '/api/v1/monitoring/versions';
 };
 
-export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostError = evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostErrors[keyof evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostErrors];
-
-export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponses = {
+export type getMonitoringVersionsApiV1MonitoringVersionsGetResponses = {
     /**
      * Successful Response
      */
-    200: AdaptiveDecision;
+    200: MonitoringVersionInfoResponse;
 };
 
-export type evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponse = evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponses[keyof evaluateMyAdaptiveStateApiV1AdaptiveMeEvaluatePostResponses];
+export type getMonitoringVersionsApiV1MonitoringVersionsGetResponse = getMonitoringVersionsApiV1MonitoringVersionsGetResponses[keyof getMonitoringVersionsApiV1MonitoringVersionsGetResponses];
 
-export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetData = {
+export type getMonitoringConfigurationApiV1MonitoringConfigGetData = {
     body?: never;
-    path: {
-        /**
-         * Student Id
-         */
-        student_id: string;
-    };
+    path?: never;
     query?: {
         /**
-         * Course Id
-         *
-         * Restrict the evaluation to a single course
+         * Class Id
          */
-        course_id?: string | null;
+        class_id?: string | null;
     };
-    url: '/api/v1/adaptive/students/{student_id}/state';
+    url: '/api/v1/monitoring/config';
 };
 
-export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetErrors = {
+export type getMonitoringConfigurationApiV1MonitoringConfigGetErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetError = getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetErrors[keyof getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetErrors];
+export type getMonitoringConfigurationApiV1MonitoringConfigGetError = getMonitoringConfigurationApiV1MonitoringConfigGetErrors[keyof getMonitoringConfigurationApiV1MonitoringConfigGetErrors];
 
-export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponses = {
+export type getMonitoringConfigurationApiV1MonitoringConfigGetResponses = {
     /**
      * Successful Response
      */
-    200: AdaptiveDecision;
+    200: MonitoringConfigurationResponse;
 };
 
-export type getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponse = getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponses[keyof getStudentAdaptiveStateApiV1AdaptiveStudentsStudentIdStateGetResponses];
+export type getMonitoringConfigurationApiV1MonitoringConfigGetResponse = getMonitoringConfigurationApiV1MonitoringConfigGetResponses[keyof getMonitoringConfigurationApiV1MonitoringConfigGetResponses];
 
-export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetData = {
+export type updateMonitoringConfigurationApiV1MonitoringConfigPutData = {
+    body: MonitoringConfigurationUpdate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/monitoring/config';
+};
+
+export type updateMonitoringConfigurationApiV1MonitoringConfigPutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateMonitoringConfigurationApiV1MonitoringConfigPutError = updateMonitoringConfigurationApiV1MonitoringConfigPutErrors[keyof updateMonitoringConfigurationApiV1MonitoringConfigPutErrors];
+
+export type updateMonitoringConfigurationApiV1MonitoringConfigPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonitoringConfigurationResponse;
+};
+
+export type updateMonitoringConfigurationApiV1MonitoringConfigPutResponse = updateMonitoringConfigurationApiV1MonitoringConfigPutResponses[keyof updateMonitoringConfigurationApiV1MonitoringConfigPutResponses];
+
+export type purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePostData = {
     body?: never;
-    path: {
-        /**
-         * Student Id
-         */
-        student_id: string;
-    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/monitoring/retention/purge';
+};
+
+export type purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: RetentionPurgeResponse;
+};
+
+export type purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePostResponse = purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePostResponses[keyof purgeExpiredMonitoringDataApiV1MonitoringRetentionPurgePostResponses];
+
+export type listMonitoringAuditLogsApiV1MonitoringAuditLogsGetData = {
+    body?: never;
+    path?: never;
     query?: {
         /**
-         * Course Id
-         *
-         * Restrict the evaluation to a single course
+         * Session Id
          */
-        course_id?: string | null;
+        session_id?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
     };
-    url: '/api/v1/adaptive/students/{student_id}/recommendations';
+    url: '/api/v1/monitoring/audit-logs';
 };
 
-export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetErrors = {
+export type listMonitoringAuditLogsApiV1MonitoringAuditLogsGetErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetError = getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetErrors[keyof getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetErrors];
+export type listMonitoringAuditLogsApiV1MonitoringAuditLogsGetError = listMonitoringAuditLogsApiV1MonitoringAuditLogsGetErrors[keyof listMonitoringAuditLogsApiV1MonitoringAuditLogsGetErrors];
 
-export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponses = {
+export type listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponses = {
     /**
+     * Response List Monitoring Audit Logs Api V1 Monitoring Audit Logs Get
+     *
      * Successful Response
      */
-    200: AdaptiveRecommendationsResponse;
+    200: Array<MonitoringAuditLogResponse>;
 };
 
-export type getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponse = getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponses[keyof getStudentRecommendationsApiV1AdaptiveStudentsStudentIdRecommendationsGetResponses];
+export type listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponse = listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponses[keyof listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponses];
 
-export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetData = {
+export type listTeacherClassesApiV1TeacherClassesGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/teacher/classes';
+};
+
+export type listTeacherClassesApiV1TeacherClassesGetResponses = {
+    /**
+     * Response List Teacher Classes Api V1 Teacher Classes Get
+     *
+     * Successful Response
+     */
+    200: Array<TeacherClassItem>;
+};
+
+export type listTeacherClassesApiV1TeacherClassesGetResponse = listTeacherClassesApiV1TeacherClassesGetResponses[keyof listTeacherClassesApiV1TeacherClassesGetResponses];
+
+export type getClassDashboardApiV1TeacherClassesClassIdDashboardGetData = {
     body?: never;
     path: {
         /**
-         * Student Id
+         * Class Id
          */
-        student_id: string;
-        /**
-         * Topic Id
-         */
-        topic_id: string;
+        class_id: string;
     };
     query?: never;
-    url: '/api/v1/adaptive/students/{student_id}/topics/{topic_id}';
+    url: '/api/v1/teacher/classes/{class_id}/dashboard';
 };
 
-export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetErrors = {
+export type getClassDashboardApiV1TeacherClassesClassIdDashboardGetErrors = {
     /**
      * Validation Error
      */
     422: HTTPValidationError;
 };
 
-export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetError = getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetErrors[keyof getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetErrors];
+export type getClassDashboardApiV1TeacherClassesClassIdDashboardGetError = getClassDashboardApiV1TeacherClassesClassIdDashboardGetErrors[keyof getClassDashboardApiV1TeacherClassesClassIdDashboardGetErrors];
 
-export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponses = {
+export type getClassDashboardApiV1TeacherClassesClassIdDashboardGetResponses = {
     /**
      * Successful Response
      */
-    200: TopicAdaptiveStatus;
+    200: TeacherDashboardSummary;
 };
 
-export type getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponse = getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponses[keyof getStudentTopicStatusApiV1AdaptiveStudentsStudentIdTopicsTopicIdGetResponses];
+export type getClassDashboardApiV1TeacherClassesClassIdDashboardGetResponse = getClassDashboardApiV1TeacherClassesClassIdDashboardGetResponses[keyof getClassDashboardApiV1TeacherClassesClassIdDashboardGetResponses];
+
+export type getClassStudentsApiV1TeacherClassesClassIdStudentsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: {
+        /**
+         * Page
+         *
+         * Page index
+         */
+        page?: number;
+        /**
+         * Page Size
+         *
+         * Items per page
+         */
+        page_size?: number;
+        /**
+         * Search
+         *
+         * Search by name or email
+         */
+        search?: string | null;
+    };
+    url: '/api/v1/teacher/classes/{class_id}/students';
+};
+
+export type getClassStudentsApiV1TeacherClassesClassIdStudentsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getClassStudentsApiV1TeacherClassesClassIdStudentsGetError = getClassStudentsApiV1TeacherClassesClassIdStudentsGetErrors[keyof getClassStudentsApiV1TeacherClassesClassIdStudentsGetErrors];
+
+export type getClassStudentsApiV1TeacherClassesClassIdStudentsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: StudentStatusListResponse;
+};
+
+export type getClassStudentsApiV1TeacherClassesClassIdStudentsGetResponse = getClassStudentsApiV1TeacherClassesClassIdStudentsGetResponses[keyof getClassStudentsApiV1TeacherClassesClassIdStudentsGetResponses];
+
+export type getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+        /**
+         * Student Id
+         */
+        student_id: string;
+    };
+    query?: never;
+    url: '/api/v1/teacher/classes/{class_id}/students/{student_id}';
+};
+
+export type getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetError = getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetErrors[keyof getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetErrors];
+
+export type getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: TeacherStudentDetailResponse;
+};
+
+export type getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetResponse = getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetResponses[keyof getStudentDetailApiV1TeacherClassesClassIdStudentsStudentIdGetResponses];
+
+export type getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: never;
+    url: '/api/v1/teacher/classes/{class_id}/analytics';
+};
+
+export type getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetError = getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetErrors[keyof getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetErrors];
+
+export type getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassAnalyticsResponse;
+};
+
+export type getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetResponse = getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetResponses[keyof getClassAnalyticsApiV1TeacherClassesClassIdAnalyticsGetResponses];
+
+export type getLiveMonitoringApiV1TeacherClassesClassIdLiveGetData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: never;
+    url: '/api/v1/teacher/classes/{class_id}/live';
+};
+
+export type getLiveMonitoringApiV1TeacherClassesClassIdLiveGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getLiveMonitoringApiV1TeacherClassesClassIdLiveGetError = getLiveMonitoringApiV1TeacherClassesClassIdLiveGetErrors[keyof getLiveMonitoringApiV1TeacherClassesClassIdLiveGetErrors];
+
+export type getLiveMonitoringApiV1TeacherClassesClassIdLiveGetResponses = {
+    /**
+     * Response Get Live Monitoring Api V1 Teacher Classes  Class Id  Live Get
+     *
+     * Successful Response
+     */
+    200: Array<LiveSessionMonitoringItem>;
+};
+
+export type getLiveMonitoringApiV1TeacherClassesClassIdLiveGetResponse = getLiveMonitoringApiV1TeacherClassesClassIdLiveGetResponses[keyof getLiveMonitoringApiV1TeacherClassesClassIdLiveGetResponses];
+
+export type listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: {
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/teacher/classes/{class_id}/monitoring-sessions';
+};
+
+export type listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetError = listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetErrors[keyof listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetErrors];
+
+export type listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetResponses = {
+    /**
+     * Response List Class Monitoring Sessions Api V1 Teacher Classes  Class Id  Monitoring Sessions Get
+     *
+     * Successful Response
+     */
+    200: Array<ClassMonitoringSessionItem>;
+};
+
+export type listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetResponse = listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetResponses[keyof listClassMonitoringSessionsApiV1TeacherClassesClassIdMonitoringSessionsGetResponses];
+
+export type listAlertsApiV1TeacherAlertsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Class Id
+         */
+        class_id?: string | null;
+        /**
+         * Status
+         */
+        status?: string | null;
+        /**
+         * Severity
+         */
+        severity?: string | null;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/teacher/alerts';
+};
+
+export type listAlertsApiV1TeacherAlertsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listAlertsApiV1TeacherAlertsGetError = listAlertsApiV1TeacherAlertsGetErrors[keyof listAlertsApiV1TeacherAlertsGetErrors];
+
+export type listAlertsApiV1TeacherAlertsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: TeacherAlertsListResponse;
+};
+
+export type listAlertsApiV1TeacherAlertsGetResponse = listAlertsApiV1TeacherAlertsGetResponses[keyof listAlertsApiV1TeacherAlertsGetResponses];
+
+export type evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: never;
+    url: '/api/v1/teacher/classes/{class_id}/alerts/evaluate';
+};
+
+export type evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostError = evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostErrors[keyof evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostErrors];
+
+export type evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostResponses = {
+    /**
+     * Response Evaluate Class Alerts Api V1 Teacher Classes  Class Id  Alerts Evaluate Post
+     *
+     * Successful Response
+     */
+    200: Array<TeacherAlertResponse>;
+};
+
+export type evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostResponse = evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostResponses[keyof evaluateClassAlertsApiV1TeacherClassesClassIdAlertsEvaluatePostResponses];
+
+export type acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostData = {
+    /**
+     * Payload
+     */
+    body?: AlertAcknowledgeRequest | null;
+    path: {
+        /**
+         * Alert Id
+         */
+        alert_id: string;
+    };
+    query?: never;
+    url: '/api/v1/teacher/alerts/{alert_id}/acknowledge';
+};
+
+export type acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostError = acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostErrors[keyof acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostErrors];
+
+export type acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: TeacherAlertResponse;
+};
+
+export type acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostResponse = acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostResponses[keyof acknowledgeAlertApiV1TeacherAlertsAlertIdAcknowledgePostResponses];
+
+export type resolveAlertApiV1TeacherAlertsAlertIdResolvePostData = {
+    body: AlertResolveRequest;
+    path: {
+        /**
+         * Alert Id
+         */
+        alert_id: string;
+    };
+    query?: never;
+    url: '/api/v1/teacher/alerts/{alert_id}/resolve';
+};
+
+export type resolveAlertApiV1TeacherAlertsAlertIdResolvePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type resolveAlertApiV1TeacherAlertsAlertIdResolvePostError = resolveAlertApiV1TeacherAlertsAlertIdResolvePostErrors[keyof resolveAlertApiV1TeacherAlertsAlertIdResolvePostErrors];
+
+export type resolveAlertApiV1TeacherAlertsAlertIdResolvePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: TeacherAlertResponse;
+};
+
+export type resolveAlertApiV1TeacherAlertsAlertIdResolvePostResponse = resolveAlertApiV1TeacherAlertsAlertIdResolvePostResponses[keyof resolveAlertApiV1TeacherAlertsAlertIdResolvePostResponses];
+
+export type createInterventionApiV1TeacherInterventionsPostData = {
+    body: TeacherInterventionCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/teacher/interventions';
+};
+
+export type createInterventionApiV1TeacherInterventionsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type createInterventionApiV1TeacherInterventionsPostError = createInterventionApiV1TeacherInterventionsPostErrors[keyof createInterventionApiV1TeacherInterventionsPostErrors];
+
+export type createInterventionApiV1TeacherInterventionsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: TeacherInterventionResponse;
+};
+
+export type createInterventionApiV1TeacherInterventionsPostResponse = createInterventionApiV1TeacherInterventionsPostResponses[keyof createInterventionApiV1TeacherInterventionsPostResponses];
+
+export type listInterventionsApiV1TeacherClassesClassIdInterventionsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Class Id
+         */
+        class_id: string;
+    };
+    query?: {
+        /**
+         * Student Id
+         */
+        student_id?: string | null;
+    };
+    url: '/api/v1/teacher/classes/{class_id}/interventions';
+};
+
+export type listInterventionsApiV1TeacherClassesClassIdInterventionsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listInterventionsApiV1TeacherClassesClassIdInterventionsGetError = listInterventionsApiV1TeacherClassesClassIdInterventionsGetErrors[keyof listInterventionsApiV1TeacherClassesClassIdInterventionsGetErrors];
+
+export type listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponses = {
+    /**
+     * Response List Interventions Api V1 Teacher Classes  Class Id  Interventions Get
+     *
+     * Successful Response
+     */
+    200: Array<TeacherInterventionResponse>;
+};
+
+export type listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponse = listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponses[keyof listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponses];

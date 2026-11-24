@@ -1,6 +1,6 @@
 # AdaptiveLearn AI
 
-> AI-powered Adaptive Online Learning Platform
+> Online Learning Management Platform with AI Observational Attention Monitoring
 
 [![CI Quality Gate](https://github.com/HNTDat0805/Adaptivelearn-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/HNTDat0805/Adaptivelearn-AI/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
@@ -10,19 +10,18 @@
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker)](https://www.docker.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-AdaptiveLearn AI is an intelligent online learning platform designed to combine structured curriculum delivery, real-time learning analytics, deterministic difficulty adaptation, observational monitoring signals, and educator intelligence into a single cohesive system.
+AdaptiveLearn AI is an online learning management platform (LMS) designed to combine structured curriculum delivery, objective assessment and grading, descriptive learning analytics, observational AI attention monitoring signals, and educator visibility into a single cohesive Modular Monolith.
 
-Rather than treating every learner identically, AdaptiveLearn AI analyzes learning events, response patterns, and diagnostic telemetry to help adapt study sequences to individual student needs, while providing teachers with actionable insights to identify and support struggling students early.
+Rather than automating pedagogical decisions or grading penalties, AdaptiveLearn AI handles full core LMS workflows while applying AI strictly to **Attention Monitoring**—observing camera/focus indicators during online sessions and giving instructors non-accusatory, ethical visibility to support learners.
 
 ---
 
 ## What It Does
 
 * **Online Learning & Assessments**: Structured courses, lessons, document management, chunked video streaming, quizzes, and auto-graded exams.
-* **Adaptive Learning Engine**: Performance-driven sequence calibration and topic mastery estimation based on response history and learning velocity.
-* **Learning Analytics**: Diagnostic telemetry, struggle detection, engagement signals, and cohort progress trends.
-* **AI Monitoring Signals**: Non-punitive observational signals (presence, attention diversion) designed strictly as educator decision support.
-* **Teacher Intelligence**: Real-time cockpit dashboard, automated struggle alerts, live intervention tracking, and WebSocket telemetry.
+* **Learning Analytics**: Descriptive LMS telemetry (scores, accuracy, response latency, lesson completion, engagement days, and cohort trends).
+* **AI Attention Monitoring Signals**: Non-punitive observational signals (face presence, head pose, approximate gaze, and tab/window focus) designed strictly as educator decision support.
+* **Teacher Intelligence**: Classroom cockpit dashboard, rule-based struggle/inactivity/attention alerts, intervention tracking, and live WebSocket telemetry.
 * **Production-Hardened Architecture**: Async modular monolith with strict layer boundaries, fail-fast configuration validation, automated releases, and non-destructive disaster recovery.
 
 ---
@@ -61,24 +60,21 @@ Rather than treating every learner identically, AdaptiveLearn AI analyzes learni
 ## Overview
 
 ### The Problem
-Traditional online learning systems typically deliver uniform educational experiences:
-* **Uniform Pacing**: Fast learners are held back, while struggling students fall behind without timely assistance.
-* **Static Content & Assessments**: Every learner encounters identical problem sequences regardless of demonstrated mastery.
-* **Lagging Interventions**: Educators discover learning difficulties only after high-stakes exam failures.
-* **Remote Assessment Blind Spots**: Remote exams lack context, leading either to intrusive over-surveillance or zero operational integrity.
+Online learning and remote assessment platforms face key operational gaps:
+* **Fragmented LMS Workflows**: Separate tools for courses, classes, multimedia lessons, question banks, and timed assessments add friction.
+* **Lagging Educator Visibility**: Instructors often discover inactivity or repeated assessment struggles only after grading concludes.
+* **Remote Assessment Blind Spots**: Remote sessions lack objective focus context, leading either to intrusive over-surveillance or zero operational visibility.
 
 ### The Approach
-AdaptiveLearn AI establishes a continuous learning feedback loop:
+AdaptiveLearn AI combines standard LMS workflows with ethical, observational Attention Monitoring:
 
 ```mermaid
 graph TD
-    A[Student Learning Activity] -->|Generates Events| B[Learning Events & Assessment Submissions]
-    B -->|Ingestion & Aggregation| C[Learning Analytics & Telemetry Engine]
-    C -->|Calculates Mastery & Engagement| D[Learner State Evaluation]
-    D -->|Calibrates Content & Difficulty| E[Adaptive Recommendations]
-    D -->|Detects Struggle & Anomaly| F[Teacher Intelligence Cockpit]
-    E -->|Personalized Next Activity| A
-    F -->|Targeted Intervention & Support| A
+    A[Student Learning Activity] -->|Generates LMS & Session Events| B[Assessments, Lesson Progress & Monitoring Signals]
+    B -->|Aggregation| C[Descriptive Learning Analytics & Signal Aggregator]
+    C -->|Progress & Score Reports| D[Student Analytics Dashboard]
+    C -->|Attention Signals & Risk Indicators| E[Teacher Intelligence Cockpit]
+    E -->|Human Intervention & Support| A
 ```
 
 ---
@@ -90,10 +86,9 @@ graph TD
 | **Course & Content Delivery** | Course catalogues, class rosters, structured modules, lessons, document attachments, and video streaming. | ✅ Implemented |
 | **Assessment Engine** | Question banks, multiple-choice quizzes, automatic grading, attempt tracking, and score distributions. | ✅ Implemented |
 | **Authentication & RBAC** | Argon2id password hashing, HS256 JWT tokens, Redis token revocation blacklist, and role permissions. | ✅ Implemented |
-| **Student Learning Experience** | Student dashboard, study sessions, lesson progress idempotency, and tailored activity recommendations. | ✅ Implemented |
-| **Learning Analytics** | Objective mastery scoring, struggle score calibration, engagement heatmaps, and cohort trends. | ✅ Implemented |
-| **Adaptive Learning Engine** | Topic-level mastery estimation, content difficulty matching, and rule-based/Bayesian heuristic sequence adaptation. | ⚠️ Heuristic (Local Verified) |
-| **AI Observational Monitoring** | Non-accusatory webcam and focus telemetry (MediaPipe WASM, Gemini circuit breaker) for educator review. | ⚠️ Local/Mocked (Live Gemini/Cam Unverified) |
+| **Student Learning Experience** | Student dashboard, sequential curriculum progression, study history, and lesson progress idempotency. | ✅ Implemented |
+| **Learning Analytics** | Descriptive score/accuracy tracking, response latency, lesson completion metrics, engagement streaks, and cohort trends. | ✅ Implemented |
+| **AI Attention Monitoring** | Non-accusatory webcam and focus telemetry (MediaPipe WASM, optional Gemini observational summary) for educator review. | ⚠️ Local/Mocked (Live Gemini/Cam Unverified) |
 | **Teacher Intelligence** | Real-time educator cockpit, cohort struggle alerts, actionable interventions, and live WebSocket telemetry. | ✅ Implemented |
 | **Production Hardening** | Fail-fast config, HTTP security headers, Redis rate limiting, audit logs, and manual data retention purge. | ✅ Implemented (Manual Retention) |
 | **Deployment & Release** | Multi-stage Docker builds, Caddy 2.10 reverse proxy, staging/production isolation, rollback, and backup/restore scripts. | ⚠️ Local Stack Verified (Remote CD Unverified) |
@@ -108,8 +103,7 @@ AdaptiveLearn AI enforces a strict **2-role RBAC model** (`USER` and `ADMIN`) co
 * **Learning Experience (Enrollment-Scoped)**:
   * Browse the course catalog, enroll in classes, access curriculum modules, and stream lesson media.
   * Complete quizzes and exams with instant grading and detailed answer feedback.
-  * Track individual learning progress, topic mastery levels, and study streaks.
-  * Receive targeted adaptive recommendations based on current mastery and struggle scores.
+  * Track individual learning progress, descriptive analytics, and study streaks.
 * **Teaching & Authoring Capabilities (Resource-Ownership Scoped)**:
   * Author courses (`creator_id`), structure lessons, and manage class enrollments for owned courses/classes (`teacher_id`).
   * Maintain question banks and publish scheduled assessments for owned courses/classes.
@@ -144,9 +138,8 @@ graph TD
 
     subgraph Domain Layer
         Services --> Repositories[Data Access Repositories]
-        Services --> AdaptiveEngine[Adaptive Learning Engine]
-        Services --> MonitoringEngine[Observational Signal Processor]
-        Services --> AnalyticsEngine[Learning Analytics Engine]
+        Services --> MonitoringEngine[AI Attention Monitoring Processor]
+        Services --> AnalyticsEngine[Descriptive Learning Analytics]
     end
 
     subgraph Persistence Layer [Internal Isolated Network]
@@ -201,9 +194,9 @@ Adaptivelearn-AI/
 │   │   ├── models/             # SQLAlchemy 2.0 declarative database entities
 │   │   ├── repositories/       # Data access repository boundary
 │   │   ├── schemas/            # Pydantic request, response, and error envelope schemas
-│   │   ├── services/           # Domain business logic (Adaptive, Monitoring, Analytics, Teacher)
+│   │   ├── services/           # Domain business logic (Monitoring, Analytics, Teacher, Course, Grading)
 │   │   └── main.py             # FastAPI application factory & lifespan management
-│   └── tests/                  # 378 backend automated tests (unit, integration, RBAC, deployment)
+│   └── tests/                  # Backend automated test suite (unit, integration, RBAC, monitoring, deployment)
 ├── deploy/                     # Production & Staging release orchestration
 │   ├── env/
 │   │   └── release.env.example # Production environment configuration template
@@ -221,7 +214,7 @@ Adaptivelearn-AI/
 │   ├── entrypoint.sh           # Safe container startup and migration entrypoint
 │   └── gateway.Dockerfile      # Multi-stage Bun SPA builder + Caddy runtime container image
 ├── docs/                       # Authoritative technical documentation and specifications
-│   ├── ai/AI.md                # Adaptive learning and observational monitoring specification
+│   ├── ai/AI.md                # AI observational attention monitoring specification & ethics
 │   ├── architecture/           # Architecture decision records (ADRs) and domain boundaries
 │   ├── deployment/             # Deployment specifications and operational runbooks
 │   ├── engineering/            # Engineering disciplines, dependency contracts, code standards
@@ -366,7 +359,7 @@ uv run pytest -v
 # Run targeted test suites
 uv run pytest backend/tests/test_auth.py                    # Authentication & token flows
 uv run pytest backend/tests/test_rbac.py                    # Role-based access control
-uv run pytest backend/tests/test_adaptive_api.py            # Adaptive learning recommendations
+uv run pytest backend/tests/test_analytics.py               # Descriptive LMS analytics
 uv run pytest backend/tests/test_monitoring_api.py          # Observational telemetry ingestion
 uv run pytest backend/tests/test_teacher_intelligence.py    # Educator cockpit & WebSocket
 uv run pytest backend/tests/test_production_hardening.py    # Security headers & rate limiting
@@ -463,7 +456,7 @@ Detailed technical specifications and operational standards are maintained under
 | [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) | Modular Monolith architecture, layer boundaries, ERD, and ADRs 1–7. |
 | [docs/product/PRODUCT.md](docs/product/PRODUCT.md) | Product vision, user personas, problem space, and assessment lifecycles. |
 | [docs/engineering/ENGINEERING.md](docs/engineering/ENGINEERING.md) | Engineering disciplines, uv lockfile contract, code quality, and testing rules. |
-| [docs/ai/AI.md](docs/ai/AI.md) | Knowledge tracing algorithms, recommendation schemas, and telemetry signals. |
+| [docs/ai/AI.md](docs/ai/AI.md) | AI Attention Monitoring architecture, telemetry signal taxonomy, and ethical invariants. |
 | [docs/security/SECURITY.md](docs/security/SECURITY.md) | Argon2id hashing, JWT blacklist, RBAC matrices, IDOR guards, and privacy. |
 | [docs/deployment/DEPLOYMENT.md](docs/deployment/DEPLOYMENT.md) | Dual Docker Compose topology, release runbooks, backup/restore, and rollback. |
 | [docs/operations/OPERATIONS.md](docs/operations/OPERATIONS.md) | Observability probes, Redis/DB degradation, maintenance, and triage. |

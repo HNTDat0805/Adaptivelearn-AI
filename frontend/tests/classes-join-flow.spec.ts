@@ -61,9 +61,6 @@ test.describe("Class Management & Learner Join Flow", () => {
         },
       })
     })
-    await page.route("**/api/v1/student/recommendations", async (route) => {
-      await route.fulfill({ json: { items: [], summary: "" } })
-    })
   })
 
   test("USER sees Join Class CTA on dashboard, browses open classes, and enrolls", async ({

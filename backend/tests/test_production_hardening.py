@@ -15,7 +15,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -29,10 +29,6 @@ from backend.app.core.security import DUMMY_PASSWORD_HASH, verify_password
 from backend.app.db.base import Base
 from backend.app.db.session import get_db_session
 from backend.app.main import create_app
-from backend.app.models.auth import Role, SystemRole, User
-from backend.app.repositories.adaptive_repository import TopicInfo
-from backend.app.schemas.adaptive import AdaptiveLearningStatus
-from backend.app.services.adaptive_service import AdaptiveService
 from backend.app.services.course_service import CourseService
 
 
@@ -249,57 +245,15 @@ def test_file_upload_stem_sanitization(test_settings: Settings) -> None:
 
 
 @pytest.mark.asyncio
-async def test_ai_failure_isolation_graceful_fallback() -> None:
-    """Verify that AI Adaptive Engine calculation failure falls back gracefully."""
-    mock_session = MagicMock()
-    service = AdaptiveService(session=mock_session)
-
-    student_id = uuid.uuid4()
-    course_id = uuid.uuid4()
-    topic_id = uuid.uuid4()
-
-    mock_topics = [
-        TopicInfo(
-            id=topic_id,
-            course_id=course_id,
-            title="Introduction to Linear Algebra",
-            position=1,
-            is_accessed=False,
-            is_completed=False,
-        )
-    ]
-
-    # Mock repository async methods
-    service._repo.get_enrolled_course_ids = AsyncMock(  # type: ignore[method-assign]
-        return_value=[course_id]
-    )
-    service._repo.get_topics = AsyncMock(return_value=mock_topics)  # type: ignore[method-assign]
-    service._repo.get_published_assessments = AsyncMock(return_value=[])  # type: ignore[method-assign]
-    service._repo.get_graded_answers = AsyncMock(return_value=[])  # type: ignore[method-assign]
-    service._repo.get_graded_attempts = AsyncMock(return_value=[])  # type: ignore[method-assign]
-
-    # Force adaptive engine to raise an unexpected runtime error (e.g. calculation)
-    service._engine.decide = MagicMock(  # type: ignore[method-assign]
-        side_effect=RuntimeError("AI Engine service calculation crashed")
-    )
-
-    requester = User(
-        id=student_id,
-        email="student@x.ai",
-        roles=[Role(name=SystemRole.USER.value)],
-    )
-
-    # Evaluate should NOT crash with 500; it must return a fallback decision
-    decision = await service.get_state(requester, student_id, course_id)
-    assert decision.student_id == student_id
-    assert decision.engine_version == "adaptive-fallback-v1"
-    assert decision.status == AdaptiveLearningStatus.IN_PROGRESS
-    assert len(decision.recommendations) == 1
-    assert decision.recommendations[0].target_id == topic_id
-    assert (
-        "Standard sequential lesson recommendation"
-        in decision.recommendations[0].reason
-    )
+async def test_removed_adaptive_routes_return_404(client: AsyncClient) -> None:
+    """Verify out-of-scope adaptive endpoints are removed from the API router."""
+    for path in (
+        "/api/v1/adaptive/me/state",
+        "/api/v1/adaptive/me/recommendations",
+        "/api/v1/adaptive/me/evaluate",
+    ):
+        resp = await client.get(path)
+        assert resp.status_code == 404
 
 
 def test_sensitive_data_filter_redacts_credentials() -> None:

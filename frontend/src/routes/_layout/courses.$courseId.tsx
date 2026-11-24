@@ -29,16 +29,13 @@ import {
   type LessonResponse,
   type StudentAssessmentResponse,
 } from "@/client"
+import {
+  EmptyStateCard,
+  MasteryIndicator,
+} from "@/components/DesignSystem/AdaptivePrimitives"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
@@ -85,7 +82,7 @@ export function CourseOverviewPage() {
     },
   })
 
-  // 2. Fetch Course Classes (available cohorts + membership check)
+  // 2. Fetch Course Classes
   const { data: classesData, isLoading: isLoadingClasses } = useQuery({
     queryKey: ["courseClasses", courseId],
     queryFn: async () => {
@@ -132,7 +129,7 @@ export function CourseOverviewPage() {
   const canViewSyllabus =
     Boolean(course) && (isAdmin || isCreator || isEnrolled)
 
-  // 4. Fetch Course Lessons only when viewer is authorized (enrolled / creator / ADMIN)
+  // 4. Fetch Course Lessons only when viewer is authorized
   const { data: lessonsData, isLoading: isLoadingLessons } = useQuery({
     queryKey: ["courseLessons", courseId],
     enabled: Boolean(courseId) && canViewSyllabus,
@@ -209,14 +206,16 @@ export function CourseOverviewPage() {
 
   if (isLoadingCourse) {
     return (
-      <div className="space-y-6 animate-pulse">
-        <Skeleton className="h-6 w-32" />
-        <Skeleton className="h-24 w-full rounded-xl" />
-        <Skeleton className="h-32 w-full rounded-xl" />
-        <div className="space-y-3">
-          <Skeleton className="h-16 w-full rounded-lg" />
-          <Skeleton className="h-16 w-full rounded-lg" />
-          <Skeleton className="h-16 w-full rounded-lg" />
+      <div className="space-y-6">
+        <Skeleton className="h-5 w-36" />
+        <Skeleton className="h-44 w-full rounded-xl" />
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="lg:col-span-2 space-y-3">
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl" />
+          </div>
+          <Skeleton className="h-64 w-full rounded-xl" />
         </div>
       </div>
     )
@@ -224,76 +223,84 @@ export function CourseOverviewPage() {
 
   if (isCourseError || !course) {
     return (
-      <div className="text-center py-16 space-y-4">
-        <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
-          <BookOpen className="size-8" />
-        </div>
-        <h2 className="text-xl font-bold">Không tìm thấy khóa học</h2>
-        <p className="text-sm text-muted-foreground">
-          Khóa học bạn yêu cầu không tồn tại hoặc bạn không có quyền xem nội
-          dung này.
-        </p>
-        <Link to="/courses">
-          <Button variant="outline" className="gap-2">
-            <ArrowLeft className="size-4" />
-            Quay lại danh sách khóa học
-          </Button>
-        </Link>
-      </div>
+      <Card className="max-w-lg mx-auto">
+        <EmptyStateCard
+          icon={BookOpen}
+          title="Không tìm thấy khóa học"
+          description="Khóa học bạn yêu cầu không tồn tại hoặc bạn chưa có quyền xem nội dung này."
+          action={
+            <Link to="/courses">
+              <Button variant="outline" size="sm" className="gap-1.5">
+                <ArrowLeft className="size-4" aria-hidden="true" />
+                Quay lại danh sách khóa học
+              </Button>
+            </Link>
+          }
+        />
+      </Card>
     )
   }
 
   const lessons: LessonResponse[] = lessonsData?.items || []
   const assessments: StudentAssessmentResponse[] = assessmentsData?.items || []
-
-  // Map completed lesson ids directly from backend progress payload
   const completedLessonIds = new Set(progress?.completed_lesson_ids ?? [])
-
   const progressPercent = progress?.progress_percentage ?? 0
   const completedCount = progress?.completed_lessons ?? completedLessonIds.size
   const totalLessons = lessons.length
 
-  // First incomplete lesson for quick start
   const firstIncompleteLesson =
     lessons.find((l: LessonResponse) => !completedLessonIds.has(l.id)) ||
     lessons[0]
 
+  const enrolledClassName = activeEnrollment
+    ? availableClasses.find((c) => c.id === activeEnrollment.class_id)?.name
+    : undefined
+
   return (
-    <div className="space-y-8">
-      {/* Navigation Breadcrumb */}
+    <div className="space-y-6">
       <div>
         <Link
           to="/courses"
-          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
         >
-          <ArrowLeft className="size-3.5" />
-          Quay lại tất cả khóa học
+          <ArrowLeft className="size-3.5" aria-hidden="true" />
+          Quay lại khóa học &amp; lớp học
         </Link>
       </div>
 
-      {/* Course Hero Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-border/70 bg-card/60 p-6 md:p-8 backdrop-blur-sm shadow-xs">
-        <div className="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
-          <div className="space-y-3 max-w-2xl">
+      {/* Course Overview Card */}
+      <Card className="p-6">
+        <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between">
+          <div className="space-y-2.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="text-xs">
-                {course.slug || "Khóa học"}
-              </Badge>
-              <Badge variant="secondary" className="text-xs">
-                {course.status}
-              </Badge>
+              {enrolledClassName && (
+                <Badge
+                  variant="secondary"
+                  className="text-xs font-medium text-primary"
+                >
+                  {enrolledClassName}
+                </Badge>
+              )}
               {isEnrolled && (
                 <Badge
                   variant="outline"
-                  className="bg-success/12 text-success border-success/30 text-xs gap-1"
+                  className="bg-success/10 text-success border-success/25 text-xs gap-1"
                 >
-                  <CheckCircle2 className="size-3" aria-hidden="true" /> Đã đăng
-                  ký
+                  <CheckCircle2 className="size-3" aria-hidden="true" /> Đã tham
+                  gia
+                </Badge>
+              )}
+              {course.status === "DRAFT" && (
+                <Badge
+                  variant="outline"
+                  className="text-xs border-warning/35 text-warning bg-warning/10"
+                >
+                  Bản nháp
                 </Badge>
               )}
             </div>
 
-            <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
               {course.title}
             </h1>
 
@@ -304,8 +311,7 @@ export function CourseOverviewPage() {
             )}
           </div>
 
-          {/* Quick CTA */}
-          <div className="shrink-0 flex flex-col gap-3 sm:w-60">
+          <div className="shrink-0 flex flex-col gap-2 sm:w-56">
             {isEnrolled ? (
               isLoadingLessons ? (
                 <Skeleton className="h-9 w-full rounded-md" />
@@ -318,26 +324,25 @@ export function CourseOverviewPage() {
                   }}
                   className="w-full"
                 >
-                  <Button className="w-full gap-2 shadow-sm font-semibold">
-                    <PlayCircle className="size-4" />
+                  <Button className="w-full gap-2 font-medium">
+                    <PlayCircle className="size-4" aria-hidden="true" />
                     {completedCount > 0
                       ? "Tiếp tục học"
                       : "Bắt đầu bài đầu tiên"}
                   </Button>
                 </Link>
               ) : (
-                <Button disabled className="w-full gap-2">
-                  <CheckCircle2 className="size-4" />
-                  Chưa có bài học để bắt đầu
+                <Button disabled variant="outline" className="w-full gap-2">
+                  Chưa có bài học
                 </Button>
               )
             ) : openClasses.length > 0 ? (
               <Button
                 onClick={() => enrollMutation.mutate(openClasses[0].id)}
                 disabled={enrollMutation.isPending}
-                className="w-full gap-2 font-semibold"
+                className="w-full gap-2 font-medium"
               >
-                <GraduationCap className="size-4" />
+                <GraduationCap className="size-4" aria-hidden="true" />
                 {enrollMutation.isPending
                   ? "Đang tham gia..."
                   : `Tham gia: ${openClasses[0].name}`}
@@ -350,224 +355,191 @@ export function CourseOverviewPage() {
           </div>
         </div>
 
-        {/* Progress bar if enrolled */}
         {isEnrolled && (
-          <div className="mt-8 pt-6 border-t border-border/50 space-y-2">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">
-                Tiến độ hoàn thành tổng thể
-              </span>
-              <span className="font-bold text-foreground">
-                {progressPercent}% ({completedCount}/{totalLessons} bài học)
-              </span>
-            </div>
-            <Progress value={progressPercent} className="h-2.5" />
+          <div className="mt-5 pt-4 border-t border-border/70">
+            <MasteryIndicator
+              label="Tiến độ hoàn thành khóa học"
+              value={progressPercent}
+              tone={progressPercent === 100 ? "success" : "learning"}
+              meta={`${completedCount}/${totalLessons} bài học`}
+            />
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Main Content Sections: Syllabus & Assessments */}
-      <div className="grid gap-8 lg:grid-cols-3">
-        {/* Left 2 Cols: Syllabus Lessons */}
-        <div className="space-y-4 lg:col-span-2">
+      {/* Main Content Grid: Syllabus & Assessments / Cohort */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Left 2 Cols: Syllabus */}
+        <div className="space-y-3 lg:col-span-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold tracking-tight flex items-center gap-2">
-              <BookOpen className="size-5 text-primary" />
-              Đề cương Khóa học
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">
+              Đề cương bài học
               {canViewSyllabus && !isLoadingLessons
-                ? ` (${lessons.length} Bài học)`
+                ? ` (${lessons.length})`
                 : ""}
             </h2>
           </div>
 
           {!canViewSyllabus ? (
             isLoadingClasses || isLoadingEnrollments ? (
-              <div className="space-y-3">
-                <Skeleton className="h-16 w-full rounded-lg" />
-                <Skeleton className="h-16 w-full rounded-lg" />
+              <div className="space-y-2.5">
+                <Skeleton className="h-16 w-full rounded-xl" />
+                <Skeleton className="h-16 w-full rounded-xl" />
               </div>
             ) : (
-              <Card className="border-dashed p-8 text-center">
-                <CardContent className="space-y-3 pt-4">
-                  <Lock className="size-8 text-muted-foreground mx-auto" />
-                  <p className="text-sm font-medium">
-                    Tham gia lớp học để mở khóa đề cương và bài giảng
-                  </p>
-                  <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                    Vui lòng chọn một lớp học đang mở trong mục Danh sách Lớp
-                    học để bắt đầu học tập và theo dõi tiến độ.
-                  </p>
-                  {openClasses.length > 0 && (
-                    <Button
-                      size="sm"
-                      className="gap-1.5"
-                      disabled={enrollMutation.isPending}
-                      onClick={() => enrollMutation.mutate(openClasses[0].id)}
-                    >
-                      <GraduationCap className="size-4" />
-                      {enrollMutation.isPending
-                        ? "Đang tham gia..."
-                        : `Tham gia ngay: ${openClasses[0].name}`}
-                    </Button>
-                  )}
-                </CardContent>
+              <Card className="border-dashed">
+                <EmptyStateCard
+                  icon={Lock}
+                  title="Tham gia lớp học để mở khóa đề cương và bài giảng"
+                  description="Ghi danh một lớp đang mở để học toàn bộ giáo trình, tải tài liệu và theo dõi tiến độ."
+                  action={
+                    openClasses.length > 0 && (
+                      <Button
+                        size="sm"
+                        className="gap-1.5"
+                        disabled={enrollMutation.isPending}
+                        onClick={() => enrollMutation.mutate(openClasses[0].id)}
+                      >
+                        <GraduationCap className="size-4" aria-hidden="true" />
+                        {enrollMutation.isPending
+                          ? "Đang tham gia..."
+                          : `Tham gia ngay: ${openClasses[0].name}`}
+                      </Button>
+                    )
+                  }
+                />
               </Card>
             )
           ) : isLoadingLessons ? (
-            <div className="space-y-3">
-              <Skeleton className="h-16 w-full rounded-lg" />
-              <Skeleton className="h-16 w-full rounded-lg" />
-              <Skeleton className="h-16 w-full rounded-lg" />
+            <div className="space-y-2.5">
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-16 w-full rounded-xl" />
             </div>
           ) : lessons.length === 0 ? (
-            <Card className="border-dashed p-8 text-center">
-              <CardContent className="space-y-2 pt-4">
-                <FileText className="size-8 text-muted-foreground mx-auto" />
-                <p className="text-sm font-medium">
-                  Chưa có bài học nào được xuất bản
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Khóa học hiện chưa có bài giảng hoặc tài liệu học tập nào.
-                </p>
-              </CardContent>
+            <Card className="border-dashed">
+              <EmptyStateCard
+                icon={FileText}
+                title="Chưa có bài học nào"
+                description="Khóa học hiện chưa có bài giảng hoặc tài liệu học tập."
+              />
             </Card>
           ) : (
-            <div className="space-y-3">
+            <Card className="py-0 divide-y divide-border overflow-hidden">
               {lessons.map((lesson: LessonResponse, idx: number) => {
                 const isCompleted = completedLessonIds.has(lesson.id)
 
                 return (
-                  <Card
+                  <div
                     key={lesson.id}
-                    className="border-border/60 bg-card/60 backdrop-blur-xs transition hover:border-primary/40 hover:shadow-xs"
+                    className="p-4 flex items-center justify-between gap-4 hover:bg-muted/35 transition-colors"
                   >
-                    <div className="p-4 flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        {/* Status Icon */}
-                        <div className="shrink-0">
-                          {isCompleted ? (
-                            <div className="flex size-8 items-center justify-center rounded-full bg-success/15 text-success">
-                              <CheckCircle2
-                                className="size-5"
-                                aria-hidden="true"
-                              />
-                            </div>
-                          ) : (
-                            <div className="flex size-8 items-center justify-center rounded-full bg-secondary text-xs font-bold text-muted-foreground">
-                              {idx + 1}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Title and details */}
-                        <div className="min-w-0">
-                          <Link
-                            to="/courses/$courseId/lessons/$lessonId"
-                            params={{
-                              courseId: course.id,
-                              lessonId: lesson.id,
-                            }}
-                            className="text-sm font-semibold hover:underline line-clamp-1 text-foreground"
-                          >
-                            {lesson.title}
-                          </Link>
-                          <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
-                            <span>Bài học #{lesson.position}</span>
-                            <span>•</span>
-                            <span>{lesson.status}</span>
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="shrink-0">
+                        {isCompleted ? (
+                          <div className="flex size-8 items-center justify-center rounded-full bg-success/15 text-success">
+                            <CheckCircle2
+                              className="size-4.5"
+                              aria-hidden="true"
+                            />
                           </div>
-                        </div>
+                        ) : (
+                          <div className="flex size-8 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+                            {idx + 1}
+                          </div>
+                        )}
                       </div>
 
-                      {/* Action */}
-                      <Link
-                        to="/courses/$courseId/lessons/$lessonId"
-                        params={{
-                          courseId: course.id,
-                          lessonId: lesson.id,
-                        }}
-                        className="shrink-0"
-                      >
-                        <Button
-                          variant={isCompleted ? "outline" : "secondary"}
-                          size="sm"
-                          className="gap-1.5"
+                      <div className="min-w-0">
+                        <Link
+                          to="/courses/$courseId/lessons/$lessonId"
+                          params={{
+                            courseId: course.id,
+                            lessonId: lesson.id,
+                          }}
+                          className="text-sm font-semibold hover:text-primary transition-colors line-clamp-1 text-foreground"
                         >
-                          {isCompleted ? "Ôn lại" : "Bắt đầu"}
-                          <ArrowRight className="size-3.5" />
-                        </Button>
-                      </Link>
+                          {lesson.title}
+                        </Link>
+                        {lesson.description && (
+                          <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
+                            {lesson.description}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </Card>
+
+                    <Link
+                      to="/courses/$courseId/lessons/$lessonId"
+                      params={{
+                        courseId: course.id,
+                        lessonId: lesson.id,
+                      }}
+                      className="shrink-0"
+                    >
+                      <Button
+                        variant={isCompleted ? "outline" : "secondary"}
+                        size="sm"
+                        className="gap-1.5 text-xs h-8"
+                      >
+                        {isCompleted ? "Ôn lại" : "Bắt đầu"}
+                        <ArrowRight className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    </Link>
+                  </div>
                 )
               })}
-            </div>
+            </Card>
           )}
         </div>
 
-        {/* Right 1 Col: Course Assessments & Class Cohort */}
-        <div className="space-y-6">
-          {/* Assessments Card */}
-          <Card className="border-border/70 bg-card/60">
-            <CardHeader className="pb-3 border-b border-border/40">
-              <CardTitle className="text-base font-bold flex items-center gap-2">
-                <Award className="size-4 text-brand-amber" aria-hidden="true" />
-                Bài kiểm tra &amp; Trắc nghiệm
+        {/* Right 1 Col: Assessments & Classes */}
+        <div className="space-y-5">
+          {/* Course Assessments */}
+          <Card className="py-0 gap-0 overflow-hidden">
+            <CardHeader className="px-4 py-3.5 border-b border-border/70">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Award className="size-4 text-primary" aria-hidden="true" />
+                Bài kiểm tra ({assessments.length})
               </CardTitle>
-              <CardDescription className="text-xs">
-                Các bài đánh giá gắn với khóa học này
-              </CardDescription>
             </CardHeader>
 
-            <CardContent className="p-4 space-y-3">
+            <CardContent className="p-0">
               {assessments.length === 0 ? (
-                <p className="text-xs text-muted-foreground text-center py-4">
-                  Chưa có bài kiểm tra nào cho khóa học này.
+                <p className="text-xs text-muted-foreground text-center py-6 px-4">
+                  Chưa có bài kiểm tra cho khóa học này.
                 </p>
               ) : (
-                <div className="space-y-3">
+                <div className="divide-y divide-border">
                   {assessments.map((ass: StudentAssessmentResponse) => (
-                    <div
-                      key={ass.id}
-                      className="p-3 rounded-lg border border-border/50 bg-secondary/30 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] font-semibold"
-                        >
+                    <div key={ass.id} className="p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span className="font-medium text-primary">
                           {ass.assessment_type}
-                        </Badge>
+                        </span>
                         {ass.time_limit_minutes && (
-                          <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-                            <Clock className="size-3" />
+                          <span className="flex items-center gap-1">
+                            <Clock className="size-3" aria-hidden="true" />
                             {ass.time_limit_minutes} phút
                           </span>
                         )}
                       </div>
-                      <h4 className="text-xs font-bold line-clamp-1">
+                      <h4 className="text-sm font-medium line-clamp-2 text-foreground">
                         {ass.title}
                       </h4>
-                      {ass.description && (
-                        <p className="text-[11px] text-muted-foreground line-clamp-2">
-                          {ass.description}
-                        </p>
-                      )}
-                      <div className="pt-1">
-                        <Link
-                          to="/assessments/$assessmentId"
-                          params={{ assessmentId: ass.id }}
-                          className="w-full"
+                      <Link
+                        to="/assessments/$assessmentId"
+                        params={{ assessmentId: ass.id }}
+                        className="block pt-0.5"
+                      >
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="w-full text-xs h-8"
                         >
-                          <Button
-                            size="sm"
-                            variant="default"
-                            className="w-full text-xs h-7"
-                          >
-                            Làm bài kiểm tra
-                          </Button>
-                        </Link>
-                      </div>
+                          Vào kiểm tra
+                        </Button>
+                      </Link>
                     </div>
                   ))}
                 </div>
@@ -575,96 +547,66 @@ export function CourseOverviewPage() {
             </CardContent>
           </Card>
 
-          {/* Active Class Cohort info */}
-          {activeEnrollment && (
-            <Card className="border-border/70 bg-card/50">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-bold flex items-center gap-2">
-                  <Users className="size-4 text-primary" />
-                  Lớp học của bạn
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-xs text-muted-foreground">
-                <p>
-                  Lớp đã tham gia:{" "}
-                  <span className="font-semibold text-foreground">
-                    {availableClasses.find(
-                      (c: ClassResponse) => c.id === activeEnrollment.class_id,
-                    )?.name || "Lớp học hiện tại"}
-                  </span>
-                </p>
-                <p>
-                  Trạng thái:{" "}
-                  <Badge
-                    variant="outline"
-                    className="text-[10px] text-success bg-success/12 border-success/25"
-                  >
-                    {activeEnrollment.status === "ACTIVE"
-                      ? "ĐANG HOẠT ĐỘNG"
-                      : activeEnrollment.status}
-                  </Badge>
-                </p>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Available Open Classes in this Course */}
-          <Card className="border-border/70 bg-card/50">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <GraduationCap className="size-4 text-primary" />
+          {/* Classes for this Course */}
+          <Card className="py-0 gap-0 overflow-hidden">
+            <CardHeader className="px-4 py-3.5 border-b border-border/70">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Users className="size-4 text-primary" aria-hidden="true" />
                 Danh sách Lớp học ({availableClasses.length})
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2.5 text-xs">
+            <CardContent className="p-0 text-xs">
               {availableClasses.length === 0 ? (
-                <p className="text-muted-foreground">
-                  Khóa học này chưa có lớp nào đang mở ghi danh.
+                <p className="text-muted-foreground py-6 px-4 text-center">
+                  Khóa học chưa có lớp học đang mở.
                 </p>
               ) : (
-                availableClasses.map((cls: ClassResponse) => {
-                  const isMember = myEnrollments.some(
-                    (e: EnrollmentResponse) => e.class_id === cls.id,
-                  )
-                  return (
-                    <div
-                      key={cls.id}
-                      className="rounded-lg border border-border/60 p-3 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-foreground">
-                          {cls.name}
-                        </span>
-                        <Badge variant="outline" className="text-[10px]">
-                          {cls.status === "PUBLISHED" ? "ĐANG MỞ" : cls.status}
-                        </Badge>
+                <div className="divide-y divide-border">
+                  {availableClasses.map((cls: ClassResponse) => {
+                    const isMember = myEnrollments.some(
+                      (e: EnrollmentResponse) => e.class_id === cls.id,
+                    )
+                    return (
+                      <div key={cls.id} className="p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-foreground">
+                            {cls.name}
+                          </span>
+                          {isMember ? (
+                            <span className="text-[11px] font-medium text-success">
+                              Đã tham gia
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">
+                              {cls.status === "PUBLISHED"
+                                ? "Đang mở"
+                                : cls.status}
+                            </span>
+                          )}
+                        </div>
+                        {cls.description && (
+                          <p className="text-xs text-muted-foreground line-clamp-2">
+                            {cls.description}
+                          </p>
+                        )}
+                        {!isMember && cls.status === "PUBLISHED" && (
+                          <Button
+                            size="sm"
+                            className="w-full h-8 text-xs gap-1.5"
+                            disabled={enrollMutation.isPending}
+                            onClick={() => enrollMutation.mutate(cls.id)}
+                          >
+                            <GraduationCap
+                              className="size-3.5"
+                              aria-hidden="true"
+                            />
+                            Tham gia lớp học
+                          </Button>
+                        )}
                       </div>
-                      {cls.description && (
-                        <p className="text-[11px] text-muted-foreground">
-                          {cls.description}
-                        </p>
-                      )}
-                      {isMember ? (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] text-success bg-success/12 border-success/25"
-                        >
-                          Đã tham gia lớp này
-                        </Badge>
-                      ) : cls.status === "PUBLISHED" ? (
-                        <Button
-                          size="sm"
-                          className="w-full h-7 text-xs gap-1.5"
-                          disabled={enrollMutation.isPending}
-                          onClick={() => enrollMutation.mutate(cls.id)}
-                        >
-                          <GraduationCap className="size-3.5" />
-                          Tham gia lớp học
-                        </Button>
-                      ) : null}
-                    </div>
-                  )
-                })
+                    )
+                  })}
+                </div>
               )}
             </CardContent>
           </Card>

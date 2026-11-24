@@ -33,10 +33,10 @@ export function PageHeader({
   badge?: React.ReactNode
 }) {
   return (
-    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
-      <div className="space-y-1.5 min-w-0">
+    <header className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between border-b border-border/80 pb-4">
+      <div className="space-y-1 min-w-0">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-foreground leading-tight">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground leading-tight">
             {title}
           </h1>
           {badge}
@@ -61,6 +61,37 @@ export function PageHeader({
   )
 }
 
+export function SectionHeader({
+  title,
+  description,
+  action,
+  className,
+}: {
+  title: string
+  description?: string
+  action?: React.ReactNode
+  className?: string
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between",
+        className,
+      )}
+    >
+      <div className="min-w-0">
+        <h2 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
+          {title}
+        </h2>
+        {description && (
+          <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
+        )}
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  )
+}
+
 /* ========================================================================= */
 /* 2. AI SIGNATURE BADGE & INSIGHT CARD                                      */
 /* ========================================================================= */
@@ -75,11 +106,11 @@ export function AiBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border border-ai-accent/30 bg-ai-soft px-2.5 py-0.5 text-[11px] font-semibold text-ai-accent",
+        "inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary-soft px-2.5 py-0.5 text-[11px] font-medium text-primary",
         className,
       )}
     >
-      <Sparkles className="size-3 text-ai-accent shrink-0" aria-hidden="true" />
+      <Sparkles className="size-3 text-primary shrink-0" aria-hidden="true" />
       <span>{label}</span>
     </span>
   )
@@ -88,7 +119,7 @@ export function AiBadge({
 export function AiInsightCard({
   title,
   subtitle,
-  badgeLabel = "Phân tích AI",
+  badgeLabel = "Giám sát AI",
   icon: Icon = Sparkles,
   headerAction,
   children,
@@ -105,19 +136,19 @@ export function AiInsightCard({
   return (
     <Card
       className={cn(
-        "shadow-none border-ai-accent/25 bg-card overflow-hidden",
+        "shadow-none border-border bg-surface overflow-hidden py-0 gap-0",
         className,
       )}
     >
-      <CardHeader className="bg-ai-soft/55 border-b border-ai-accent/15 py-4">
+      <CardHeader className="bg-primary-soft/45 border-b border-border/80 px-5 py-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div className="flex items-start gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-ai-accent/15 text-ai-accent border border-ai-accent/25">
+          <div className="flex items-start gap-2.5">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface text-primary border border-border">
               <Icon className="size-4" aria-hidden="true" />
             </div>
             <div className="space-y-0.5">
               <div className="flex items-center gap-2 flex-wrap">
-                <CardTitle className="text-base font-semibold text-foreground">
+                <CardTitle className="text-sm sm:text-base font-semibold text-foreground">
                   {title}
                 </CardTitle>
                 <AiBadge label={badgeLabel} />
@@ -145,7 +176,6 @@ export function KpiMetricCard({
   label,
   value,
   subtext,
-  icon: Icon,
   tone = "default",
   isLoading,
   className,
@@ -153,44 +183,30 @@ export function KpiMetricCard({
   label: string
   value: string | number
   subtext: string
-  icon: LucideIcon
+  /** Kept for call-site compatibility; stat tiles are intentionally icon-free. */
+  icon?: LucideIcon
   tone?: "default" | "ai" | "learning" | "success"
   isLoading?: boolean
   className?: string
 }) {
-  const iconToneClass = {
-    default: "bg-primary/10 text-primary",
-    ai: "bg-ai-soft text-ai-accent",
-    learning: "bg-brand-amber/20 text-foreground",
-    success: "bg-success/12 text-success",
-  }[tone]
+  const valueToneClass = tone === "success" ? "text-success" : "text-foreground"
 
   return (
-    <Card
-      className={cn(
-        "shadow-none border-border bg-card transition-colors duration-150 hover:border-primary/35",
-        className,
-      )}
-    >
-      <CardContent className="p-5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
-            {label}
-          </span>
-          <div
-            className={cn(
-              "flex size-8 shrink-0 items-center justify-center rounded-lg",
-              iconToneClass,
-            )}
-          >
-            <Icon className="size-4" aria-hidden="true" />
-          </div>
-        </div>
-        <div className="mt-3">
+    <Card className={cn("gap-1.5 py-4 shadow-none", className)}>
+      <CardContent className="px-5">
+        <span className="block text-xs font-medium text-muted-foreground truncate">
+          {label}
+        </span>
+        <div className="mt-2">
           {isLoading ? (
             <Skeleton className="h-8 w-20" />
           ) : (
-            <div className="text-2xl font-bold tracking-tight text-foreground tabular-nums font-mono">
+            <div
+              className={cn(
+                "text-2xl font-semibold tracking-tight tabular-nums",
+                valueToneClass,
+              )}
+            >
               {value}
             </div>
           )}
@@ -222,8 +238,8 @@ export function MasteryIndicator({
 }) {
   const clamped = Math.min(100, Math.max(0, Math.round(value || 0)))
   const barToneClass = {
-    learning: "bg-brand-amber",
-    ai: "bg-brand-mint",
+    learning: "bg-primary",
+    ai: "bg-primary",
     success: "bg-success",
   }[tone]
 
@@ -301,6 +317,11 @@ const STATUS_LABELS: Record<string, string> = {
   UNKNOWN: "KHÔNG RÕ",
 }
 
+function toSentenceCase(value: string): string {
+  const lowered = value.toLocaleLowerCase("vi-VN")
+  return lowered.charAt(0).toLocaleUpperCase("vi-VN") + lowered.slice(1)
+}
+
 export function StatusBadge({
   status,
   className,
@@ -309,7 +330,7 @@ export function StatusBadge({
   className?: string
 }) {
   const normalized = (status || "UNKNOWN").toUpperCase()
-  const displayLabel = STATUS_LABELS[normalized] ?? normalized
+  const displayLabel = toSentenceCase(STATUS_LABELS[normalized] ?? normalized)
 
   if (
     [
@@ -329,7 +350,7 @@ export function StatusBadge({
       <Badge
         variant="outline"
         className={cn(
-          "text-[11px] font-mono border-success/30 bg-success/10 text-success",
+          "border-transparent text-[11px] font-medium gap-1.5 text-foreground bg-success-soft before:content-[''] before:size-1.5 before:rounded-full before:bg-success",
           className,
         )}
       >
@@ -351,7 +372,7 @@ export function StatusBadge({
       <Badge
         variant="outline"
         className={cn(
-          "text-[11px] font-mono border-ai-accent/30 bg-ai-soft text-ai-accent",
+          "border-transparent text-[11px] font-medium gap-1.5 text-foreground bg-primary-soft before:content-[''] before:size-1.5 before:rounded-full before:bg-primary",
           className,
         )}
       >
@@ -369,7 +390,7 @@ export function StatusBadge({
       <Badge
         variant="outline"
         className={cn(
-          "text-[11px] font-mono border-warning/35 bg-warning/12 text-warning",
+          "border-transparent text-[11px] font-medium gap-1.5 text-foreground bg-warning-soft before:content-[''] before:size-1.5 before:rounded-full before:bg-warning",
           className,
         )}
       >
@@ -393,7 +414,7 @@ export function StatusBadge({
       <Badge
         variant="outline"
         className={cn(
-          "text-[11px] font-mono border-danger/35 bg-danger/10 text-danger",
+          "border-transparent text-[11px] font-medium gap-1.5 text-foreground bg-danger-soft before:content-[''] before:size-1.5 before:rounded-full before:bg-danger",
           className,
         )}
       >
@@ -407,7 +428,7 @@ export function StatusBadge({
       <Badge
         variant="outline"
         className={cn(
-          "text-[11px] font-mono border-info/35 bg-info/10 text-info",
+          "border-transparent text-[11px] font-medium gap-1.5 text-foreground bg-info-soft before:content-[''] before:size-1.5 before:rounded-full before:bg-info",
           className,
         )}
       >
@@ -419,7 +440,10 @@ export function StatusBadge({
   return (
     <Badge
       variant="outline"
-      className={cn("text-[11px] font-mono text-muted-foreground", className)}
+      className={cn(
+        "border-transparent text-[11px] font-medium gap-1.5 text-foreground bg-surface-secondary before:content-[''] before:size-1.5 before:rounded-full before:bg-subtle",
+        className,
+      )}
     >
       {displayLabel}
     </Badge>
