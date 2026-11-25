@@ -39,8 +39,8 @@ export function UserSettings() {
         </p>
       </div>
 
-      <Tabs defaultValue="my-profile">
-        <TabsList className="flex flex-wrap h-auto justify-start">
+      <Tabs defaultValue="my-profile" className="space-y-5">
+        <TabsList variant="underline">
           {tabsConfig.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value}>
               {tab.title}

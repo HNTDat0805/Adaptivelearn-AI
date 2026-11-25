@@ -282,20 +282,13 @@ function LearningAnalyticsPage() {
 
       {/* Main Tabs for Detailed Analytics Views */}
       <Tabs defaultValue="overview" className="space-y-6">
-        <TabsList className="grid grid-cols-2 md:grid-cols-4 w-full md:w-auto h-auto p-1 bg-muted/60">
-          <TabsTrigger value="overview" className="text-xs md:text-sm py-2">
-            Điểm số &amp; Hiệu suất
-          </TabsTrigger>
-          <TabsTrigger
-            value="accuracy-speed"
-            className="text-xs md:text-sm py-2"
-          >
+        <TabsList variant="underline">
+          <TabsTrigger value="overview">Điểm số &amp; Hiệu suất</TabsTrigger>
+          <TabsTrigger value="accuracy-speed">
             Độ chính xác &amp; Tốc độ
           </TabsTrigger>
-          <TabsTrigger value="mastery" className="text-xs md:text-sm py-2">
-            Thành thạo Giáo trình
-          </TabsTrigger>
-          <TabsTrigger value="engagement" className="text-xs md:text-sm py-2">
+          <TabsTrigger value="mastery">Thành thạo Giáo trình</TabsTrigger>
+          <TabsTrigger value="engagement">
             Hoạt động &amp; Chuyên cần
           </TabsTrigger>
         </TabsList>

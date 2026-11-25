@@ -627,3 +627,43 @@ docker info --format "{{.ServerVersion}}"            # -> Error response from da
 - **Hạn chế / Phần chưa chạy (`UNVERIFIED`):**
   - Bộ test Playwright E2E phụ thuộc backend/PostgreSQL/Redis sống (`tests/login.spec.ts`, `tests/sign-up.spec.ts`, `tests/reset-password.spec.ts` cần mailpit/backend sống, và các case USER/ADMIN workspace của `tests/visual-identity.spec.ts`) chưa được chạy đối chứng với backend stack đang chạy.
   - Chưa có trang chính sách quyền riêng tư chuyên biệt trong dự án nên footer không gắn link chết.
+
+---
+
+## 26. Thiết kế lại Trang Khóa học & Lớp học (Modern LMS Course & Class Experience — 2026-11-25)
+
+### 26.1. Tổng quan thay đổi (`Phase 04 & Phase 06 — Course & Student Learning Experience`)
+- **Trang `Khóa học & Lớp học` ([courses.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/courses.tsx), dùng chung cho `/courses` và `/user/courses`):**
+  - Chuẩn hóa `PageHeader` (`hideBorder`) với tiêu đề `"Khóa học & Lớp học"`, mô tả `"Khám phá khóa học, tham gia lớp học và tiếp tục hành trình học tập."`, ô tìm kiếm có nút xóa nhanh và nút `"Tham gia bằng mã lớp"`; chuyển 3 tab (`Lớp đã tham gia`, `Lớp học đang mở`, `Danh mục khóa học`) sang **Underline LMS Tab Bar** không khung xám bao ngoài (gạch chân `#2563EB`, badge số đếm từ dữ liệu thực).
+  - **Adaptive Layout theo trạng thái enrollment thực tế (không phải Adaptive Learning):**
+    - Khi người dùng chưa tham gia lớp nào (`enrolledCourses.length === 0` và không tìm kiếm), hiển thị banner nhỏ gọn (`CompactNoEnrollmentBanner`, thay cho khung trống lớn cũ) kèm hai khu vực khám phá nổi bật ngay bên dưới: **Lớp học đang mở** và **Danh mục khóa học** (hiển thị từ dữ liệu API thật, hỗ trợ đầy đủ Loading/Error/Empty).
+    - Khi người dùng đã tham gia lớp, ưu tiên hiển thị lưới **Course Cards** (`3` cột desktop, `2` cột tablet, `1` cột mobile).
+  - Bổ sung xử lý lỗi API (`ErrorStateCard` với nút `"Thử lại"` gọi `refetch`) và skeleton dạng lưới (`CardGridSkeleton`) cho cả 3 tab.
+  - Cải thiện modal `"Tham gia lớp học"` bằng mã UUID (`<form>` hỗ trợ Enter, kiểm tra định dạng UUID nội tuyến, loading state `"Đang tham gia..."`, giữ nguyên `POST /api/v1/classes/{id}/enrollments`).
+- **Thẻ Khóa học & Lớp học ([CourseDiscoveryCards.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Courses/CourseDiscoveryCards.tsx)):**
+  - `CourseCoverBanner`: Ảnh bìa SVG/gradient hình học đồng bộ bảng màu AdaptiveLearn AI (`#172554` / `#2563EB` / `#0284C7`), không dùng ảnh ngẫu nhiên ngoài hệ thống.
+  - `EnrolledCourseCard`: Hiển thị bìa khóa học, tên lớp, trạng thái (`Đang học` / `Hoàn thành`), tiêu đề, mô tả (nếu có), giảng viên (`teacher_name`, chỉ hiển thị khi API trả về), thanh tiến độ `<MasteryIndicator>` với dữ liệu thật (`progress_percentage`, `${completed_lessons}/${total_lessons} bài`) và nút `"Vào học ngay"`.
+  - `OpenClassCard`: Hiển thị tên lớp, khóa học liên kết (`course_title`), trạng thái (`Đang mở` / `Đã tham gia`), mô tả lớp (nếu có), giảng viên (nếu có), `student_count` học viên, link `"Xem chi tiết"` và nút `"Tham gia lớp học"` / `"Vào học ngay"`.
+  - `CatalogCourseCard`: Hiển thị bìa khóa học, `<StatusBadge status={course.status} />`, huy hiệu `"Đã tham gia"` nếu đã ghi danh, tiêu đề, mô tả (nếu có) và nút `"Xem chi tiết"` / `"Vào học ngay"` (không tạo category giả).
+
+- **Đồng bộ Underline LMS Tabs trên các trang có `TabsList` ([tabs.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/ui/tabs.tsx), [history.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/history.tsx), [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx), [analytics.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/analytics.tsx), [settings.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/settings.tsx)):**
+  - Bổ sung `variant="underline"` (qua `TabsVariantContext` với thanh gạch chân `after:` `#2563EB`) vào `TabsList`/`TabsTrigger` và gỡ khung hộp xám bao ngoài thanh tab ở toàn bộ 5 trang (`courses`, `history`, `teacher`, `analytics`, `settings`).
+
+### 26.2. Component tái sử dụng & Chức năng giữ nguyên
+- **Tái sử dụng:** `PageHeader`, `SectionHeader`, `MasteryIndicator`, `StatusBadge`, `EmptyStateCard`, `ErrorStateCard` từ `AdaptivePrimitives.tsx`; `Card`, `Tabs`, `Dialog`, `Button`, `Badge`, `Input`, `Label`, `Skeleton`; các service hiện có (`StudentService.listStudentCoursesApiV1StudentCoursesGet`, `TeacherService.listAvailableClasses`, `CoursesService.listCoursesApiV1CoursesGet`, `ClassesService.enrollStudentApiV1ClassesClassIdEnrollmentsPost`).
+- **Giữ nguyên:** TopNavbar toàn cục, nested routing `/courses/$courseId` và `/courses/$courseId/lessons/$lessonId`, luồng enrollment & RBAC 2 role (`USER`/`ADMIN`), không thay đổi backend API hay lockfile.
+
+### 26.3. File đã chỉnh sửa & thêm mới
+- **Added:** `frontend/src/components/Courses/CourseDiscoveryCards.tsx`, `frontend/tests/courses-redesign.spec.ts`.
+- **Modified:** `frontend/src/components/DesignSystem/AdaptivePrimitives.tsx`, `frontend/src/components/ui/tabs.tsx`, `frontend/src/routes/_layout/courses.tsx`, `frontend/src/routes/_layout/history.tsx`, `frontend/src/routes/_layout/teacher.tsx`, `frontend/src/routes/_layout/analytics.tsx`, `frontend/src/routes/_layout/settings.tsx`, `docs/PROJECT_STATUS.md`.
+
+### 26.4. Kiểm thử đã chạy & Kết quả thực tế (`2026-11-25`)
+- **`VERIFIED` (Static checks & Production build):**
+  - `bunx biome check ./` → **PASS** (`Checked 102 files`, `0` errors, `0` warnings).
+  - `bunx tsc -p tsconfig.build.json --noEmit` → **PASS** (`0` errors).
+  - `bun run build` (`sync-mediapipe-assets` + `tsc` + `vite build`) → **PASS** (`2359` modules, `1.27s`).
+- **`VERIFIED` (Playwright Unit & Chromium Mocked E2E):**
+  - `bunx playwright test tests/rbac-roles.spec.ts tests/monitoring-unit.spec.ts --project=unit` → **20 passed (1.4s)**.
+  - `bunx playwright test tests/courses-nested-flow.spec.ts tests/classes-join-flow.spec.ts tests/courses-redesign.spec.ts tests/teacher.spec.ts tests/teacher-authoring-and-timer.spec.ts tests/top-navigation.spec.ts --project=chromium --no-deps --workers=2` → **23 passed (41.7s)** (`courses-nested-flow`: `2`, `classes-join-flow`: `3`, `courses-redesign`: `5`, `teacher`: `7`, `teacher-authoring-and-timer`: `2`, `top-navigation`: `4`).
+- **Phần chưa xác minh / bị chặn (`UNVERIFIED` / `BLOCKED`):**
+  - Các kiểm thử full-stack đối chứng trực tiếp backend FastAPI + PostgreSQL 16 + Redis 7 sống chưa được chạy trong đợt cập nhật UI này (`UNVERIFIED`; Docker Desktop trước đó ở trạng thái `manually paused`).

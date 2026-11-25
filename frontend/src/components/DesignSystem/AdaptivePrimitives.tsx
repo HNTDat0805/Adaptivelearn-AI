@@ -25,15 +25,22 @@ export function PageHeader({
   meta,
   actions,
   badge,
+  hideBorder = false,
 }: {
   title: string
   description?: string
   meta?: string
   actions?: React.ReactNode
   badge?: React.ReactNode
+  hideBorder?: boolean
 }) {
   return (
-    <header className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between border-b border-border/80 pb-4">
+    <header
+      className={cn(
+        "flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between",
+        !hideBorder && "border-b border-border/80 pb-4",
+      )}
+    >
       <div className="space-y-1 min-w-0">
         <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground leading-tight">

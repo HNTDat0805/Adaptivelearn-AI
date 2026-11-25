@@ -78,6 +78,7 @@ function LearningHistoryPage() {
       <PageHeader
         title="Lịch sử học tập"
         description="Nhật ký các bài giảng đã mở và các bài kiểm tra đã nộp."
+        hideBorder
         actions={
           <div className="relative w-full sm:w-64">
             <Search
@@ -96,14 +97,20 @@ function LearningHistoryPage() {
       />
 
       <Tabs defaultValue="lessons" className="space-y-5">
-        <TabsList className="bg-muted p-1 border border-border/60">
-          <TabsTrigger value="lessons" className="gap-1.5">
-            <BookOpen className="size-3.5" aria-hidden="true" />
-            Bài học đã mở ({lessons.length})
+        <TabsList variant="underline">
+          <TabsTrigger value="lessons">
+            <BookOpen aria-hidden="true" />
+            <span>Bài học đã mở</span>
+            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-surface-secondary px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground transition-colors group-data-[state=active]:bg-primary-soft group-data-[state=active]:text-primary">
+              {lessons.length}
+            </span>
           </TabsTrigger>
-          <TabsTrigger value="assessments" className="gap-1.5">
-            <Award className="size-3.5" aria-hidden="true" />
-            Bài kiểm tra đã nộp ({assessments.length})
+          <TabsTrigger value="assessments">
+            <Award aria-hidden="true" />
+            <span>Bài kiểm tra đã nộp</span>
+            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-surface-secondary px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground transition-colors group-data-[state=active]:bg-primary-soft group-data-[state=active]:text-primary">
+              {assessments.length}
+            </span>
           </TabsTrigger>
         </TabsList>
 

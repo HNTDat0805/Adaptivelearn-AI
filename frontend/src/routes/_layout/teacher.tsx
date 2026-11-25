@@ -1178,7 +1178,7 @@ function TeacherDashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* A. Header — Classroom-first, Minimal 2-Action Layout */}
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between border-b border-border/80 pb-4">
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-1">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             Lớp học của tôi
@@ -1228,21 +1228,18 @@ function TeacherDashboardPage() {
         onValueChange={selectWorkspaceTab}
         className="w-full min-w-0"
       >
-        <TabsList className="flex flex-wrap h-auto gap-1 bg-muted p-1 border border-border/60 w-full justify-start [&_[data-slot=tabs-trigger]]:flex-none">
-          <TabsTrigger value="classroom" className="gap-1.5 text-xs">
-            <Video className="size-3.5" aria-hidden="true" /> Phòng học &amp;
-            Lớp học
+        <TabsList variant="underline">
+          <TabsTrigger value="classroom">
+            <Video aria-hidden="true" /> Phòng học &amp; Lớp học
           </TabsTrigger>
-          <TabsTrigger value="roster" className="gap-1.5 text-xs">
-            <Users className="size-3.5" aria-hidden="true" /> Danh sách học viên
+          <TabsTrigger value="roster">
+            <Users aria-hidden="true" /> Danh sách học viên
           </TabsTrigger>
-          <TabsTrigger value="courses" className="gap-1.5 text-xs">
-            <BookOpen className="size-3.5" aria-hidden="true" /> Khóa học &amp;
-            Nội dung
+          <TabsTrigger value="courses">
+            <BookOpen aria-hidden="true" /> Khóa học &amp; Nội dung
           </TabsTrigger>
-          <TabsTrigger value="assessments" className="gap-1.5 text-xs">
-            <Sparkles className="size-3.5" aria-hidden="true" /> Ngân hàng Câu
-            hỏi
+          <TabsTrigger value="assessments">
+            <Sparkles aria-hidden="true" /> Ngân hàng Câu hỏi
           </TabsTrigger>
         </TabsList>
 
