@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils"
 interface LogoProps {
   variant?: "full" | "icon" | "responsive"
   tone?: "default" | "sidebar" | "inverted"
+  size?: "default" | "lg"
   className?: string
   asLink?: boolean
   to?: string
@@ -49,11 +50,13 @@ export function AdaptiveLogoIcon({ className }: { className?: string }) {
 export function Logo({
   variant = "full",
   tone = "default",
+  size = "default",
   className,
   asLink = true,
   to = "/",
 }: LogoProps) {
   const isLightText = tone === "inverted"
+  const isLarge = size === "lg"
   const primaryWordClass = isLightText ? "text-white" : "text-foreground"
   const secondaryWordClass = isLightText ? "text-brand-sky" : "text-primary"
   const badgeClass = isLightText
@@ -63,7 +66,8 @@ export function Logo({
   const wordmark = (
     <span
       className={cn(
-        "font-bold tracking-tight text-[16px] sm:text-[17px] items-center leading-none select-none",
+        "font-bold tracking-tight items-center leading-none select-none",
+        isLarge ? "text-xl sm:text-[22px]" : "text-[16px] sm:text-[17px]",
         primaryWordClass,
         variant === "responsive" ? "hidden sm:flex" : "flex",
       )}
@@ -83,10 +87,16 @@ export function Logo({
 
   const content =
     variant === "icon" ? (
-      <AdaptiveLogoIcon className={className} />
+      <AdaptiveLogoIcon className={cn(isLarge && "size-10", className)} />
     ) : (
-      <div className={cn("inline-flex items-center gap-2.5", className)}>
-        <AdaptiveLogoIcon />
+      <div
+        className={cn(
+          "inline-flex items-center",
+          isLarge ? "gap-3" : "gap-2.5",
+          className,
+        )}
+      >
+        <AdaptiveLogoIcon className={cn(isLarge && "size-10")} />
         {wordmark}
       </div>
     )

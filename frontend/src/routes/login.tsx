@@ -4,6 +4,7 @@ import {
   Link as RouterLink,
   redirect,
 } from "@tanstack/react-router"
+import { Lock, Mail } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 
@@ -72,9 +73,15 @@ function Login() {
         <form
           onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-col gap-6"
+          noValidate
         >
-          <div className="flex flex-col items-center gap-2 text-center">
-            <h1 className="text-2xl font-bold">Đăng nhập tài khoản</h1>
+          <div className="space-y-1.5 text-center">
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy dark:text-foreground">
+              Chào mừng trở lại!
+            </h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Đăng nhập để tiếp tục hành trình học tập của bạn.
+            </p>
           </div>
 
           <div className="grid gap-4">
@@ -83,16 +90,26 @@ function Login() {
               name="username"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Email</FormLabel>
-                  <FormControl>
-                    <Input
-                      data-testid="email-input"
-                      placeholder="user@example.com"
-                      type="email"
-                      {...field}
+                  <FormLabel className="text-sm font-medium text-foreground">
+                    Email
+                  </FormLabel>
+                  <div className="relative">
+                    <Mail
+                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
+                      aria-hidden="true"
                     />
-                  </FormControl>
-                  <FormMessage className="text-xs" />
+                    <FormControl>
+                      <Input
+                        data-testid="email-input"
+                        placeholder="user@example.com"
+                        type="email"
+                        autoComplete="email"
+                        className="h-12 rounded-xl border-border-strong bg-surface pl-10 text-sm transition-colors focus-visible:border-primary focus-visible:ring-primary/20"
+                        {...field}
+                      />
+                    </FormControl>
+                  </div>
+                  <FormMessage className="text-xs font-medium" />
                 </FormItem>
               )}
             />
@@ -102,11 +119,13 @@ function Login() {
               name="password"
               render={({ field }) => (
                 <FormItem>
-                  <div className="flex items-center">
-                    <FormLabel>Mật khẩu</FormLabel>
+                  <div className="flex items-center justify-between gap-2">
+                    <FormLabel className="text-sm font-medium text-foreground">
+                      Mật khẩu
+                    </FormLabel>
                     <RouterLink
                       to="/recover-password"
-                      className="ml-auto text-sm underline-offset-4 hover:underline"
+                      className="text-xs sm:text-sm font-medium text-primary hover:text-primary-hover underline-offset-4 hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       Quên mật khẩu?
                     </RouterLink>
@@ -115,22 +134,32 @@ function Login() {
                     <PasswordInput
                       data-testid="password-input"
                       placeholder="Nhập mật khẩu"
+                      autoComplete="current-password"
+                      startIcon={<Lock className="size-4" aria-hidden="true" />}
+                      className="h-12 rounded-xl border-border-strong bg-surface text-sm transition-colors focus-visible:border-primary focus-visible:ring-primary/20"
                       {...field}
                     />
                   </FormControl>
-                  <FormMessage className="text-xs" />
+                  <FormMessage className="text-xs font-medium" />
                 </FormItem>
               )}
             />
 
-            <LoadingButton type="submit" loading={loginMutation.isPending}>
+            <LoadingButton
+              type="submit"
+              loading={loginMutation.isPending}
+              className="mt-1 h-12 w-full rounded-xl text-[15px] font-semibold shadow-xs"
+            >
               Đăng nhập
             </LoadingButton>
           </div>
 
-          <div className="text-center text-sm">
+          <div className="border-t border-border/70 pt-4 text-center text-sm text-muted-foreground">
             Chưa có tài khoản?{" "}
-            <RouterLink to="/signup" className="underline underline-offset-4">
+            <RouterLink
+              to="/signup"
+              className="font-semibold text-primary hover:text-primary-hover underline-offset-4 hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
               Đăng ký ngay
             </RouterLink>
           </div>

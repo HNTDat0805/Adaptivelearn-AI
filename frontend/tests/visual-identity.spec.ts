@@ -67,7 +67,7 @@ test.describe("AdaptiveLearn AI Visual Identity & Devtools Removal", () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto("/login")
     await expect(
-      page.getByRole("heading", { name: "Đăng nhập tài khoản" }),
+      page.getByRole("heading", { name: "Chào mừng trở lại!" }),
     ).toBeVisible()
 
     // Light theme default

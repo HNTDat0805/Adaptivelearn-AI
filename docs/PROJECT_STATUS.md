@@ -592,3 +592,38 @@ docker info --format "{{.ServerVersion}}"            # -> Error response from da
   - Frontend: `biome check` (`99` files, `0` errors), `tsc -p tsconfig.build.json --noEmit` (`0` errors), `vite build` (`2358` modules, `920ms`).
   - Playwright Unit (`--project=unit`): **`20 passed`**; Playwright Chromium Mocked E2E (`8` specs, bao gồm kịch bản multi-course + preserved filter + edit + cross-user isolation trong [teacher.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/teacher.spec.ts)): **`29 passed`**; `visual-identity.spec.ts -g "login screen"`: **`1 passed`**.
 - **`UNVERIFIED` / `BLOCKED`:** Giữ nguyên phạm vi chưa chạy chống backend stack PostgreSQL/Redis sống hoặc dịch vụ ngoài như Mục 22.2 & 23.2.
+
+---
+
+## 25. Thiết kế lại Giao diện Trang Đăng nhập (Centered LMS Authentication UI — 2026-11-25)
+
+### 25.1. Tổng quan thay đổi (`Phase 03 — Authentication & RBAC UI/UX`)
+- **Chuyển từ Split-Screen sang Centered LMS Authentication ([AuthLayout.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Common/AuthLayout.tsx)):**
+  - Loại bỏ bố cục chia đôi màn hình (`lg:grid-cols-2`); sử dụng lưới `grid-rows-[minmax(3.5rem,1fr)_auto_minmax(3.5rem,1fr)]` giúp cụm Logo + Login Card nằm chính giữa viewport theo cả chiều ngang và chiều dọc, không bị dịch chuyển bởi Footer.
+  - Bổ sung nền gradient trắng-xanh dịu nhẹ (`#F8FAFC` -> `#EAF2FF` ở chế độ sáng; nền navy tối ở Dark Mode), lưới chấm radial có mask vùng trung tâm và các họa tiết SVG hình học giáo dục (`aria-hidden="true"`, opacity thấp, ẩn trên màn hình nhỏ) để giữ sự tập trung cho biểu mẫu.
+  - Hiển thị [Logo.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Common/Logo.tsx) (`size="lg"`, giữ nguyên biểu tượng sách & wordmark hiện có) kèm tagline `"Nền tảng học tập trực tuyến thông minh"` căn giữa phía trên Login Card (`max-w-[440px]`, `rounded-[18px]`, `bg-card`, `border`, shadow nhẹ).
+  - Cập nhật [Footer.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Common/Footer.tsx) với `variant="auth"` đặt ở đáy màn hình bên ngoài card, hiển thị `AdaptiveLearn AI`, năm hiện tại (`© YYYY`) và thông điệp `"Học tập trực tuyến an toàn và tôn trọng quyền riêng tư"` (giữ nguyên `variant="default"` cho `_layout.tsx`).
+- **Chuẩn hóa Form Đăng nhập & Đăng ký ([login.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/login.tsx), [signup.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/signup.tsx), [password-input.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/ui/password-input.tsx), [loading-button.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/ui/loading-button.tsx)):**
+  - Header card mới: `"Chào mừng trở lại!"` + `"Đăng nhập để tiếp tục hành trình học tập của bạn."`.
+  - Ô nhập cao `48px` (`h-12`), bo góc `rounded-xl`, icon `Mail` / `Lock` / `User`, focus ring màu Primary (`#2563EB`), nút hiện/ẩn mật khẩu giữ nguyên khả năng truy cập (`aria-label`), link `"Quên mật khẩu?"` (`/recover-password`), nút `"Đăng nhập"` full-width `h-12`, và footer card `"Chưa có tài khoản? Đăng ký ngay"` (`/signup`).
+
+### 25.2. Chức năng giữ nguyên
+- Giữ nguyên toàn bộ luồng xác thực JWT (`useAuth.ts`, `authSession.ts`, `/api/v1/auth/login`, `/api/v1/auth/refresh`, `/api/v1/auth/me`), RBAC 2 role (`USER`, `ADMIN`), kiểm tra hợp lệ Zod/React Hook Form, toast lỗi từ API, và điều hướng `/signup`, `/recover-password`, `/forgot-password`, `/reset-password`.
+- Không thêm role `TEACHER`/`STUDENT`, không thêm tab chọn vai trò, không thêm checkbox/OAuth giả lập chưa có backend, không thay đổi API backend hoặc dependency (`package.json` / `bun.lock` / `pyproject.toml`).
+
+### 25.3. File đã thay đổi & thêm mới
+- **Modified:** `frontend/src/components/Common/AuthLayout.tsx`, `frontend/src/components/Common/Footer.tsx`, `frontend/src/components/Common/Logo.tsx`, `frontend/src/components/ui/loading-button.tsx`, `frontend/src/components/ui/password-input.tsx`, `frontend/src/routes/login.tsx`, `frontend/src/routes/signup.tsx`, `frontend/tests/visual-identity.spec.ts`, `docs/PROJECT_STATUS.md`.
+- **Added:** `frontend/tests/login-redesign.spec.ts`.
+
+### 25.4. Kiểm thử đã chạy & Kết quả thực tế (`2026-11-25`)
+- **`VERIFIED` (Static checks & Production build):**
+  - `bunx biome check ./` → **PASS** (`Checked 100 files`, `0` errors, `0` warnings).
+  - `bunx tsc -p tsconfig.build.json --noEmit` → **PASS** (`0` errors).
+  - `bun run build` (`sync-mediapipe-assets` + `tsc` + `vite build`) → **PASS** (`2358` modules, `2.18s`).
+- **`VERIFIED` (Playwright Unit & Chromium Mocked E2E):**
+  - `bunx playwright test tests/rbac-roles.spec.ts tests/monitoring-unit.spec.ts --project=unit` → **20 passed (1.8s)**.
+  - `bunx playwright test tests/login-redesign.spec.ts tests/auth-refresh.spec.ts --project=chromium --no-deps --workers=2` → **7 passed (12.1s)** (kiểm tra card căn giữa viewport desktop `1440x900`, độ rộng `420–460px`, responsive `1440x900` / `768x1024` / `375x812` không tràn ngang, chiều cao input `>= 48px`, toggle hiện/ẩn mật khẩu, validation email/mật khẩu, login thất bại `401` & login thành công mocked `200`, điều hướng `/recover-password` và `/signup`, cùng single-flight refresh token).
+  - `bunx playwright test tests/visual-identity.spec.ts -g "login screen enforces default light identity colors" --project=chromium --no-deps` → **1 passed (3.2s)**.
+- **Hạn chế / Phần chưa chạy (`UNVERIFIED`):**
+  - Bộ test Playwright E2E phụ thuộc backend/PostgreSQL/Redis sống (`tests/login.spec.ts`, `tests/sign-up.spec.ts`, `tests/reset-password.spec.ts` cần mailpit/backend sống, và các case USER/ADMIN workspace của `tests/visual-identity.spec.ts`) chưa được chạy đối chứng với backend stack đang chạy.
+  - Chưa có trang chính sách quyền riêng tư chuyên biệt trong dự án nên footer không gắn link chết.

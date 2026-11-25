@@ -4,6 +4,7 @@ import {
   Link as RouterLink,
   redirect,
 } from "@tanstack/react-router"
+import { Lock, Mail, User } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 import { AuthLayout } from "@/components/Common/AuthLayout"
@@ -86,8 +87,13 @@ export function SignUp() {
           onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-col gap-6"
         >
-          <div className="flex flex-col items-center gap-2 text-center">
-            <h1 className="text-2xl font-bold">Tạo tài khoản mới</h1>
+          <div className="space-y-1.5 text-center">
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy dark:text-foreground">
+              Tạo tài khoản mới
+            </h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Đăng ký để tham gia lớp học, khóa học và bài kiểm tra trực tuyến.
+            </p>
           </div>
 
           <div className="grid gap-4">
@@ -97,15 +103,23 @@ export function SignUp() {
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Họ và tên</FormLabel>
-                  <FormControl>
-                    <Input
-                      data-testid="full-name-input"
-                      placeholder="Nguyễn Văn A"
-                      type="text"
-                      {...field}
+                  <div className="relative">
+                    <User
+                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
+                      aria-hidden="true"
                     />
-                  </FormControl>
-                  <FormMessage />
+                    <FormControl>
+                      <Input
+                        data-testid="full-name-input"
+                        placeholder="Nguyễn Văn A"
+                        type="text"
+                        autoComplete="name"
+                        className="h-12 rounded-xl border-border-strong bg-surface pl-10 text-sm transition-colors focus-visible:border-primary focus-visible:ring-primary/20"
+                        {...field}
+                      />
+                    </FormControl>
+                  </div>
+                  <FormMessage className="text-xs font-medium" />
                 </FormItem>
               )}
             />
@@ -116,15 +130,23 @@ export function SignUp() {
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Email</FormLabel>
-                  <FormControl>
-                    <Input
-                      data-testid="email-input"
-                      placeholder="user@example.com"
-                      type="email"
-                      {...field}
+                  <div className="relative">
+                    <Mail
+                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
+                      aria-hidden="true"
                     />
-                  </FormControl>
-                  <FormMessage />
+                    <FormControl>
+                      <Input
+                        data-testid="email-input"
+                        placeholder="user@example.com"
+                        type="email"
+                        autoComplete="email"
+                        className="h-12 rounded-xl border-border-strong bg-surface pl-10 text-sm transition-colors focus-visible:border-primary focus-visible:ring-primary/20"
+                        {...field}
+                      />
+                    </FormControl>
+                  </div>
+                  <FormMessage className="text-xs font-medium" />
                 </FormItem>
               )}
             />
@@ -139,10 +161,13 @@ export function SignUp() {
                     <PasswordInput
                       data-testid="password-input"
                       placeholder="Mật khẩu"
+                      autoComplete="new-password"
+                      startIcon={<Lock className="size-4" aria-hidden="true" />}
+                      className="h-12 rounded-xl border-border-strong bg-surface text-sm transition-colors focus-visible:border-primary focus-visible:ring-primary/20"
                       {...field}
                     />
                   </FormControl>
-                  <FormMessage />
+                  <FormMessage className="text-xs font-medium" />
                 </FormItem>
               )}
             />
@@ -157,26 +182,32 @@ export function SignUp() {
                     <PasswordInput
                       data-testid="confirm-password-input"
                       placeholder="Nhập lại mật khẩu"
+                      autoComplete="new-password"
+                      startIcon={<Lock className="size-4" aria-hidden="true" />}
+                      className="h-12 rounded-xl border-border-strong bg-surface text-sm transition-colors focus-visible:border-primary focus-visible:ring-primary/20"
                       {...field}
                     />
                   </FormControl>
-                  <FormMessage />
+                  <FormMessage className="text-xs font-medium" />
                 </FormItem>
               )}
             />
 
             <LoadingButton
               type="submit"
-              className="w-full"
+              className="mt-1 h-12 w-full rounded-xl text-[15px] font-semibold shadow-xs"
               loading={signUpMutation.isPending}
             >
               Đăng ký
             </LoadingButton>
           </div>
 
-          <div className="text-center text-sm">
+          <div className="border-t border-border/70 pt-4 text-center text-sm text-muted-foreground">
             Đã có tài khoản?{" "}
-            <RouterLink to="/login" className="underline underline-offset-4">
+            <RouterLink
+              to="/login"
+              className="font-semibold text-primary hover:text-primary-hover underline-offset-4 hover:underline"
+            >
               Đăng nhập
             </RouterLink>
           </div>
