@@ -19,7 +19,14 @@ import { Toaster } from "./components/ui/sonner"
 import "./index.css"
 import { routeTree } from "./routeTree.gen"
 
-const apiBaseUrl = import.meta.env.VITE_API_URL ?? ""
+const rawApiUrl = (import.meta.env.VITE_API_URL ?? "").trim()
+const isRemoteBrowserHost =
+  typeof window !== "undefined" &&
+  window.location.hostname !== "localhost" &&
+  window.location.hostname !== "127.0.0.1"
+const isLocalApiTarget =
+  /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(rawApiUrl)
+const apiBaseUrl = isRemoteBrowserHost && isLocalApiTarget ? "" : rawApiUrl
 
 client.setConfig({
   baseURL: apiBaseUrl,

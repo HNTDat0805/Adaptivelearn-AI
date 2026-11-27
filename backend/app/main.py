@@ -2,8 +2,11 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.cors import CORSMiddleware
 
 from backend.app.api.v1.endpoints.health import router as health_router
@@ -16,11 +19,65 @@ from backend.app.core.middleware import (
     RequestSizeLimitMiddleware,
     SecurityHeadersMiddleware,
 )
-from backend.app.db.session import close_db_engine, get_async_engine, warm_db_pool
+from backend.app.db.session import (
+    close_db_engine,
+    get_async_engine,
+    get_session_factory,
+    warm_db_pool,
+)
 from backend.app.infrastructure.redis import close_redis_pool, get_redis_pool
 from backend.app.infrastructure.storage import get_storage_service
 
 logger = get_logger(__name__)
+
+_SPA_ROUTE_PATTERNS: tuple[str, ...] = (
+    "/",
+    "/login",
+    "/signup",
+    "/recover-password",
+    "/reset-password",
+    "/courses",
+    "/courses/{subpath:path}",
+    "/classes",
+    "/classes/{subpath:path}",
+    "/classroom/{subpath:path}",
+    "/teacher",
+    "/teacher/{subpath:path}",
+    "/admin",
+    "/admin/{subpath:path}",
+    "/analytics",
+    "/history",
+    "/settings",
+    "/user/{subpath:path}",
+)
+
+
+def _mount_frontend_spa(application: FastAPI) -> None:
+    """Mount compiled Vite SPA assets and client routes when bundle is present."""
+    frontend_dir = Path(__file__).resolve().parent / "frontend"
+    index_file = frontend_dir / "index.html"
+    if not index_file.is_file():
+        return
+
+    assets_dir = frontend_dir / "assets"
+    if assets_dir.is_dir():
+        application.mount(
+            "/assets",
+            StaticFiles(directory=str(assets_dir)),
+            name="frontend-assets",
+        )
+
+    async def _serve_spa_index(subpath: str = "") -> FileResponse:
+        _ = subpath
+        return FileResponse(index_file)
+
+    for pattern in _SPA_ROUTE_PATTERNS:
+        application.add_api_route(
+            pattern,
+            _serve_spa_index,
+            methods=["GET"],
+            include_in_schema=False,
+        )
 
 
 @asynccontextmanager
@@ -36,9 +93,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     # Eagerly initialize application-level infrastructure singletons
-    get_async_engine(settings)
-    await warm_db_pool(settings)
-    get_redis_pool(settings)
+    engine = get_async_engine(settings)
+    if settings.uses_vercel_sqlite_fallback:
+        import backend.app.models  # noqa: F401
+        from backend.app.db.base import Base
+        from backend.app.db.init_db import ensure_serverless_sqlite_seeded
+
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        factory = get_session_factory(settings)
+        async with factory() as session:
+            await ensure_serverless_sqlite_seeded(session, settings)
+    elif not settings.is_vercel_serverless:
+        await warm_db_pool(settings)
+        get_redis_pool(settings)
     get_storage_service(settings)
 
     yield
@@ -97,6 +165,10 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     # 5. Mount Versioned API Router
     application.include_router(api_v1_router, prefix=settings.API_PREFIX)
+
+    # 6. Mount Compiled Frontend SPA when available (outside test suite)
+    if settings.APP_ENV != "test":
+        _mount_frontend_spa(application)
 
     return application
 

@@ -41,6 +41,12 @@ def get_async_engine(settings: Settings | None = None) -> AsyncEngine:
                 poolclass=NullPool,
                 connect_args={"check_same_thread": False},
             )
+        elif cfg.is_vercel_serverless:
+            _async_engine = create_async_engine(
+                url,
+                echo=cfg.DATABASE_ECHO,
+                poolclass=NullPool,
+            )
         else:
             budget = cfg.db_capacity_budget()
             if budget["pg_headroom"] < 0 or budget["total_pg_budget"] > int(

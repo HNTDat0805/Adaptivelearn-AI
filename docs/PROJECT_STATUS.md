@@ -824,3 +824,28 @@ docker info --format "{{.ServerVersion}}"            # -> Error response from da
 - **`VERIFIED` (Live Docker PostgreSQL & Auth API):**
   - `docker compose up -d --build backend` khởi chạy lại `initial_data`: PostgreSQL bảng `users` có `user1@adaptivelearn.ai` (`First User 1`, giữ nguyên `1` khóa học & `1` lớp học) và `user2@adaptivelearn.ai` (`First User 2`).
   - `POST /api/v1/auth/login` xác thực thành công cả `user1@adaptivelearn.ai` (`First User 1`, `roles: ['USER']`) và `user2@adaptivelearn.ai` (`First User 2`, `roles: ['USER']`) với mật khẩu `user123`.
+
+---
+
+## 32. Hỗ trợ triển khai Vercel Serverless Fullstack (Storage `/tmp`, SQLite/In-Memory Redis Fallback & SPA Serving — 2026-11-27)
+
+### 32.1. Tổng quan thay đổi
+1. **Khắc phục crash `500 FUNCTION_INVOCATION_FAILED` trên hệ thống tệp Read-Only của Vercel ([local.py](file:///c:/Project/Adaptivelearn-AI/backend/app/infrastructure/storage/local.py)):**
+   - Trong `LocalStorageService.__init__`, khi phát hiện môi trường `VERCEL` với đường dẫn mặc định `./storage_data` hoặc khi `mkdir` gặp `OSError` (read-only filesystem `/var/task`), tự động chuyển sang thư mục tạm ghi được `tempfile.gettempdir() / "adaptivelearn_storage_data"`.
+2. **Hỗ trợ Serverless DB & Redis Fallback khi chưa gắn dịch vụ Cloud ngoài ([config.py](file:///c:/Project/Adaptivelearn-AI/backend/app/core/config.py), [session.py](file:///c:/Project/Adaptivelearn-AI/backend/app/db/session.py), [redis.py](file:///c:/Project/Adaptivelearn-AI/backend/app/infrastructure/redis.py), [init_db.py](file:///c:/Project/Adaptivelearn-AI/backend/app/db/init_db.py), [main.py](file:///c:/Project/Adaptivelearn-AI/backend/app/main.py), [pyproject.toml](file:///c:/Project/Adaptivelearn-AI/pyproject.toml), [uv.lock](file:///c:/Project/Adaptivelearn-AI/uv.lock)):**
+   - Bổ sung `is_vercel_serverless`, `uses_vercel_sqlite_fallback`, `uses_vercel_inmemory_redis_fallback` và hỗ trợ `postgres://` → `postgresql+asyncpg://` trong `Settings`.
+   - Khi chạy trên Vercel mà chưa cấu hình `DATABASE_URL` / `REDIS_URL` ngoài (đang ở mặc định `localhost`), tự động dùng `sqlite+aiosqlite` tại `/tmp/adaptivelearn_vercel.db` (khởi tạo schema + seed `USER`/`ADMIN`, `admin@adaptivelearn.ai`, `user1@adaptivelearn.ai`, `user2@adaptivelearn.ai` qua `ensure_serverless_sqlite_seeded`) và `InMemoryRedisClient`, đồng thời dùng `NullPool` và bỏ `warm_db_pool` trên serverless.
+   - Đưa `aiosqlite>=0.20.0` vào `[project].dependencies` và đồng bộ `uv.lock` (`uv sync --frozen --no-dev` cài `44` gói bao gồm `aiosqlite==0.22.1`).
+3. **Phục vụ giao diện React SPA trực tiếp từ FastAPI & tự động khớp Origin ([main.py](file:///c:/Project/Adaptivelearn-AI/backend/app/main.py), [main.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/main.tsx), [classroomService.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/client/classroomService.ts), [teacherService.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/client/teacherService.ts), [.gitignore](file:///c:/Project/Adaptivelearn-AI/.gitignore)):**
+   - Mount `/assets` và các route SPA (`/`, `/login`, `/courses`, `/teacher`, `/admin`, `/classroom/{subpath:path}`, ...) trả `backend/app/frontend/index.html` trong `create_app` (ngoài môi trường `APP_ENV="test"`), giữ nguyên chuẩn `404 RESOURCE_NOT_FOUND` cho đường dẫn API không tồn tại.
+   - Khi trình duyệt chạy trên domain từ xa (như `*.vercel.app`), client tự động bỏ qua `VITE_API_URL` trỏ về `localhost`/`127.0.0.1` để gọi trực tiếp cùng origin.
+
+### 32.2. Kiểm thử đã chạy & Kết quả thực tế (`2026-11-27`)
+- **`VERIFIED` (Backend Lint, Typecheck & Pytest):**
+  - `.venv\Scripts\ruff.exe check backend` → **PASS** (`All checks passed!`).
+  - `.venv\Scripts\mypy.exe backend/app` → **PASS** (`Success: no issues found in 94 source files`).
+  - `.venv\Scripts\pytest.exe backend/tests/test_config.py backend/tests/test_init_db.py backend/tests/test_errors.py backend/tests/test_root.py backend/tests/test_storage.py -q --tb=short` → **36 passed (4.72s)**.
+- **`VERIFIED` (Frontend Build & Serverless Fullstack Simulation):**
+  - `bunx biome check ./` & `bun run build` → **PASS** (`2360 modules`, `1.37s`).
+  - Mô phỏng `VERCEL=1` với `Settings(_env_file=None)` và `TestClient(create_app(cfg))`: `GET /` → **200** (`text/html`), `GET /login` → **200** (`text/html`), `GET /api/v1/health` → **200**, `POST /api/v1/auth/login` cho `user1@adaptivelearn.ai`, `user2@adaptivelearn.ai`, `admin@adaptivelearn.ai` → **200** (`VERCEL_SERVERLESS_FULLSTACK_OK`).
+  - `docker compose up -d --build backend` → **PASS** (`uv sync --frozen --no-dev` cài `aiosqlite==0.22.1`).

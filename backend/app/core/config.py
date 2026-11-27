@@ -1,7 +1,10 @@
 """Centralized, typed application configuration using Pydantic Settings."""
 
 import json
+import os
+import tempfile
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, SecretStr, model_validator
@@ -356,9 +359,35 @@ class Settings(BaseSettings):
         }
 
     @property
+    def is_vercel_serverless(self) -> bool:
+        """Return True when running inside Vercel Serverless environment."""
+        return bool(os.environ.get("VERCEL"))
+
+    @property
+    def uses_vercel_sqlite_fallback(self) -> bool:
+        """Return True when Vercel has no remote DATABASE_URL configured."""
+        return self.is_vercel_serverless and (
+            "@localhost" in self.DATABASE_URL or "@127.0.0.1" in self.DATABASE_URL
+        )
+
+    @property
+    def uses_vercel_inmemory_redis_fallback(self) -> bool:
+        """Return True when Vercel has no remote REDIS_URL configured."""
+        return self.is_vercel_serverless and (
+            "localhost" in self.REDIS_URL or "127.0.0.1" in self.REDIS_URL
+        )
+
+    @property
     def async_database_url(self) -> str:
         """Ensure database URL uses async driver scheme (postgresql+asyncpg)."""
+        if self.uses_vercel_sqlite_fallback:
+            sqlite_file = (
+                Path(tempfile.gettempdir()) / "adaptivelearn_vercel.db"
+            ).as_posix()
+            return f"sqlite+aiosqlite:///{sqlite_file}"
         url = self.DATABASE_URL
+        if url.startswith("postgres://"):
+            return url.replace("postgres://", "postgresql+asyncpg://", 1)
         if url.startswith("postgresql://"):
             return url.replace("postgresql://", "postgresql+asyncpg://", 1)
         if url.startswith("postgresql+psycopg://"):

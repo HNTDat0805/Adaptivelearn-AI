@@ -55,7 +55,8 @@ node_modules/
 !frontend/src/lib/**
 frontend/public/mediapipe/
 frontend/dist/
-backend/app/frontend/
+backend/app/frontend/mediapipe/wasm/*
+backend/app/frontend/models/*.task
 frontend/.env
 frontend/.env.*
 !frontend/.env.example

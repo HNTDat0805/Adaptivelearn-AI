@@ -1,0 +1,26 @@
+{
+  "package": "@mediapipe/tasks-vision",
+  "version": "1.2.3",
+  "files": [
+    {
+      "file": "vision_wasm_internal.js",
+      "size_bytes": 336624,
+      "sha256": "2aa5fd3fdd3d8208cd7587df0bb19fb6925c4ea16a76dd025aedc1f64d6a6309"
+    },
+    {
+      "file": "vision_wasm_internal.wasm",
+      "size_bytes": 14665716,
+      "sha256": "225bc06c0f51a9cf31fea0e9e0b0243e9e01fb5ef332cc1a7fa6656dbdfdaabf"
+    },
+    {
+      "file": "vision_wasm_module_internal.js",
+      "size_bytes": 336662,
+      "sha256": "d29996249490361715c769c6a49b43ad47e6ac9a28a8e8bce8d02b238e897851"
+    },
+    {
+      "file": "vision_wasm_module_internal.wasm",
+      "size_bytes": 14665738,
+      "sha256": "a269e84b12aefc93c9d6a4d62b01f41e5434a9fa941533bb8e75b1e3d1669e46"
+    }
+  ]
+}

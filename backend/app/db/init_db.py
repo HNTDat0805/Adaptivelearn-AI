@@ -4,11 +4,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.core.authorization import SystemRole, has_role
+from backend.app.core.authorization import (
+    ADMIN_PERMISSIONS,
+    DEFAULT_USER_PERMISSIONS,
+    SystemPermission,
+    SystemRole,
+    has_role,
+)
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.logging import get_logger
 from backend.app.core.security import hash_password, verify_password
-from backend.app.models.auth import Role, User
+from backend.app.models.auth import Permission, Role, RolePermission, User
 
 logger = get_logger(__name__)
 
@@ -236,6 +242,65 @@ async def init_initial_users(
     if u2 is not None:
         created.append(u2)
     return created
+
+
+async def ensure_serverless_sqlite_seeded(
+    db: AsyncSession,
+    settings: Settings | None = None,
+) -> None:
+    """Seed baseline RBAC roles, permissions, and demo users for serverless SQLite."""
+    cfg = settings or get_settings()
+    existing_roles = (await db.execute(select(Role))).scalars().all()
+    if not existing_roles:
+        role_user = Role(
+            name=SystemRole.USER.value,
+            description="Standard Learner and Instructor Role",
+        )
+        role_admin = Role(
+            name=SystemRole.ADMIN.value,
+            description="Platform Administrator Role",
+        )
+        db.add_all([role_user, role_admin])
+        await db.flush()
+
+        perm_map: dict[SystemPermission, Permission] = {}
+        for perm_enum in SystemPermission:
+            perm_obj = Permission(
+                name=perm_enum.value,
+                description=f"Permission for {perm_enum.value}",
+            )
+            db.add(perm_obj)
+            perm_map[perm_enum] = perm_obj
+        await db.flush()
+
+        for p_enum in DEFAULT_USER_PERMISSIONS:
+            db.add(
+                RolePermission(
+                    role_id=role_user.id,
+                    permission_id=perm_map[p_enum].id,
+                )
+            )
+        for p_enum in ADMIN_PERMISSIONS:
+            db.add(
+                RolePermission(
+                    role_id=role_admin.id,
+                    permission_id=perm_map[p_enum].id,
+                )
+            )
+        await db.commit()
+
+    effective_cfg = cfg.model_copy(
+        update={
+            "FIRST_SUPERUSER": cfg.FIRST_SUPERUSER or "admin@adaptivelearn.ai",
+            "FIRST_SUPERUSER_PASSWORD": (cfg.FIRST_SUPERUSER_PASSWORD or "admin123"),
+            "FIRST_USER_1": cfg.resolved_first_user_1 or "user1@adaptivelearn.ai",
+            "FIRST_USER_1_PASSWORD": (cfg.resolved_first_user_1_password or "user123"),
+            "FIRST_USER_2": cfg.FIRST_USER_2 or "user2@adaptivelearn.ai",
+            "FIRST_USER_2_PASSWORD": cfg.FIRST_USER_2_PASSWORD or "user123",
+        }
+    )
+    await init_initial_superuser(db, effective_cfg)
+    await init_initial_users(db, effective_cfg)
 
 
 init_initial_admin = init_initial_superuser

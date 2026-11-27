@@ -489,6 +489,8 @@ def get_redis_service(
 ) -> RedisService:
     """FastAPI dependency providing a resilient RedisService."""
     cfg = settings if isinstance(settings, Settings) else get_settings()
-    if cfg.APP_ENV == "test" and _redis_client is None:
+    if (
+        cfg.APP_ENV == "test" or cfg.uses_vercel_inmemory_redis_fallback
+    ) and _redis_client is None:
         return RedisService(client=_in_memory_test_client)
     return RedisService(client=get_raw_redis_client(cfg))

@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import tempfile
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -18,8 +19,18 @@ class LocalStorageService(StorageService):
     """Local disk object storage with directory containment guarantees."""
 
     def __init__(self, root_dir: str | Path = "./storage_data") -> None:
-        self.root_dir = Path(root_dir).resolve()
-        self.root_dir.mkdir(parents=True, exist_ok=True)
+        raw_str = str(root_dir).strip()
+        if os.environ.get("VERCEL") and raw_str in ("./storage_data", "storage_data"):
+            target_dir = Path(tempfile.gettempdir()) / "adaptivelearn_storage_data"
+        else:
+            target_dir = Path(root_dir)
+        try:
+            self.root_dir = target_dir.resolve()
+            self.root_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            fallback_dir = Path(tempfile.gettempdir()) / "adaptivelearn_storage_data"
+            fallback_dir.mkdir(parents=True, exist_ok=True)
+            self.root_dir = fallback_dir.resolve()
         logger.info("Initialized LocalStorageService with root '%s'", self.root_dir)
 
     def _resolve_safe_path(self, path: str) -> tuple[Path, str]:

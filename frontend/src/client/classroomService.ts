@@ -263,8 +263,15 @@ export const ClassroomService = {
   },
 
   getSignalingWebSocketUrl(sessionId: string): string {
+    const rawEnvUrl = (import.meta.env.VITE_API_URL ?? "").trim()
+    const isRemoteHost =
+      typeof window !== "undefined" &&
+      window.location.hostname !== "localhost" &&
+      window.location.hostname !== "127.0.0.1"
+    const isLocalEnvUrl =
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(rawEnvUrl)
     const baseUrl =
-      import.meta.env.VITE_API_URL ||
+      (!isRemoteHost || !isLocalEnvUrl ? rawEnvUrl : "") ||
       (typeof window !== "undefined"
         ? window.location.origin
         : "http://localhost:8000")
