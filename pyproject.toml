@@ -87,3 +87,6 @@ exclude = [
 testpaths = ["backend/tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
+
+[tool.vercel]
+entrypoint = "backend.app.main:app"
