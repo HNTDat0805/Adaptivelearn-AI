@@ -386,7 +386,10 @@ def test_classroom_threshold_exceedance_pushes_coalesced_notice_to_host(
             assert notice["student_id"] == str(classroom_mon_env["student_id"])
             assert notice["student_name"] == "Học viên An"
             assert notice["severity"] == "HIGH"
-            assert "chỉ mang tính tham khảo" in notice["message"].lower()
+            assert (
+                notice["title"] == "Học viên An: phát hiện nhiều người trong khung hình"
+            )
+            assert "nhiều hơn một khuôn mặt" in notice["message"].lower()
 
             # Second signal within window coalesces without duplicate rows
             ingest_res_2 = client.post(
