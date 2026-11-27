@@ -1,5 +1,6 @@
 """Application entrypoint and FastAPI application factory for AdaptiveLearn AI."""
 
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -52,6 +53,36 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
 )
 
 
+class _ResilientAssetStaticFiles(StaticFiles):
+    """StaticFiles mount that falls back to current Vite entry bundles if a browser cached a stale index.html."""
+
+    _FALLBACK_PATTERNS: tuple[tuple[str, str], ...] = (
+        ("index-", ".js"),
+        ("index-", ".css"),
+        ("vision_bundle-", ".js"),
+    )
+
+    def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
+        full_path, stat_result = super().lookup_path(path)
+        if stat_result is not None:
+            return full_path, stat_result
+
+        clean_name = Path(path).name
+        if "/" not in path.strip("/") and clean_name == path.strip("/"):
+            for prefix, suffix in self._FALLBACK_PATTERNS:
+                if clean_name.startswith(prefix) and clean_name.endswith(suffix):
+                    base_dir = Path(str(self.directory))
+                    candidates = sorted(
+                        base_dir.glob(f"{prefix}*{suffix}"),
+                        key=lambda p: p.stat().st_mtime,
+                        reverse=True,
+                    )
+                    if candidates:
+                        target = candidates[0].resolve()
+                        return str(target), os.stat(target)
+        return full_path, stat_result
+
+
 def _mount_frontend_spa(application: FastAPI) -> None:
     """Mount compiled Vite SPA assets and client routes when bundle is present."""
     frontend_dir = Path(__file__).resolve().parent / "frontend"
@@ -63,13 +94,29 @@ def _mount_frontend_spa(application: FastAPI) -> None:
     if assets_dir.is_dir():
         application.mount(
             "/assets",
-            StaticFiles(directory=str(assets_dir)),
+            _ResilientAssetStaticFiles(directory=str(assets_dir)),
             name="frontend-assets",
         )
 
+    for static_subdir in ("mediapipe", "models"):
+        subdir_path = frontend_dir / static_subdir
+        if subdir_path.is_dir():
+            application.mount(
+                f"/{static_subdir}",
+                StaticFiles(directory=str(subdir_path)),
+                name=f"frontend-{static_subdir}",
+            )
+
     async def _serve_spa_index(subpath: str = "") -> FileResponse:
         _ = subpath
-        return FileResponse(index_file)
+        return FileResponse(
+            index_file,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
 
     for pattern in _SPA_ROUTE_PATTERNS:
         application.add_api_route(
