@@ -31,8 +31,60 @@ export function getRefreshToken(): string | null {
   return window.localStorage.getItem(REFRESH_TOKEN_KEY)
 }
 
+/**
+ * Inspect a JWT string's `exp` claim client-side to detect expired or
+ * about-to-expire tokens before firing network requests that would log 401s.
+ * Non-JWT/mock tokens without a 3-part structure or numeric `exp` are treated
+ * as non-expired so unit/E2E mocks continue to work transparently.
+ */
+export function isJwtTokenExpired(
+  token: string | null | undefined,
+  skewSeconds = 15,
+): boolean {
+  if (!token) return true
+  const parts = token.split(".")
+  if (parts.length !== 3) {
+    return false
+  }
+  try {
+    const base64Url = parts[1]
+    const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/")
+    const padded = base64.padEnd(
+      base64.length + ((4 - (base64.length % 4)) % 4),
+      "=",
+    )
+    const decodeBase64 =
+      typeof window !== "undefined" && typeof window.atob === "function"
+        ? window.atob.bind(window)
+        : typeof globalThis.atob === "function"
+          ? globalThis.atob.bind(globalThis)
+          : null
+    if (!decodeBase64) return false
+    const payload = JSON.parse(decodeBase64(padded)) as { exp?: unknown }
+    if (typeof payload.exp !== "number") {
+      return false
+    }
+    const nowSeconds = Math.floor(Date.now() / 1000)
+    return payload.exp <= nowSeconds + skewSeconds
+  } catch {
+    return false
+  }
+}
+
 export function hasActiveSession(): boolean {
-  return Boolean(getAccessToken() || getRefreshToken())
+  const accessToken = getAccessToken()
+  const refreshToken = getRefreshToken()
+  const hasValidAccess = Boolean(
+    accessToken && !isJwtTokenExpired(accessToken, 0),
+  )
+  const hasValidRefresh = Boolean(
+    refreshToken && !isJwtTokenExpired(refreshToken, 0),
+  )
+  if (!hasValidAccess && !hasValidRefresh && (accessToken || refreshToken)) {
+    clearSessionTokens()
+    return false
+  }
+  return hasValidAccess || hasValidRefresh
 }
 
 export function setSessionTokens(
@@ -116,7 +168,7 @@ export function installAuthInterceptors(
   if (interceptorRegistered) return
   interceptorRegistered = true
 
-  instance.interceptors.request.use((config) => {
+  instance.interceptors.request.use(async (config) => {
     if (apiBaseUrl && !config.baseURL && !config.url?.startsWith("http")) {
       config.baseURL = apiBaseUrl
     }
@@ -126,7 +178,19 @@ export function installAuthInterceptors(
       !url.includes("/auth/register") &&
       !url.includes("/auth/refresh")
     ) {
-      const token = getAccessToken()
+      let token = getAccessToken()
+      const refreshToken = getRefreshToken()
+      const tokenExpired = token ? isJwtTokenExpired(token, 15) : true
+
+      if (tokenExpired && !url.includes("/auth/logout")) {
+        if (refreshToken && !isJwtTokenExpired(refreshToken, 0)) {
+          token = await refreshAccessToken(apiBaseUrl)
+        } else if (token) {
+          clearSessionTokens()
+          token = null
+        }
+      }
+
       if (token) {
         config.headers = config.headers || {}
         config.headers.Authorization = `Bearer ${token}`
