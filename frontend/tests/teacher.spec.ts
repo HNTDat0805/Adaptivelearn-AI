@@ -193,7 +193,12 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     ).toBeVisible()
     await expect(
       page.getByText("Quản lý lớp học và tổ chức các buổi học trực tuyến."),
-    ).toBeVisible()
+    ).toHaveCount(0)
+    await expect(
+      page.getByText(
+        "Tạo và quản lý nhiều khóa học theo từng môn học, biên soạn bài giảng và xuất bản tới lớp học.",
+      ),
+    ).toHaveCount(0)
     await expect(
       page.getByRole("button", { name: "Tạo phòng học", exact: true }),
     ).toBeVisible()
@@ -493,6 +498,22 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await expect(searchBox).toHaveValue("Cơ sở")
     await expect(listView.getByText("Cơ sở Dữ liệu Nâng cao")).toBeVisible()
 
+    // Verify F5 reload preserves course detail view via URL params
+    await listView.getByRole("button", { name: "Biên soạn Bài học" }).click()
+    await expect(page.getByTestId("teacher-course-detail")).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId("teacher-course-detail")).toBeVisible()
+    await expect(
+      page
+        .getByTestId("teacher-course-detail")
+        .getByRole("heading", { name: "Cơ sở Dữ liệu Nâng cao" }),
+    ).toBeVisible()
+    await page
+      .getByTestId("teacher-course-detail")
+      .getByRole("button", { name: "Quay lại danh sách khóa học" })
+      .click()
+    await expect(listView).toBeVisible()
+
     await searchBox.fill("")
     await expect(listView.getByText("Toán Rời Rạc")).toBeVisible()
 
@@ -507,7 +528,8 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
       .click()
     await expect(page.getByTestId("teacher-empty-classes")).toBeVisible()
 
-    // 7. Another USER does not see TEACHER_USER's courses in their manageable course list
+    // 7. Another USER does not see TEACHER_USER's courses and cannot open edit view for them
+    const firstCourseId = String(coursesStore[0]?.id || "")
     activeUser = {
       ...TEACHER_USER,
       id: "aaaaaaaa-0000-4000-8000-000000000009",
@@ -516,5 +538,416 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await page.goto("/teacher?tab=courses")
     await expect(page.getByText("Toán Rời Rạc")).toHaveCount(0)
     await expect(page.getByText("Cơ sở Dữ liệu Nâng cao")).toHaveCount(0)
+
+    await page.goto(`/teacher?tab=courses&view=edit&courseId=${firstCourseId}`)
+    await expect(
+      page.getByTestId("teacher-course-edit-unavailable"),
+    ).toBeVisible()
+    await expect(page.getByTestId("teacher-course-edit")).toHaveCount(0)
+  })
+
+  test("Groups classes by course, views students per class, avoids Sparkles in Question Bank, and scans/imports questions per subject", async ({
+    page,
+  }) => {
+    const courseAId = "aaaa1111-1111-4111-8111-111111111111"
+    const courseBId = "bbbb2222-2222-4222-8222-222222222222"
+    const classAId = "cccc1111-1111-4111-8111-111111111111"
+    const classBId = "dddd2222-2222-4222-8222-222222222222"
+
+    const questionBankByCourse: Record<
+      string,
+      Array<Record<string, unknown>>
+    > = {
+      [courseAId]: [],
+      [courseBId]: [],
+    }
+    let lastScanCourseId = ""
+    let lastBulkCourseId = ""
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "mock-teacher-jwt")
+    })
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: TEACHER_USER })
+    })
+    await page.route("**/api/v1/courses**", async (route) => {
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: courseAId,
+              creator_id: TEACHER_USER.id,
+              title: "Toán Rời Rạc",
+              description: "Đồ thị và logic",
+              status: "PUBLISHED",
+              created_at: "2026-10-01T00:00:00Z",
+              updated_at: "2026-10-01T00:00:00Z",
+            },
+            {
+              id: courseBId,
+              creator_id: TEACHER_USER.id,
+              title: "Cơ sở Dữ liệu",
+              description: "SQL và thiết kế lược đồ",
+              status: "PUBLISHED",
+              created_at: "2026-10-02T00:00:00Z",
+              updated_at: "2026-10-02T00:00:00Z",
+            },
+          ],
+          total: 2,
+        },
+      })
+    })
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({
+        json: [
+          {
+            id: classAId,
+            name: "Lớp Toán A1",
+            course_id: courseAId,
+            course_title: "Toán Rời Rạc",
+            status: "PUBLISHED",
+            student_count: 1,
+            next_or_active_session: null,
+          },
+          {
+            id: classBId,
+            name: "Lớp CSDL B1",
+            course_id: courseBId,
+            course_title: "Cơ sở Dữ liệu",
+            status: "PUBLISHED",
+            student_count: 1,
+            next_or_active_session: null,
+          },
+        ],
+      })
+    })
+    await page.route("**/api/v1/teacher/classes/*/students*", async (route) => {
+      const url = route.request().url()
+      if (url.includes(classBId)) {
+        await route.fulfill({
+          json: {
+            items: [
+              {
+                student_id: "stu-b1",
+                student_name: "Nguyễn Văn Bình",
+                student_email: "binh@adaptivelearn.ai",
+                progress_percent: 82,
+                mastery_level: "INTERMEDIATE",
+                is_currently_learning: true,
+                last_activity_at: new Date().toISOString(),
+                active_alerts_count: 0,
+              },
+            ],
+            total: 1,
+            page: 1,
+            page_size: 20,
+          },
+        })
+        return
+      }
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              student_id: "stu-a1",
+              student_name: "Trần Thị An",
+              student_email: "an@adaptivelearn.ai",
+              progress_percent: 75,
+              mastery_level: "BEGINNER",
+              is_currently_learning: false,
+              last_activity_at: new Date().toISOString(),
+              active_alerts_count: 0,
+            },
+          ],
+          total: 1,
+          page: 1,
+          page_size: 20,
+        },
+      })
+    })
+    await page.route("**/api/v1/questions/course/**", async (route) => {
+      const url = route.request().url()
+      const courseId = url.includes(courseBId) ? courseBId : courseAId
+      if (url.includes("/scan") && route.request().method() === "POST") {
+        lastScanCourseId = courseId
+        await route.fulfill({
+          json: {
+            filename: "ngan-hang-csdl.txt",
+            extracted_chars: 120,
+            warnings: [],
+            questions: [
+              {
+                index: 1,
+                question_text: "Khóa chính (Primary Key) có tính chất nào?",
+                question_type: "SINGLE_CHOICE",
+                difficulty: "EASY",
+                explanation: null,
+                points: 1.0,
+                options: [
+                  {
+                    option_text: "Duy nhất và không NULL",
+                    position: 1,
+                    is_correct: true,
+                  },
+                  {
+                    option_text: "Cho phép trùng lặp",
+                    position: 2,
+                    is_correct: false,
+                  },
+                ],
+                warnings: [],
+              },
+              {
+                index: 2,
+                question_text: "Lệnh SQL nào dùng để truy vấn dữ liệu?",
+                question_type: "SINGLE_CHOICE",
+                difficulty: "EASY",
+                explanation: null,
+                points: 1.0,
+                options: [
+                  { option_text: "SELECT", position: 1, is_correct: true },
+                  { option_text: "DROP", position: 2, is_correct: false },
+                ],
+                warnings: [],
+              },
+            ],
+          },
+        })
+        return
+      }
+      if (url.includes("/bulk") && route.request().method() === "POST") {
+        lastBulkCourseId = courseId
+        const body = route.request().postDataJSON() as {
+          questions: Array<Record<string, unknown>>
+        }
+        const created = body.questions.map((q, idx) => ({
+          id: `q-imported-${idx + 1}`,
+          course_id: courseId,
+          creator_id: TEACHER_USER.id,
+          question_text: q.question_text,
+          question_type: q.question_type,
+          difficulty: q.difficulty,
+          points: q.points ?? 1.0,
+          options: q.options,
+        }))
+        questionBankByCourse[courseId] = [
+          ...created,
+          ...(questionBankByCourse[courseId] ?? []),
+        ]
+        await route.fulfill({
+          status: 201,
+          json: { created_count: created.length, items: created },
+        })
+        return
+      }
+
+      const items = questionBankByCourse[courseId] ?? []
+      await route.fulfill({
+        json: {
+          items,
+          pagination: { page: 1, page_size: 100, total: items.length },
+        },
+      })
+    })
+
+    await page.goto("/teacher")
+
+    // 1. Classes grouped and filterable by course/subject
+    const groupA = page.getByTestId(`course-class-group-${courseAId}`)
+    const groupB = page.getByTestId(`course-class-group-${courseBId}`)
+    await expect(groupA).toBeVisible()
+    await expect(groupB).toBeVisible()
+    await expect(groupA.getByText("Khóa/Môn: Toán Rời Rạc")).toBeVisible()
+    await expect(groupB.getByText("Khóa/Môn: Cơ sở Dữ liệu")).toBeVisible()
+
+    await page.getByLabel("Lọc lớp theo khóa học").click()
+    await page.getByRole("option", { name: /Cơ sở Dữ liệu/i }).click()
+    await expect(groupA).toHaveCount(0)
+    await expect(groupB).toBeVisible()
+
+    // 2. View students per class via quick "Học viên" button and switcher
+    await groupB.getByRole("button", { name: "Học viên" }).click()
+    await expect(
+      page.getByRole("heading", { name: /Học viên lớp: Lớp CSDL B1/i }),
+    ).toBeVisible()
+    await expect(page.getByText("Nguyễn Văn Bình")).toBeVisible()
+    await expect(page.getByText("Trần Thị An")).toHaveCount(0)
+
+    const switcher = page.getByRole("group", { name: "Chuyển nhanh theo lớp" })
+    await switcher.getByRole("button", { name: /Lớp Toán A1/i }).click()
+    await expect(
+      page.getByRole("heading", { name: /Học viên lớp: Lớp Toán A1/i }),
+    ).toBeVisible()
+    await expect(page.getByText("Trần Thị An")).toBeVisible()
+
+    // 3. Question Bank tab has zero Sparkles icons, selects course/subject, scans & bulk imports questions
+    const qbTab = page.getByRole("tab", { name: /Ngân hàng Câu hỏi/i })
+    await expect(qbTab.locator("svg.lucide-sparkles")).toHaveCount(0)
+    await qbTab.click()
+
+    await expect(
+      page
+        .getByRole("heading", { name: /Ngân hàng Câu hỏi/i })
+        .locator("svg.lucide-sparkles"),
+    ).toHaveCount(0)
+
+    await page.getByLabel("Chọn khóa học cho ngân hàng câu hỏi").click()
+    await page.getByRole("option", { name: "Cơ sở Dữ liệu" }).click()
+
+    await page.getByRole("button", { name: /Nhập từ PDF \/ Word/i }).click()
+    const importDialog = page.getByRole("dialog")
+    await expect(
+      importDialog.getByText(/Quét câu hỏi từ PDF \/ Word/i),
+    ).toBeVisible()
+
+    await importDialog.getByTestId("question-import-file-input").setInputFiles({
+      name: "ngan-hang-csdl.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(
+        "1. Khóa chính (Primary Key) có tính chất nào?\nA. Duy nhất và không NULL\nB. Cho phép trùng lặp\nĐáp án: A",
+      ),
+    })
+    await importDialog.getByRole("button", { name: "Quét câu hỏi" }).click()
+    await expect.poll(() => lastScanCourseId).toBe(courseBId)
+
+    const previewList = importDialog.getByTestId("scanned-questions-preview")
+    await expect(previewList).toBeVisible()
+    await expect(
+      previewList.getByTestId("scanned-question-1").getByRole("textbox"),
+    ).toHaveValue("Khóa chính (Primary Key) có tính chất nào?")
+
+    await importDialog
+      .getByRole("button", { name: /Lưu 2 câu hỏi vào ngân hàng/i })
+      .click()
+    await expect.poll(() => lastBulkCourseId).toBe(courseBId)
+    await expect(
+      page.getByText("Khóa chính (Primary Key) có tính chất nào?"),
+    ).toBeVisible()
+    await expect(
+      page.getByText("Lệnh SQL nào dùng để truy vấn dữ liệu?"),
+    ).toBeVisible()
+  })
+
+  test("Teacher can delete a class and delete a course with confirmation dialogs", async ({
+    page,
+  }) => {
+    const courseId = "eeee1111-1111-4111-8111-111111111111"
+    const classKeepId = "ffff1111-1111-4111-8111-111111111111"
+    const classDelId = "ffff2222-2222-4222-8222-222222222222"
+
+    let coursesStore: Array<Record<string, unknown>> = [
+      {
+        id: courseId,
+        creator_id: TEACHER_USER.id,
+        title: "Mạng Máy Tính",
+        description: "TCP/IP và định tuyến",
+        status: "PUBLISHED",
+        created_at: "2026-10-01T00:00:00Z",
+        updated_at: "2026-10-01T00:00:00Z",
+      },
+    ]
+    let classesStore: Array<Record<string, unknown>> = [
+      {
+        id: classKeepId,
+        name: "Mạng K24-A",
+        course_id: courseId,
+        course_title: "Mạng Máy Tính",
+        status: "PUBLISHED",
+        student_count: 10,
+        next_or_active_session: null,
+      },
+      {
+        id: classDelId,
+        name: "Mạng K24-B",
+        course_id: courseId,
+        course_title: "Mạng Máy Tính",
+        status: "DRAFT",
+        student_count: 0,
+        next_or_active_session: null,
+      },
+    ]
+    let deletedClassId = ""
+    let deletedCourseId = ""
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "mock-teacher-jwt")
+    })
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: TEACHER_USER })
+    })
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({ json: classesStore })
+    })
+    await page.route("**/api/v1/classes/*", async (route) => {
+      const req = route.request()
+      if (req.method() === "DELETE") {
+        const id = req.url().split("/").pop() || ""
+        deletedClassId = id
+        classesStore = classesStore.filter((c) => c.id !== id)
+        await route.fulfill({ status: 204, body: "" })
+        return
+      }
+      await route.fulfill({ json: {} })
+    })
+    await page.route("**/api/v1/courses**", async (route) => {
+      const req = route.request()
+      if (req.method() === "DELETE") {
+        const id = req.url().split("/").pop() || ""
+        deletedCourseId = id
+        coursesStore = coursesStore.filter((c) => c.id !== id)
+        classesStore = classesStore.filter((c) => c.course_id !== id)
+        await route.fulfill({ status: 204, body: "" })
+        return
+      }
+      await route.fulfill({
+        json: { items: coursesStore, total: coursesStore.length },
+      })
+    })
+
+    await page.goto("/teacher")
+    await expect(
+      page.getByTestId(`teacher-class-card-${classDelId}`),
+    ).toBeVisible()
+
+    // 1. Delete class K24-B
+    await page.getByRole("button", { name: "Xóa lớp Mạng K24-B" }).click()
+    const delClassDialog = page.getByRole("dialog", {
+      name: "Xác nhận xóa lớp học",
+    })
+    await expect(delClassDialog).toBeVisible()
+    await delClassDialog
+      .getByRole("button", { name: "Xác nhận xóa lớp" })
+      .click()
+
+    await expect.poll(() => deletedClassId).toBe(classDelId)
+    await expect(
+      page.getByTestId(`teacher-class-card-${classDelId}`),
+    ).toHaveCount(0)
+    await expect(
+      page.getByTestId(`teacher-class-card-${classKeepId}`),
+    ).toBeVisible()
+
+    // 2. Switch to Courses tab and delete course "Mạng Máy Tính"
+    await page.getByRole("tab", { name: /Khóa học & Nội dung/i }).click()
+    await expect(page.getByText("Mạng Máy Tính")).toBeVisible()
+    await page
+      .getByRole("button", { name: "Xóa khóa học Mạng Máy Tính" })
+      .click()
+    const delCourseDialog = page.getByRole("dialog", {
+      name: "Xác nhận xóa khóa học",
+    })
+    await expect(delCourseDialog).toBeVisible()
+    await delCourseDialog
+      .getByRole("button", { name: "Xác nhận xóa khóa học" })
+      .click()
+
+    await expect.poll(() => deletedCourseId).toBe(courseId)
+    await expect(page.getByText("Bạn chưa có khóa học nào")).toBeVisible()
   })
 })

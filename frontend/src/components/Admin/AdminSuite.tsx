@@ -88,7 +88,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import useAuth from "@/hooks/useAuth"
-import { hasRole, normalizeRole, SystemRole } from "@/utils"
+import { getApiErrorMessage, hasRole, normalizeRole, SystemRole } from "@/utils"
 
 interface ReadyStatusResponse {
   status: string
@@ -348,7 +348,6 @@ function AdminOverviewDashboard() {
       {/* 1. PAGE HEADING */}
       <PageHeader
         title="Tổng quan"
-        description="Số liệu tổng hợp toàn nền tảng, hoạt động học liệu gần đây, mức độ sẵn sàng hạ tầng và trạng thái vận hành AI."
         meta={`Cập nhật ngày ${reportingDate}`}
         actions={
           <>
@@ -420,9 +419,6 @@ function AdminOverviewDashboard() {
               <CardTitle className="text-base font-semibold">
                 Tài khoản Người dùng Gần đây
               </CardTitle>
-              <CardDescription className="text-xs">
-                Các tài khoản đăng ký mới nhất trong danh bạ người dùng
-              </CardDescription>
             </div>
             <Button
               variant="ghost"
@@ -503,9 +499,6 @@ function AdminOverviewDashboard() {
               <CardTitle className="text-base font-semibold">
                 Hoạt động Lớp học &amp; Khóa học
               </CardTitle>
-              <CardDescription className="text-xs">
-                Các lớp học đang hoạt động và số lượng ghi danh
-              </CardDescription>
             </div>
             <Button
               variant="ghost"
@@ -983,8 +976,7 @@ function AdminClassesManagementSection() {
       queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Không thể xóa lớp học"
-      toast.error(msg)
+      toast.error(getApiErrorMessage(err, "Không thể xóa lớp học"))
     },
   })
 
@@ -1026,7 +1018,6 @@ function AdminClassesManagementSection() {
     <div className="space-y-6">
       <PageHeader
         title="Quản lý Lớp học"
-        description="Xem, tạo, cập nhật và kiểm tra các lớp học cùng lượt ghi danh của người học trên toàn nền tảng."
         meta={`Tổng cộng ${allClasses.length} lớp học`}
         actions={
           <>
@@ -1795,7 +1786,6 @@ function UserManagementSection() {
     <div className="space-y-6">
       <PageHeader
         title="Người dùng"
-        description="Quản lý tài khoản người dùng và quyền hạn trên toàn nền tảng."
         meta={`${totalUsers} Đã đăng ký`}
         actions={
           <Button
@@ -2130,7 +2120,6 @@ function RoleMatrixSection() {
     <div className="space-y-6">
       <PageHeader
         title="Vai trò & Phân quyền"
-        description="Quản lý quyền hạn backend được cấp cho hai vai trò hệ thống duy nhất: USER và ADMIN."
         meta="2 Vai trò Hệ thống"
         actions={
           <Button
@@ -2231,6 +2220,9 @@ function AdminCourseOversightSection() {
   const [courseSearch, setCourseSearch] = useState("")
   const [newTitle, setNewTitle] = useState("")
   const [newDesc, setNewDesc] = useState("")
+  const [deletingCourse, setDeletingCourse] = useState<CourseResponse | null>(
+    null,
+  )
 
   const { data: coursesData, isLoading } = useQuery({
     queryKey: ["adminCoursesList"],
@@ -2287,6 +2279,27 @@ function AdminCourseOversightSection() {
     },
   })
 
+  const deleteCourseMutation = useMutation({
+    mutationFn: async (courseId: string) => {
+      await CoursesService.deleteCourseApiV1CoursesCourseIdDelete({
+        path: { course_id: courseId },
+      })
+    },
+    onSuccess: () => {
+      toast.success("Đã xóa khóa học")
+      setDeletingCourse(null)
+      void queryClient.invalidateQueries({ queryKey: ["adminCoursesList"] })
+      void queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+      void queryClient.invalidateQueries({ queryKey: ["teacherCoursesList"] })
+      void queryClient.invalidateQueries({ queryKey: ["teacherClasses"] })
+      void queryClient.invalidateQueries({ queryKey: ["availableClasses"] })
+      void queryClient.invalidateQueries({ queryKey: ["courseCatalog"] })
+    },
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, "Không thể xóa khóa học"))
+    },
+  })
+
   const courses = coursesData?.items || []
   const filtered = courses.filter(
     (c: CourseResponse) =>
@@ -2298,7 +2311,6 @@ function AdminCourseOversightSection() {
     <div className="space-y-6">
       <PageHeader
         title="Quản lý Khóa học"
-        description="Khởi tạo giáo trình mới và giám sát các khóa học đã xuất bản hoặc bản nháp."
         meta={`${courses.length} Khóa học`}
       />
 
@@ -2424,6 +2436,15 @@ function AdminCourseOversightSection() {
                             />
                           </Button>
                         </Link>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setDeletingCourse(c)}
+                          className="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
+                          aria-label={`Xóa khóa học ${c.title}`}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -2433,6 +2454,51 @@ function AdminCourseOversightSection() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={!!deletingCourse}
+        onOpenChange={(open) => {
+          if (!open) setDeletingCourse(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xác nhận xóa khóa học</DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              Bạn có chắc muốn xóa khóa học{" "}
+              <span className="font-semibold text-foreground">
+                {deletingCourse?.title}
+              </span>
+              ? Toàn bộ bài học, lớp học, ngân hàng câu hỏi và bài kiểm tra
+              thuộc khóa học này sẽ bị xóa vĩnh viễn.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setDeletingCourse(null)}
+              disabled={deleteCourseMutation.isPending}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={deleteCourseMutation.isPending}
+              onClick={() => {
+                if (deletingCourse) {
+                  deleteCourseMutation.mutate(deletingCourse.id)
+                }
+              }}
+            >
+              {deleteCourseMutation.isPending
+                ? "Đang xóa..."
+                : "Xác nhận xóa khóa học"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
@@ -2456,10 +2522,7 @@ function AdminLessonsManagementSection() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Quản lý Bài học & Tài liệu"
-        description="Quản lý bài học có cấu trúc, video bài giảng và tài liệu đọc của từng khóa học."
-      />
+      <PageHeader title="Quản lý Bài học & Tài liệu" />
       <Card className="shadow-none">
         <CardContent className="p-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {isLoading ? (
@@ -2532,7 +2595,6 @@ function AdminQuestionBankSection() {
     <div className="space-y-6">
       <PageHeader
         title="Ngân hàng Câu hỏi"
-        description="Kiểm tra và quản lý câu hỏi đánh giá trắc nghiệm cho từng khóa học."
         actions={
           coursesData?.items && coursesData.items.length > 0 ? (
             <Select value={activeCourseId} onValueChange={setSelectedCourseId}>
@@ -2637,7 +2699,6 @@ function AdminAssessmentsSection() {
     <div className="space-y-6">
       <PageHeader
         title="Bài kiểm tra & Đánh giá"
-        description="Giám sát các bài kiểm tra, bài thi giới hạn thời gian và trạng thái xuất bản trên các khóa học."
         actions={
           coursesData?.items && coursesData.items.length > 0 ? (
             <Select value={activeCourseId} onValueChange={setSelectedCourseId}>
@@ -2742,7 +2803,6 @@ function AdminPlatformAnalyticsSection() {
     <div className="space-y-6">
       <PageHeader
         title="Phân tích Toàn Nền tảng"
-        description="Tổng quan quy mô lớp học, học phần liên kết và số lượng học viên đang tham gia trên hệ thống."
         actions={
           <Button size="sm" asChild>
             <Link to="/admin/$section" params={{ section: "classes" }}>
@@ -3203,7 +3263,6 @@ function AuditLogsSection() {
     <div className="space-y-6">
       <PageHeader
         title="Nhật ký Kiểm tra & Lưu trữ"
-        description="Nhật ký kiểm tra bảo mật, phân quyền và dọn dẹp dữ liệu theo chính sách lưu trữ hệ thống."
         actions={
           <Button
             variant="outline"

@@ -85,41 +85,61 @@ async def init_initial_superuser(
     return superuser
 
 
-async def init_initial_user(
+async def _upsert_standard_user(
     db: AsyncSession,
-    settings: Settings | None = None,
-) -> User | None:
-    """Bootstrap initial standard user account if configured in environment (.env).
-
-    If FIRST_USER or FIRST_USER_PASSWORD is not provided, this is a no-op.
-    If the user already exists, synchronizes the password if changed.
-    Otherwise, creates the user with the USER role and active/verified status.
-    """
-    cfg = settings or get_settings()
-    if not cfg.FIRST_USER or not cfg.FIRST_USER_PASSWORD:
-        logger.debug(
-            "No FIRST_USER configured in environment; skipping initial user bootstrap."
-        )
-        return None
-
-    normalized_email = User.normalize_email(cfg.FIRST_USER)
+    *,
+    email: str,
+    password: str,
+    full_name: str,
+    legacy_emails: tuple[str, ...] = (),
+    legacy_names: tuple[str, ...] = (),
+) -> User:
+    """Create or synchronize a seeded USER-role account idempotently."""
+    normalized_email = User.normalize_email(email)
     stmt = (
         select(User)
         .options(selectinload(User.roles))
         .where(User.email == normalized_email)
     )
-    result = await db.execute(stmt)
-    existing_user = result.scalar_one_or_none()
+    existing_user = (await db.execute(stmt)).scalar_one_or_none()
 
-    # Fetch USER role
+    # If upgrading an existing legacy seed account (e.g. user@ -> user1@),
+    # rename it in place so existing courses/classes remain attached to its UUID.
+    migrated = False
+    if existing_user is None and legacy_emails:
+        for legacy_email in legacy_emails:
+            legacy_norm = User.normalize_email(legacy_email)
+            if legacy_norm == normalized_email:
+                continue
+            legacy_stmt = (
+                select(User)
+                .options(selectinload(User.roles))
+                .where(User.email == legacy_norm)
+            )
+            legacy_user = (await db.execute(legacy_stmt)).scalar_one_or_none()
+            if legacy_user is not None:
+                legacy_user.email = normalized_email
+                legacy_user.full_name = full_name
+                existing_user = legacy_user
+                migrated = True
+                logger.info(
+                    "Migrated initial user '%s' -> '%s' (%s).",
+                    legacy_norm,
+                    normalized_email,
+                    full_name,
+                )
+                break
+
     role_stmt = select(Role).where(Role.name == SystemRole.USER.value)
-    role_result = await db.execute(role_stmt)
-    user_role = role_result.scalar_one_or_none()
+    user_role = (await db.execute(role_stmt)).scalar_one_or_none()
 
     if existing_user is not None:
-        updated = False
-        if not verify_password(cfg.FIRST_USER_PASSWORD, existing_user.password_hash):
-            existing_user.password_hash = hash_password(cfg.FIRST_USER_PASSWORD)
+        updated = migrated
+        if legacy_names and existing_user.full_name in legacy_names:
+            existing_user.full_name = full_name
+            updated = True
+        if not verify_password(password, existing_user.password_hash):
+            existing_user.password_hash = hash_password(password)
             updated = True
             logger.info("Updated password for initial user '%s'.", normalized_email)
         if user_role is not None and not has_role(existing_user, SystemRole.USER):
@@ -138,8 +158,8 @@ async def init_initial_user(
 
     standard_user = User(
         email=normalized_email,
-        password_hash=hash_password(cfg.FIRST_USER_PASSWORD),
-        full_name="Standard User",
+        password_hash=hash_password(password),
+        full_name=full_name,
         is_active=True,
         is_verified=True,
     )
@@ -149,8 +169,73 @@ async def init_initial_user(
     db.add(standard_user)
     await db.commit()
     await db.refresh(standard_user)
-    logger.info("Successfully created initial user '%s'.", normalized_email)
+    logger.info(
+        "Successfully created initial user '%s' (%s).",
+        normalized_email,
+        full_name,
+    )
     return standard_user
+
+
+async def init_initial_user(
+    db: AsyncSession,
+    settings: Settings | None = None,
+) -> User | None:
+    """Bootstrap initial standard user 1 account if configured in environment (.env).
+
+    Supports FIRST_USER_1 / FIRST_USER_1_PASSWORD and legacy FIRST_USER aliases.
+    Renames legacy 'user@adaptivelearn.ai' / 'Standard User' to First User 1 in place.
+    """
+    cfg = settings or get_settings()
+    email = cfg.resolved_first_user_1
+    password = cfg.resolved_first_user_1_password
+    if not email or not password:
+        logger.debug(
+            "No FIRST_USER_1/FIRST_USER configured; skipping initial user 1 bootstrap."
+        )
+        return None
+
+    return await _upsert_standard_user(
+        db,
+        email=email,
+        password=password,
+        full_name="First User 1",
+        legacy_emails=("user@adaptivelearn.ai",),
+        legacy_names=("Standard User", "First User"),
+    )
+
+
+async def init_initial_user_2(
+    db: AsyncSession,
+    settings: Settings | None = None,
+) -> User | None:
+    """Bootstrap initial standard user 2 account if configured in environment (.env)."""
+    cfg = settings or get_settings()
+    if not cfg.FIRST_USER_2 or not cfg.FIRST_USER_2_PASSWORD:
+        logger.debug("No FIRST_USER_2 configured; skipping initial user 2 bootstrap.")
+        return None
+
+    return await _upsert_standard_user(
+        db,
+        email=cfg.FIRST_USER_2,
+        password=cfg.FIRST_USER_2_PASSWORD,
+        full_name="First User 2",
+    )
+
+
+async def init_initial_users(
+    db: AsyncSession,
+    settings: Settings | None = None,
+) -> list[User]:
+    """Bootstrap configured initial USER accounts (First User 1 and First User 2)."""
+    created: list[User] = []
+    u1 = await init_initial_user(db, settings=settings)
+    if u1 is not None:
+        created.append(u1)
+    u2 = await init_initial_user_2(db, settings=settings)
+    if u2 is not None:
+        created.append(u2)
+    return created
 
 
 init_initial_admin = init_initial_superuser

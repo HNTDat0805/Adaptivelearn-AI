@@ -712,6 +712,12 @@ export function useCameraMonitoring({
 
   const pauseMonitoring = useCallback(async () => {
     if (!sessionIdRef.current || isPausedRef.current) return
+    queueSignal({
+      signal_type: "CAMERA_STATE_CHANGED",
+      signal_value: "camera_disabled",
+      confidence: 1.0,
+      source: "client_camera_sensor",
+    })
     await flushSignals()
     monitorRef.current?.pause()
     releaseMediaAndCv()
@@ -727,7 +733,7 @@ export function useCameraMonitoring({
     } catch (err) {
       console.warn("monitoring_pause_request_failed", err)
     }
-  }, [flushSignals, releaseMediaAndCv])
+  }, [flushSignals, queueSignal, releaseMediaAndCv])
 
   const resumeMonitoring = useCallback(async () => {
     if (!sessionIdRef.current || !isPausedRef.current) return

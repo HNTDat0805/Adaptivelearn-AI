@@ -219,7 +219,7 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     })
 
     await page.route(
-      `**/api/v1/questions/course/${COURSE_ID}`,
+      `**/api/v1/questions/course/${COURSE_ID}**`,
       async (route) => {
         await route.fulfill({
           json: {

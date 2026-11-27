@@ -78,7 +78,6 @@ export function UserAssessmentsPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <PageHeader
         title="Kiểm tra & Đánh giá"
-        description="Mở đề kiểm tra theo khóa học và xem kết quả các lượt đã nộp."
         actions={
           <div className="relative w-full sm:w-64">
             <Search
@@ -102,10 +101,7 @@ export function UserAssessmentsPage() {
           className="space-y-2.5"
           aria-label="Cổng kiểm tra theo khóa học"
         >
-          <SectionHeader
-            title="Cổng kiểm tra theo khóa học"
-            description="Chọn khóa học đã đăng ký để mở đề thi hiện có."
-          />
+          <SectionHeader title="Cổng kiểm tra theo khóa học" />
           <Card className="py-0 gap-0 divide-y divide-border overflow-hidden">
             {enrolledCourses.map((c) => (
               <Link

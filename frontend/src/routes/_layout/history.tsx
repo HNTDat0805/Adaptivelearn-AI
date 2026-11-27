@@ -77,7 +77,6 @@ function LearningHistoryPage() {
     <div className="mx-auto max-w-5xl space-y-6 pb-8">
       <PageHeader
         title="Lịch sử học tập"
-        description="Nhật ký các bài giảng đã mở và các bài kiểm tra đã nộp."
         hideBorder
         actions={
           <div className="relative w-full sm:w-64">

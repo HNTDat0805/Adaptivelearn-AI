@@ -247,12 +247,23 @@ class CourseService:
         course_id: uuid.UUID,
         current_user: User,
     ) -> None:
-        """Delete course entity and associated cascaded data."""
-        course = await self._repo.get_course_by_id(course_id)
+        """Delete course entity, uploaded lesson documents, and cascaded data."""
+        course = await self._repo.get_course_by_id(course_id, include_relations=True)
         if course is None:
             raise NotFoundError(f"Course with ID {course_id} not found")
 
         self._check_course_ownership(course, current_user)
+        for lesson in course.lessons:
+            for doc in lesson.documents:
+                try:
+                    await self._storage.delete(doc.storage_path)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to delete storage file %s during course delete %s: %s",
+                        doc.storage_path,
+                        course_id,
+                        exc,
+                    )
         await self._repo.delete_course(course)
         logger.info("Course deleted: id=%s by user=%s", course_id, current_user.id)
 

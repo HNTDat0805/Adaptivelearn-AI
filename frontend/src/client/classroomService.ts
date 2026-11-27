@@ -247,6 +247,10 @@ export const ClassroomService = {
     return res.data
   },
 
+  async deleteSession(sessionId: string): Promise<void> {
+    await client.instance.delete(`/api/v1/classrooms/sessions/${sessionId}`)
+  },
+
   async sendMessage(
     sessionId: string,
     messageText: string,

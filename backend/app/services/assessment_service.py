@@ -45,6 +45,7 @@ from backend.app.schemas.assessment import (
     AssessmentQuestionAdd,
     AssessmentUpdate,
     AttemptSubmitRequest,
+    QuestionBulkItemCreate,
     QuestionCreate,
     QuestionOptionCreate,
     QuestionUpdate,
@@ -196,6 +197,54 @@ class AssessmentService:
             creator.id,
         )
         return created
+
+    async def verify_course_question_ownership(
+        self, course_id: uuid.UUID, current_user: User
+    ) -> Course:
+        """Verify course exists and caller is course owner or system admin."""
+        course = await self._course_repo.get_course_by_id(course_id)
+        if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+        self._check_course_ownership(course, current_user)
+        return course
+
+    async def bulk_create_questions(
+        self,
+        course_id: uuid.UUID,
+        items: list[QuestionBulkItemCreate],
+        creator: User,
+    ) -> list[Question]:
+        """Bulk-create reviewed Question Bank items for a single course."""
+        await self.verify_course_question_ownership(course_id, creator)
+        created_items: list[Question] = []
+        for item in items:
+            self._validate_question_options(item.question_type, item.options)
+            question = Question(
+                course_id=course_id,
+                creator_id=creator.id,
+                question_text=item.question_text,
+                question_type=item.question_type.value,
+                difficulty=item.difficulty.value,
+                explanation=item.explanation,
+                points=item.points,
+                status=QuestionStatus.ACTIVE.value,
+            )
+            for opt in item.options:
+                question.options.append(
+                    QuestionOption(
+                        option_text=opt.option_text,
+                        position=opt.position,
+                        is_correct=opt.is_correct,
+                    )
+                )
+            created_items.append(await self._repo.create_question(question))
+        logger.info(
+            "Bulk imported %d questions into course=%s by user=%s",
+            len(created_items),
+            course_id,
+            creator.id,
+        )
+        return created_items
 
     async def get_question(
         self, question_id: uuid.UUID, current_user: User

@@ -1315,3 +1315,125 @@ async def test_teacher_multi_course_creation_isolation_and_mine_only_listing(
     )
     assert hijack.status_code == 403
     assert hijack.json()["error"]["code"] == "COURSE_ACCESS_DENIED"
+
+
+@pytest.mark.asyncio
+async def test_delete_course_and_class_cascades_and_rbac(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Owners/admins can delete classes and courses with linked questions."""
+    from backend.app.models.assessment import (
+        Assessment,
+        AssessmentQuestion,
+        AssessmentStatus,
+        AssessmentType,
+        Question,
+        QuestionDifficulty,
+        QuestionOption,
+        QuestionStatus,
+        QuestionType,
+    )
+
+    client, session_factory, _, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    t2_headers = {"Authorization": f"Bearer {tokens['teacher2']}"}
+
+    c_res = await client.post(
+        "/api/v1/courses", headers=t1_headers, json={"title": "Course To Delete"}
+    )
+    assert c_res.status_code == 201
+    course_id = uuid.UUID(c_res.json()["id"])
+    owner_id = uuid.UUID(c_res.json()["creator_id"])
+
+    l_res = await client.post(
+        f"/api/v1/courses/{course_id}/lessons",
+        headers=t1_headers,
+        json={"title": "Lesson 1"},
+    )
+    assert l_res.status_code == 201
+    lesson_id = uuid.UUID(l_res.json()["id"])
+
+    cls1_res = await client.post(
+        f"/api/v1/courses/{course_id}/classes",
+        headers=t1_headers,
+        json={"name": "Class A"},
+    )
+    assert cls1_res.status_code == 201
+    cls1_id = cls1_res.json()["id"]
+
+    cls2_res = await client.post(
+        f"/api/v1/courses/{course_id}/classes",
+        headers=t1_headers,
+        json={"name": "Class B"},
+    )
+    assert cls2_res.status_code == 201
+    cls2_id = cls2_res.json()["id"]
+
+    async with session_factory() as db:
+        q = Question(
+            course_id=course_id,
+            creator_id=owner_id,
+            question_text="2 + 2 = ?",
+            question_type=QuestionType.SINGLE_CHOICE.value,
+            difficulty=QuestionDifficulty.EASY.value,
+            points=1.0,
+            status=QuestionStatus.ACTIVE.value,
+        )
+        db.add(q)
+        await db.flush()
+        db.add(
+            QuestionOption(
+                question_id=q.id, option_text="4", position=1, is_correct=True
+            )
+        )
+        db.add(
+            QuestionOption(
+                question_id=q.id, option_text="5", position=2, is_correct=False
+            )
+        )
+        ass = Assessment(
+            course_id=course_id,
+            lesson_id=lesson_id,
+            class_id=uuid.UUID(cls2_id),
+            creator_id=owner_id,
+            title="Quiz",
+            assessment_type=AssessmentType.QUIZ.value,
+            status=AssessmentStatus.PUBLISHED.value,
+        )
+        db.add(ass)
+        await db.flush()
+        db.add(
+            AssessmentQuestion(
+                assessment_id=ass.id,
+                question_id=q.id,
+                position=1,
+                points=1.0,
+                question_text_snapshot="2 + 2 = ?",
+                options_snapshot=[],
+            )
+        )
+        await db.commit()
+
+    # Non-owner cannot delete class or course
+    assert (
+        await client.delete(f"/api/v1/classes/{cls1_id}", headers=t2_headers)
+    ).status_code == 403
+    assert (
+        await client.delete(f"/api/v1/courses/{course_id}", headers=t2_headers)
+    ).status_code == 403
+
+    # Owner deletes Class A -> 204
+    del_cls = await client.delete(f"/api/v1/classes/{cls1_id}", headers=t1_headers)
+    assert del_cls.status_code == 204
+    assert (
+        await client.get(f"/api/v1/classes/{cls1_id}", headers=t1_headers)
+    ).status_code == 404
+
+    # Owner deletes Course (with linked Class B + Assessment + Question) -> 204
+    del_course = await client.delete(f"/api/v1/courses/{course_id}", headers=t1_headers)
+    assert del_course.status_code == 204
+    assert (
+        await client.get(f"/api/v1/courses/{course_id}", headers=t1_headers)
+    ).status_code == 404

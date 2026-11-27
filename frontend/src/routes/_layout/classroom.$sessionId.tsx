@@ -22,7 +22,6 @@ import {
   MicOff,
   MonitorUp,
   PhoneOff,
-  Radio,
   Send,
   ShieldCheck,
   Users,
@@ -201,17 +200,21 @@ function ClassroomRoomPage() {
     }
   }, [sessionDetail])
 
+  const isCreatorHost = Boolean(
+    user?.id && sessionDetail && sessionDetail.host_id === user.id,
+  )
+
   const isStudentInLiveMeeting = Boolean(
     inMeeting &&
       sessionDetail &&
       sessionDetail.status === "LIVE" &&
-      !sessionDetail.caller_can_manage,
+      !isCreatorHost,
   )
 
   const studentMonitoring = useCameraMonitoring({
     classroomSessionId: sessionDetail?.id,
     enabled: isStudentInLiveMeeting,
-    userConsent: studentAiConsent,
+    userConsent: true,
   })
   const stopMonitoringRef = useRef(studentMonitoring.stopMonitoring)
   stopMonitoringRef.current = studentMonitoring.stopMonitoring
@@ -252,8 +255,8 @@ function ClassroomRoomPage() {
         )
         return [notice, ...filtered]
       })
-      toast.info(notice.title, {
-        description: `${notice.student_name} · ${notice.message}`,
+      toast.warning(notice.title, {
+        description: notice.message,
       })
     },
     onSessionStateChange: (evt) => {
@@ -299,7 +302,7 @@ function ClassroomRoomPage() {
 
   const leaveMutation = useMutation({
     mutationFn: async () => {
-      if (!sessionDetail?.caller_can_manage) {
+      if (!isCreatorHost) {
         await stopMonitoringRef.current()
       }
       return ClassroomService.leaveSession(sessionId)
@@ -308,7 +311,7 @@ function ClassroomRoomPage() {
       rtc.stopAllLocalMedia()
       setInMeeting(false)
       queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
-      if (sessionDetail?.caller_can_manage) {
+      if (isCreatorHost) {
         void navigate({ to: "/teacher" })
       } else if (sessionDetail?.course_id) {
         void navigate({
@@ -426,7 +429,7 @@ function ClassroomRoomPage() {
         </h1>
         <p className="text-sm text-muted-foreground">
           {status === 403
-            ? "Chỉ giảng viên phụ trách lớp hoặc học viên đã ghi danh vào lớp học mới có thể truy cập phòng."
+            ? "Chỉ giảng viên tạo phòng hoặc học viên của lớp học này mới có thể tham gia buổi học."
             : "Liên kết phòng học không tồn tại hoặc đã bị xóa."}
         </p>
         <div className="flex justify-center gap-2 pt-2">
@@ -443,7 +446,7 @@ function ClassroomRoomPage() {
 
   const participants = liveParticipants ?? sessionDetail.participants
   const messages = liveMessages ?? sessionDetail.messages
-  const isHost = sessionDetail.caller_can_manage
+  const isHost = Boolean(user?.id && sessionDetail.host_id === user.id)
   const joinedParticipants = participants.filter(
     (p) => p.participant_status === "JOINED",
   )
@@ -638,7 +641,7 @@ function ClassroomRoomPage() {
                   ) : (
                     <MicOff className="size-4" aria-hidden="true" />
                   )}
-                  {rtc.micEnabled ? "Mic đang bật" : "Thử Micro"}
+                  {rtc.micEnabled ? "Mic đang bật" : "Mở Micro"}
                 </Button>
                 <Button
                   type="button"
@@ -653,7 +656,7 @@ function ClassroomRoomPage() {
                   ) : (
                     <VideoOff className="size-4" aria-hidden="true" />
                   )}
-                  {rtc.cameraEnabled ? "Camera đang bật" : "Thử Camera"}
+                  {rtc.cameraEnabled ? "Camera đang bật" : "Mở Camera"}
                 </Button>
               </div>
             </div>
@@ -812,40 +815,6 @@ function ClassroomRoomPage() {
     (n) => n.status === "ACTIVE",
   ).length
 
-  const aiStatusMeta: {
-    tone: "active" | "interrupted" | "unavailable"
-    label: string
-  } = (() => {
-    if (isHost) {
-      if (sessionDetail.status !== "LIVE") {
-        return { tone: "unavailable", label: "AI không khả dụng" }
-      }
-      if (rtc.signalingStatus === "connected") {
-        return { tone: "active", label: "AI đang hoạt động" }
-      }
-      return { tone: "interrupted", label: "AI tạm gián đoạn" }
-    }
-
-    if (
-      !studentAiConsent ||
-      studentMonitoring.cameraState === "camera_permission_denied" ||
-      studentMonitoring.cameraState === "camera_unavailable" ||
-      studentMonitoring.cameraState === "camera_error" ||
-      studentMonitoring.mediaPipeStatus === "fallback_unavailable"
-    ) {
-      return { tone: "unavailable", label: "AI không khả dụng" }
-    }
-    if (
-      studentMonitoring.sessionStatus === "ACTIVE" &&
-      studentMonitoring.mediaPipeStatus === "active" &&
-      (studentMonitoring.wsStatus === "connected" ||
-        studentMonitoring.wsStatus === "connecting")
-    ) {
-      return { tone: "active", label: "AI đang hoạt động" }
-    }
-    return { tone: "interrupted", label: "AI tạm gián đoạn" }
-  })()
-
   return (
     <div
       data-testid="classroom-active-meeting"
@@ -881,26 +850,8 @@ function ClassroomRoomPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge
-            variant="outline"
-            data-testid="classroom-ai-status"
-            className="flex items-center gap-1.5 text-[11px] bg-surface"
-          >
-            <span
-              className={`inline-block size-2 rounded-full ${
-                aiStatusMeta.tone === "active"
-                  ? "bg-success"
-                  : aiStatusMeta.tone === "interrupted"
-                    ? "bg-warning"
-                    : "bg-destructive"
-              }`}
-              aria-hidden="true"
-            />
-            {aiStatusMeta.label}
-          </Badge>
-
-          {isHost && (
+        {isHost && (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
@@ -912,34 +863,8 @@ function ClassroomRoomPage() {
               <Bell className="size-3.5" aria-hidden="true" />
               <span>Thông báo chú ý ({activeNotices.length})</span>
             </Button>
-          )}
-
-          <Badge
-            variant="outline"
-            data-testid="classroom-connection-status"
-            className="flex items-center gap-1.5 text-[11px] bg-surface"
-          >
-            <Radio
-              className={`size-3 ${
-                rtc.signalingStatus === "connected"
-                  ? "text-success"
-                  : rtc.signalingStatus === "connecting"
-                    ? "text-warning"
-                    : "text-destructive"
-              }`}
-              aria-hidden="true"
-            />
-            {rtc.signalingStatus === "connected"
-              ? "Đã kết nối"
-              : rtc.signalingStatus === "connecting"
-                ? "Đang kết nối..."
-                : "Mất kết nối"}
-          </Badge>
-
-          <Badge variant="secondary" className="text-[11px]">
-            {isHost ? "Giảng viên" : "Học viên"}
-          </Badge>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Host Contextual Attention Notices Popover Strip (Non-intrusive) */}
@@ -1060,7 +985,15 @@ function ClassroomRoomPage() {
             size="sm"
             variant="ghost"
             className="h-7 px-2 text-xs gap-1 shrink-0"
-            onClick={() => setStudentAiConsent((v) => !v)}
+            onClick={() => {
+              if (studentAiConsent) {
+                setStudentAiConsent(false)
+                void studentMonitoring.pauseMonitoring()
+              } else {
+                setStudentAiConsent(true)
+                void studentMonitoring.resumeMonitoring()
+              }
+            }}
           >
             {studentAiConsent ? (
               <>

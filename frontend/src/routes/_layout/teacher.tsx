@@ -13,12 +13,14 @@ import {
   ArrowUp,
   BookOpen,
   CheckCircle2,
+  ClipboardList,
   Copy,
   Edit3,
   ExternalLink,
   Eye,
   FileCheck2,
   FileText,
+  FileUp,
   GraduationCap,
   Layers,
   Loader2,
@@ -52,6 +54,7 @@ import {
 } from "@/client/teacherService"
 import { MonitoringIntelligencePanel } from "@/components/monitoring/MonitoringIntelligencePanel"
 import { OnlineClassroomHub } from "@/components/Teacher/OnlineClassroomHub"
+import { QuestionImportDialog } from "@/components/Teacher/QuestionImportDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -87,6 +90,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
   TableBody,
@@ -97,6 +101,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import useAuth from "@/hooks/useAuth"
+import { getApiErrorMessage } from "@/utils"
 
 export const Route = createFileRoute("/_layout/teacher")({
   component: TeacherDashboardPage,
@@ -120,16 +125,20 @@ function TeacherDashboardPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const routerSearch = useRouterState({
-    select: (s) => (s.location.search as { tab?: string } | undefined)?.tab,
+    select: (s) =>
+      s.location.search as
+        | { tab?: string; view?: string; courseId?: string }
+        | undefined,
   })
+  const searchTab = routerSearch?.tab
+  const searchView = routerSearch?.view
+  const searchCourseId = routerSearch?.courseId
 
   // State
   const [selectedClassId, setSelectedClassId] = useState<string>("")
   const [activeTab, setActiveTab] = useState<string>(() => {
     const valid = ["classroom", "roster", "courses", "assessments"]
-    return routerSearch && valid.includes(routerSearch)
-      ? routerSearch
-      : "classroom"
+    return searchTab && valid.includes(searchTab) ? searchTab : "classroom"
   })
   const [classroomDialogTrigger, setClassroomDialogTrigger] = useState<{
     mode: "instant" | "schedule" | null
@@ -140,10 +149,30 @@ function TeacherDashboardPage() {
 
   useEffect(() => {
     const valid = ["classroom", "roster", "courses", "assessments"]
-    if (routerSearch && valid.includes(routerSearch)) {
-      setActiveTab(routerSearch)
+    const nextTab =
+      searchTab && valid.includes(searchTab) ? searchTab : "classroom"
+    setActiveTab(nextTab)
+    if (nextTab === "courses") {
+      if (
+        searchView === "create" ||
+        searchView === "detail" ||
+        searchView === "edit"
+      ) {
+        setCourseView(searchView)
+        if (
+          (searchView === "detail" || searchView === "edit") &&
+          searchCourseId
+        ) {
+          setAuthorCourseId(searchCourseId)
+          if (searchView === "edit") {
+            setEditingCourseId(searchCourseId)
+          }
+        }
+      } else {
+        setCourseView("list")
+      }
     }
-  }, [routerSearch])
+  }, [searchTab, searchView, searchCourseId])
   const [studentSearch, setStudentSearch] = useState("")
   const [studentPage, setStudentPage] = useState(1)
 
@@ -161,7 +190,17 @@ function TeacherDashboardPage() {
   // Course & Class Creation / Management State
   const [courseView, setCourseView] = useState<
     "list" | "create" | "detail" | "edit"
-  >("list")
+  >(() => {
+    if (
+      searchTab === "courses" &&
+      (searchView === "create" ||
+        searchView === "detail" ||
+        searchView === "edit")
+    ) {
+      return searchView
+    }
+    return "list"
+  })
   const [courseSearch, setCourseSearch] = useState("")
   const [courseStatusFilter, setCourseStatusFilter] = useState<
     "ALL" | "PUBLISHED" | "DRAFT"
@@ -173,7 +212,11 @@ function TeacherDashboardPage() {
   const [newCourseTitle, setNewCourseTitle] = useState("")
   const [newCourseDesc, setNewCourseDesc] = useState("")
   const [newCoursePublish, setNewCoursePublish] = useState(true)
-  const [editingCourseId, setEditingCourseId] = useState("")
+  const [editingCourseId, setEditingCourseId] = useState(() =>
+    searchTab === "courses" && searchView === "edit" && searchCourseId
+      ? searchCourseId
+      : "",
+  )
   const [editCourseTitle, setEditCourseTitle] = useState("")
   const [editCourseDesc, setEditCourseDesc] = useState("")
   const [editCourseStatus, setEditCourseStatus] = useState<
@@ -200,7 +243,13 @@ function TeacherDashboardPage() {
     useState("ALL")
 
   // Lesson & Media Authoring State (Phase 04)
-  const [authorCourseId, setAuthorCourseId] = useState("")
+  const [authorCourseId, setAuthorCourseId] = useState(() =>
+    searchTab === "courses" &&
+    (searchView === "detail" || searchView === "edit") &&
+    searchCourseId
+      ? searchCourseId
+      : "",
+  )
   const [selectedAuthorLessonId, setSelectedAuthorLessonId] = useState("")
   const [newLessonTitle, setNewLessonTitle] = useState("")
   const [newLessonDesc, setNewLessonDesc] = useState("")
@@ -211,6 +260,12 @@ function TeacherDashboardPage() {
 
   // Assessment Question Attachment State (Phase 05)
   const [managingAssessmentId, setManagingAssessmentId] = useState("")
+  const [questionBankCourseId, setQuestionBankCourseId] = useState("")
+  const [importQuestionsDialogOpen, setImportQuestionsDialogOpen] =
+    useState(false)
+  const [deletingCourse, setDeletingCourse] = useState<CourseResponse | null>(
+    null,
+  )
 
   // Assessment Creation State
   const [newAssessmentDialogOpen, setNewAssessmentDialogOpen] = useState(false)
@@ -261,7 +316,12 @@ function TeacherDashboardPage() {
   const currentCourseId = selectedClass?.course_id || ""
 
   // 8. Fetch Teacher Courses (mine_only for USER; all courses for ADMIN, fetching all pages)
-  const { data: teacherCoursesData, refetch: refetchCourses } = useQuery({
+  const {
+    data: teacherCoursesData,
+    isLoading: isCoursesLoading,
+    isError: isCoursesError,
+    refetch: refetchCourses,
+  } = useQuery({
     queryKey: ["teacherCoursesList", currentUser?.id, isAdmin],
     queryFn: async () => {
       const map = new Map<string, CourseResponse>()
@@ -291,21 +351,40 @@ function TeacherDashboardPage() {
   const manageableCourses = availableCourses.filter(
     (c) => isAdmin || c.creator_id === currentUser?.id,
   )
+  const editingCourse =
+    manageableCourses.find((c) => c.id === editingCourseId) ?? null
+  const activeQuestionCourseId =
+    questionBankCourseId || currentCourseId || manageableCourses[0]?.id || ""
+  const activeQuestionCourse =
+    manageableCourses.find((c) => c.id === activeQuestionCourseId) ??
+    availableCourses.find((c) => c.id === activeQuestionCourseId) ??
+    null
 
-  // 9. Fetch Question Bank for Current Course
+  useEffect(() => {
+    if (courseView === "edit" && editingCourse) {
+      setEditCourseTitle((prev) => prev || editingCourse.title)
+      setEditCourseDesc((prev) => prev || editingCourse.description || "")
+      setEditCourseStatus(
+        editingCourse.status === "PUBLISHED" ? "PUBLISHED" : "DRAFT",
+      )
+    }
+  }, [courseView, editingCourse])
+
+  // 9. Fetch Question Bank for Selected Subject/Course
   const { data: questionsData, refetch: refetchQuestions } = useQuery({
-    queryKey: ["teacherCourseQuestions", currentCourseId],
+    queryKey: ["teacherCourseQuestions", activeQuestionCourseId],
     queryFn: async () => {
-      if (!currentCourseId) return null
+      if (!activeQuestionCourseId) return null
       const res =
         await QuestionsService.listCourseQuestionsApiV1QuestionsCourseCourseIdGet(
           {
-            path: { course_id: currentCourseId },
+            path: { course_id: activeQuestionCourseId },
+            query: { page: 1, page_size: 100 },
           },
         )
       return res.data
     },
-    enabled: !!currentCourseId && activeTab === "assessments",
+    enabled: !!activeQuestionCourseId && activeTab === "assessments",
   })
 
   // 10. Fetch Assessments for Current Class Cohort
@@ -376,9 +455,25 @@ function TeacherDashboardPage() {
 
   const selectWorkspaceTab = (nextTab: string) => {
     setActiveTab(nextTab)
+    if (nextTab !== "courses") {
+      setCreatedCourseForActions(null)
+      if (courseView !== "list") {
+        setCourseView("list")
+      }
+      void navigate({
+        to: "/teacher",
+        search: (nextTab === "classroom" ? {} : { tab: nextTab }) as never,
+        replace: true,
+      })
+      return
+    }
+    if (createdCourseForActions) {
+      setCreatedCourseForActions(null)
+      setCourseView("list")
+    }
     void navigate({
       to: "/teacher",
-      search: (nextTab === "classroom" ? {} : { tab: nextTab }) as never,
+      search: { tab: "courses" } as never,
       replace: true,
     })
   }
@@ -386,6 +481,12 @@ function TeacherDashboardPage() {
   const openCourseListView = () => {
     setCreatedCourseForActions(null)
     setCourseView("list")
+    setActiveTab("courses")
+    void navigate({
+      to: "/teacher",
+      search: { tab: "courses" } as never,
+      replace: true,
+    })
   }
 
   const openCreateCourseView = () => {
@@ -393,16 +494,26 @@ function TeacherDashboardPage() {
     setNewCourseTitle("")
     setNewCourseDesc("")
     setNewCoursePublish(true)
-    selectWorkspaceTab("courses")
+    setActiveTab("courses")
     setCourseView("create")
+    void navigate({
+      to: "/teacher",
+      search: { tab: "courses", view: "create" } as never,
+      replace: true,
+    })
   }
 
   const openCourseDetailView = (courseId: string) => {
     setCreatedCourseForActions(null)
     setAuthorCourseId(courseId)
     setSelectedAuthorLessonId("")
-    selectWorkspaceTab("courses")
+    setActiveTab("courses")
     setCourseView("detail")
+    void navigate({
+      to: "/teacher",
+      search: { tab: "courses", view: "detail", courseId } as never,
+      replace: true,
+    })
   }
 
   const openEditCourseView = (course: CourseResponse) => {
@@ -412,8 +523,13 @@ function TeacherDashboardPage() {
     setEditCourseDesc(course.description || "")
     setEditCourseStatus(course.status === "PUBLISHED" ? "PUBLISHED" : "DRAFT")
     setAuthorCourseId(course.id)
-    selectWorkspaceTab("courses")
+    setActiveTab("courses")
     setCourseView("edit")
+    void navigate({
+      to: "/teacher",
+      search: { tab: "courses", view: "edit", courseId: course.id } as never,
+      replace: true,
+    })
   }
 
   // Mutations for Course, Class, Question, and Assessment Creation
@@ -497,7 +613,7 @@ function TeacherDashboardPage() {
       )
       void refetchCourses()
       void queryClient.invalidateQueries({ queryKey: ["courseCatalog"] })
-      setCourseView("detail")
+      openCourseDetailView(updated.id)
     },
     onError: () => {
       toast.error("Không thể cập nhật thông tin khóa học")
@@ -602,8 +718,73 @@ function TeacherDashboardPage() {
       queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
       queryClient.invalidateQueries({ queryKey: ["availableClasses"] })
     },
-    onError: () => {
-      toast.error("Không thể cập nhật trạng thái lớp học")
+    onError: (err: unknown) => {
+      toast.error(
+        getApiErrorMessage(err, "Không thể cập nhật trạng thái lớp học"),
+      )
+    },
+  })
+
+  const deleteClassMutation = useMutation({
+    mutationFn: async (classId: string) => {
+      await ClassesService.deleteClassApiV1ClassesClassIdDelete({
+        path: { class_id: classId },
+      })
+      return classId
+    },
+    onSuccess: (deletedClassId) => {
+      toast.success("Đã xóa lớp học")
+      if (detailClassId === deletedClassId) {
+        setDetailClassId(null)
+      }
+      if (selectedClassId === deletedClassId) {
+        setSelectedClassId("")
+      }
+      void refetchClasses()
+      void queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
+      void queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+      void queryClient.invalidateQueries({ queryKey: ["availableClasses"] })
+    },
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, "Không thể xóa lớp học"))
+    },
+  })
+
+  const deleteCourseMutation = useMutation({
+    mutationFn: async (courseId: string) => {
+      await CoursesService.deleteCourseApiV1CoursesCourseIdDelete({
+        path: { course_id: courseId },
+      })
+      return courseId
+    },
+    onSuccess: (deletedCourseId) => {
+      toast.success("Đã xóa khóa học")
+      setDeletingCourse(null)
+      if (authorCourseId === deletedCourseId) {
+        setAuthorCourseId("")
+      }
+      if (editingCourseId === deletedCourseId) {
+        setEditingCourseId("")
+      }
+      if (questionBankCourseId === deletedCourseId) {
+        setQuestionBankCourseId("")
+      }
+      if (createdCourseForActions?.id === deletedCourseId) {
+        setCreatedCourseForActions(null)
+      }
+      if (courseView !== "list") {
+        openCourseListView()
+      }
+      void refetchCourses()
+      void refetchClasses()
+      void queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
+      void queryClient.invalidateQueries({ queryKey: ["adminAllClasses"] })
+      void queryClient.invalidateQueries({ queryKey: ["adminCoursesList"] })
+      void queryClient.invalidateQueries({ queryKey: ["availableClasses"] })
+      void queryClient.invalidateQueries({ queryKey: ["courseCatalog"] })
+    },
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, "Không thể xóa khóa học"))
     },
   })
 
@@ -622,10 +803,10 @@ function TeacherDashboardPage() {
 
   const createQuestionMutation = useMutation({
     mutationFn: async () => {
-      if (!currentCourseId) throw new Error("Chưa liên kết khóa học")
+      if (!activeQuestionCourseId) throw new Error("Chưa chọn khóa/môn học")
       return await QuestionsService.createQuestionApiV1QuestionsPost({
         body: {
-          course_id: currentCourseId,
+          course_id: activeQuestionCourseId,
           question_text: newQuestionText,
           difficulty: newQuestionDifficulty as any,
           question_type: newQuestionType as any,
@@ -1005,15 +1186,11 @@ function TeacherDashboardPage() {
       {/* CREATE CLASS DIALOG                                            */}
       {/* ============================================================== */}
       <Dialog open={newClassDialogOpen} onOpenChange={setNewClassDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <GraduationCap className="size-5 text-primary" /> Tạo Lớp học mới
             </DialogTitle>
-            <DialogDescription>
-              Mở một lớp học thuộc khóa học của bạn để người học có thể tham gia
-              và theo dõi tiến độ.
-            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-3 text-xs">
             {manageableCourses.length === 0 ? (
@@ -1144,8 +1321,6 @@ function TeacherDashboardPage() {
     manageableCourses.find((c) => c.id === authorCourseId) ??
     availableCourses.find((c) => c.id === authorCourseId) ??
     null
-  const editingCourse =
-    manageableCourses.find((c) => c.id === editingCourseId) ?? null
 
   const labelStatus = (code?: string | null) => {
     const map: Record<string, string> = {
@@ -1183,9 +1358,6 @@ function TeacherDashboardPage() {
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             Lớp học của tôi
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Quản lý lớp học và tổ chức các buổi học trực tuyến.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1239,12 +1411,12 @@ function TeacherDashboardPage() {
             <BookOpen aria-hidden="true" /> Khóa học &amp; Nội dung
           </TabsTrigger>
           <TabsTrigger value="assessments">
-            <Sparkles aria-hidden="true" /> Ngân hàng Câu hỏi
+            <ClipboardList aria-hidden="true" /> Ngân hàng Câu hỏi
           </TabsTrigger>
         </TabsList>
 
-        {/* Contextual class toolbar for secondary Monitoring/Analytics/Roster tabs */}
-        {activeTab !== "classroom" && (
+        {/* Contextual class toolbar for class-scoped Roster & Assessments tabs */}
+        {(activeTab === "roster" || activeTab === "assessments") && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface px-4 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-muted-foreground">
@@ -1359,7 +1531,8 @@ function TeacherDashboardPage() {
                 setSelectedClassId(id)
                 setStudentPage(1)
                 if (targetTab === "courses") {
-                  setCourseView("list")
+                  openCourseListView()
+                  return
                 }
                 selectWorkspaceTab(targetTab)
               }}
@@ -1367,6 +1540,10 @@ function TeacherDashboardPage() {
                 toggleClassPublishMutation.mutate(params)
               }
               isTogglingClassPublish={toggleClassPublishMutation.isPending}
+              onDeleteClass={async (id) => {
+                await deleteClassMutation.mutateAsync(id)
+              }}
+              isDeletingClass={deleteClassMutation.isPending}
               onOpenCreateClass={() => {
                 if (!newClassCourseId && manageableCourses.length > 0) {
                   setNewClassCourseId(manageableCourses[0].id)
@@ -1379,153 +1556,209 @@ function TeacherDashboardPage() {
         </TabsContent>
 
         {/* ============================================================== */}
-        {/* TAB 2: STUDENT STATUS ROSTER (PAGINATED & SEARCHABLE)          */}
+        {/* TAB 2: STUDENT STATUS ROSTER (PER-CLASS, PAGINATED)            */}
         {/* ============================================================== */}
         <TabsContent value="roster" className="flex flex-col gap-4 mt-6">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="relative w-full sm:w-80">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Tìm người học theo tên hoặc email..."
-                value={studentSearch}
-                onChange={(e) => {
-                  setStudentSearch(e.target.value)
-                  setStudentPage(1)
-                }}
-                className="pl-8"
-              />
-            </div>
-            <div className="text-sm text-muted-foreground">
-              Tổng số người học: {studentsData?.total || 0}
-            </div>
-          </div>
+          {classList.length === 0 ? (
+            <Card className="border-dashed p-8 text-center space-y-2">
+              <Users className="size-8 mx-auto text-muted-foreground" />
+              <h3 className="text-sm font-semibold text-foreground">
+                Chưa có lớp học nào để xem danh sách học viên
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Hãy tạo lớp học thuộc một khóa học để theo dõi danh sách và tiến
+                độ học viên theo từng lớp.
+              </p>
+            </Card>
+          ) : (
+            <>
+              <div className="rounded-xl border border-border/80 bg-surface p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-semibold text-foreground">
+                      Học viên lớp: {selectedClass?.name || "Chưa chọn lớp"}
+                    </h2>
+                    {selectedClass && (
+                      <p className="text-xs text-muted-foreground">
+                        Khóa/Môn: {selectedClass.course_title} ·{" "}
+                        {selectedClass.student_count} học viên đã ghi danh
+                      </p>
+                    )}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Tổng số người học: {studentsData?.total || 0}
+                  </div>
+                </div>
 
-          <div className="border rounded-lg overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Người học</TableHead>
-                  <TableHead>Trạng thái</TableHead>
-                  <TableHead>Tiến độ</TableHead>
-                  <TableHead>Độ chính xác</TableHead>
-                  <TableHead>Dấu hiệu Giám sát</TableHead>
-                  <TableHead className="text-right">Thao tác</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {studentsData && studentsData.items.length > 0 ? (
-                  studentsData.items.map((student) => (
-                    <TableRow key={student.student_id}>
-                      <TableCell>
-                        <div className="font-medium">
-                          {student.student_name}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {student.student_email}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            student.learning_status === "LEARNING"
-                              ? "default"
-                              : student.learning_status === "IDLE"
-                                ? "secondary"
-                                : "destructive"
-                          }
-                        >
-                          {labelStatus(student.learning_status)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Progress
-                            value={student.progress_percent}
-                            className="w-16 h-2"
-                          />
-                          <span className="text-xs">
-                            {student.progress_percent}%
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {student.accuracy_percent !== null ? (
-                          <span className="font-semibold">
-                            {student.accuracy_percent}%
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">
-                            Chưa có lượt làm
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {student.monitoring_signal_summary ? (
-                          <Badge variant="secondary" className="text-xs">
-                            {student.monitoring_signal_summary}
-                          </Badge>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">
-                            —
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right space-x-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            handleOpenStudentDetail(student.student_id)
-                          }
-                        >
-                          <Eye className="h-4 w-4 mr-1" /> Chi tiết
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell
-                      colSpan={6}
-                      className="text-center py-6 text-muted-foreground"
-                    >
-                      Không tìm thấy người học nào khớp với tiêu chí lọc.
-                    </TableCell>
-                  </TableRow>
+                {classList.length > 1 && (
+                  <fieldset
+                    className="flex flex-wrap items-center gap-1.5 border-0 p-0 m-0"
+                    aria-label="Chuyển nhanh theo lớp"
+                  >
+                    {classList.map((cls) => (
+                      <Button
+                        key={cls.id}
+                        type="button"
+                        size="sm"
+                        variant={
+                          cls.id === selectedClassId ? "default" : "outline"
+                        }
+                        className="h-7 text-xs"
+                        onClick={() => {
+                          setSelectedClassId(cls.id)
+                          setStudentPage(1)
+                        }}
+                      >
+                        {cls.name} ({cls.student_count})
+                      </Button>
+                    ))}
+                  </fieldset>
                 )}
-              </TableBody>
-            </Table>
-          </div>
-
-          {/* Pagination Controls */}
-          {studentsData && studentsData.total_pages > 1 && (
-            <div className="flex justify-between items-center mt-2">
-              <span className="text-xs text-muted-foreground">
-                Trang {studentsData.page} / {studentsData.total_pages}
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setStudentPage((p) => Math.max(1, p - 1))}
-                  disabled={studentPage <= 1}
-                >
-                  Trước
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setStudentPage((p) =>
-                      Math.min(studentsData.total_pages, p + 1),
-                    )
-                  }
-                  disabled={studentPage >= studentsData.total_pages}
-                >
-                  Sau
-                </Button>
               </div>
-            </div>
+
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="relative w-full sm:w-80">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Tìm người học theo tên hoặc email..."
+                    value={studentSearch}
+                    onChange={(e) => {
+                      setStudentSearch(e.target.value)
+                      setStudentPage(1)
+                    }}
+                    className="pl-8"
+                  />
+                </div>
+              </div>
+
+              <div className="border rounded-lg overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Người học</TableHead>
+                      <TableHead>Trạng thái</TableHead>
+                      <TableHead>Tiến độ</TableHead>
+                      <TableHead>Độ chính xác</TableHead>
+                      <TableHead>Dấu hiệu Giám sát</TableHead>
+                      <TableHead className="text-right">Thao tác</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {studentsData && studentsData.items.length > 0 ? (
+                      studentsData.items.map((student) => (
+                        <TableRow key={student.student_id}>
+                          <TableCell>
+                            <div className="font-medium">
+                              {student.student_name}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {student.student_email}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                student.learning_status === "LEARNING"
+                                  ? "default"
+                                  : student.learning_status === "IDLE"
+                                    ? "secondary"
+                                    : "destructive"
+                              }
+                            >
+                              {labelStatus(student.learning_status)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <Progress
+                                value={student.progress_percent}
+                                className="w-16 h-2"
+                              />
+                              <span className="text-xs">
+                                {student.progress_percent}%
+                              </span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {student.accuracy_percent !== null ? (
+                              <span className="font-semibold">
+                                {student.accuracy_percent}%
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground text-xs">
+                                Chưa có lượt làm
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {student.monitoring_signal_summary ? (
+                              <Badge variant="secondary" className="text-xs">
+                                {student.monitoring_signal_summary}
+                              </Badge>
+                            ) : (
+                              <span className="text-muted-foreground text-xs">
+                                —
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right space-x-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                handleOpenStudentDetail(student.student_id)
+                              }
+                            >
+                              <Eye className="h-4 w-4 mr-1" /> Chi tiết
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell
+                          colSpan={6}
+                          className="text-center py-6 text-muted-foreground"
+                        >
+                          Không tìm thấy người học nào khớp với tiêu chí lọc.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {/* Pagination Controls */}
+              {studentsData && studentsData.total_pages > 1 && (
+                <div className="flex justify-between items-center mt-2">
+                  <span className="text-xs text-muted-foreground">
+                    Trang {studentsData.page} / {studentsData.total_pages}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setStudentPage((p) => Math.max(1, p - 1))}
+                      disabled={studentPage <= 1}
+                    >
+                      Trước
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setStudentPage((p) =>
+                          Math.min(studentsData.total_pages, p + 1),
+                        )
+                      }
+                      disabled={studentPage >= studentsData.total_pages}
+                    >
+                      Sau
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </TabsContent>
 
@@ -1618,10 +1851,6 @@ function TeacherDashboardPage() {
                     <CardTitle className="text-base font-semibold">
                       Thông tin Khóa học mới
                     </CardTitle>
-                    <CardDescription className="text-xs">
-                      Bạn có thể tạo nhiều khóa học độc lập cho từng môn học
-                      khác nhau.
-                    </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4 text-xs">
                     <div className="space-y-1.5">
@@ -1697,6 +1926,33 @@ function TeacherDashboardPage() {
                 </Card>
               )}
             </div>
+          )}
+
+          {courseView === "edit" && !isCoursesLoading && !editingCourse && (
+            <Card
+              data-testid="teacher-course-edit-unavailable"
+              className="border-dashed p-8 text-center space-y-3"
+            >
+              <AlertTriangle className="size-8 mx-auto text-muted-foreground" />
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Không tìm thấy khóa học hoặc bạn không có quyền chỉnh sửa
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Khóa học không tồn tại hoặc thuộc quyền sở hữu của người dùng
+                  khác.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-xs gap-1.5"
+                onClick={openCourseListView}
+              >
+                <ArrowLeft className="size-3.5" aria-hidden="true" />
+                Quay lại danh sách khóa học
+              </Button>
+            </Card>
           )}
 
           {courseView === "edit" && editingCourse && (
@@ -1775,14 +2031,31 @@ function TeacherDashboardPage() {
                   </div>
                 </CardContent>
                 <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-4">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openCourseDetailView(editingCourse.id)}
-                    disabled={updateCourseMetadataMutation.isPending}
-                  >
-                    Hủy
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openCourseDetailView(editingCourse.id)}
+                      disabled={updateCourseMetadataMutation.isPending}
+                    >
+                      Hủy
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5 text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10"
+                      aria-label={`Xóa khóa học ${editingCourse.title}`}
+                      disabled={
+                        updateCourseMetadataMutation.isPending ||
+                        deleteCourseMutation.isPending
+                      }
+                      onClick={() => setDeletingCourse(editingCourse)}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                      Xóa khóa học
+                    </Button>
+                  </div>
                   <Button
                     size="sm"
                     disabled={updateCourseMetadataMutation.isPending}
@@ -1820,10 +2093,6 @@ function TeacherDashboardPage() {
                     <BookOpen className="size-5 text-primary" /> Quản lý Khóa
                     học &amp; Nội dung ({manageableCourses.length})
                   </h2>
-                  <p className="text-sm text-muted-foreground">
-                    Tạo và quản lý nhiều khóa học theo từng môn học, biên soạn
-                    bài giảng và xuất bản tới lớp học.
-                  </p>
                 </div>
                 <Button
                   onClick={openCreateCourseView}
@@ -1873,7 +2142,41 @@ function TeacherDashboardPage() {
                 </div>
               </div>
 
-              {pagedCourses.length === 0 ? (
+              {isCoursesLoading ? (
+                <div
+                  data-testid="teacher-course-list-loading"
+                  className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                >
+                  {[1, 2, 3].map((idx) => (
+                    <Card key={idx} className="p-5 space-y-3 bg-card">
+                      <Skeleton className="h-4 w-24" />
+                      <Skeleton className="h-5 w-3/4" />
+                      <Skeleton className="h-3.5 w-full" />
+                      <Skeleton className="h-8 w-full mt-2" />
+                    </Card>
+                  ))}
+                </div>
+              ) : isCoursesError ? (
+                <Card className="border-dashed p-8 text-center space-y-3">
+                  <AlertTriangle className="size-8 mx-auto text-destructive" />
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Không thể tải danh sách khóa học
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Đã xảy ra lỗi khi tải khóa học của bạn. Vui lòng thử lại.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-xs"
+                    onClick={() => void refetchCourses()}
+                  >
+                    Thử lại
+                  </Button>
+                </Card>
+              ) : pagedCourses.length === 0 ? (
                 <Card className="border-dashed p-8 text-center space-y-3">
                   <BookOpen className="size-8 mx-auto text-muted-foreground" />
                   <div className="space-y-1">
@@ -1992,6 +2295,20 @@ function TeacherDashboardPage() {
                               >
                                 <Layers className="size-3" /> Biên soạn Bài học
                               </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="text-xs shrink-0 gap-1 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                aria-label={`Xóa khóa học ${c.title}`}
+                                onClick={() => setDeletingCourse(c)}
+                              >
+                                <Trash2
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                                Xóa
+                              </Button>
                             </>
                           )}
                           <Link
@@ -2093,15 +2410,32 @@ function TeacherDashboardPage() {
                   {selectedAuthorCourse &&
                     (isAdmin ||
                       selectedAuthorCourse.creator_id === currentUser?.id) && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="gap-1.5 text-xs bg-surface"
-                        onClick={() => openEditCourseView(selectedAuthorCourse)}
-                      >
-                        <Edit3 className="size-3.5" aria-hidden="true" />
-                        Chỉnh sửa khóa học
-                      </Button>
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="gap-1.5 text-xs bg-surface"
+                          onClick={() =>
+                            openEditCourseView(selectedAuthorCourse)
+                          }
+                        >
+                          <Edit3 className="size-3.5" aria-hidden="true" />
+                          Chỉnh sửa khóa học
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="gap-1.5 text-xs text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10"
+                          aria-label={`Xóa khóa học ${selectedAuthorCourse.title}`}
+                          onClick={() =>
+                            setDeletingCourse(selectedAuthorCourse)
+                          }
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          Xóa khóa học
+                        </Button>
+                      </>
                     )}
                   <Link
                     to="/courses/$courseId"
@@ -2123,10 +2457,6 @@ function TeacherDashboardPage() {
                         Biên soạn Đề cương &amp; Tài nguyên:{" "}
                         {selectedAuthorCourse?.title || ""}
                       </CardTitle>
-                      <CardDescription className="text-xs">
-                        Tạo bài học mới, sắp xếp thứ tự, xuất bản và tải lên tài
-                        liệu/video học tập.
-                      </CardDescription>
                     </div>
                     <Button
                       variant="ghost"
@@ -2442,20 +2772,29 @@ function TeacherDashboardPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold flex items-center gap-2">
-                <Sparkles className="size-5 text-primary" /> Ngân hàng Câu hỏi
-                &amp; Đánh giá
+                <ClipboardList
+                  className="size-5 text-primary"
+                  aria-hidden="true"
+                />{" "}
+                Ngân hàng Câu hỏi &amp; Đánh giá
               </h2>
-              <p className="text-sm text-muted-foreground">
-                Biên soạn câu hỏi chuẩn hóa, cấu hình bài kiểm tra giới hạn thời
-                gian và quản lý lượt làm bài.
-              </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setImportQuestionsDialogOpen(true)}
+                disabled={!activeQuestionCourseId}
+                className="gap-1.5 text-xs"
+              >
+                <FileUp className="size-3.5" aria-hidden="true" /> Nhập từ PDF /
+                Word
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setNewQuestionDialogOpen(true)}
-                disabled={!currentCourseId}
+                disabled={!activeQuestionCourseId}
                 className="gap-1.5 text-xs"
               >
                 <Plus className="size-3.5" /> Câu hỏi mới
@@ -2474,29 +2813,54 @@ function TeacherDashboardPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Question Bank Items */}
             <Card>
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
+              <CardHeader className="pb-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle className="text-base font-semibold flex items-center gap-2">
                     <Layers className="size-4 text-primary" /> Ngân hàng Câu hỏi
-                    Khóa học
                   </CardTitle>
-                  <Select
-                    value={questionDifficultyFilter}
-                    onValueChange={setQuestionDifficultyFilter}
-                  >
-                    <SelectTrigger className="w-[120px] h-8 text-xs">
-                      <SelectValue placeholder="Độ khó" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ALL">Tất cả Mức</SelectItem>
-                      <SelectItem value="EASY">Dễ</SelectItem>
-                      <SelectItem value="MEDIUM">Trung bình</SelectItem>
-                      <SelectItem value="HARD">Khó</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {manageableCourses.length > 0 && (
+                      <Select
+                        value={activeQuestionCourseId}
+                        onValueChange={setQuestionBankCourseId}
+                      >
+                        <SelectTrigger
+                          aria-label="Chọn khóa học cho ngân hàng câu hỏi"
+                          className="w-[180px] h-8 text-xs"
+                        >
+                          <SelectValue placeholder="Chọn khóa/môn học" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {manageableCourses.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    <Select
+                      value={questionDifficultyFilter}
+                      onValueChange={setQuestionDifficultyFilter}
+                    >
+                      <SelectTrigger className="w-[120px] h-8 text-xs">
+                        <SelectValue placeholder="Độ khó" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">Tất cả Mức</SelectItem>
+                        <SelectItem value="EASY">Dễ</SelectItem>
+                        <SelectItem value="MEDIUM">Trung bình</SelectItem>
+                        <SelectItem value="HARD">Khó</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
                 <CardDescription className="text-xs">
-                  Câu hỏi đã chuẩn hóa sẵn sàng cho việc sinh đề thích ứng động
+                  Bộ câu hỏi của môn{" "}
+                  <span className="font-medium text-foreground">
+                    {activeQuestionCourse?.title || "chưa chọn"}
+                  </span>{" "}
+                  ({questionsData?.items?.length ?? 0} câu hỏi)
                 </CardDescription>
               </CardHeader>
               <CardContent className="p-0">
@@ -2949,15 +3313,18 @@ function TeacherDashboardPage() {
         open={newQuestionDialogOpen}
         onOpenChange={setNewQuestionDialogOpen}
       >
-        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent
+          className="sm:max-w-lg max-h-[90vh] overflow-y-auto"
+          aria-describedby={undefined}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Sparkles className="size-5 text-primary" /> Thêm Câu hỏi vào Ngân
-              hàng
+              <ClipboardList
+                className="size-5 text-primary"
+                aria-hidden="true"
+              />{" "}
+              Thêm Câu hỏi vào Ngân hàng
             </DialogTitle>
-            <DialogDescription>
-              Biên soạn câu hỏi đánh giá chuẩn hóa với các đáp án trắc nghiệm.
-            </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-3 text-xs">
             <div className="space-y-1.5">
@@ -3205,6 +3572,66 @@ function TeacherDashboardPage() {
               disabled={createAssessmentMutation.isPending}
             >
               Xuất bản tới Lớp học
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <QuestionImportDialog
+        open={importQuestionsDialogOpen}
+        onOpenChange={setImportQuestionsDialogOpen}
+        courseId={activeQuestionCourseId}
+        courseTitle={activeQuestionCourse?.title || ""}
+        onImported={() => {
+          void refetchQuestions()
+        }}
+      />
+
+      {/* ============================================================== */}
+      {/* DELETE COURSE CONFIRMATION DIALOG                              */}
+      {/* ============================================================== */}
+      <Dialog
+        open={!!deletingCourse}
+        onOpenChange={(open) => {
+          if (!open) setDeletingCourse(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xác nhận xóa khóa học</DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              Bạn có chắc muốn xóa khóa học{" "}
+              <span className="font-semibold text-foreground">
+                {deletingCourse?.title}
+              </span>
+              ? Toàn bộ bài học, lớp học, ngân hàng câu hỏi và bài kiểm tra
+              thuộc khóa học này sẽ bị xóa vĩnh viễn.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDeletingCourse(null)}
+              disabled={deleteCourseMutation.isPending}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deleteCourseMutation.isPending}
+              onClick={() => {
+                if (deletingCourse) {
+                  deleteCourseMutation.mutate(deletingCourse.id)
+                }
+              }}
+            >
+              {deleteCourseMutation.isPending
+                ? "Đang xóa..."
+                : "Xác nhận xóa khóa học"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -81,6 +81,7 @@ class ClassroomRepository:
                 ),
                 selectinload(ClassroomSession.chat_messages),
             )
+            .execution_options(populate_existing=True)
         )
         return cast(ClassroomSession | None, await self._session.scalar(stmt))
 
@@ -100,6 +101,7 @@ class ClassroomRepository:
                 ),
                 selectinload(ClassroomSession.chat_messages),
             )
+            .execution_options(populate_existing=True)
         )
         return cast(ClassroomSession | None, await self._session.scalar(stmt))
 
@@ -158,6 +160,11 @@ class ClassroomRepository:
         self._session.add(classroom_session)
         await self._session.flush()
         return await self.get_session_by_id(classroom_session.id) or classroom_session
+
+    async def delete_session(self, classroom_session: ClassroomSession) -> None:
+        """Delete a classroom session and cascade-remove child records."""
+        await self._session.delete(classroom_session)
+        await self._session.flush()
 
     async def get_participant(
         self,

@@ -113,14 +113,21 @@ def test_release_accepts_strong_superuser_password() -> None:
 def test_release_rejects_weak_or_placeholder_user_password(password: str) -> None:
     with pytest.raises(ValidationError, match="FIRST_USER_PASSWORD"):
         _build(FIRST_USER="user@example.org", FIRST_USER_PASSWORD=password)
+    with pytest.raises(ValidationError, match="FIRST_USER_1_PASSWORD"):
+        _build(FIRST_USER_1="user1@example.org", FIRST_USER_1_PASSWORD=password)
+    with pytest.raises(ValidationError, match="FIRST_USER_2_PASSWORD"):
+        _build(FIRST_USER_2="user2@example.org", FIRST_USER_2_PASSWORD=password)
 
 
 def test_release_accepts_strong_user_password() -> None:
     settings = _build(
-        FIRST_USER="user@example.org",
-        FIRST_USER_PASSWORD="N0t-A-Placeholder-Passw0rd",
+        FIRST_USER_1="user1@example.org",
+        FIRST_USER_1_PASSWORD="N0t-A-Placeholder-Passw0rd",
+        FIRST_USER_2="user2@example.org",
+        FIRST_USER_2_PASSWORD="Another-Str0ng-Passw0rd!",
     )
-    assert settings.has_first_user is True
+    assert settings.has_first_user_1 is True
+    assert settings.has_first_user_2 is True
 
 
 def test_local_environment_keeps_development_defaults() -> None:

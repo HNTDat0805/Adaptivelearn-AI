@@ -109,11 +109,27 @@ async def classroom_test_env(
             full_name="Người ngoài lớp",
             is_active=True,
         )
-        session.add_all([teacher, other_teacher, student, outsider])
+        admin_user = User(
+            email="classroom_admin@test.com",
+            password_hash=hash_password("Admin123!"),
+            full_name="Quản trị viên Tham Gia",
+            is_active=True,
+        )
+        unenrolled_admin = User(
+            email="classroom_admin_outsider@test.com",
+            password_hash=hash_password("AdminOut123!"),
+            full_name="Quản trị viên Ngoài Lớp",
+            is_active=True,
+        )
+        session.add_all(
+            [teacher, other_teacher, student, outsider, admin_user, unenrolled_admin]
+        )
         await session.flush()
 
         for usr in (teacher, other_teacher, student, outsider):
             session.add(UserRole(user_id=usr.id, role_id=r_user.id))
+        session.add(UserRole(user_id=admin_user.id, role_id=r_admin.id))
+        session.add(UserRole(user_id=unenrolled_admin.id, role_id=r_admin.id))
 
         course = Course(
             title="Kiến trúc Phần mềm",
@@ -134,12 +150,19 @@ async def classroom_test_env(
         session.add(cls)
         await session.flush()
 
-        session.add(
-            Enrollment(
-                student_id=student.id,
-                class_id=cls.id,
-                status=EnrollmentStatus.ACTIVE.value,
-            )
+        session.add_all(
+            [
+                Enrollment(
+                    student_id=student.id,
+                    class_id=cls.id,
+                    status=EnrollmentStatus.ACTIVE.value,
+                ),
+                Enrollment(
+                    student_id=admin_user.id,
+                    class_id=cls.id,
+                    status=EnrollmentStatus.ACTIVE.value,
+                ),
+            ]
         )
         await session.commit()
 
@@ -165,6 +188,8 @@ async def classroom_test_env(
             "other_teacher": other_teacher,
             "student": student,
             "outsider": outsider,
+            "admin": admin_user,
+            "unenrolled_admin": unenrolled_admin,
             "class": cls,
             "course": course,
             "token_teacher": jwt_svc.create_access_token(
@@ -186,6 +211,16 @@ async def classroom_test_env(
                 subject=outsider.id,
                 email=outsider.email,
                 roles=[SystemRole.USER.value],
+            ),
+            "token_admin": jwt_svc.create_access_token(
+                subject=admin_user.id,
+                email=admin_user.email,
+                roles=[SystemRole.ADMIN.value],
+            ),
+            "token_unenrolled_admin": jwt_svc.create_access_token(
+                subject=unenrolled_admin.id,
+                email=unenrolled_admin.email,
+                roles=[SystemRole.ADMIN.value],
             ),
         }
 
@@ -452,3 +487,269 @@ async def test_classroom_signaling_websocket_auth_and_relay(
         assert relayed["event"] == "webrtc_offer"
         assert relayed["from_user_id"] == str(teacher.id)
         assert relayed["payload"]["sdp"] == "v=0-mock-sdp"
+
+
+@pytest.mark.asyncio
+async def test_classroom_session_delete_and_rbac(
+    classroom_test_env: dict[str, Any],
+) -> None:
+    """Only class teacher or admin can delete an online classroom session."""
+    app = classroom_test_env["app"]
+    cls = classroom_test_env["class"]
+    token_teacher = classroom_test_env["token_teacher"]
+    token_student = classroom_test_env["token_student"]
+    token_outsider = classroom_test_env["token_outsider"]
+
+    headers_teacher = {"Authorization": f"Bearer {token_teacher}"}
+    headers_student = {"Authorization": f"Bearer {token_student}"}
+    headers_outsider = {"Authorization": f"Bearer {token_outsider}"}
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        create_resp = await client.post(
+            "/api/v1/classrooms/sessions",
+            json={
+                "class_id": str(cls.id),
+                "title": "Phòng học cần xóa",
+                "start_immediately": True,
+            },
+            headers=headers_teacher,
+        )
+        assert create_resp.status_code == 201
+        session_id = create_resp.json()["id"]
+
+        # Student and outsider cannot delete
+        assert (
+            await client.delete(
+                f"/api/v1/classrooms/sessions/{session_id}",
+                headers=headers_student,
+            )
+        ).status_code == 403
+        assert (
+            await client.delete(
+                f"/api/v1/classrooms/sessions/{session_id}",
+                headers=headers_outsider,
+            )
+        ).status_code == 403
+
+        # Teacher deletes session -> 204 & subsequent GET returns 404
+        del_resp = await client.delete(
+            f"/api/v1/classrooms/sessions/{session_id}",
+            headers=headers_teacher,
+        )
+        assert del_resp.status_code == 204
+        assert (
+            await client.get(
+                f"/api/v1/classrooms/sessions/{session_id}",
+                headers=headers_teacher,
+            )
+        ).status_code == 404
+
+
+def test_non_creator_admin_is_participant_and_triggers_host_notices(
+    classroom_test_env: dict[str, Any],
+) -> None:
+    """Enrolled non-creator ADMIN joins as PARTICIPANT; unenrolled blocked."""
+    app = classroom_test_env["app"]
+    cls = classroom_test_env["class"]
+    admin_user = classroom_test_env["admin"]
+    headers_teacher = {"Authorization": f"Bearer {classroom_test_env['token_teacher']}"}
+    headers_admin = {"Authorization": f"Bearer {classroom_test_env['token_admin']}"}
+    headers_unenrolled_admin = {
+        "Authorization": f"Bearer {classroom_test_env['token_unenrolled_admin']}"
+    }
+    headers_outsider = {
+        "Authorization": f"Bearer {classroom_test_env['token_outsider']}"
+    }
+    headers_other_teacher = {
+        "Authorization": f"Bearer {classroom_test_env['token_other_teacher']}"
+    }
+    token_teacher = classroom_test_env["token_teacher"]
+    token_admin = classroom_test_env["token_admin"]
+    token_unenrolled_admin = classroom_test_env["token_unenrolled_admin"]
+
+    with TestClient(app) as client:
+        create_resp = client.post(
+            "/api/v1/classrooms/sessions",
+            json={
+                "class_id": str(cls.id),
+                "title": "Phòng học kiểm tra phân vai",
+                "start_immediately": True,
+            },
+            headers=headers_teacher,
+        )
+        assert create_resp.status_code == 201
+        session_id = create_resp.json()["id"]
+        room_code = create_resp.json()["room_code"]
+        assert create_resp.json()["caller_can_manage"] is True
+
+        # Unenrolled users (including ADMIN) cannot enter via invite link or code
+        for bad_headers in (
+            headers_outsider,
+            headers_other_teacher,
+            headers_unenrolled_admin,
+        ):
+            assert (
+                client.get(
+                    f"/api/v1/classrooms/sessions/{session_id}",
+                    headers=bad_headers,
+                ).status_code
+                == 403
+            )
+            assert (
+                client.get(
+                    f"/api/v1/classrooms/sessions/by-code/{room_code}",
+                    headers=bad_headers,
+                ).status_code
+                == 403
+            )
+            assert (
+                client.post(
+                    f"/api/v1/classrooms/sessions/{session_id}/lobby",
+                    headers=bad_headers,
+                ).status_code
+                == 403
+            )
+            assert (
+                client.post(
+                    f"/api/v1/classrooms/sessions/{session_id}/join",
+                    json={
+                        "mic_enabled": False,
+                        "camera_enabled": False,
+                        "screen_sharing": False,
+                    },
+                    headers=bad_headers,
+                ).status_code
+                == 403
+            )
+
+        with pytest.raises(WebSocketDisconnect) as exc_un_adm:
+            with client.websocket_connect(
+                f"/api/v1/classrooms/ws/{session_id}?token={token_unenrolled_admin}"
+            ):
+                pass
+        assert exc_un_adm.value.code == status.WS_1008_POLICY_VIOLATION
+
+        # Non-creator ADMIN views room -> caller_can_manage must be False
+        admin_view = client.get(
+            f"/api/v1/classrooms/sessions/{session_id}",
+            headers=headers_admin,
+        )
+        assert admin_view.status_code == 200
+        assert admin_view.json()["caller_can_manage"] is False
+
+        # Non-creator ADMIN cannot mutate/end/cancel room hosted by teacher
+        assert (
+            client.patch(
+                f"/api/v1/classrooms/sessions/{session_id}",
+                json={"title": "Chiếm quyền"},
+                headers=headers_admin,
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                f"/api/v1/classrooms/sessions/{session_id}/end",
+                headers=headers_admin,
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                f"/api/v1/classrooms/sessions/{session_id}/cancel",
+                headers=headers_admin,
+            ).status_code
+            == 403
+        )
+
+        with (
+            client.websocket_connect(
+                f"/api/v1/classrooms/ws/{session_id}?token={token_teacher}"
+            ) as ws_teacher,
+            client.websocket_connect(
+                f"/api/v1/classrooms/ws/{session_id}?token={token_admin}"
+            ) as ws_admin,
+        ):
+            t_init = ws_teacher.receive_json()
+            assert t_init["event"] == "connected"
+            assert t_init["room_role"] == "HOST"
+
+            a_init = ws_admin.receive_json()
+            assert a_init["event"] == "connected"
+            assert a_init["room_role"] == "PARTICIPANT"
+
+            peer_evt = ws_teacher.receive_json()
+            assert peer_evt["event"] == "peer_online"
+            assert peer_evt["user_id"] == str(admin_user.id)
+
+            # Admin joins with camera disabled -> triggers camera-off notice to host
+            join_admin = client.post(
+                f"/api/v1/classrooms/sessions/{session_id}/join",
+                json={
+                    "mic_enabled": False,
+                    "camera_enabled": False,
+                    "screen_sharing": False,
+                },
+                headers=headers_admin,
+            )
+            assert join_admin.status_code == 200
+            join_data = join_admin.json()
+            assert join_data["caller_can_manage"] is False
+            mon_id = join_data["caller_monitoring_session_id"]
+            assert mon_id is not None
+            admin_participant = next(
+                p
+                for p in join_data["participants"]
+                if p["user_id"] == str(admin_user.id)
+            )
+            assert admin_participant["room_role"] == "PARTICIPANT"
+
+            def _next_notice_on_host() -> dict[str, Any]:
+                while True:
+                    msg = ws_teacher.receive_json()
+                    if msg.get("event") == "classroom_attention_notice":
+                        return msg["notice"]
+
+            cam_notice = _next_notice_on_host()
+            assert cam_notice["student_id"] == str(admin_user.id)
+            assert cam_notice["title"] == "Quản trị viên Tham Gia: tắt cam"
+
+            # Tab switch -> immediately notifies host ("làm việc riêng")
+            tab_resp = client.post(
+                f"/api/v1/monitoring/sessions/{mon_id}/signals",
+                json={
+                    "signals": [
+                        {
+                            "signal_type": "TAB_SWITCH",
+                            "signal_value": "visibility_hidden",
+                            "confidence": 1.0,
+                            "source": "client_dom_detector",
+                        }
+                    ]
+                },
+                headers=headers_admin,
+            )
+            assert tab_resp.status_code == 200
+            tab_notice = _next_notice_on_host()
+            assert tab_notice["title"] == "Quản trị viên Tham Gia: làm việc riêng"
+
+            # Attention drop -> immediately notifies host ("mất tập trung")
+            attn_resp = client.post(
+                f"/api/v1/monitoring/sessions/{mon_id}/signals",
+                json={
+                    "signals": [
+                        {
+                            "signal_type": "POSSIBLE_ATTENTION_DROP",
+                            "signal_value": "gaze_away_repeated",
+                            "confidence": 0.92,
+                            "source": "mediapipe_face_landmarker",
+                        }
+                    ]
+                },
+                headers=headers_admin,
+            )
+            assert attn_resp.status_code == 200
+            attn_notice = _next_notice_on_host()
+            assert attn_notice["title"] == "Quản trị viên Tham Gia: mất tập trung"

@@ -327,7 +327,9 @@ class MonitoringRepository:
             .options(selectinload(ClassroomSession.class_))
         )
         cs = await self._session.scalar(cs_stmt)
-        student = await self._session.scalar(select(User).where(User.id == student_id))
+        student = await self._session.scalar(
+            select(User).options(selectinload(User.roles)).where(User.id == student_id)
+        )
         return cs, student
 
     async def count_signals_for_classroom(

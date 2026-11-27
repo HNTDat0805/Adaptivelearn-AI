@@ -4,10 +4,11 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.models.assessment import Assessment, AssessmentQuestion, Question
 from backend.app.models.auth import User
 from backend.app.models.course import (
     Class,
@@ -111,7 +112,21 @@ class CourseRepository:
         return course
 
     async def delete_course(self, course: Course) -> None:
-        """Delete a Course entity and cascades."""
+        """Delete a Course entity and cascades cleanly across assessment_questions."""
+        # AssessmentQuestion.question_id uses ON DELETE RESTRICT, which conflicts when
+        # PostgreSQL cascades deletes from courses -> questions before assessments.
+        await self._session.execute(
+            delete(AssessmentQuestion).where(
+                or_(
+                    AssessmentQuestion.assessment_id.in_(
+                        select(Assessment.id).where(Assessment.course_id == course.id)
+                    ),
+                    AssessmentQuestion.question_id.in_(
+                        select(Question.id).where(Question.course_id == course.id)
+                    ),
+                )
+            )
+        )
         await self._session.delete(course)
         await self._session.commit()
 

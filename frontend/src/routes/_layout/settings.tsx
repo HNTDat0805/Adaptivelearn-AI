@@ -34,9 +34,6 @@ export function UserSettings() {
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Cài đặt Tài khoản</h1>
-        <p className="text-muted-foreground">
-          Quản lý thông tin hồ sơ và tùy chọn bảo mật cá nhân
-        </p>
       </div>
 
       <Tabs defaultValue="my-profile" className="space-y-5">

@@ -117,7 +117,12 @@ class Settings(BaseSettings):
     FIRST_SUPERUSER: str | None = None
     FIRST_SUPERUSER_PASSWORD: str | None = None
 
-    # Initial Standard User Account (from .env, never hardcoded in code)
+    # Initial Standard User Accounts (from .env, never hardcoded in code)
+    FIRST_USER_1: str | None = None
+    FIRST_USER_1_PASSWORD: str | None = None
+    FIRST_USER_2: str | None = None
+    FIRST_USER_2_PASSWORD: str | None = None
+    # Legacy aliases kept for backward compatibility
     FIRST_USER: str | None = None
     FIRST_USER_PASSWORD: str | None = None
 
@@ -127,9 +132,29 @@ class Settings(BaseSettings):
         return bool(self.FIRST_SUPERUSER and self.FIRST_SUPERUSER_PASSWORD)
 
     @property
+    def resolved_first_user_1(self) -> str | None:
+        """Resolve First User 1 email from FIRST_USER_1 or legacy FIRST_USER."""
+        return self.FIRST_USER_1 or self.FIRST_USER
+
+    @property
+    def resolved_first_user_1_password(self) -> str | None:
+        """Resolve First User 1 password from FIRST_USER_1_PASSWORD or legacy alias."""
+        return self.FIRST_USER_1_PASSWORD or self.FIRST_USER_PASSWORD
+
+    @property
     def has_first_user(self) -> bool:
-        """Check whether initial standard user credentials are configured."""
-        return bool(self.FIRST_USER and self.FIRST_USER_PASSWORD)
+        """Check whether initial standard user 1 credentials are configured."""
+        return bool(self.resolved_first_user_1 and self.resolved_first_user_1_password)
+
+    @property
+    def has_first_user_1(self) -> bool:
+        """Alias checking whether First User 1 credentials are configured."""
+        return self.has_first_user
+
+    @property
+    def has_first_user_2(self) -> bool:
+        """Check whether initial standard user 2 credentials are configured."""
+        return bool(self.FIRST_USER_2 and self.FIRST_USER_2_PASSWORD)
 
     # Phase 8 / Phase 9: Gemini AI Backend Configuration
     GEMINI_ENABLED: bool = False
@@ -391,14 +416,18 @@ class Settings(BaseSettings):
                     f"at least 12 characters when APP_ENV='{self.APP_ENV}'."
                 )
 
-            if self.FIRST_USER_PASSWORD is not None and (
-                _is_placeholder(self.FIRST_USER_PASSWORD)
-                or len(self.FIRST_USER_PASSWORD) < 12
+            for field_name, pw_value in (
+                ("FIRST_USER_PASSWORD", self.FIRST_USER_PASSWORD),
+                ("FIRST_USER_1_PASSWORD", self.FIRST_USER_1_PASSWORD),
+                ("FIRST_USER_2_PASSWORD", self.FIRST_USER_2_PASSWORD),
             ):
-                raise ValueError(
-                    "FIRST_USER_PASSWORD must be a non-placeholder value of "
-                    f"at least 12 characters when APP_ENV='{self.APP_ENV}'."
-                )
+                if pw_value is not None and (
+                    _is_placeholder(pw_value) or len(pw_value) < 12
+                ):
+                    raise ValueError(
+                        f"{field_name} must be a non-placeholder value of "
+                        f"at least 12 characters when APP_ENV='{self.APP_ENV}'."
+                    )
 
             if self.GEMINI_ENABLED or self.GEMINI_ANALYSIS_ENABLED:
                 if (

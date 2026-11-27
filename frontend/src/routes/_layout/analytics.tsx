@@ -194,7 +194,6 @@ function LearningAnalyticsPage() {
       {/* Header */}
       <PageHeader
         title="Phân tích Học tập"
-        description="Thống kê chi tiết về điểm số, tốc độ làm bài, mức độ thành thạo giáo trình và mức độ chuyên cần."
         actions={
           <div className="flex items-center gap-1 bg-muted p-1 rounded-lg border border-border/60">
             {(
@@ -306,9 +305,6 @@ function LearningAnalyticsPage() {
                   />
                   Tiến triển Điểm số
                 </CardTitle>
-                <CardDescription>
-                  Diễn biến theo thời gian của điểm số các bài kiểm tra đã chấm.
-                </CardDescription>
               </CardHeader>
               <CardContent>
                 {!hasScoreData ? (
@@ -378,7 +374,6 @@ function LearningAnalyticsPage() {
                   <Award className="w-5 h-5 text-primary" aria-hidden="true" />
                   Tổng hợp Kết quả
                 </CardTitle>
-                <CardDescription>Tổng hợp các lần chấm điểm.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="p-3 rounded-lg border border-border bg-surface-secondary flex justify-between items-center">

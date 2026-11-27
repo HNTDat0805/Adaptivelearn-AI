@@ -280,6 +280,44 @@ export interface AvailableClassListResponse {
   }
 }
 
+export interface ScannedQuestionOptionPreview {
+  option_text: string
+  position: number
+  is_correct: boolean
+}
+
+export interface ScannedQuestionItem {
+  index: number
+  question_text: string
+  question_type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "TRUE_FALSE"
+  difficulty: "EASY" | "MEDIUM" | "HARD"
+  explanation: string | null
+  points: number
+  options: ScannedQuestionOptionPreview[]
+  warnings: string[]
+}
+
+export interface QuestionScanResponse {
+  filename: string
+  extracted_chars: number
+  questions: ScannedQuestionItem[]
+  warnings: string[]
+}
+
+export interface QuestionBulkItemInput {
+  question_text: string
+  question_type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "TRUE_FALSE"
+  difficulty: "EASY" | "MEDIUM" | "HARD"
+  explanation?: string | null
+  points: number
+  options: ScannedQuestionOptionPreview[]
+}
+
+export interface QuestionBulkCreateResponse {
+  created_count: number
+  items: unknown[]
+}
+
 export const TeacherService = {
   async getClasses(): Promise<TeacherClassItem[]> {
     const res = await client.instance.get("/api/v1/teacher/classes")
@@ -414,6 +452,31 @@ export const TeacherService = {
     const res = await client.instance.get(
       `/api/v1/teacher/classes/${classId}/interventions`,
       { params }
+    )
+    return res.data
+  },
+
+  async scanCourseQuestionsFile(
+    courseId: string,
+    file: File,
+  ): Promise<QuestionScanResponse> {
+    const formData = new FormData()
+    formData.append("file", file)
+    const res = await client.instance.post<QuestionScanResponse>(
+      `/api/v1/questions/course/${courseId}/scan`,
+      formData,
+      { headers: { "Content-Type": "multipart/form-data" } },
+    )
+    return res.data
+  },
+
+  async bulkImportCourseQuestions(
+    courseId: string,
+    questions: QuestionBulkItemInput[],
+  ): Promise<QuestionBulkCreateResponse> {
+    const res = await client.instance.post<QuestionBulkCreateResponse>(
+      `/api/v1/questions/course/${courseId}/bulk`,
+      { questions },
     )
     return res.data
   },

@@ -667,3 +667,160 @@ docker info --format "{{.ServerVersion}}"            # -> Error response from da
   - `bunx playwright test tests/courses-nested-flow.spec.ts tests/classes-join-flow.spec.ts tests/courses-redesign.spec.ts tests/teacher.spec.ts tests/teacher-authoring-and-timer.spec.ts tests/top-navigation.spec.ts --project=chromium --no-deps --workers=2` → **23 passed (41.7s)** (`courses-nested-flow`: `2`, `classes-join-flow`: `3`, `courses-redesign`: `5`, `teacher`: `7`, `teacher-authoring-and-timer`: `2`, `top-navigation`: `4`).
 - **Phần chưa xác minh / bị chặn (`UNVERIFIED` / `BLOCKED`):**
   - Các kiểm thử full-stack đối chứng trực tiếp backend FastAPI + PostgreSQL 16 + Redis 7 sống chưa được chạy trong đợt cập nhật UI này (`UNVERIFIED`; Docker Desktop trước đó ở trạng thái `manually paused`).
+
+---
+
+## 27. Kiểm tra & Gia cố Luồng Điều hướng Đa Khóa học trong Teacher Workspace (2026-11-25)
+
+### 27.1. Hiện trạng & Các điểm đã gia cố ([teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx), [teacher.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/teacher.spec.ts))
+- **Xác nhận luồng cốt lõi từ Mục 24 vẫn nguyên vẹn:** `GET /api/v1/courses?mine_only=true`, 4 màn hình con (`list`, `create`, `detail`, `edit`), màn hình `course-create-success` có đủ 3 lựa chọn (`Tiếp tục quản lý khóa học`, `Tạo khóa học khác`, `Quay lại danh sách khóa học`), giữ bộ lọc/tìm kiếm/phân trang và cô lập quyền sở hữu giữa các USER (`COURSE_ACCESS_DENIED`).
+- **Các edge-case vừa khắc phục thêm trong [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx):**
+  1. Ẩn thanh ngữ cảnh `"Lớp đang xem"` khỏi tab `Khóa học & Nội dung` (chỉ hiển thị ở `roster` và `assessments`) để tránh nhầm lẫn rằng khóa học bị ràng buộc vào một lớp duy nhất.
+  2. Đồng bộ URL search params (`?tab=courses&view=create|detail|edit&courseId=...`) và `useEffect` theo `routerSearch` để hỗ trợ F5 reload trên trang chi tiết/chỉnh sửa cũng như nút Back của trình duyệt; đồng thời tự động dọn `createdCourseForActions` khi rời tab hoặc chuyển mục.
+  3. Bổ sung trạng thái loading skeleton (`teacher-course-list-loading`), error retry cho danh sách khóa học và màn hình fallback an toàn `teacher-course-edit-unavailable` khi USER không sở hữu khóa học truy cập thẳng URL chỉnh sửa.
+
+### 27.2. Kết quả kiểm chứng sau sửa lỗi (`2026-11-25`)
+- **Backend:** `.venv\Scripts\pytest.exe backend/tests/test_course_api.py -q --tb=short` → **16 passed (33.92s)** (bao gồm `test_teacher_multi_course_creation_isolation_and_mine_only_listing`).
+- **Frontend static & build:** `bunx biome check ./` (`102` files, `0` lỗi), `bunx tsc -p tsconfig.build.json --noEmit` (`0` lỗi), `bun run build` (`2359` modules, `1.02s`).
+- **Playwright:**
+  - `--project=unit` (`rbac-roles.spec.ts`, `monitoring-unit.spec.ts`) → **20 passed (1.2s)**.
+  - `--project=chromium --no-deps` (`teacher.spec.ts`, `teacher-authoring-and-timer.spec.ts`, `classes-join-flow.spec.ts`, `courses-nested-flow.spec.ts`, `courses-redesign.spec.ts`, `top-navigation.spec.ts`) → **23 passed (40.0s)** (bao gồm F5 reload giữ `teacher-course-detail` và kiểm tra `teacher-course-edit-unavailable` khi USER khác truy cập thẳng URL chỉnh sửa).
+- **`UNVERIFIED`:** Full-stack E2E trình duyệt thật chống backend/PostgreSQL/Redis sống giữ nguyên trạng thái chưa chạy như Mục 26.4.
+
+---
+
+## 28. Chuẩn hóa Teacher Workspace: Lớp theo Khóa học, Học viên theo Lớp, Quét Ngân hàng Câu hỏi PDF/Word & Xóa Phòng học Online (2026-11-25)
+
+### 28.1. Tổng quan thay đổi
+1. **Nhóm & lọc lớp học theo Khóa/Môn học ([OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx)):**
+   - Bổ sung bộ lọc `"Lọc lớp theo khóa học"` (`courseFilterId`) và nhóm danh sách `"Lớp học của bạn"` thành từng cụm theo `course_id` / `course_title` (`data-testid="course-class-group-${courseId}"`, tiêu đề `"Khóa/Môn: ..."`), thay vì hiển thị danh sách phẳng không phân môn.
+2. **Xem danh sách học viên theo từng lớp ([OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx), [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx)):**
+   - Mỗi thẻ lớp học có nút nhanh `"Học viên"` chuyển thẳng sang tab `Danh sách học viên` (`roster`) của đúng lớp đó (`onManageClass(cls.id, "roster")`).
+   - Tab `Danh sách học viên` hiển thị rõ tên lớp (`"Học viên lớp: ..."`) kèm khóa học liên kết, thanh nút chuyển nhanh giữa các lớp (`fieldset` `"Chuyển nhanh theo lớp"`) và trạng thái rỗng hướng dẫn khi chưa có lớp.
+3. **Loại bỏ icon Sparkles & ngôn từ Adaptive khỏi Ngân hàng Câu hỏi ([teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx)):**
+   - Thay biểu tượng `<Sparkles>` trên tab, tiêu đề và dialog của `Ngân hàng Câu hỏi` bằng `<ClipboardList>` (chỉ giữ `<Sparkles>` cho các trang/cảnh báo AI Monitoring). Làm sạch dòng mô tả dư thừa trước đây còn nhắc `"sinh đề thích ứng động"`.
+4. **Chọn Khóa/Môn học & Upload PDF / Word (`.docx`) / `.txt` quét tạo Ngân hàng Câu hỏi ([question_import_service.py](file:///c:/Project/Adaptivelearn-AI/backend/app/services/question_import_service.py), [questions.py](file:///c:/Project/Adaptivelearn-AI/backend/app/api/v1/endpoints/questions.py), [assessment_service.py](file:///c:/Project/Adaptivelearn-AI/backend/app/services/assessment_service.py), [assessment.py](file:///c:/Project/Adaptivelearn-AI/backend/app/schemas/assessment.py), [QuestionImportDialog.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/QuestionImportDialog.tsx), [teacherService.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/client/teacherService.ts)):**
+   - Backend thuần Python stdlib (`zipfile`, `xml.etree.ElementTree`, `zlib`, `re` — không thêm dependency vào `pyproject.toml`/`uv.lock`) cung cấp 2 endpoint mới:
+     - `POST /api/v1/questions/course/{course_id}/scan`: kiểm tra quyền sở hữu khóa học (`USER` tạo khóa học hoặc `ADMIN`), tách văn bản từ `.docx`, `.pdf` (hỗ trợ text stream `FlateDecode` / `ToUnicode` CMap; từ chối có thông báo rõ ràng đối với `.doc` nhị phân cũ, PDF mã hóa hoặc PDF chỉ chứa ảnh scan), `.txt`/`.md`, nhận diện câu hỏi, đáp án A/B/C/D và đáp án đúng để trả về danh sách xem trước (`QuestionScanResponse`).
+     - `POST /api/v1/questions/course/{course_id}/bulk`: xác thực danh sách đã chỉnh sửa (`QuestionBulkCreateRequest`) và lưu hàng loạt vào Ngân hàng Câu hỏi của đúng khóa/môn học.
+   - Frontend bổ sung `<Select aria-label="Chọn khóa học cho ngân hàng câu hỏi">` trong tab `Ngân hàng Câu hỏi` cùng nút `"Nhập từ PDF / Word"` mở modal `<QuestionImportDialog>` cho phép upload tệp, xem trước & chỉnh sửa nội dung/độ khó/đáp án đúng trước khi lưu hàng loạt.
+5. **Cho phép xóa phòng học trực tuyến ([classroom_repository.py](file:///c:/Project/Adaptivelearn-AI/backend/app/repositories/classroom_repository.py), [classroom_service.py](file:///c:/Project/Adaptivelearn-AI/backend/app/services/classroom_service.py), [classrooms.py](file:///c:/Project/Adaptivelearn-AI/backend/app/api/v1/endpoints/classrooms.py), [classroomService.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/client/classroomService.ts), [OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx)):**
+   - Bổ sung `DELETE /api/v1/classrooms/sessions/{session_id}` (`204 No Content`), kiểm tra `_require_session_access(..., require_manager=True)`, tự động đóng phiên AI monitoring nền nếu đang chạy và phát sự kiện `session_ended` (`reason: "session_deleted"`) trước khi xóa (dữ liệu bảng con xóa theo `ondelete="CASCADE"`).
+   - Giao diện phòng học online bổ sung nút xóa (`aria-label="Xóa phòng ..."`) kèm hộp thoại xác nhận `"Xác nhận xóa phòng học trực tuyến"` trên các danh sách phòng đang mở, sắp diễn ra, lịch sử và chi tiết lớp.
+6. **Tinh gọn giao diện — xóa các câu mô tả dư thừa dưới tiêu đề & thẻ ([teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx), [OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx), [AdminSuite.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/AdminSuite.tsx), [courses.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/courses.tsx), [analytics.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/analytics.tsx), [history.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/history.tsx), [settings.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/settings.tsx), [user.assessments.index.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/user.assessments.index.tsx), [user.assignments.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/user.assignments.tsx)):**
+   - Gỡ bỏ các câu mô tả giải thích lặp lại tiêu đề/nút bấm ngay bên dưới (ví dụ: `"Tạo và quản lý nhiều khóa học theo từng môn học..."`, `"Quản lý lớp học và tổ chức các buổi học trực tuyến."`, `"Quản lý bộ câu hỏi theo từng khóa/môn học..."`, `"Các lớp học được nhóm theo từng khóa/môn học..."`, các `SectionHeader`/`PageHeader`/`CardDescription` giải thích dư thừa ở User & Admin), chỉ giữ dữ liệu động và các thông báo trạng thái/cảnh báo/chính sách cần thiết.
+
+### 28.2. File đã chỉnh sửa & thêm mới
+- **Added:** `backend/app/services/question_import_service.py`, `backend/tests/test_question_import.py`, `frontend/src/components/Teacher/QuestionImportDialog.tsx`.
+- **Modified:** `backend/app/api/v1/endpoints/classrooms.py`, `backend/app/api/v1/endpoints/questions.py`, `backend/app/repositories/classroom_repository.py`, `backend/app/schemas/assessment.py`, `backend/app/services/assessment_service.py`, `backend/app/services/classroom_service.py`, `backend/tests/test_classroom_sessions.py`, `frontend/src/client/classroomService.ts`, `frontend/src/client/teacherService.ts`, `frontend/src/utils.ts`, `frontend/src/components/Teacher/OnlineClassroomHub.tsx`, `frontend/src/components/Admin/AdminSuite.tsx`, `frontend/src/routes/_layout/teacher.tsx`, `frontend/src/routes/_layout/courses.tsx`, `frontend/src/routes/_layout/analytics.tsx`, `frontend/src/routes/_layout/history.tsx`, `frontend/src/routes/_layout/settings.tsx`, `frontend/src/routes/_layout/user.assessments.index.tsx`, `frontend/src/routes/_layout/user.assignments.tsx`, `frontend/tests/online-classroom.spec.ts`, `frontend/tests/teacher-authoring-and-timer.spec.ts`, `frontend/tests/teacher.spec.ts`, `docs/PROJECT_STATUS.md`.
+
+### 28.3. Kiểm thử đã chạy & Kết quả thực tế (`2026-11-25`)
+- **`VERIFIED` (Backend Lint, Typecheck & Pytest):**
+  - `.venv\Scripts\ruff.exe format --check backend` → **PASS** (`135 files already formatted`).
+  - `.venv\Scripts\ruff.exe check backend` → **PASS** (`All checks passed!`).
+  - `.venv\Scripts\mypy.exe backend/app` → **PASS** (`Success: no issues found in 94 source files`).
+  - `.venv\Scripts\pytest.exe backend/tests/test_classroom_sessions.py backend/tests/test_question_import.py -q --tb=short` → **7 passed, 7 warnings (13.34s)** (ngoài ra `test_course_api.py` + `test_assessment_api.py` cùng bộ trên đạt **30 passed** ở lần chạy trước khi chỉnh thêm regex không dấu trong `question_import_service.py`).
+- **`VERIFIED` (Live Docker Stack HTTP + PostgreSQL 16 + Redis 7):**
+  - Đã rebuild & khởi động lại `adaptivelearn-backend` (`docker compose up -d --build backend`) để đồng bộ route mới (`DELETE /api/v1/classrooms/sessions/{session_id}`, `POST /api/v1/questions/course/{course_id}/scan` và `/bulk`).
+  - Xác minh trực tiếp qua HTTP tới `http://127.0.0.1:8000`: xóa phòng học trạng thái `ENDED` → **204**, xóa phòng học trạng thái `LIVE` → **204**, quét câu hỏi mẫu không dấu (`Dap an: A`) → **200** (`opt0_correct: True`).
+  - Bổ sung `getApiErrorMessage` trong [utils.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/utils.ts) và áp dụng cho [OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx), [QuestionImportDialog.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/QuestionImportDialog.tsx) để hiển thị đúng thông báo lỗi trả về từ API thay vì thông báo tĩnh.
+- **`VERIFIED` (Frontend Static, Build, Unit & Playwright Chromium Mocked E2E):**
+  - `bunx biome check ./` → **PASS** (`103 files`, `0` errors).
+  - `bunx tsc -p tsconfig.build.json --noEmit` → **PASS** (`0` errors).
+  - `bun run build` (`sync-mediapipe-assets` + `tsc` + `vite build`) → **PASS** (`2360` modules, `1.16s`).
+  - `bunx playwright test --project=unit --no-deps` → **20 passed**.
+  - `bunx playwright test tests/teacher.spec.ts tests/online-classroom.spec.ts tests/teacher-authoring-and-timer.spec.ts tests/classes-join-flow.spec.ts tests/courses-nested-flow.spec.ts tests/courses-redesign.spec.ts tests/top-navigation.spec.ts --project=chromium --no-deps --workers=2` → **29 passed (47.1s)**.
+- **Hạn chế / Phần chưa xác minh (`UNVERIFIED`):**
+  - E2E trình duyệt đầy đủ toàn bộ spec chống PostgreSQL/Redis sống chưa chạy lại toàn bộ qua UI; bộ quét PDF thuần Python không hỗ trợ OCR đối với tệp PDF chỉ chứa ảnh scan (trả về lỗi hướng dẫn chuyển sang PDF văn bản chọn được, `.docx` hoặc `.txt`).
+
+---
+
+## 29. Hỗ trợ Xóa Lớp học & Khóa học (Teacher Workspace + Admin + PostgreSQL Cascade Fix — 2026-11-25)
+
+### 29.1. Tổng quan thay đổi
+1. **Khắc phục lỗi cascade PostgreSQL & dọn tệp tài liệu khi xóa khóa học ([course_repository.py](file:///c:/Project/Adaptivelearn-AI/backend/app/repositories/course_repository.py), [course_service.py](file:///c:/Project/Adaptivelearn-AI/backend/app/services/course_service.py)):**
+   - Phát hiện lỗi `ForeignKeyViolationError` ở ràng buộc `assessment_questions_question_id_fkey` (`ON DELETE RESTRICT`) khi PostgreSQL thực thi `DELETE FROM courses` cho khóa học đã gắn câu hỏi ngân hàng vào đề kiểm tra (`assessments`).
+   - Cập nhật `CourseRepository.delete_course` dọn các bản ghi liên kết `AssessmentQuestion` thuộc `assessments`/`questions` của khóa học trước khi xóa khóa học; đồng thời cập nhật `CourseService.delete_course` nạp bài giảng/tài liệu (`include_relations=True`) để xóa tệp vật lý trên storage tương ứng.
+2. **Giao diện Xóa Lớp học & Khóa học có hộp thoại xác nhận:**
+   - **Teacher Workspace — Lớp học ([OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx), [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx)):** Bổ sung nút `"Xóa lớp"` (`aria-label="Xóa lớp ..."`) trên từng thẻ lớp học và trang chi tiết lớp, kèm modal xác nhận `"Xác nhận xóa lớp học"` gọi `DELETE /api/v1/classes/{class_id}`.
+   - **Teacher Workspace — Khóa học ([teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx)):** Bổ sung nút `"Xóa"` / `"Xóa khóa học"` (`aria-label="Xóa khóa học ..."`) trên thẻ khóa học (danh sách), trang chi tiết khóa học và trang chỉnh sửa khóa học (giới hạn đúng chủ sở hữu hoặc `ADMIN`), kèm modal xác nhận `"Xác nhận xóa khóa học"` gọi `DELETE /api/v1/courses/{course_id}` và tự động đồng bộ lại danh sách khóa học, lớp học, buổi học trực tuyến.
+   - **Admin Portal ([AdminSuite.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/AdminSuite.tsx)):** Bổ sung nút `"Xóa khóa học"` và modal xác nhận vào bảng `Quản lý Khóa học` (Admin trước đó mới chỉ có xóa lớp học).
+
+### 29.2. Kiểm thử đã chạy & Kết quả thực tế (`2026-11-25`)
+- **`VERIFIED` (Backend Lint, Typecheck & Pytest):**
+  - `.venv\Scripts\ruff.exe format --check backend` → **PASS** (`135 files already formatted`).
+  - `.venv\Scripts\ruff.exe check backend` → **PASS** (`All checks passed!`).
+  - `.venv\Scripts\mypy.exe backend/app` → **PASS** (`Success: no issues found in 94 source files`).
+  - `.venv\Scripts\pytest.exe backend/tests/test_course_api.py backend/tests/test_classroom_sessions.py backend/tests/test_question_import.py -q --tb=short` → **24 passed, 7 warnings (56.62s)** (bao gồm `test_delete_course_and_class_cascades_and_rbac` trong [test_course_api.py](file:///c:/Project/Adaptivelearn-AI/backend/tests/test_course_api.py)).
+- **`VERIFIED` (Live Docker Stack HTTP + PostgreSQL 16):**
+  - Đã rebuild & khởi động lại `adaptivelearn-backend` (`docker compose up -d --build backend`).
+  - Xác minh trực tiếp qua HTTP tới `http://127.0.0.1:8000`: xóa lớp (`DELETE /api/v1/classes/{id}`) → **204**, xóa khóa học có bài học, câu hỏi gắn vào đề thi, lớp học và buổi học trực tuyến (`DELETE /api/v1/courses/{id}`) → **204**.
+- **`VERIFIED` (Frontend Static, Build, Unit & Playwright Chromium Mocked E2E):**
+  - `bunx biome check ./` → **PASS** (`103 files`, `0` errors).
+  - `bunx tsc -p tsconfig.build.json --noEmit` → **PASS** (`0` errors).
+  - `bun run build` → **PASS** (`2360` modules, `917ms`).
+  - `bunx playwright test --project=unit --no-deps` → **20 passed**.
+  - `bunx playwright test tests/teacher.spec.ts tests/online-classroom.spec.ts tests/teacher-authoring-and-timer.spec.ts tests/classes-join-flow.spec.ts tests/courses-nested-flow.spec.ts tests/courses-redesign.spec.ts tests/top-navigation.spec.ts --project=chromium --no-deps --workers=2` → **30 passed (53.3s)** (bao gồm test `"Teacher can delete a class and delete a course with confirmation dialogs"` trong [teacher.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/teacher.spec.ts)).
+
+---
+
+## 30. Cô lập vai trò Người tạo phòng (Giảng viên) vs Học viên & Thông báo chú ý tức thì (2026-11-27)
+
+### 30.1. Tổng quan thay đổi
+1. **Tách biệt chặt vai trò người tạo phòng (`HOST` / `"Giảng viên"`) và ràng buộc chỉ học viên của lớp mới được vào phòng học:**
+   - **Backend ([classroom_service.py](file:///c:/Project/Adaptivelearn-AI/backend/app/services/classroom_service.py), [classroom_repository.py](file:///c:/Project/Adaptivelearn-AI/backend/app/repositories/classroom_repository.py), [monitoring_repository.py](file:///c:/Project/Adaptivelearn-AI/backend/app/repositories/monitoring_repository.py), [monitoring/service.py](file:///c:/Project/Adaptivelearn-AI/backend/app/services/monitoring/service.py)):**
+     - Sửa `_serialize_session` (`caller_can_manage = session_obj.host_id == caller.id`) và `_require_session_access` sao cho chỉ người tạo phòng (`session_obj.host_id == user.id`) được cấp vai trò `HOST` / `"Giảng viên"` và quyền điều khiển phòng (`update`, `start`, `end`, `cancel`); tất cả người còn lại khi tham gia đều chỉ mang vai trò `PARTICIPANT` (`"Học viên"`), riêng `delete_session` giữ cờ `allow_admin_or_class_manager=True`.
+     - Siết chặt kiểm tra truy cập phòng trong `_require_session_access`: ngoại trừ người tạo phòng (`is_room_host`) và luồng xóa phòng (`allow_admin_or_class_manager`), mọi người dùng khác (kể cả `ADMIN` hoặc giáo viên khác) **bắt buộc phải có `Enrollment` trạng thái `ACTIVE` trong đúng `session_obj.class_id`** mới được xem chi tiết phòng, tra theo mã (`by-code`), vào phòng chờ, tham gia phòng (`join`) hoặc kết nối WebSocket signaling; người ngoài dù có liên kết mời hoặc mã phòng đều nhận `403 CLASSROOM_ACCESS_DENIED` / `WS_1008_POLICY_VIOLATION`.
+     - Thêm `.execution_options(populate_existing=True)` vào `get_session_by_id` và `get_session_by_code` để danh sách `participants` luôn phản ánh đúng thành viên mới vào phòng ngay trong cùng transaction.
+     - Cập nhật `MonitoringService._start_or_attach_classroom_session` và `MonitoringRepository.get_classroom_context_for_ingest` (nạp `User.roles`) để chặn `cs.host_id == student_id` và yêu cầu `Enrollment.status == ACTIVE` trong đúng `cs.class_id`.
+   - **Frontend ([classroom.$sessionId.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/classroom.$sessionId.tsx)):**
+     - Sửa `isCreatorHost` / `isHost` để đối chiếu trực tiếp `user?.id && sessionDetail.host_id === user.id`, đảm bảo người không tạo phòng luôn thấy `"Bạn (Học viên)"`, không hiển thị `"Thông báo chú ý"` / `"Kết thúc buổi học"`, và chạy giám sát nền.
+     - Cập nhật thông báo lỗi `403`: `"Chỉ giảng viên tạo phòng hoặc học viên của lớp học này mới có thể tham gia buổi học."`.
+     - Rà soát & tinh gọn thanh trạng thái/nhãn nút trong phòng học: đổi `"Thử Micro"` / `"Thử Camera"` thành `"Mở Micro"` / `"Mở Camera"` và bỏ các badge `"AI đang hoạt động"`, `"Đã kết nối"`, `"Giảng viên"` dư thừa ở header phòng học.
+2. **Thông báo tức thì tới người tạo phòng khi tắt cam, làm việc riêng hoặc mất tập trung:**
+   - **Backend ([monitoring/service.py](file:///c:/Project/Adaptivelearn-AI/backend/app/services/monitoring/service.py), [classroom_service.py](file:///c:/Project/Adaptivelearn-AI/backend/app/services/classroom_service.py)):**
+     - Khi học viên/người tham gia vào phòng ở trạng thái tắt camera (`join_session`) hoặc tắt camera giữa buổi (`update_media_state`), gọi `MonitoringService.emit_classroom_camera_off_notice` để phát thông báo `"{Tên}: tắt cam"`.
+     - Mở rộng `_dispatch_classroom_attention_notices` và hợp nhất vào `emit_classroom_attention_event` cho các nhóm tín hiệu: tắt cam (`CAMERA_UNAVAILABLE`, `ANOMALY_CAMERA_DROPOUT`, `ANOMALY_STREAM_INTERRUPTED`, `CAMERA_QUALITY_WARNING`, `CAMERA_STATE_CHANGED` thuộc nhóm tắt/lỗi cam → `"{Tên}: tắt cam"`), làm việc riêng (`TAB_SWITCH`, `WINDOW_BLUR` → `"{Tên}: làm việc riêng"`), mất tập trung (`POSSIBLE_ATTENTION_DROP`, `ANOMALY_REPEATED_STATE`, `PROLONGED_EYE_CLOSURE` → `"{Tên}: mất tập trung"`, `PROLONGED_ABSENCE_SIGNAL` / `ANOMALY_SUSTAINED_ABSENCE` → `"{Tên}: mất tập trung (rời khung hình)"`), nhiều người (`MULTIPLE_PERSON_SIGNAL` / `ANOMALY_MULTIPLE_PERSONS`).
+     - Bỏ giới hạn chỉ bắn WebSocket khi `is_new`: gửi `classroom_attention_notice` tới `cs.host_id` bất cứ khi nào là cảnh báo mới, đổi loại vi phạm (`prev_category != category`), hoặc lặp lại sau ≥ 20 giây (và kích hoạt lại từ `ACKNOWLEDGED` về `ACTIVE` khi đổi loại).
+   - **Frontend ([useCameraMonitoring.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/hooks/useCameraMonitoring.ts), [classroom.$sessionId.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/classroom.$sessionId.tsx)):**
+     - Cập nhật `pauseMonitoring` đẩy tín hiệu `CAMERA_STATE_CHANGED` (`"camera_disabled"`) và `flushSignals()` trước khi dừng media; nút `"Tạm tắt quan sát"` / `"Bật lại quan sát"` gọi trực tiếp `pauseMonitoring()` / `resumeMonitoring()` mà không phá phiên giám sát; giảng viên nhận `toast.warning(notice.title, { description: notice.message })`.
+
+### 30.2. Kiểm thử đã chạy & Kết quả thực tế (`2026-11-27`)
+- **`VERIFIED` (Backend Lint, Typecheck & Pytest):**
+  - `.venv\Scripts\ruff.exe format --check backend` → **PASS** (`135 files already formatted`).
+  - `.venv\Scripts\ruff.exe check backend` → **PASS** (`All checks passed!`).
+  - `.venv\Scripts\mypy.exe backend/app` → **PASS** (`Success: no issues found in 94 source files`).
+  - `.venv\Scripts\pytest.exe backend/tests/test_classroom_sessions.py backend/tests/test_monitoring_api.py -q --tb=short` → **10 passed, 7 warnings (29.17s)** (bao gồm `test_non_creator_admin_is_participant_and_triggers_host_notices`: xác minh người ngoài/giáo viên khác/`ADMIN` chưa ghi danh vào lớp đều bị chặn `403` trên `/sessions/{id}`, `/sessions/by-code/{room_code}`, `/lobby`, `/join` và `WS_1008_POLICY_VIOLATION` trên WebSocket ngay cả khi có liên kết mời; đồng thời học viên `ADMIN` đã ghi danh vào lớp chỉ có `room_role == "PARTICIPANT"`, `caller_can_manage is False`, `403` khi cố `patch`/`end`/`cancel`, và host nhận WebSocket `"{Tên}: tắt cam"`, `"{Tên}: làm việc riêng"`, `"{Tên}: mất tập trung"`).
+- **`VERIFIED` (Frontend Lint, Typecheck, Build & Playwright E2E Mocked):**
+  - `bunx biome check ./` → **PASS** (`103 files`, `0` errors).
+  - `bunx tsc -p tsconfig.build.json --noEmit` & `bun run build` → **PASS** (`2360 modules`, `1.48s`).
+  - `bunx playwright test tests/online-classroom.spec.ts --project=chromium --no-deps --workers=2` → **6 passed (16.4s)** (xác minh card lỗi `403` với thông báo chỉ giảng viên tạo phòng hoặc học viên của lớp mới được tham gia và case `Non-creator ADMIN joining another user's classroom sees Học viên role and never Giảng viên`).
+- **`VERIFIED` (Live Docker Container Rebuild & Health Check):**
+  - `docker compose up -d --build backend` → build lại và khởi động `adaptivelearn-backend`; `http://127.0.0.1:8000/api/v1/health` trả `{"status":"healthy","version":"0.1.0","environment":"local"}`.
+- **Hạn chế / Phần chưa xác minh (`UNVERIFIED`):**
+  - Chưa thực hiện kiểm thử E2E hai trình duyệt sống song song có webcam vật lý trên UI `localhost:5173` (luồng WebSocket cảnh báo trực tiếp và phân vai đã được xác minh qua `TestClient` + Playwright mocked E2E).
+
+---
+
+## 31. Đổi `first user` thành `First User 1` và bổ sung `First User 2` (2026-11-27)
+
+### 31.1. Tổng quan thay đổi
+1. **Cấu hình môi trường ([config.py](file:///c:/Project/Adaptivelearn-AI/backend/app/core/config.py), [.env.example](file:///c:/Project/Adaptivelearn-AI/.env.example), [.env](file:///c:/Project/Adaptivelearn-AI/.env)):**
+   - Bổ sung `FIRST_USER_1`, `FIRST_USER_1_PASSWORD`, `FIRST_USER_2`, `FIRST_USER_2_PASSWORD` trong `Settings` và giữ alias tương thích ngược `FIRST_USER` / `FIRST_USER_PASSWORD` qua `resolved_first_user_1` / `resolved_first_user_1_password`.
+   - Áp dụng cùng quy tắc kiểm tra mật khẩu staging/production (tối thiểu 12 ký tự, từ chối placeholder) cho cả `FIRST_USER_PASSWORD`, `FIRST_USER_1_PASSWORD`, `FIRST_USER_2_PASSWORD`.
+   - Cấu hình `.env` local: `user1@adaptivelearn.ai` (`First User 1`) và `user2@adaptivelearn.ai` (`First User 2`) cùng mật khẩu `user123`.
+2. **Seed & Migration tại chỗ ([init_db.py](file:///c:/Project/Adaptivelearn-AI/backend/app/db/init_db.py), [initial_data.py](file:///c:/Project/Adaptivelearn-AI/backend/app/initial_data.py)):**
+   - Trích xuất helper `_upsert_standard_user` dùng chung cho cả `init_initial_user` (`First User 1`) và `init_initial_user_2` (`First User 2`), gọi qua `init_initial_users` trong `initial_data.py`.
+   - Khi khởi chạy trên DB đã có tài khoản cũ `user@adaptivelearn.ai` (`Standard User`), `init_initial_user` tự động cập nhật tại chỗ thành `user1@adaptivelearn.ai` / `First User 1` trên đúng UUID cũ để bảo toàn toàn bộ khóa học và lớp học đã tạo.
+
+### 31.2. Kiểm thử đã chạy & Kết quả thực tế (`2026-11-27`)
+- **`VERIFIED` (Backend Lint, Typecheck & Pytest):**
+  - `.venv\Scripts\ruff.exe format --check backend` → **PASS** (`135 files already formatted`).
+  - `.venv\Scripts\ruff.exe check backend` → **PASS** (`All checks passed!`).
+  - `.venv\Scripts\mypy.exe backend/app` → **PASS** (`Success: no issues found in 94 source files`).
+  - `.venv\Scripts\pytest.exe backend/tests/test_config.py backend/tests/test_deployment_config.py backend/tests/test_init_db.py -q --tb=short` → **38 passed (2.31s)** (bao gồm test chuyển đổi tại chỗ `user@adaptivelearn.ai` → `user1@adaptivelearn.ai` và khởi tạo `user2@adaptivelearn.ai`).
+- **`VERIFIED` (Frontend Lint):**
+  - `bunx biome check ./` → **PASS** (`103 files`, `0` errors; đã cập nhật [visual-identity.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/visual-identity.spec.ts) đọc `FIRST_USER_1 || FIRST_USER`).
+- **`VERIFIED` (Live Docker PostgreSQL & Auth API):**
+  - `docker compose up -d --build backend` khởi chạy lại `initial_data`: PostgreSQL bảng `users` có `user1@adaptivelearn.ai` (`First User 1`, giữ nguyên `1` khóa học & `1` lớp học) và `user2@adaptivelearn.ai` (`First User 2`).
+  - `POST /api/v1/auth/login` xác thực thành công cả `user1@adaptivelearn.ai` (`First User 1`, `roles: ['USER']`) và `user2@adaptivelearn.ai` (`First User 2`, `roles: ['USER']`) với mật khẩu `user123`.

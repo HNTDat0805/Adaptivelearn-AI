@@ -81,7 +81,6 @@ export function UserAssignmentsPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <PageHeader
         title="Bài tập & Nhiệm vụ học tập"
-        description="Theo dõi tiến độ bài học cần hoàn thành theo từng lớp bạn đã tham gia."
         actions={
           <Button variant="outline" size="sm" asChild className="bg-surface">
             <Link to="/user/courses" className="gap-1.5">

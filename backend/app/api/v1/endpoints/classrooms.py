@@ -280,6 +280,21 @@ async def cancel_classroom_session(
     return await service.cancel_session(user=current_user, session_id=session_id)
 
 
+@router.delete(
+    "/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete an online classroom session",
+    dependencies=[Depends(require_authenticated_role)],
+)
+async def delete_classroom_session(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[ClassroomService, Depends(get_classroom_service)],
+) -> None:
+    """Permanently delete a classroom session managed by the caller or admin."""
+    await service.delete_session(user=current_user, session_id=session_id)
+
+
 @router.get(
     "/sessions/{session_id}/messages",
     response_model=list[ClassroomChatMessageResponse],

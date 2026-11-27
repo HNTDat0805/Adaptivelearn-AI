@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 
 from backend.app.api.deps import (
     get_assessment_service,
@@ -17,12 +17,16 @@ from backend.app.models.assessment import (
 )
 from backend.app.models.auth import User
 from backend.app.schemas.assessment import (
+    QuestionBulkCreateRequest,
+    QuestionBulkCreateResponse,
     QuestionCreate,
     QuestionListResponse,
     QuestionResponse,
+    QuestionScanResponse,
     QuestionUpdate,
 )
 from backend.app.services.assessment_service import AssessmentService
+from backend.app.services.question_import_service import scan_question_bank_document
 
 router = APIRouter()
 
@@ -81,6 +85,53 @@ async def list_course_questions(
     return QuestionListResponse(
         items=[QuestionResponse.model_validate(q) for q in items],
         pagination=pagination,
+    )
+
+
+@router.post(
+    "/course/{course_id}/scan",
+    response_model=QuestionScanResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Scan PDF/Word file into preview Question Bank items",
+    dependencies=[Depends(require_authenticated_role)],
+)
+async def scan_course_questions_file(
+    course_id: uuid.UUID,
+    file: Annotated[UploadFile, File(...)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AssessmentService, Depends(get_assessment_service)],
+) -> QuestionScanResponse:
+    """Parse uploaded `.pdf`, `.docx`, or `.txt` into Question Bank preview items."""
+    await service.verify_course_question_ownership(course_id, current_user)
+    raw_bytes = await file.read()
+    return scan_question_bank_document(
+        filename=file.filename or "questions.docx",
+        raw_bytes=raw_bytes,
+    )
+
+
+@router.post(
+    "/course/{course_id}/bulk",
+    response_model=QuestionBulkCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Bulk import scanned questions into Course Question Bank",
+    dependencies=[Depends(require_authenticated_role)],
+)
+async def bulk_create_course_questions(
+    course_id: uuid.UUID,
+    payload: QuestionBulkCreateRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AssessmentService, Depends(get_assessment_service)],
+) -> QuestionBulkCreateResponse:
+    """Persist reviewed questions into the specified course's Question Bank."""
+    created = await service.bulk_create_questions(
+        course_id=course_id,
+        items=payload.questions,
+        creator=current_user,
+    )
+    return QuestionBulkCreateResponse(
+        created_count=len(created),
+        items=[QuestionResponse.model_validate(q) for q in created],
     )
 
 

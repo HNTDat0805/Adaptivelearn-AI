@@ -4,10 +4,14 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from backend.app.core.config import Settings
-from backend.app.core.security import verify_password
+from backend.app.core.security import hash_password, verify_password
 from backend.app.db.base import Base
-from backend.app.db.init_db import init_initial_superuser, init_initial_user
-from backend.app.models.auth import Role, SystemRole
+from backend.app.db.init_db import (
+    init_initial_superuser,
+    init_initial_user,
+    init_initial_users,
+)
+from backend.app.models.auth import Role, SystemRole, User
 
 
 @pytest.mark.asyncio
@@ -23,7 +27,7 @@ async def test_init_initial_superuser_skipped_when_not_configured() -> None:
         FIRST_SUPERUSER_PASSWORD=None,
     )
 
-    async with AsyncSession(engine) as session:
+    async with AsyncSession(engine, expire_on_commit=False) as session:
         result = await init_initial_superuser(session, settings=settings)
         assert result is None
 
@@ -43,7 +47,7 @@ async def test_init_initial_superuser_creates_admin_and_idempotent() -> None:
         FIRST_SUPERUSER_PASSWORD="SuperSecretPassword123!",
     )
 
-    async with AsyncSession(engine) as session:
+    async with AsyncSession(engine, expire_on_commit=False) as session:
         # Pre-seed the admin role in SQLite memory DB
         admin_role = Role(
             name=SystemRole.ADMIN.value,
@@ -78,12 +82,17 @@ async def test_init_initial_user_skipped_when_not_configured() -> None:
         await conn.run_sync(Base.metadata.create_all)
 
     settings = Settings(
+        _env_file=None,
         APP_ENV="local",
         FIRST_USER=None,
         FIRST_USER_PASSWORD=None,
+        FIRST_USER_1=None,
+        FIRST_USER_1_PASSWORD=None,
+        FIRST_USER_2=None,
+        FIRST_USER_2_PASSWORD=None,
     )
 
-    async with AsyncSession(engine) as session:
+    async with AsyncSession(engine, expire_on_commit=False) as session:
         result = await init_initial_user(session, settings=settings)
         assert result is None
 
@@ -92,39 +101,63 @@ async def test_init_initial_user_skipped_when_not_configured() -> None:
 
 @pytest.mark.asyncio
 async def test_init_initial_user_creates_standard_user_and_idempotent() -> None:
-    """Verify init_initial_user creates USER role user and is idempotent."""
+    """Verify init_initial_users creates First User 1 & 2 and migrates legacy user."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
     settings = Settings(
+        _env_file=None,
         APP_ENV="local",
-        FIRST_USER="bootstrap.user@adaptivelearn.ai",
-        FIRST_USER_PASSWORD="UserSecretPassword123!",
+        FIRST_USER_1="user1@adaptivelearn.ai",
+        FIRST_USER_1_PASSWORD="UserSecretPassword123!",
+        FIRST_USER_2="user2@adaptivelearn.ai",
+        FIRST_USER_2_PASSWORD="User2SecretPassword123!",
     )
 
-    async with AsyncSession(engine) as session:
-        # Pre-seed the user role in SQLite memory DB
+    async with AsyncSession(engine, expire_on_commit=False) as session:
         user_role = Role(
             name=SystemRole.USER.value,
             description="Standard User",
         )
         session.add(user_role)
+        await session.flush()
+
+        # Pre-seed legacy user@adaptivelearn.ai to verify in-place migration
+        legacy_user = User(
+            email="user@adaptivelearn.ai",
+            password_hash=hash_password("OldPassword123!"),
+            full_name="Standard User",
+            is_active=True,
+            is_verified=True,
+        )
+        legacy_user.roles.append(user_role)
+        session.add(legacy_user)
         await session.commit()
+        legacy_id = legacy_user.id
 
-        # First run: should create new user
-        user = await init_initial_user(session, settings=settings)
-        assert user is not None
-        assert user.email == "bootstrap.user@adaptivelearn.ai"
-        assert user.is_active is True
-        assert user.is_verified is True
-        assert verify_password("UserSecretPassword123!", user.password_hash)
-        assert any(r.name == SystemRole.USER.value for r in user.roles)
+        # First run: migrates user@ -> user1@ and creates user2@ (First User 2)
+        users = await init_initial_users(session, settings=settings)
+        assert len(users) == 2
+        u1, u2 = users
+        assert u1.id == legacy_id
+        assert u1.email == "user1@adaptivelearn.ai"
+        assert u1.full_name == "First User 1"
+        assert verify_password("UserSecretPassword123!", u1.password_hash)
+        assert any(r.name == SystemRole.USER.value for r in u1.roles)
 
-        # Second run: idempotent, returns existing user
-        repeat_user = await init_initial_user(session, settings=settings)
-        assert repeat_user is not None
-        assert repeat_user.id == user.id
-        assert repeat_user.email == user.email
+        assert u2.id != legacy_id
+        assert u2.email == "user2@adaptivelearn.ai"
+        assert u2.full_name == "First User 2"
+        assert u2.is_active is True
+        assert u2.is_verified is True
+        assert verify_password("User2SecretPassword123!", u2.password_hash)
+        assert any(r.name == SystemRole.USER.value for r in u2.roles)
+
+        # Second run: idempotent, returns same users
+        repeat_u1 = await init_initial_user(session, settings=settings)
+        assert repeat_u1 is not None
+        assert repeat_u1.id == u1.id
+        assert repeat_u1.email == "user1@adaptivelearn.ai"
 
     await engine.dispose()

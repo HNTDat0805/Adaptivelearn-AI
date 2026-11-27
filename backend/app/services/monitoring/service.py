@@ -15,7 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.authorization import can_manage_class, is_admin
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
     AppException,
@@ -273,12 +272,9 @@ class MonitoringService:
             )
         if caller is None:
             raise NotFoundError(message="Authenticated user not found.")
-        cls = cs.class_
-        if cls is not None and (can_manage_class(caller, cls) or is_admin(caller)):
+        if cs.host_id == student_id:
             raise ForbiddenError(
-                message=(
-                    "Instructors/admins do not initiate student monitoring sessions."
-                )
+                message="Classroom host does not initiate student monitoring sessions."
             )
 
         enrolled = await self._session.scalar(
@@ -1150,77 +1146,64 @@ class MonitoringService:
 
             return saved_signals
 
-    async def _dispatch_classroom_attention_notices(
+    _CAMERA_OFF_SIGNAL_VALUES: frozenset[str] = frozenset(
+        {
+            "camera_disabled",
+            "camera_permission_denied",
+            "camera_unavailable",
+            "camera_error",
+            "camera_stream_paused",
+            "camera_off_on_join",
+            "camera_turned_off",
+        }
+    )
+
+    async def emit_classroom_camera_off_notice(
         self,
         *,
-        mon_session: MonitoringSession,
-        saved_signals: list[ObservationSignal],
+        classroom_session_id: uuid.UUID,
+        student_id: uuid.UUID,
+        signal_value: str = "camera_turned_off",
     ) -> None:
-        """Evaluate classroom anomalies and push contextual notices to host."""
-        if mon_session.classroom_session_id is None:
-            return
-
-        multi_face_spec = (
-            AlertSeverity.HIGH.value,
-            "Phát hiện nhiều hơn một khuôn mặt",
-            "Hệ thống ghi nhận tín hiệu nhiều hơn một khuôn mặt ở học viên {name} "
-            "(chỉ mang tính tham khảo).",
-        )
-        absence_spec = (
-            AlertSeverity.MEDIUM.value,
-            "Tín hiệu vắng mặt kéo dài",
-            "Hệ thống ghi nhận học viên {name} không có tín hiệu khuôn mặt "
-            "liên tục trong khung hình.",
-        )
-        attention_spec = (
-            AlertSeverity.MEDIUM.value,
-            "Tín hiệu giảm tập trung kéo dài",
-            "Hệ thống ghi nhận học viên {name} có tín hiệu hướng nhìn "
-            "hoặc tư thế rời màn hình kéo dài.",
-        )
-        camera_spec = (
-            AlertSeverity.LOW.value,
-            "Tín hiệu camera tạm gián đoạn",
-            "Camera của học viên {name} bị gián đoạn hoặc tạm thiếu dữ liệu quan sát.",
+        """Emit an immediate camera-off notice to the classroom session creator."""
+        await self.emit_classroom_attention_event(
+            classroom_session_id=classroom_session_id,
+            student_id=student_id,
+            signal_type=SignalType.CAMERA_STATE_CHANGED.value,
+            category="camera_off",
+            severity=AlertSeverity.HIGH.value,
+            title="{name}: tắt cam",
+            message="{name} đang tắt camera hoặc camera chưa được bật trong buổi học.",
+            confidence=1.0,
+            signal_value=signal_value,
         )
 
-        alert_specs: dict[str, tuple[str, str, str]] = {
-            SignalType.ANOMALY_MULTIPLE_PERSONS.value: multi_face_spec,
-            SignalType.MULTIPLE_PERSON_SIGNAL.value: multi_face_spec,
-            SignalType.ANOMALY_SUSTAINED_ABSENCE.value: absence_spec,
-            SignalType.PROLONGED_ABSENCE_SIGNAL.value: absence_spec,
-            SignalType.ANOMALY_REPEATED_STATE.value: attention_spec,
-            SignalType.POSSIBLE_ATTENTION_DROP.value: attention_spec,
-            SignalType.ANOMALY_CAMERA_DROPOUT.value: camera_spec,
-            SignalType.CAMERA_QUALITY_WARNING.value: camera_spec,
-        }
-        priority_rank = {
-            AlertSeverity.LOW.value: 1,
-            AlertSeverity.MEDIUM.value: 2,
-            AlertSeverity.HIGH.value: 3,
-        }
-
-        chosen_sig: ObservationSignal | None = None
-        chosen_spec: tuple[str, str, str] | None = None
-        for sig in saved_signals:
-            spec = alert_specs.get(sig.signal_type)
-            if spec is None:
-                continue
-            if chosen_spec is None or priority_rank.get(spec[0], 0) > priority_rank.get(
-                chosen_spec[0], 0
-            ):
-                chosen_sig = sig
-                chosen_spec = spec
-
-        if chosen_sig is None or chosen_spec is None:
-            return
-
+    async def emit_classroom_attention_event(
+        self,
+        *,
+        classroom_session_id: uuid.UUID,
+        student_id: uuid.UUID,
+        signal_type: str,
+        category: str,
+        severity: str,
+        title: str,
+        message: str,
+        confidence: float = 1.0,
+        occurred_at: datetime | None = None,
+        monitoring_session_id: uuid.UUID | None = None,
+        signal_value: str | None = None,
+    ) -> None:
+        """Persist or coalesce classroom notice and push live WS alert to room host."""
         try:
             cs, student = await self._repo.get_classroom_context_for_ingest(
-                mon_session.classroom_session_id,
-                mon_session.student_id,
+                classroom_session_id,
+                student_id,
             )
-            if cs is None or cs.status != ClassroomSessionStatus.LIVE.value:
+            if (
+                cs is None
+                or cs.status != ClassroomSessionStatus.LIVE.value
+                or cs.host_id == student_id
+            ):
                 return
 
             student_name = (
@@ -1228,43 +1211,86 @@ class MonitoringService:
                 if student is not None
                 else "Học viên"
             )
-            severity, title, msg_tpl = chosen_spec
-            message = msg_tpl.format(name=student_name)
+            formatted_title = title.format(name=student_name)
+            formatted_message = message.format(name=student_name)
+
             from backend.app.repositories.teacher_repository import (
                 TeacherRepository,
             )
 
+            prev_alert = await self._session.scalar(
+                select(TeacherAlert)
+                .where(
+                    TeacherAlert.class_id == cs.class_id,
+                    TeacherAlert.student_id == student_id,
+                    TeacherAlert.alert_type == AlertType.MONITORING_ANOMALY.value,
+                    TeacherAlert.status.in_(
+                        [AlertStatus.ACTIVE.value, AlertStatus.ACKNOWLEDGED.value]
+                    ),
+                )
+                .order_by(TeacherAlert.created_at.desc())
+                .limit(1)
+            )
+            prev_category = (
+                prev_alert.signal_data.get("notice_category")
+                if prev_alert is not None and isinstance(prev_alert.signal_data, dict)
+                else None
+            )
+            prev_updated_at = (
+                _as_utc(prev_alert.updated_at) if prev_alert is not None else None
+            )
+
             teacher_repo = TeacherRepository(self._session, settings=self._settings)
+            signal_payload: dict[str, Any] = {
+                "classroom_session_id": str(cs.id),
+                "signal_type": signal_type,
+                "notice_category": category,
+                "student_name": student_name,
+                "confidence": confidence,
+            }
+            if monitoring_session_id is not None:
+                signal_payload["monitoring_session_id"] = str(monitoring_session_id)
+            if signal_value is not None:
+                signal_payload["signal_value"] = signal_value
+
             alert_obj, is_new = await teacher_repo.create_or_coalesce_alert(
                 class_id=cs.class_id,
-                student_id=mon_session.student_id,
+                student_id=student_id,
                 alert_type=AlertType.MONITORING_ANOMALY.value,
-                title=title,
-                message=message,
+                title=formatted_title,
+                message=formatted_message,
                 severity=severity,
-                signal_data={
-                    "classroom_session_id": str(cs.id),
-                    "monitoring_session_id": str(mon_session.id),
-                    "signal_type": chosen_sig.signal_type,
-                    "student_name": student_name,
-                    "confidence": float(chosen_sig.confidence),
-                },
+                signal_data=signal_payload,
             )
-            await self._session.commit()
+            if (
+                not is_new
+                and prev_category != category
+                and alert_obj.status == AlertStatus.ACKNOWLEDGED.value
+            ):
+                alert_obj.status = AlertStatus.ACTIVE.value
+                await self._session.commit()
+                await self._session.refresh(alert_obj)
 
-            if is_new:
+            event_time = _as_utc(occurred_at) if occurred_at else datetime.now(UTC)
+            should_notify = (
+                is_new
+                or prev_category != category
+                or prev_updated_at is None
+                or (event_time - prev_updated_at).total_seconds() >= 20
+            )
+            if should_notify:
                 notice = ClassroomAttentionNoticeResponse(
                     alert_id=alert_obj.id,
                     classroom_session_id=cs.id,
-                    student_id=mon_session.student_id,
+                    student_id=student_id,
                     student_name=student_name,
                     alert_type=alert_obj.alert_type,
-                    signal_type=chosen_sig.signal_type,
+                    signal_type=signal_type,
                     severity=alert_obj.severity,
                     status=alert_obj.status,
                     title=alert_obj.title,
                     message=alert_obj.message,
-                    occurred_at=_as_utc(chosen_sig.timestamp),
+                    occurred_at=event_time,
                 )
                 await classroom_realtime_manager.send_to_user(
                     cs.id,
@@ -1277,10 +1303,110 @@ class MonitoringService:
                 )
         except Exception as exc:
             logger.warning(
-                "classroom_attention_notice_dispatch_failed session_id=%s error=%s",
-                mon_session.id,
+                "classroom_attention_notice_dispatch_failed "
+                "classroom_session_id=%s student_id=%s error=%s",
+                classroom_session_id,
+                student_id,
                 exc,
             )
+
+    async def _dispatch_classroom_attention_notices(
+        self,
+        *,
+        mon_session: MonitoringSession,
+        saved_signals: list[ObservationSignal],
+    ) -> None:
+        """Evaluate classroom anomalies and push contextual notices to host."""
+        if mon_session.classroom_session_id is None:
+            return
+
+        multi_face_spec = (
+            "multi_face",
+            AlertSeverity.HIGH.value,
+            "{name}: phát hiện nhiều người trong khung hình",
+            "AI phát hiện nhiều hơn một khuôn mặt ở khung hình của {name}.",
+        )
+        camera_off_spec = (
+            "camera_off",
+            AlertSeverity.HIGH.value,
+            "{name}: tắt cam",
+            "{name} đang tắt camera hoặc camera bị che/ngắt kết nối.",
+        )
+        absence_spec = (
+            "absence",
+            AlertSeverity.MEDIUM.value,
+            "{name}: mất tập trung (rời khung hình)",
+            "AI ghi nhận {name} rời khung hình camera liên tục.",
+        )
+        attention_spec = (
+            "distracted",
+            AlertSeverity.MEDIUM.value,
+            "{name}: mất tập trung",
+            "AI phát hiện {name} có dấu hiệu mất tập trung hoặc nhìn ra ngoài.",
+        )
+        tab_switch_spec = (
+            "tab_switch",
+            AlertSeverity.MEDIUM.value,
+            "{name}: làm việc riêng",
+            "{name} vừa rời cửa sổ buổi học hoặc chuyển sang tab khác.",
+        )
+
+        alert_specs: dict[str, tuple[str, str, str, str]] = {
+            SignalType.ANOMALY_MULTIPLE_PERSONS.value: multi_face_spec,
+            SignalType.MULTIPLE_PERSON_SIGNAL.value: multi_face_spec,
+            SignalType.CAMERA_UNAVAILABLE.value: camera_off_spec,
+            SignalType.ANOMALY_CAMERA_DROPOUT.value: camera_off_spec,
+            SignalType.ANOMALY_STREAM_INTERRUPTED.value: camera_off_spec,
+            SignalType.CAMERA_QUALITY_WARNING.value: camera_off_spec,
+            SignalType.ANOMALY_SUSTAINED_ABSENCE.value: absence_spec,
+            SignalType.PROLONGED_ABSENCE_SIGNAL.value: absence_spec,
+            SignalType.ANOMALY_REPEATED_STATE.value: attention_spec,
+            SignalType.POSSIBLE_ATTENTION_DROP.value: attention_spec,
+            SignalType.PROLONGED_EYE_CLOSURE.value: attention_spec,
+            SignalType.TAB_SWITCH.value: tab_switch_spec,
+            SignalType.WINDOW_BLUR.value: tab_switch_spec,
+        }
+        priority_rank = {
+            AlertSeverity.LOW.value: 1,
+            AlertSeverity.MEDIUM.value: 2,
+            AlertSeverity.HIGH.value: 3,
+        }
+
+        chosen_sig: ObservationSignal | None = None
+        chosen_spec: tuple[str, str, str, str] | None = None
+        for sig in saved_signals:
+            spec: tuple[str, str, str, str] | None = None
+            if sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value:
+                val = (sig.signal_value or "").strip().lower()
+                if val in self._CAMERA_OFF_SIGNAL_VALUES:
+                    spec = camera_off_spec
+            else:
+                spec = alert_specs.get(sig.signal_type)
+            if spec is None:
+                continue
+            if chosen_spec is None or priority_rank.get(spec[1], 0) > priority_rank.get(
+                chosen_spec[1], 0
+            ):
+                chosen_sig = sig
+                chosen_spec = spec
+
+        if chosen_sig is None or chosen_spec is None:
+            return
+
+        category, severity, title_tpl, msg_tpl = chosen_spec
+        await self.emit_classroom_attention_event(
+            classroom_session_id=mon_session.classroom_session_id,
+            student_id=mon_session.student_id,
+            signal_type=chosen_sig.signal_type,
+            category=category,
+            severity=severity,
+            title=title_tpl,
+            message=msg_tpl,
+            confidence=float(chosen_sig.confidence),
+            occurred_at=_as_utc(chosen_sig.timestamp),
+            monitoring_session_id=mon_session.id,
+            signal_value=chosen_sig.signal_value,
+        )
 
     # ==========================================================================
     # SESSION AUTHORIZATION & AUDIT HELPERS

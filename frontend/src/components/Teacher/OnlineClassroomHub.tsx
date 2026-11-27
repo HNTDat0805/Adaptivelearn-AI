@@ -15,6 +15,7 @@ import {
   Play,
   Plus,
   Settings2,
+  Trash2,
   Users,
   Video,
   XCircle,
@@ -48,6 +49,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { getApiErrorMessage } from "@/utils"
 
 interface OnlineClassroomHubProps {
   classList: TeacherClassItem[]
@@ -61,6 +63,8 @@ interface OnlineClassroomHubProps {
     status: "PUBLISHED" | "DRAFT"
   }) => void
   isTogglingClassPublish: boolean
+  onDeleteClass?: (classId: string) => Promise<void>
+  isDeletingClass?: boolean
   onOpenCreateClass: () => void
   createDialogTriggerMode: {
     mode: "instant" | "schedule" | null
@@ -150,6 +154,8 @@ export function OnlineClassroomHub({
   onManageClass,
   onToggleClassPublish,
   isTogglingClassPublish,
+  onDeleteClass,
+  isDeletingClass = false,
   onOpenCreateClass,
   createDialogTriggerMode,
 }: OnlineClassroomHubProps) {
@@ -213,6 +219,12 @@ export function OnlineClassroomHub({
   const [editAllowScreenShare, setEditAllowScreenShare] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [lastTriggeredNonce, setLastTriggeredNonce] = useState(0)
+  const [courseFilterId, setCourseFilterId] = useState<string>("ALL")
+  const [deletingSession, setDeletingSession] =
+    useState<ClassroomSessionItem | null>(null)
+  const [deletingClass, setDeletingClass] = useState<TeacherClassItem | null>(
+    null,
+  )
 
   const openCreateModal = (
     mode: "instant" | "schedule",
@@ -313,11 +325,7 @@ export function OnlineClassroomHub({
       }
     },
     onError: (err: unknown) => {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Không thể tạo buổi học trực tuyến."
-      toast.error(msg)
+      toast.error(getApiErrorMessage(err, "Không thể tạo buổi học trực tuyến."))
     },
   })
 
@@ -353,7 +361,10 @@ export function OnlineClassroomHub({
         params: { sessionId: session.id },
       })
     },
-    onError: () => toast.error("Không thể bắt đầu buổi học cho lớp này."),
+    onError: (err: unknown) =>
+      toast.error(
+        getApiErrorMessage(err, "Không thể bắt đầu buổi học cho lớp này."),
+      ),
   })
 
   const startSessionMutation = useMutation({
@@ -367,7 +378,8 @@ export function OnlineClassroomHub({
         params: { sessionId: started.id },
       })
     },
-    onError: () => toast.error("Không thể bắt đầu buổi học."),
+    onError: (err: unknown) =>
+      toast.error(getApiErrorMessage(err, "Không thể bắt đầu buổi học.")),
   })
 
   const updateSessionMutation = useMutation({
@@ -390,7 +402,8 @@ export function OnlineClassroomHub({
       queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
       queryClient.invalidateQueries({ queryKey: ["teacherClasses"] })
     },
-    onError: () => toast.error("Không thể cập nhật buổi học."),
+    onError: (err: unknown) =>
+      toast.error(getApiErrorMessage(err, "Không thể cập nhật buổi học.")),
   })
 
   const cancelSessionMutation = useMutation({
@@ -401,7 +414,8 @@ export function OnlineClassroomHub({
       queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
       queryClient.invalidateQueries({ queryKey: ["teacherClasses"] })
     },
-    onError: () => toast.error("Không thể hủy buổi học."),
+    onError: (err: unknown) =>
+      toast.error(getApiErrorMessage(err, "Không thể hủy buổi học.")),
   })
 
   const endSessionMutation = useMutation({
@@ -411,8 +425,63 @@ export function OnlineClassroomHub({
       queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
       queryClient.invalidateQueries({ queryKey: ["teacherClasses"] })
     },
-    onError: () => toast.error("Không thể kết thúc buổi học."),
+    onError: (err: unknown) =>
+      toast.error(getApiErrorMessage(err, "Không thể kết thúc buổi học.")),
   })
+
+  const deleteSessionMutation = useMutation({
+    mutationFn: (sessionId: string) =>
+      ClassroomService.deleteSession(sessionId),
+    onSuccess: () => {
+      toast.success("Đã xóa phòng học trực tuyến")
+      setDeletingSession(null)
+      queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
+      queryClient.invalidateQueries({ queryKey: ["teacherClasses"] })
+    },
+    onError: (err: unknown) =>
+      toast.error(
+        getApiErrorMessage(err, "Không thể xóa phòng học trực tuyến."),
+      ),
+  })
+
+  const distinctCourses = Array.from(
+    new Map(
+      classList.map((cls) => [
+        cls.course_id,
+        { courseId: cls.course_id, courseTitle: cls.course_title },
+      ]),
+    ).values(),
+  )
+  const filteredClassList =
+    courseFilterId === "ALL"
+      ? classList
+      : classList.filter((cls) => cls.course_id === courseFilterId)
+  const groupedClasses = Array.from(
+    filteredClassList
+      .reduce<
+        Map<
+          string,
+          {
+            courseId: string
+            courseTitle: string
+            classes: TeacherClassItem[]
+          }
+        >
+      >((acc, cls) => {
+        const current = acc.get(cls.course_id)
+        if (current) {
+          current.classes.push(cls)
+        } else {
+          acc.set(cls.course_id, {
+            courseId: cls.course_id,
+            courseTitle: cls.course_title,
+            classes: [cls],
+          })
+        }
+        return acc
+      }, new Map())
+      .values(),
+  )
 
   const detailClassSessions = detailClass
     ? allSessions.filter((s) => s.class_id === detailClass.id)
@@ -457,10 +526,11 @@ export function OnlineClassroomHub({
                   {detailClass.status === "PUBLISHED" ? "Đang mở" : "Bản nháp"}
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {detailClass.description ||
-                  "Quản lý thông tin lớp học, học viên, khóa học liên kết và các buổi học trực tuyến."}
-              </p>
+              {detailClass.description && (
+                <p className="text-xs text-muted-foreground">
+                  {detailClass.description}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -484,6 +554,19 @@ export function OnlineClassroomHub({
                 <Plus className="size-3.5" aria-hidden="true" />
                 Tạo buổi học
               </Button>
+              {onDeleteClass && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 text-xs text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10"
+                  aria-label={`Xóa lớp ${detailClass.name}`}
+                  onClick={() => setDeletingClass(detailClass)}
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  Xóa lớp
+                </Button>
+              )}
             </div>
           </div>
 
@@ -669,6 +752,18 @@ export function OnlineClassroomHub({
                           Bắt đầu ngay
                         </Button>
                       )}
+                      {session.caller_can_manage && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 text-xs gap-1 text-destructive hover:text-destructive"
+                          aria-label={`Xóa phòng ${session.title}`}
+                          onClick={() => setDeletingSession(session)}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          Xóa
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -743,17 +838,31 @@ export function OnlineClassroomHub({
                               Sao chép mời
                             </Button>
                             {session.caller_can_manage && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 text-xs text-destructive hover:text-destructive"
-                                disabled={endSessionMutation.isPending}
-                                onClick={() =>
-                                  endSessionMutation.mutate(session.id)
-                                }
-                              >
-                                Kết thúc
-                              </Button>
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-8 text-xs text-destructive hover:text-destructive"
+                                  disabled={endSessionMutation.isPending}
+                                  onClick={() =>
+                                    endSessionMutation.mutate(session.id)
+                                  }
+                                >
+                                  Kết thúc
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-8 px-2 text-xs text-destructive hover:text-destructive"
+                                  aria-label={`Xóa phòng ${session.title}`}
+                                  onClick={() => setDeletingSession(session)}
+                                >
+                                  <Trash2
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                  />
+                                </Button>
+                              </>
                             )}
                             <Link
                               to="/classroom/$sessionId"
@@ -778,171 +887,254 @@ export function OnlineClassroomHub({
           )}
 
           {/* ================================================================== */}
-          {/* C. MY CLASSES                                                      */}
+          {/* C. MY CLASSES (GROUPED BY COURSE / SUBJECT)                        */}
           {/* ================================================================== */}
           <section aria-label="Danh sách lớp học của tôi" className="space-y-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
-                  Lớp học của bạn ({classList.length})
+                  Lớp học của bạn ({filteredClassList.length})
                 </h2>
-                <p className="text-xs text-muted-foreground">
-                  Mở buổi học trực tuyến ngay trên từng lớp hoặc chuyển sang
-                  quản lý học liệu và danh sách học viên.
-                </p>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-1.5 bg-surface self-start sm:self-auto"
-                onClick={onOpenCreateClass}
-              >
-                <Plus className="size-3.5" aria-hidden="true" />
-                Tạo lớp mới
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                {distinctCourses.length > 0 && (
+                  <Select
+                    value={courseFilterId}
+                    onValueChange={setCourseFilterId}
+                  >
+                    <SelectTrigger
+                      aria-label="Lọc lớp theo khóa học"
+                      className="h-9 w-[210px] bg-surface text-xs"
+                    >
+                      <SelectValue placeholder="Tất cả khóa/môn học" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">
+                        Tất cả khóa/môn học ({classList.length})
+                      </SelectItem>
+                      {distinctCourses.map((c) => (
+                        <SelectItem key={c.courseId} value={c.courseId}>
+                          {c.courseTitle}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 h-9 bg-surface"
+                  onClick={onOpenCreateClass}
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  Tạo lớp mới
+                </Button>
+              </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {classList.map((cls) => {
-                const nextSession = cls.next_or_active_session
-                const isSelected = cls.id === selectedClassId
-                return (
-                  <Card
-                    key={cls.id}
-                    data-testid={`teacher-class-card-${cls.id}`}
-                    className={`min-w-0 flex flex-col justify-between gap-4 p-4 bg-surface transition-colors ${
-                      isSelected ? "border-primary/45" : "border-border"
-                    }`}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 space-y-0.5">
-                          <h3 className="font-semibold text-base text-foreground truncate">
-                            {cls.name}
-                          </h3>
-                          <p className="text-xs text-muted-foreground flex items-center gap-1.5 truncate">
-                            <BookOpen
-                              className="size-3 shrink-0"
-                              aria-hidden="true"
-                            />
-                            {cls.course_title}
-                          </p>
-                        </div>
-                        <Badge
-                          variant={
-                            cls.status === "PUBLISHED" ? "outline" : "secondary"
-                          }
-                          className={
-                            cls.status === "PUBLISHED"
-                              ? "text-[11px] border-primary/35 text-primary bg-primary-soft shrink-0"
-                              : "text-[11px] shrink-0"
-                          }
-                        >
-                          {cls.status === "PUBLISHED" ? "Đang mở" : "Bản nháp"}
-                        </Badge>
-                      </div>
+            <div className="space-y-6">
+              {groupedClasses.map((group) => (
+                <div
+                  key={group.courseId}
+                  data-testid={`course-class-group-${group.courseId}`}
+                  className="space-y-3"
+                >
+                  <div className="flex items-center justify-between border-b border-border/70 pb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <BookOpen
+                        className="size-4 text-primary shrink-0"
+                        aria-hidden="true"
+                      />
+                      <h3 className="text-sm font-semibold text-foreground truncate">
+                        Khóa/Môn: {group.courseTitle}
+                      </h3>
+                      <Badge variant="secondary" className="text-[11px]">
+                        {group.classes.length} lớp
+                      </Badge>
+                    </div>
+                  </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground rounded-lg bg-muted/50 px-3 py-2">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                          <Users
-                            className="size-3.5 text-primary"
-                            aria-hidden="true"
-                          />
-                          {cls.student_count} học viên
-                        </span>
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors"
-                          title="Sao chép mã lớp để học viên tự ghi danh"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(cls.id)
-                            toast.success(`Đã sao chép mã lớp ${cls.name}`)
-                          }}
+                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    {group.classes.map((cls) => {
+                      const nextSession = cls.next_or_active_session
+                      const isSelected = cls.id === selectedClassId
+                      return (
+                        <Card
+                          key={cls.id}
+                          data-testid={`teacher-class-card-${cls.id}`}
+                          className={`min-w-0 flex flex-col justify-between gap-4 p-4 bg-surface transition-colors ${
+                            isSelected ? "border-primary/45" : "border-border"
+                          }`}
                         >
-                          <span>Mã: {cls.id.slice(0, 8)}…</span>
-                          <Copy className="size-3" aria-hidden="true" />
-                        </button>
-                      </div>
+                          <div className="space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 space-y-0.5">
+                                <h4 className="font-semibold text-base text-foreground truncate">
+                                  {cls.name}
+                                </h4>
+                                <p className="text-xs text-muted-foreground flex items-center gap-1.5 truncate">
+                                  <BookOpen
+                                    className="size-3 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  {cls.course_title}
+                                </p>
+                              </div>
+                              <Badge
+                                variant={
+                                  cls.status === "PUBLISHED"
+                                    ? "outline"
+                                    : "secondary"
+                                }
+                                className={
+                                  cls.status === "PUBLISHED"
+                                    ? "text-[11px] border-primary/35 text-primary bg-primary-soft shrink-0"
+                                    : "text-[11px] shrink-0"
+                                }
+                              >
+                                {cls.status === "PUBLISHED"
+                                  ? "Đang mở"
+                                  : "Bản nháp"}
+                              </Badge>
+                            </div>
 
-                      {nextSession && (
-                        <div className="rounded-lg border border-border/80 px-3 py-2 text-xs space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-muted-foreground">
-                              {nextSession.status === "LIVE"
-                                ? "Buổi học hiện tại"
-                                : nextSession.status === "ENDED"
-                                  ? "Buổi học gần nhất"
-                                  : "Buổi học sắp tới"}
-                            </span>
-                            {getSessionStatusBadge(nextSession.status)}
-                          </div>
-                          <p className="font-medium text-foreground truncate">
-                            {nextSession.title}
-                          </p>
-                          {(nextSession.scheduled_start_at ||
-                            nextSession.started_at ||
-                            nextSession.ended_at) && (
-                            <p className="text-[11px] text-muted-foreground">
-                              {formatSessionDateTime(
-                                nextSession.scheduled_start_at ||
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground rounded-lg bg-muted/50 px-3 py-2">
+                              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                                <Users
+                                  className="size-3.5 text-primary"
+                                  aria-hidden="true"
+                                />
+                                {cls.student_count} học viên
+                              </span>
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                                title="Sao chép mã lớp để học viên tự ghi danh"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(cls.id)
+                                  toast.success(
+                                    `Đã sao chép mã lớp ${cls.name}`,
+                                  )
+                                }}
+                              >
+                                <span>Mã: {cls.id.slice(0, 8)}…</span>
+                                <Copy className="size-3" aria-hidden="true" />
+                              </button>
+                            </div>
+
+                            {nextSession && (
+                              <div className="rounded-lg border border-border/80 px-3 py-2 text-xs space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-medium text-muted-foreground">
+                                    {nextSession.status === "LIVE"
+                                      ? "Buổi học hiện tại"
+                                      : nextSession.status === "ENDED"
+                                        ? "Buổi học gần nhất"
+                                        : "Buổi học sắp tới"}
+                                  </span>
+                                  {getSessionStatusBadge(nextSession.status)}
+                                </div>
+                                <p className="font-medium text-foreground truncate">
+                                  {nextSession.title}
+                                </p>
+                                {(nextSession.scheduled_start_at ||
                                   nextSession.started_at ||
-                                  nextSession.ended_at,
-                              )}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                                  nextSession.ended_at) && (
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {formatSessionDateTime(
+                                      nextSession.scheduled_start_at ||
+                                        nextSession.started_at ||
+                                        nextSession.ended_at,
+                                    )}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
-                      <Button
-                        size="sm"
-                        className="flex-1 gap-1.5 text-xs h-8"
-                        disabled={quickStartClassMutation.isPending}
-                        onClick={() => {
-                          onSelectClass(cls.id)
-                          quickStartClassMutation.mutate(cls)
-                        }}
-                      >
-                        <Play className="size-3.5" aria-hidden="true" />
-                        {nextSession?.status === "LIVE" ||
-                        nextSession?.status === "LOBBY"
-                          ? "Vào buổi học"
-                          : "Bắt đầu buổi học"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5 text-xs h-8 bg-surface"
-                        onClick={() => {
-                          onSelectClass(cls.id)
-                          onChangeDetailClassId(cls.id)
-                        }}
-                      >
-                        <Settings2 className="size-3.5" aria-hidden="true" />
-                        Quản lý lớp
-                      </Button>
-                      {cls.status === "DRAFT" && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          className="w-full text-xs h-8 gap-1"
-                          disabled={isTogglingClassPublish}
-                          onClick={() =>
-                            onToggleClassPublish({
-                              classId: cls.id,
-                              status: "PUBLISHED",
-                            })
-                          }
-                        >
-                          <Check className="size-3.5" aria-hidden="true" />
-                          Mở ghi danh lớp
-                        </Button>
-                      )}
-                    </div>
-                  </Card>
-                )
-              })}
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+                            <Button
+                              size="sm"
+                              className="flex-1 gap-1.5 text-xs h-8"
+                              disabled={quickStartClassMutation.isPending}
+                              onClick={() => {
+                                onSelectClass(cls.id)
+                                quickStartClassMutation.mutate(cls)
+                              }}
+                            >
+                              <Play className="size-3.5" aria-hidden="true" />
+                              {nextSession?.status === "LIVE" ||
+                              nextSession?.status === "LOBBY"
+                                ? "Vào buổi học"
+                                : "Bắt đầu buổi học"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="gap-1.5 text-xs h-8 bg-surface"
+                              onClick={() => onManageClass(cls.id, "roster")}
+                            >
+                              <Users className="size-3.5" aria-hidden="true" />
+                              Học viên
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="gap-1.5 text-xs h-8 bg-surface"
+                              onClick={() => {
+                                onSelectClass(cls.id)
+                                onChangeDetailClassId(cls.id)
+                              }}
+                            >
+                              <Settings2
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                              Quản lý lớp
+                            </Button>
+                            {onDeleteClass && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="gap-1 text-xs h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                aria-label={`Xóa lớp ${cls.name}`}
+                                onClick={() => setDeletingClass(cls)}
+                              >
+                                <Trash2
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                                Xóa lớp
+                              </Button>
+                            )}
+                            {cls.status === "DRAFT" && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="w-full text-xs h-8 gap-1"
+                                disabled={isTogglingClassPublish}
+                                onClick={() =>
+                                  onToggleClassPublish({
+                                    classId: cls.id,
+                                    status: "PUBLISHED",
+                                  })
+                                }
+                              >
+                                <Check
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                                Mở ghi danh lớp
+                              </Button>
+                            )}
+                          </div>
+                        </Card>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </section>
 
@@ -955,10 +1147,6 @@ export function OnlineClassroomHub({
                 <h2 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
                   Buổi học sắp tới ({upcomingSessions.length})
                 </h2>
-                <p className="text-xs text-muted-foreground">
-                  Các buổi học đã lên lịch; giáo viên có thể chỉnh sửa thời
-                  gian, sao chép lời mời hoặc bắt đầu ngay.
-                </p>
               </div>
               {historySessions.length > 0 && (
                 <Button
@@ -1096,6 +1284,15 @@ export function OnlineClassroomHub({
                             <XCircle className="size-3.5" aria-hidden="true" />
                             Hủy
                           </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-2 text-xs text-destructive hover:text-destructive"
+                            aria-label={`Xóa phòng ${session.title}`}
+                            onClick={() => setDeletingSession(session)}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                          </Button>
                         </>
                       )}
                     </div>
@@ -1130,18 +1327,32 @@ export function OnlineClassroomHub({
                         Kết thúc: {formatSessionDateTime(session.ended_at)}
                       </p>
                     </div>
-                    <Link
-                      to="/classroom/$sessionId"
-                      params={{ sessionId: session.id }}
-                    >
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 text-xs"
+                    <div className="flex items-center gap-2 shrink-0">
+                      {session.caller_can_manage && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 text-xs gap-1 text-destructive hover:text-destructive"
+                          aria-label={`Xóa phòng ${session.title}`}
+                          onClick={() => setDeletingSession(session)}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          Xóa
+                        </Button>
+                      )}
+                      <Link
+                        to="/classroom/$sessionId"
+                        params={{ sessionId: session.id }}
                       >
-                        Xem lại phòng
-                      </Button>
-                    </Link>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 text-xs"
+                        >
+                          Xem lại phòng
+                        </Button>
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </Card>
@@ -1343,12 +1554,9 @@ export function OnlineClassroomHub({
           if (!open) setEditingSession(null)
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>Chỉnh sửa buổi học</DialogTitle>
-            <DialogDescription>
-              Cập nhật tên, lịch bắt đầu hoặc tùy chọn thiết bị trong buổi học.
-            </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-1">
             <div className="space-y-1">
@@ -1501,6 +1709,109 @@ export function OnlineClassroomHub({
                 </Button>
               </Link>
             )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ================================================================== */}
+      {/* DELETE SESSION CONFIRMATION DIALOG                                 */}
+      {/* ================================================================== */}
+      <Dialog
+        open={!!deletingSession}
+        onOpenChange={(open) => {
+          if (!open) setDeletingSession(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xác nhận xóa phòng học trực tuyến</DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              Bạn có chắc muốn xóa phòng học{" "}
+              <span className="font-semibold text-foreground">
+                {deletingSession?.title}
+              </span>{" "}
+              ({deletingSession?.room_code})? Toàn bộ lịch sử trò chuyện và
+              phiên phòng học này sẽ bị xóa vĩnh viễn.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDeletingSession(null)}
+              disabled={deleteSessionMutation.isPending}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deleteSessionMutation.isPending}
+              onClick={() => {
+                if (deletingSession) {
+                  deleteSessionMutation.mutate(deletingSession.id)
+                }
+              }}
+            >
+              {deleteSessionMutation.isPending
+                ? "Đang xóa..."
+                : "Xác nhận xóa phòng"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ================================================================== */}
+      {/* DELETE CLASS CONFIRMATION DIALOG                                   */}
+      {/* ================================================================== */}
+      <Dialog
+        open={!!deletingClass}
+        onOpenChange={(open) => {
+          if (!open) setDeletingClass(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xác nhận xóa lớp học</DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              Bạn có chắc muốn xóa lớp học{" "}
+              <span className="font-semibold text-foreground">
+                {deletingClass?.name}
+              </span>{" "}
+              ({deletingClass?.course_title})? Toàn bộ ghi danh học viên và các
+              buổi học trực tuyến của lớp này sẽ bị xóa vĩnh viễn.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDeletingClass(null)}
+              disabled={isDeletingClass}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={isDeletingClass}
+              onClick={async () => {
+                if (deletingClass && onDeleteClass) {
+                  try {
+                    await onDeleteClass(deletingClass.id)
+                    setDeletingClass(null)
+                  } catch {
+                    // error toast is handled by mutation
+                  }
+                }
+              }}
+            >
+              {isDeletingClass ? "Đang xóa..." : "Xác nhận xóa lớp"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

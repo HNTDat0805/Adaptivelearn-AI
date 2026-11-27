@@ -141,24 +141,45 @@ def test_first_superuser_configuration_and_property() -> None:
 
 
 def test_first_user_configuration_and_property() -> None:
-    """Verify that FIRST_USER defaults to None and detects presence correctly."""
+    """Verify FIRST_USER_1 / FIRST_USER_2 and legacy FIRST_USER resolution."""
     default_settings = Settings(
+        _env_file=None,
         APP_ENV="local",
         FIRST_USER=None,
         FIRST_USER_PASSWORD=None,
+        FIRST_USER_1=None,
+        FIRST_USER_1_PASSWORD=None,
+        FIRST_USER_2=None,
+        FIRST_USER_2_PASSWORD=None,
     )
     assert default_settings.FIRST_USER is None
-    assert default_settings.FIRST_USER_PASSWORD is None
+    assert default_settings.FIRST_USER_1 is None
+    assert default_settings.FIRST_USER_2 is None
     assert default_settings.has_first_user is False
+    assert default_settings.has_first_user_1 is False
+    assert default_settings.has_first_user_2 is False
 
-    custom_settings = Settings(
+    legacy_settings = Settings(
+        _env_file=None,
         APP_ENV="local",
         FIRST_USER="user@test.com",
         FIRST_USER_PASSWORD="UserPassword123!",
     )
-    assert custom_settings.FIRST_USER == "user@test.com"
-    assert custom_settings.FIRST_USER_PASSWORD == "UserPassword123!"
-    assert custom_settings.has_first_user is True
+    assert legacy_settings.resolved_first_user_1 == "user@test.com"
+    assert legacy_settings.resolved_first_user_1_password == "UserPassword123!"
+    assert legacy_settings.has_first_user is True
+
+    numbered_settings = Settings(
+        _env_file=None,
+        APP_ENV="local",
+        FIRST_USER_1="user1@test.com",
+        FIRST_USER_1_PASSWORD="User1Password123!",
+        FIRST_USER_2="user2@test.com",
+        FIRST_USER_2_PASSWORD="User2Password123!",
+    )
+    assert numbered_settings.resolved_first_user_1 == "user1@test.com"
+    assert numbered_settings.has_first_user_1 is True
+    assert numbered_settings.has_first_user_2 is True
 
 
 def test_capacity_budget_calculations() -> None:

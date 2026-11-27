@@ -9,8 +9,9 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 dotenv.config({ path: path.join(__dirname, "../../.env") })
 
-const firstUser = process.env.FIRST_USER || ""
-const firstUserPassword = process.env.FIRST_USER_PASSWORD || ""
+const firstUser = process.env.FIRST_USER_1 || process.env.FIRST_USER || ""
+const firstUserPassword =
+  process.env.FIRST_USER_1_PASSWORD || process.env.FIRST_USER_PASSWORD || ""
 
 // Fresh browser context with no prior localStorage theme overrides
 test.use({ storageState: { cookies: [], origins: [] } })

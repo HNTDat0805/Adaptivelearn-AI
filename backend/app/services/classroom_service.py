@@ -113,7 +113,7 @@ class ClassroomService:
             for p in (session_obj.participants or [])
             if p.participant_status == ClassroomParticipantStatus.JOINED.value
         )
-        can_manage = bool(cls is not None and can_manage_class(caller, cls))
+        can_manage = session_obj.host_id == caller.id
         return ClassroomSessionResponse(
             id=session_obj.id,
             class_id=session_obj.class_id,
@@ -234,6 +234,7 @@ class ClassroomService:
         user: User,
         session_id: uuid.UUID,
         require_manager: bool = False,
+        allow_admin_or_class_manager: bool = False,
     ) -> tuple[ClassroomSession, bool]:
         session_obj = await self._repo.get_session_by_id(session_id)
         if session_obj is None:
@@ -242,23 +243,42 @@ class ClassroomService:
         if cls is None:
             raise NotFoundError(f"Class {session_obj.class_id} not found")
 
-        is_manager = can_manage_class(user, cls)
-        if require_manager and not is_manager:
-            raise ForbiddenError(
-                message="Only the class teacher or administrator can manage this room",
-                code="CLASSROOM_MANAGE_DENIED",
+        is_room_host = session_obj.host_id == user.id
+        has_management_override = is_room_host or can_manage_class(user, cls)
+        if require_manager:
+            allowed = (
+                has_management_override
+                if allow_admin_or_class_manager
+                else is_room_host
             )
-        if not is_manager:
+            if not allowed:
+                raise ForbiddenError(
+                    message=(
+                        "Only the room creator can host or control this session"
+                        if not allow_admin_or_class_manager
+                        else (
+                            "Only the class teacher or administrator "
+                            "can manage this room"
+                        )
+                    ),
+                    code="CLASSROOM_MANAGE_DENIED",
+                )
+            if allow_admin_or_class_manager:
+                return session_obj, is_room_host
+        if not is_room_host:
             enrolled = await self._repo.is_student_enrolled(
                 class_id=session_obj.class_id,
                 user_id=user.id,
             )
             if not enrolled:
                 raise ForbiddenError(
-                    message="You must be enrolled in this class to access its room",
+                    message=(
+                        "Chỉ học viên của lớp học này mới được "
+                        "tham gia buổi học trực tuyến."
+                    ),
                     code="CLASSROOM_ACCESS_DENIED",
                 )
-        return session_obj, is_manager
+        return session_obj, is_room_host
 
     async def verify_ws_access(
         self,
@@ -604,6 +624,12 @@ class ClassroomService:
                 ),
             )
             mon_session_id = mon_session.id
+            if not cam:
+                await mon_svc.emit_classroom_camera_off_notice(
+                    classroom_session_id=session_id,
+                    student_id=user.id,
+                    signal_value="camera_off_on_join",
+                )
             refreshed = await self._repo.get_session_by_id(session_id) or refreshed
 
         await self._realtime.broadcast_to_room(
@@ -684,6 +710,20 @@ class ClassroomService:
             screen_sharing=payload.screen_sharing,
         )
         await self._session.commit()
+
+        if (
+            not is_manager
+            and session_obj.status == ClassroomSessionStatus.LIVE.value
+            and not payload.camera_enabled
+            and (existing is None or existing.camera_enabled)
+        ):
+            await MonitoringService(
+                self._session, settings=self._settings
+            ).emit_classroom_camera_off_notice(
+                classroom_session_id=session_id,
+                student_id=user.id,
+                signal_value="camera_turned_off",
+            )
 
         mapped = _map_participant(updated)
         await self._realtime.broadcast_to_room(
@@ -845,6 +885,41 @@ class ClassroomService:
             },
         )
         return self._serialize_session(updated, caller=user)
+
+    async def delete_session(
+        self,
+        *,
+        user: User,
+        session_id: uuid.UUID,
+    ) -> None:
+        """Delete an online classroom session owned/managed by caller or admin."""
+        session_obj, _ = await self._require_session_access(
+            user=user,
+            session_id=session_id,
+            require_manager=True,
+            allow_admin_or_class_manager=True,
+        )
+        if session_obj.status in (
+            ClassroomSessionStatus.LIVE.value,
+            ClassroomSessionStatus.LOBBY.value,
+        ):
+            await MonitoringService(
+                self._session, settings=self._settings
+            ).stop_all_classroom_sessions(
+                classroom_session_id=session_id,
+                reason="classroom_session_deleted",
+            )
+            await self._realtime.broadcast_to_room(
+                session_id,
+                {
+                    "event": "session_ended",
+                    "session_id": str(session_id),
+                    "reason": "session_deleted",
+                },
+            )
+
+        await self._repo.delete_session(session_obj)
+        await self._session.commit()
 
     async def list_messages(
         self,

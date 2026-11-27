@@ -387,12 +387,11 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     ).toHaveCount(0)
     await page.getByRole("button", { name: /Tham gia buổi học/i }).click()
 
-    // 3. Active meeting renders participant grid, chat, AI disclosure & honest status, and strict student permissions
+    // 3. Active meeting renders participant grid, chat, AI disclosure, and strict student permissions (without redundant header pills)
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
     await expect(page.getByTestId("student-ai-disclosure")).toBeVisible()
-    await expect(page.getByTestId("classroom-ai-status")).toHaveText(
-      /(AI đang hoạt động|AI tạm gián đoạn|AI không khả dụng)/,
-    )
+    await expect(page.getByTestId("classroom-ai-status")).toHaveCount(0)
+    await expect(page.getByTestId("classroom-connection-status")).toHaveCount(0)
     await expect(page.getByText(TEACHER_USER.full_name).first()).toBeVisible()
     // Student cannot share screen when allow_screen_share is false & cannot end meeting
     await expect(
@@ -437,6 +436,11 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       page.getByRole("heading", {
         name: "Bạn chưa có quyền tham gia phòng học này",
       }),
+    ).toBeVisible()
+    await expect(
+      page.getByText(
+        "Chỉ giảng viên tạo phòng hoặc học viên của lớp học này mới có thể tham gia buổi học.",
+      ),
     ).toBeVisible()
   })
 
@@ -545,9 +549,8 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await page.getByRole("button", { name: /Vào phòng học ngay/i }).click()
 
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
-    await expect(page.getByTestId("classroom-ai-status")).toHaveText(
-      /(AI đang hoạt động|AI tạm gián đoạn)/,
-    )
+    await expect(page.getByTestId("classroom-ai-status")).toHaveCount(0)
+    await expect(page.getByTestId("classroom-connection-status")).toHaveCount(0)
 
     await page.getByTestId("host-attention-notices-trigger").click()
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
@@ -562,5 +565,250 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       page.getByTestId("classroom-ended-monitoring-summary"),
     ).toBeVisible()
     await expect(page.getByText("Tóm tắt quan sát AI nền")).toBeVisible()
+  })
+
+  test("Teacher can delete an online classroom session with confirmation dialog", async ({
+    page,
+  }) => {
+    let sessions: Array<Record<string, unknown>> = [
+      {
+        id: SESSION_ID,
+        class_id: CLASS_ID,
+        class_name: "Toán Rời rạc - K24",
+        course_id: COURSE_ID,
+        course_title: "Toán Rời rạc",
+        host_id: TEACHER_USER.id,
+        host_name: TEACHER_USER.full_name,
+        title: "Buổi học cần xóa",
+        description: null,
+        room_code: "RM-DEL001",
+        room_mode: "WEBRTC_P2P_MESH",
+        status: "SCHEDULED",
+        scheduled_start_at: new Date(Date.now() + 3600_000).toISOString(),
+        started_at: null,
+        ended_at: null,
+        allow_student_mic: true,
+        allow_student_camera: true,
+        allow_screen_share: false,
+        active_participants_count: 0,
+        caller_can_manage: true,
+        ice_servers: [],
+        media_capabilities: {
+          signaling_available: true,
+          transport_mode: "WEBRTC_P2P_MESH",
+          has_stun_turn: false,
+          has_sfu: false,
+          recommended_max_participants: 6,
+        },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]
+    let deleteCalled = false
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "mock-teacher-jwt")
+    })
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: TEACHER_USER })
+    })
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({
+        json: [
+          {
+            id: CLASS_ID,
+            name: "Toán Rời rạc - K24",
+            course_id: COURSE_ID,
+            course_title: "Toán Rời rạc",
+            status: "PUBLISHED",
+            student_count: 18,
+            next_or_active_session: sessions[0] ?? null,
+          },
+        ],
+      })
+    })
+    await page.route("**/api/v1/classrooms/sessions**", async (route) => {
+      const req = route.request()
+      if (
+        req.method() === "DELETE" &&
+        req.url().endsWith(`/sessions/${SESSION_ID}`)
+      ) {
+        deleteCalled = true
+        sessions = []
+        await route.fulfill({ status: 204, body: "" })
+        return
+      }
+      await route.fulfill({
+        json: { items: sessions, total: sessions.length },
+      })
+    })
+
+    await page.goto("/teacher")
+    await expect(
+      page.getByTestId(`upcoming-session-${SESSION_ID}`),
+    ).toBeVisible()
+
+    await page
+      .getByRole("button", { name: "Xóa phòng Buổi học cần xóa" })
+      .click()
+    const confirmDialog = page.getByRole("dialog", {
+      name: "Xác nhận xóa phòng học trực tuyến",
+    })
+    await expect(confirmDialog).toBeVisible()
+    await confirmDialog
+      .getByRole("button", { name: "Xác nhận xóa phòng" })
+      .click()
+
+    await expect.poll(() => deleteCalled).toBe(true)
+    await expect(
+      page.getByTestId(`upcoming-session-${SESSION_ID}`),
+    ).toHaveCount(0)
+  })
+
+  test("Non-creator ADMIN joining another user's classroom sees Học viên role and never Giảng viên", async ({
+    page,
+  }) => {
+    const adminUser = {
+      id: "33333333-3333-4333-8333-333333333333",
+      email: "admin@adaptivelearn.ai",
+      full_name: "System Admin",
+      roles: ["ADMIN"],
+      permissions: ["admin:all", "profile:read", "course:read"],
+      is_active: true,
+      is_verified: true,
+      created_at: "2026-10-01T00:00:00Z",
+    }
+
+    const baseSession = {
+      id: SESSION_ID,
+      class_id: CLASS_ID,
+      class_name: "Lớp 23DTHD1",
+      course_id: COURSE_ID,
+      course_title: "Giải tích",
+      host_id: TEACHER_USER.id,
+      host_name: TEACHER_USER.full_name,
+      title: "Buổi học trực tuyến — Lớp 23DTHD1",
+      description: null,
+      room_code: "RM-ADMIN01",
+      room_mode: "WEBRTC_P2P_MESH",
+      status: "LIVE",
+      scheduled_start_at: null,
+      started_at: new Date().toISOString(),
+      ended_at: null,
+      allow_student_mic: true,
+      allow_student_camera: true,
+      allow_screen_share: false,
+      active_participants_count: 1,
+      caller_can_manage: false,
+      ice_servers: [],
+      media_capabilities: {
+        signaling_available: true,
+        transport_mode: "WEBRTC_P2P_MESH",
+        has_stun_turn: false,
+        has_sfu: false,
+        recommended_max_participants: 6,
+      },
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "mock-admin-jwt")
+    })
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: adminUser })
+    })
+    await page.route(
+      `**/api/v1/classrooms/sessions/${SESSION_ID}`,
+      async (route) => {
+        await route.fulfill({
+          json: {
+            ...baseSession,
+            participants: [
+              {
+                id: "part-teacher",
+                user_id: TEACHER_USER.id,
+                full_name: TEACHER_USER.full_name,
+                email: TEACHER_USER.email,
+                room_role: "HOST",
+                participant_status: "JOINED",
+                mic_enabled: true,
+                camera_enabled: false,
+                screen_sharing: false,
+                joined_at: new Date().toISOString(),
+                left_at: null,
+              },
+            ],
+            messages: [],
+            caller_monitoring_session_id: null,
+            attention_notices: [],
+            monitoring_summary: null,
+          },
+        })
+      },
+    )
+    await page.route(
+      `**/api/v1/classrooms/sessions/${SESSION_ID}/join`,
+      async (route) => {
+        await route.fulfill({
+          json: {
+            ...baseSession,
+            active_participants_count: 2,
+            participants: [
+              {
+                id: "part-teacher",
+                user_id: TEACHER_USER.id,
+                full_name: TEACHER_USER.full_name,
+                email: TEACHER_USER.email,
+                room_role: "HOST",
+                participant_status: "JOINED",
+                mic_enabled: true,
+                camera_enabled: false,
+                screen_sharing: false,
+                joined_at: new Date().toISOString(),
+                left_at: null,
+              },
+              {
+                id: "part-admin",
+                user_id: adminUser.id,
+                full_name: adminUser.full_name,
+                email: adminUser.email,
+                room_role: "PARTICIPANT",
+                participant_status: "JOINED",
+                mic_enabled: false,
+                camera_enabled: false,
+                screen_sharing: false,
+                joined_at: new Date().toISOString(),
+                left_at: null,
+              },
+            ],
+            messages: [],
+            caller_monitoring_session_id: "mon-admin-join-01",
+            attention_notices: [],
+            monitoring_summary: null,
+          },
+        })
+      },
+    )
+
+    await page.goto(`/classroom/${SESSION_ID}`)
+    await expect(page.getByTestId("classroom-lobby")).toBeVisible()
+    await page.getByRole("button", { name: /Tham gia buổi học/i }).click()
+
+    await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
+    await expect(page.getByText("Bạn (Học viên)")).toBeVisible()
+    await expect(page.getByText("Bạn (Giảng viên)")).toHaveCount(0)
+    await expect(
+      page.getByTestId("host-attention-notices-trigger"),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole("button", { name: /Kết thúc buổi học/i }),
+    ).toHaveCount(0)
   })
 })

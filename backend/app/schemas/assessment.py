@@ -122,6 +122,72 @@ class QuestionListResponse(BaseModel):
     pagination: PaginationMeta
 
 
+class ScannedQuestionOptionPreview(BaseModel):
+    """Preview option parsed from an uploaded PDF/Word question bank document."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    option_text: str = Field(min_length=1)
+    position: int = Field(ge=1)
+    is_correct: bool = False
+
+
+class ScannedQuestionItem(BaseModel):
+    """Preview question item extracted deterministically from an uploaded file."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    index: int = Field(ge=1)
+    question_text: str = Field(min_length=1)
+    question_type: QuestionType = QuestionType.SINGLE_CHOICE
+    difficulty: QuestionDifficulty = QuestionDifficulty.MEDIUM
+    explanation: str | None = None
+    points: float = Field(default=1.0, gt=0)
+    options: list[ScannedQuestionOptionPreview] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class QuestionScanResponse(BaseModel):
+    """Preview response from scanning a PDF/Word question bank file."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str
+    extracted_chars: int = Field(ge=0)
+    questions: list[ScannedQuestionItem] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class QuestionBulkItemCreate(BaseModel):
+    """Single validated question item inside a course bulk-import request."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    question_text: str = Field(min_length=1)
+    question_type: QuestionType = QuestionType.SINGLE_CHOICE
+    difficulty: QuestionDifficulty = QuestionDifficulty.MEDIUM
+    explanation: str | None = None
+    points: float = Field(default=1.0, gt=0)
+    options: list[QuestionOptionCreate] = Field(min_length=2)
+
+
+class QuestionBulkCreateRequest(BaseModel):
+    """Payload to bulk-create reviewed questions into a Course Question Bank."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    questions: list[QuestionBulkItemCreate] = Field(min_length=1, max_length=200)
+
+
+class QuestionBulkCreateResponse(BaseModel):
+    """Result of bulk-importing questions into a Course Question Bank."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    created_count: int = Field(ge=0)
+    items: list[QuestionResponse]
+
+
 # ==============================================================================
 # STUDENT-SAFE REDACTED SCHEMAS (ANSWER KEY STRIPPED)
 # ==============================================================================

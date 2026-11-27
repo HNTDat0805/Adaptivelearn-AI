@@ -437,7 +437,6 @@ function CoursesPage() {
               >
                 <SectionHeader
                   title="Lớp học đang mở"
-                  description="Chọn lớp học phù hợp để đăng ký tham gia ngay."
                   action={
                     availableClasses.length > 0 && (
                       <Button
@@ -496,7 +495,6 @@ function CoursesPage() {
               >
                 <SectionHeader
                   title="Danh mục khóa học"
-                  description="Tham khảo đề cương và nội dung các khóa học đã xuất bản."
                   action={
                     catalogCourses.length > 0 && (
                       <Button
