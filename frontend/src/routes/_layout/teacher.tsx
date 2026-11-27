@@ -32,7 +32,7 @@ import {
   Users,
   Video,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import {
@@ -261,6 +261,7 @@ function TeacherDashboardPage() {
   const [newVideoPath, setNewVideoPath] = useState("")
   const [uploadDocTitle, setUploadDocTitle] = useState("")
   const [uploadDocFile, setUploadDocFile] = useState<File | null>(null)
+  const uploadDocInputRef = useRef<HTMLInputElement | null>(null)
 
   // Assessment Question Attachment State (Phase 05)
   const [managingAssessmentId, setManagingAssessmentId] = useState("")
@@ -1027,17 +1028,18 @@ function TeacherDashboardPage() {
   })
 
   const uploadDocumentMutation = useMutation({
-    mutationFn: async () => {
-      if (!selectedAuthorLessonId || !uploadDocFile) {
+    mutationFn: async (fileOverride?: File) => {
+      const targetFile = fileOverride ?? uploadDocFile
+      if (!selectedAuthorLessonId || !targetFile) {
         throw new Error("Vui lòng chọn tệp tài liệu để tải lên")
       }
-      const title = uploadDocTitle.trim() || uploadDocFile.name
+      const title = uploadDocTitle.trim() || targetFile.name
       const res =
         await LessonsService.uploadDocumentApiV1LessonsLessonIdDocumentsUploadPost(
           {
             path: { lesson_id: selectedAuthorLessonId },
             body: {
-              file: uploadDocFile,
+              file: targetFile,
               title,
             },
           },
@@ -1048,6 +1050,9 @@ function TeacherDashboardPage() {
       toast.success("Đã tải lên tài liệu cho bài học")
       setUploadDocTitle("")
       setUploadDocFile(null)
+      if (uploadDocInputRef.current) {
+        uploadDocInputRef.current.value = ""
+      }
       void refetchAuthorLessonDetail()
     },
     onError: () => toast.error("Không thể tải lên tài liệu"),
@@ -2813,24 +2818,44 @@ function TeacherDashboardPage() {
                             className="h-8 text-xs"
                           />
                           <div className="flex items-center gap-2">
-                            <Input
+                            <input
+                              ref={uploadDocInputRef}
                               type="file"
                               accept=".pdf,.doc,.docx,.txt,.md"
-                              onChange={(e) =>
-                                setUploadDocFile(e.target.files?.[0] || null)
-                              }
-                              className="h-8 text-xs"
+                              aria-label="Chọn tệp tài liệu để tải lên"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0] || null
+                                setUploadDocFile(file)
+                                if (file) {
+                                  uploadDocumentMutation.mutate(file)
+                                }
+                              }}
+                              className="sr-only"
                             />
                             <Button
+                              type="button"
                               size="sm"
-                              className="h-8 text-xs gap-1 shrink-0"
-                              disabled={
-                                !uploadDocFile ||
-                                uploadDocumentMutation.isPending
-                              }
-                              onClick={() => uploadDocumentMutation.mutate()}
+                              className="h-8 w-full text-xs gap-1.5"
+                              disabled={uploadDocumentMutation.isPending}
+                              onClick={() => {
+                                if (uploadDocFile) {
+                                  uploadDocumentMutation.mutate(uploadDocFile)
+                                } else {
+                                  uploadDocInputRef.current?.click()
+                                }
+                              }}
                             >
-                              <Upload className="size-3.5" /> Tải lên
+                              {uploadDocumentMutation.isPending ? (
+                                <>
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                  Đang tải lên...
+                                </>
+                              ) : (
+                                <>
+                                  <Upload className="size-3.5" /> Chọn tệp & Tải
+                                  lên
+                                </>
+                              )}
                             </Button>
                           </div>
                           {authorLessonDetail.documents &&
