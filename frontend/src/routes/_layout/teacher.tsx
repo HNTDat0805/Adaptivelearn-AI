@@ -469,6 +469,20 @@ function TeacherDashboardPage() {
     enabled: !!authorCourseId && activeTab === "courses",
   })
 
+  useEffect(() => {
+    const items = authorLessonsData?.items || []
+    if (items.length === 0) {
+      return
+    }
+    if (
+      !selectedAuthorLessonId ||
+      !items.some((l) => l.id === selectedAuthorLessonId)
+    ) {
+      const sorted = [...items].sort((a, b) => a.position - b.position)
+      setSelectedAuthorLessonId(sorted[0].id)
+    }
+  }, [authorLessonsData, selectedAuthorLessonId])
+
   // 12. Fetch Selected Lesson Details (Videos & Documents)
   const { data: authorLessonDetail, refetch: refetchAuthorLessonDetail } =
     useQuery({
@@ -1001,16 +1015,34 @@ function TeacherDashboardPage() {
 
   const attachVideoMutation = useMutation({
     mutationFn: async () => {
-      if (
-        !selectedAuthorLessonId ||
-        !newVideoTitle.trim() ||
-        !newVideoPath.trim()
-      ) {
+      if (!newVideoTitle.trim() || !newVideoPath.trim()) {
         throw new Error("Vui lòng nhập đầy đủ tên và đường dẫn video")
+      }
+      let targetLessonId =
+        selectedAuthorLessonId || authorLessonsData?.items?.[0]?.id || ""
+      if (!targetLessonId) {
+        if (!authorCourseId) {
+          throw new Error("Chưa chọn khóa học để đính kèm video")
+        }
+        const autoLessonTitle =
+          newLessonTitle.trim() || newVideoTitle.trim() || "Bài học 1"
+        const createdLessonRes =
+          await CoursesService.createLessonApiV1CoursesCourseIdLessonsPost({
+            path: { course_id: authorCourseId },
+            body: {
+              title: autoLessonTitle,
+              description: newLessonDesc.trim() || null,
+            },
+          })
+        targetLessonId = createdLessonRes.data.id
+        setSelectedAuthorLessonId(targetLessonId)
+        setNewLessonTitle("")
+        setNewLessonDesc("")
+        void refetchAuthorLessons()
       }
       const res =
         await LessonsService.createVideoApiV1LessonsLessonIdVideosPost({
-          path: { lesson_id: selectedAuthorLessonId },
+          path: { lesson_id: targetLessonId },
           body: {
             title: newVideoTitle.trim(),
             storage_path: newVideoPath.trim(),
@@ -1022,6 +1054,7 @@ function TeacherDashboardPage() {
       toast.success("Đã đính kèm video vào bài học")
       setNewVideoTitle("")
       setNewVideoPath("")
+      void refetchAuthorLessons()
       void refetchAuthorLessonDetail()
     },
     onError: () => toast.error("Không thể đính kèm video"),
@@ -1030,14 +1063,38 @@ function TeacherDashboardPage() {
   const uploadDocumentMutation = useMutation({
     mutationFn: async (fileOverride?: File) => {
       const targetFile = fileOverride ?? uploadDocFile
-      if (!selectedAuthorLessonId || !targetFile) {
+      if (!targetFile) {
         throw new Error("Vui lòng chọn tệp tài liệu để tải lên")
+      }
+      let targetLessonId =
+        selectedAuthorLessonId || authorLessonsData?.items?.[0]?.id || ""
+      if (!targetLessonId) {
+        if (!authorCourseId) {
+          throw new Error("Chưa chọn khóa học để tải lên tài liệu")
+        }
+        const baseFileName =
+          targetFile.name.replace(/\.[^/.]+$/, "").trim() || "Bài học 1"
+        const autoLessonTitle =
+          newLessonTitle.trim() || uploadDocTitle.trim() || baseFileName
+        const createdLessonRes =
+          await CoursesService.createLessonApiV1CoursesCourseIdLessonsPost({
+            path: { course_id: authorCourseId },
+            body: {
+              title: autoLessonTitle,
+              description: newLessonDesc.trim() || null,
+            },
+          })
+        targetLessonId = createdLessonRes.data.id
+        setSelectedAuthorLessonId(targetLessonId)
+        setNewLessonTitle("")
+        setNewLessonDesc("")
+        void refetchAuthorLessons()
       }
       const title = uploadDocTitle.trim() || targetFile.name
       const res =
         await LessonsService.uploadDocumentApiV1LessonsLessonIdDocumentsUploadPost(
           {
-            path: { lesson_id: selectedAuthorLessonId },
+            path: { lesson_id: targetLessonId },
             body: {
               file: targetFile,
               title,
@@ -1053,6 +1110,7 @@ function TeacherDashboardPage() {
       if (uploadDocInputRef.current) {
         uploadDocInputRef.current.value = ""
       }
+      void refetchAuthorLessons()
       void refetchAuthorLessonDetail()
     },
     onError: () => toast.error("Không thể tải lên tài liệu"),
@@ -2696,17 +2754,38 @@ function TeacherDashboardPage() {
                         onChange={(e) => setNewLessonDesc(e.target.value)}
                         className="h-8 text-xs"
                       />
-                      <Button
-                        size="sm"
-                        className="text-xs gap-1"
-                        disabled={
-                          !newLessonTitle.trim() ||
-                          createLessonMutation.isPending
-                        }
-                        onClick={() => createLessonMutation.mutate()}
-                      >
-                        <Plus className="size-3.5" /> Tạo Bài học
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          className="text-xs gap-1"
+                          disabled={
+                            !newLessonTitle.trim() ||
+                            createLessonMutation.isPending
+                          }
+                          onClick={() => createLessonMutation.mutate()}
+                        >
+                          <Plus className="size-3.5" /> Tạo Bài học
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="text-xs gap-1.5"
+                          disabled={uploadDocumentMutation.isPending}
+                          onClick={() => uploadDocInputRef.current?.click()}
+                        >
+                          {uploadDocumentMutation.isPending ? (
+                            <>
+                              <Loader2 className="size-3.5 animate-spin" />
+                              Đang tải lên...
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="size-3.5" /> Tải tài liệu lên
+                            </>
+                          )}
+                        </Button>
+                      </div>
                     </div>
 
                     <div className="space-y-2">
@@ -2848,145 +2927,150 @@ function TeacherDashboardPage() {
 
                   {/* Right: Selected Lesson Media & Documents */}
                   <div className="space-y-4">
-                    {!selectedAuthorLessonId || !authorLessonDetail ? (
-                      <div className="h-full rounded-lg border border-dashed p-8 flex items-center justify-center text-center text-xs text-muted-foreground">
-                        Chọn một bài học bên trái để tải lên tài liệu (PDF/DOCX)
-                        hoặc đính kèm video bài giảng.
+                    <div className="space-y-4 rounded-lg border p-3 bg-background/60">
+                      <div className="font-semibold text-xs flex items-center gap-1.5">
+                        <FileText className="size-4 text-primary shrink-0" />
+                        {authorLessonDetail ? (
+                          <span className="truncate">
+                            Tài nguyên cho: {authorLessonDetail.title}
+                          </span>
+                        ) : (
+                          <span>Tải lên Tài liệu &amp; Video Bài giảng</span>
+                        )}
                       </div>
-                    ) : (
-                      <div className="space-y-4 rounded-lg border p-3 bg-background/60">
-                        <div className="font-semibold text-xs flex items-center gap-1.5">
-                          <FileText className="size-4 text-primary" />
-                          Tài nguyên cho: {authorLessonDetail.title}
-                        </div>
+                      {!authorLessonDetail && (
+                        <p className="text-[11px] text-muted-foreground">
+                          {(authorLessonsData?.items?.length ?? 0) === 0
+                            ? "Bạn có thể bấm Tải tài liệu lên ngay — hệ thống sẽ tự động tạo bài học tương ứng cho khóa học này."
+                            : "Chọn một bài học bên trái hoặc tải trực tiếp tài liệu vào bài học đầu tiên."}
+                        </p>
+                      )}
 
-                        {/* Upload Document */}
-                        <div className="space-y-2 border-t pt-3">
-                          <Label className="text-xs font-medium">
-                            Tải lên Tài liệu (PDF / DOCX / TXT)
-                          </Label>
-                          <Input
-                            placeholder="Tên hiển thị tài liệu (tùy chọn)"
-                            value={uploadDocTitle}
-                            onChange={(e) => setUploadDocTitle(e.target.value)}
-                            className="h-8 text-xs"
-                          />
-                          <div className="flex items-center gap-2">
-                            <input
-                              ref={uploadDocInputRef}
-                              type="file"
-                              accept=".pdf,.doc,.docx,.txt,.md"
-                              aria-label="Chọn tệp tài liệu để tải lên"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0] || null
-                                setUploadDocFile(file)
-                                if (file) {
-                                  uploadDocumentMutation.mutate(file)
-                                }
-                              }}
-                              className="sr-only"
-                            />
-                            <Button
-                              type="button"
-                              size="sm"
-                              className="h-8 w-full text-xs gap-1.5"
-                              disabled={uploadDocumentMutation.isPending}
-                              onClick={() => {
-                                if (uploadDocFile) {
-                                  uploadDocumentMutation.mutate(uploadDocFile)
-                                } else {
-                                  uploadDocInputRef.current?.click()
-                                }
-                              }}
-                            >
-                              {uploadDocumentMutation.isPending ? (
-                                <>
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                  Đang tải lên...
-                                </>
-                              ) : (
-                                <>
-                                  <Upload className="size-3.5" /> Chọn tệp & Tải
-                                  lên
-                                </>
-                              )}
-                            </Button>
-                          </div>
-                          {authorLessonDetail.documents &&
-                            authorLessonDetail.documents.length > 0 && (
-                              <div className="space-y-1 pt-1">
-                                {authorLessonDetail.documents.map((doc) => (
-                                  <div
-                                    key={doc.id}
-                                    className="flex items-center justify-between text-[11px] bg-secondary/40 rounded px-2 py-1"
-                                  >
-                                    <span className="truncate">
-                                      {doc.title} ({doc.file_name})
-                                    </span>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="size-6 text-destructive"
-                                      onClick={() =>
-                                        deleteDocumentMutation.mutate(doc.id)
-                                      }
-                                    >
-                                      <Trash2 className="size-3" />
-                                    </Button>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                        </div>
-
-                        {/* Attach Video */}
-                        <div className="space-y-2 border-t pt-3">
-                          <Label className="text-xs font-medium">
-                            Đính kèm Video Bài giảng
-                          </Label>
-                          <Input
-                            placeholder="Tiêu đề video"
-                            value={newVideoTitle}
-                            onChange={(e) => setNewVideoTitle(e.target.value)}
-                            className="h-8 text-xs"
-                          />
-                          <div className="flex items-center gap-2">
-                            <Input
-                              placeholder="Đường dẫn lưu trữ / URL video"
-                              value={newVideoPath}
-                              onChange={(e) => setNewVideoPath(e.target.value)}
-                              className="h-8 text-xs"
-                            />
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 text-xs shrink-0 gap-1"
-                              disabled={
-                                !newVideoTitle.trim() ||
-                                !newVideoPath.trim() ||
-                                attachVideoMutation.isPending
+                      {/* Upload Document */}
+                      <div className="space-y-2 border-t pt-3">
+                        <Label className="text-xs font-medium">
+                          Tải lên Tài liệu (PDF / DOCX / TXT)
+                        </Label>
+                        <Input
+                          placeholder="Tên hiển thị tài liệu (tùy chọn)"
+                          value={uploadDocTitle}
+                          onChange={(e) => setUploadDocTitle(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            ref={uploadDocInputRef}
+                            type="file"
+                            accept=".pdf,.doc,.docx,.txt,.md"
+                            aria-label="Chọn tệp tài liệu để tải lên"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] || null
+                              setUploadDocFile(file)
+                              if (file) {
+                                uploadDocumentMutation.mutate(file)
                               }
-                              onClick={() => attachVideoMutation.mutate()}
-                            >
-                              <Video className="size-3.5" /> Đính kèm
-                            </Button>
-                          </div>
-                          {authorLessonDetail.videos &&
-                            authorLessonDetail.videos.length > 0 && (
-                              <div className="space-y-1 pt-1 text-[11px] text-muted-foreground">
-                                {authorLessonDetail.videos.map((vid) => (
-                                  <div
-                                    key={vid.id}
-                                    className="bg-secondary/40 rounded px-2 py-1 truncate"
-                                  >
-                                    {vid.title} — {vid.storage_path}
-                                  </div>
-                                ))}
-                              </div>
+                            }}
+                            className="sr-only"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-8 w-full text-xs gap-1.5"
+                            disabled={uploadDocumentMutation.isPending}
+                            onClick={() => {
+                              if (uploadDocFile) {
+                                uploadDocumentMutation.mutate(uploadDocFile)
+                              } else {
+                                uploadDocInputRef.current?.click()
+                              }
+                            }}
+                          >
+                            {uploadDocumentMutation.isPending ? (
+                              <>
+                                <Loader2 className="size-3.5 animate-spin" />
+                                Đang tải lên...
+                              </>
+                            ) : (
+                              <>
+                                <Upload className="size-3.5" /> Tải tài liệu lên
+                              </>
                             )}
+                          </Button>
                         </div>
+                        {authorLessonDetail?.documents &&
+                          authorLessonDetail.documents.length > 0 && (
+                            <div className="space-y-1 pt-1">
+                              {authorLessonDetail.documents.map((doc) => (
+                                <div
+                                  key={doc.id}
+                                  className="flex items-center justify-between text-[11px] bg-secondary/40 rounded px-2 py-1"
+                                >
+                                  <span className="truncate">
+                                    {doc.title} ({doc.file_name})
+                                  </span>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="size-6 text-destructive"
+                                    onClick={() =>
+                                      deleteDocumentMutation.mutate(doc.id)
+                                    }
+                                  >
+                                    <Trash2 className="size-3" />
+                                  </Button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                       </div>
-                    )}
+
+                      {/* Attach Video */}
+                      <div className="space-y-2 border-t pt-3">
+                        <Label className="text-xs font-medium">
+                          Đính kèm Video Bài giảng
+                        </Label>
+                        <Input
+                          placeholder="Tiêu đề video"
+                          value={newVideoTitle}
+                          onChange={(e) => setNewVideoTitle(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                        <div className="flex items-center gap-2">
+                          <Input
+                            placeholder="Đường dẫn lưu trữ / URL video"
+                            value={newVideoPath}
+                            onChange={(e) => setNewVideoPath(e.target.value)}
+                            className="h-8 text-xs"
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs shrink-0 gap-1"
+                            disabled={
+                              !newVideoTitle.trim() ||
+                              !newVideoPath.trim() ||
+                              attachVideoMutation.isPending
+                            }
+                            onClick={() => attachVideoMutation.mutate()}
+                          >
+                            <Video className="size-3.5" /> Đính kèm
+                          </Button>
+                        </div>
+                        {authorLessonDetail?.videos &&
+                          authorLessonDetail.videos.length > 0 && (
+                            <div className="space-y-1 pt-1 text-[11px] text-muted-foreground">
+                              {authorLessonDetail.videos.map((vid) => (
+                                <div
+                                  key={vid.id}
+                                  className="bg-secondary/40 rounded px-2 py-1 truncate"
+                                >
+                                  {vid.title} — {vid.storage_path}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                      </div>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
