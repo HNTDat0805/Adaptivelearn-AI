@@ -132,6 +132,40 @@ async def get_current_user(
     )
     user = await db.scalar(stmt)
 
+    if user is None and payload.email and get_settings().is_vercel_serverless:
+        norm_email = User.normalize_email(payload.email)
+        email_stmt = (
+            select(User)
+            .options(
+                selectinload(User.roles).selectinload(Role.permissions),
+            )
+            .where(User.email == norm_email)
+        )
+        user = await db.scalar(email_stmt)
+        if user is None and get_settings().uses_vercel_sqlite_fallback:
+            from backend.app.db.init_db import _cached_seed_password_hash
+
+            role_names = payload.roles or [SystemRole.USER.value]
+            roles_stmt = (
+                select(Role)
+                .options(selectinload(Role.permissions))
+                .where(Role.name.in_(role_names))
+            )
+            matched_roles = list((await db.scalars(roles_stmt)).all())
+            user = User(
+                id=user_uuid,
+                email=norm_email,
+                password_hash=_cached_seed_password_hash("serverless-token-sync"),
+                full_name=norm_email.split("@")[0],
+                is_active=True,
+                is_verified=True,
+            )
+            for r_obj in matched_roles:
+                user.roles.append(r_obj)
+            db.add(user)
+            await db.commit()
+            user = await db.scalar(email_stmt)
+
     if user is None:
         raise AuthenticationError(
             message="User account associated with this token does not exist",

@@ -1,5 +1,7 @@
 """Database initialization utilities and initial superuser/user bootstrap."""
 
+import uuid
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -17,6 +19,25 @@ from backend.app.core.security import hash_password, verify_password
 from backend.app.models.auth import Permission, Role, RolePermission, User
 
 logger = get_logger(__name__)
+
+_SEED_PASSWORD_HASH_CACHE: dict[str, str] = {}
+
+
+def _deterministic_seed_user_id(normalized_email: str) -> uuid.UUID:
+    """Return a deterministic UUIDv5 so seeded users share IDs across instances."""
+    return uuid.uuid5(
+        uuid.NAMESPACE_DNS,
+        f"adaptivelearn.seed.user.{normalized_email}",
+    )
+
+
+def _cached_seed_password_hash(password: str) -> str:
+    """Cache Argon2 hashes for seed passwords in memory to speed up cold start."""
+    cached = _SEED_PASSWORD_HASH_CACHE.get(password)
+    if cached is None:
+        cached = hash_password(password)
+        _SEED_PASSWORD_HASH_CACHE[password] = cached
+    return cached
 
 
 async def init_initial_superuser(
@@ -75,8 +96,9 @@ async def init_initial_superuser(
         return existing_user
 
     superuser = User(
+        id=_deterministic_seed_user_id(normalized_email),
         email=normalized_email,
-        password_hash=hash_password(cfg.FIRST_SUPERUSER_PASSWORD),
+        password_hash=_cached_seed_password_hash(cfg.FIRST_SUPERUSER_PASSWORD),
         full_name="System Administrator",
         is_active=True,
         is_verified=True,
@@ -163,8 +185,9 @@ async def _upsert_standard_user(
         return existing_user
 
     standard_user = User(
+        id=_deterministic_seed_user_id(normalized_email),
         email=normalized_email,
-        password_hash=hash_password(password),
+        password_hash=_cached_seed_password_hash(password),
         full_name=full_name,
         is_active=True,
         is_verified=True,
@@ -251,6 +274,8 @@ async def ensure_serverless_sqlite_seeded(
     """Seed baseline RBAC roles, permissions, and demo users for serverless SQLite."""
     cfg = settings or get_settings()
     existing_roles = (await db.execute(select(Role))).scalars().all()
+    if existing_roles:
+        return
     if not existing_roles:
         role_user = Role(
             name=SystemRole.USER.value,

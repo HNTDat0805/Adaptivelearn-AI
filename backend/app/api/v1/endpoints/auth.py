@@ -313,6 +313,13 @@ async def refresh(
 
     stmt = select(User).options(selectinload(User.roles)).where(User.id == user_uuid)
     user = await db.scalar(stmt)
+    if user is None and token_payload.email and settings.is_vercel_serverless:
+        email_stmt = (
+            select(User)
+            .options(selectinload(User.roles))
+            .where(User.email == User.normalize_email(token_payload.email))
+        )
+        user = await db.scalar(email_stmt)
 
     if user is None:
         raise AuthenticationError(

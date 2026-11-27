@@ -48,6 +48,20 @@ const handleApiError = (error: Error) => {
   }
 }
 const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (failureCount, error) => {
+        if (
+          error instanceof AxiosError &&
+          error.response?.status &&
+          [401, 403, 404].includes(error.response.status)
+        ) {
+          return false
+        }
+        return failureCount < 1
+      },
+    },
+  },
   queryCache: new QueryCache({
     onError: handleApiError,
   }),
