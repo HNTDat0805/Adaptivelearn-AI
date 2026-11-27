@@ -54,7 +54,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
 
 
 class _ResilientAssetStaticFiles(StaticFiles):
-    """StaticFiles mount that falls back to current Vite entry bundles if a browser cached a stale index.html."""
+    """StaticFiles mount with fallback for cached stale Vite bundle hashes."""
 
     _FALLBACK_PATTERNS: tuple[tuple[str, str], ...] = (
         ("index-", ".js"),
