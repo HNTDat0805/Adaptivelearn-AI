@@ -93,10 +93,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     # Eagerly initialize application-level infrastructure singletons
+    if settings.uses_vercel_sqlite_fallback:
+        from backend.app.db.blob_sync import (
+            restore_sqlite_from_vercel_blob,
+            sync_sqlite_to_vercel_blob,
+        )
+
+        restored_from_blob = await restore_sqlite_from_vercel_blob(settings, force=True)
+    else:
+        restored_from_blob = False
+
     engine = get_async_engine(settings)
     if settings.uses_vercel_sqlite_fallback:
         import backend.app.models  # noqa: F401
         from backend.app.db.base import Base
+        from backend.app.db.blob_sync import sync_sqlite_to_vercel_blob
         from backend.app.db.init_db import ensure_serverless_sqlite_seeded
 
         async with engine.begin() as conn:
@@ -104,6 +115,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         factory = get_session_factory(settings)
         async with factory() as session:
             await ensure_serverless_sqlite_seeded(session, settings)
+        if not restored_from_blob:
+            await sync_sqlite_to_vercel_blob(settings)
     elif not settings.is_vercel_serverless:
         await warm_db_pool(settings)
         get_redis_pool(settings)
@@ -140,6 +153,11 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     # 1. Register Request Size Limiting (blocks oversized non-upload payloads)
     application.add_middleware(RequestSizeLimitMiddleware)
+
+    if settings.uses_vercel_sqlite_fallback:
+        from backend.app.db.blob_sync import VercelSqliteBlobSyncMiddleware
+
+        application.add_middleware(VercelSqliteBlobSyncMiddleware)
 
     # 2. Register Cross-Origin Resource Sharing (CORS)
     application.add_middleware(

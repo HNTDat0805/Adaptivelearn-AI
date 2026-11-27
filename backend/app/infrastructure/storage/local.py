@@ -82,16 +82,23 @@ class LocalStorageService(StorageService):
         """Save file bytes to local filesystem."""
         target, canonical_path = self._resolve_safe_path(destination_path)
 
-        def _write() -> None:
+        def _write() -> bytes:
             target.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(file_data, (bytes, bytearray)):
-                data = file_data
+                data = bytes(file_data)
             else:
                 data = file_data.read()
             target.write_bytes(data)
+            return data
 
         try:
-            await asyncio.to_thread(_write)
+            written_bytes = await asyncio.to_thread(_write)
+            if os.environ.get("VERCEL") and os.environ.get("BLOB_READ_WRITE_TOKEN"):
+                from backend.app.db.blob_sync import upload_storage_file_to_vercel_blob
+
+                await upload_storage_file_to_vercel_blob(
+                    canonical_path, written_bytes, content_type
+                )
             logger.info("Stored file locally at '%s'", canonical_path)
             return canonical_path
         except Exception as exc:
@@ -102,9 +109,29 @@ class LocalStorageService(StorageService):
                 message=f"Failed to store file '{canonical_path}'"
             ) from exc
 
+    async def _ensure_restored_from_vercel_blob(
+        self, target: Path, canonical_path: str
+    ) -> None:
+        """Restore file from Vercel Blob if missing in `/tmp` on serverless."""
+        if target.is_file():
+            return
+        if not (os.environ.get("VERCEL") and os.environ.get("BLOB_READ_WRITE_TOKEN")):
+            return
+        from backend.app.db.blob_sync import download_storage_file_from_vercel_blob
+
+        blob_bytes = await download_storage_file_from_vercel_blob(canonical_path)
+        if blob_bytes is not None:
+
+            def _restore() -> None:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(blob_bytes)
+
+            await asyncio.to_thread(_restore)
+
     async def download(self, path: str) -> bytes:
         """Read and return local file content."""
         target, canonical_path = self._resolve_safe_path(path)
+        await self._ensure_restored_from_vercel_blob(target, canonical_path)
 
         def _read() -> bytes:
             if not target.is_file():
@@ -133,6 +160,7 @@ class LocalStorageService(StorageService):
     ) -> tuple[AsyncIterator[bytes], int | None]:
         """Validate local file existence and return a safe chunked async stream."""
         target, canonical_path = self._resolve_safe_path(path)
+        await self._ensure_restored_from_vercel_blob(target, canonical_path)
 
         def _stat_file() -> int:
             if not target.is_file():
