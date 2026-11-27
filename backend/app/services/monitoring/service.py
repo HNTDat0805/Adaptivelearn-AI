@@ -79,7 +79,11 @@ from backend.app.services.monitoring.detectors import (
     FacePresenceDetector,
     GazeAttentionDetector,
 )
-from backend.app.services.monitoring.gemini_client import GeminiMonitoringAnalyzer
+from backend.app.services.monitoring.gemini_client import (
+    GeminiMonitoringAnalyzer,
+    UrllibGeminiTransport,
+)
+from backend.app.services.teacher_realtime import teacher_realtime_manager
 
 logger = logging.getLogger(__name__)
 
@@ -1138,11 +1142,17 @@ class MonitoringService:
                 _SESSION_SEEN_EVENT_IDS.pop(session_id, None)
                 raise
 
-            if mon_session.classroom_session_id is not None and saved_signals:
-                await self._dispatch_classroom_attention_notices(
-                    mon_session=mon_session,
-                    saved_signals=saved_signals,
-                )
+            if saved_signals:
+                if mon_session.classroom_session_id is not None:
+                    await self._dispatch_classroom_attention_notices(
+                        mon_session=mon_session,
+                        saved_signals=saved_signals,
+                    )
+                elif mon_session.attempt_id is not None:
+                    await self._dispatch_attempt_attention_notices(
+                        mon_session=mon_session,
+                        saved_signals=saved_signals,
+                    )
 
             return saved_signals
 
@@ -1158,168 +1168,26 @@ class MonitoringService:
         }
     )
 
-    async def emit_classroom_camera_off_notice(
+    _SYNTHESIZED_ANOMALY_TYPES: frozenset[str] = frozenset(
+        {
+            SignalType.ANOMALY_MULTIPLE_PERSONS.value,
+            SignalType.MULTIPLE_PERSON_SIGNAL.value,
+            SignalType.ANOMALY_CAMERA_DROPOUT.value,
+            SignalType.ANOMALY_STREAM_INTERRUPTED.value,
+            SignalType.CAMERA_QUALITY_WARNING.value,
+            SignalType.ANOMALY_SUSTAINED_ABSENCE.value,
+            SignalType.PROLONGED_ABSENCE_SIGNAL.value,
+            SignalType.ANOMALY_REPEATED_STATE.value,
+            SignalType.POSSIBLE_ATTENTION_DROP.value,
+            SignalType.PROLONGED_EYE_CLOSURE.value,
+        }
+    )
+
+    def _select_realtime_anomaly_spec(
         self,
-        *,
-        classroom_session_id: uuid.UUID,
-        student_id: uuid.UUID,
-        signal_value: str = "camera_turned_off",
-    ) -> None:
-        """Emit an immediate camera-off notice to the classroom session creator."""
-        await self.emit_classroom_attention_event(
-            classroom_session_id=classroom_session_id,
-            student_id=student_id,
-            signal_type=SignalType.CAMERA_STATE_CHANGED.value,
-            category="camera_off",
-            severity=AlertSeverity.HIGH.value,
-            title="{name}: tắt cam",
-            message="{name} đang tắt camera hoặc camera chưa được bật trong buổi học.",
-            confidence=1.0,
-            signal_value=signal_value,
-        )
-
-    async def emit_classroom_attention_event(
-        self,
-        *,
-        classroom_session_id: uuid.UUID,
-        student_id: uuid.UUID,
-        signal_type: str,
-        category: str,
-        severity: str,
-        title: str,
-        message: str,
-        confidence: float = 1.0,
-        occurred_at: datetime | None = None,
-        monitoring_session_id: uuid.UUID | None = None,
-        signal_value: str | None = None,
-    ) -> None:
-        """Persist or coalesce classroom notice and push live WS alert to room host."""
-        try:
-            cs, student = await self._repo.get_classroom_context_for_ingest(
-                classroom_session_id,
-                student_id,
-            )
-            if (
-                cs is None
-                or cs.status != ClassroomSessionStatus.LIVE.value
-                or cs.host_id == student_id
-            ):
-                return
-
-            student_name = (
-                (student.full_name or student.email)
-                if student is not None
-                else "Học viên"
-            )
-            formatted_title = title.format(name=student_name)
-            formatted_message = message.format(name=student_name)
-
-            from backend.app.repositories.teacher_repository import (
-                TeacherRepository,
-            )
-
-            prev_alert = await self._session.scalar(
-                select(TeacherAlert)
-                .where(
-                    TeacherAlert.class_id == cs.class_id,
-                    TeacherAlert.student_id == student_id,
-                    TeacherAlert.alert_type == AlertType.MONITORING_ANOMALY.value,
-                    TeacherAlert.status.in_(
-                        [AlertStatus.ACTIVE.value, AlertStatus.ACKNOWLEDGED.value]
-                    ),
-                )
-                .order_by(TeacherAlert.created_at.desc())
-                .limit(1)
-            )
-            prev_category = (
-                prev_alert.signal_data.get("notice_category")
-                if prev_alert is not None and isinstance(prev_alert.signal_data, dict)
-                else None
-            )
-            prev_updated_at = (
-                _as_utc(prev_alert.updated_at) if prev_alert is not None else None
-            )
-
-            teacher_repo = TeacherRepository(self._session, settings=self._settings)
-            signal_payload: dict[str, Any] = {
-                "classroom_session_id": str(cs.id),
-                "signal_type": signal_type,
-                "notice_category": category,
-                "student_name": student_name,
-                "confidence": confidence,
-            }
-            if monitoring_session_id is not None:
-                signal_payload["monitoring_session_id"] = str(monitoring_session_id)
-            if signal_value is not None:
-                signal_payload["signal_value"] = signal_value
-
-            alert_obj, is_new = await teacher_repo.create_or_coalesce_alert(
-                class_id=cs.class_id,
-                student_id=student_id,
-                alert_type=AlertType.MONITORING_ANOMALY.value,
-                title=formatted_title,
-                message=formatted_message,
-                severity=severity,
-                signal_data=signal_payload,
-            )
-            if (
-                not is_new
-                and prev_category != category
-                and alert_obj.status == AlertStatus.ACKNOWLEDGED.value
-            ):
-                alert_obj.status = AlertStatus.ACTIVE.value
-                await self._session.commit()
-                await self._session.refresh(alert_obj)
-
-            event_time = _as_utc(occurred_at) if occurred_at else datetime.now(UTC)
-            should_notify = (
-                is_new
-                or prev_category != category
-                or prev_updated_at is None
-                or (event_time - prev_updated_at).total_seconds() >= 20
-            )
-            if should_notify:
-                notice = ClassroomAttentionNoticeResponse(
-                    alert_id=alert_obj.id,
-                    classroom_session_id=cs.id,
-                    student_id=student_id,
-                    student_name=student_name,
-                    alert_type=alert_obj.alert_type,
-                    signal_type=signal_type,
-                    severity=alert_obj.severity,
-                    status=alert_obj.status,
-                    title=alert_obj.title,
-                    message=alert_obj.message,
-                    occurred_at=event_time,
-                )
-                await classroom_realtime_manager.send_to_user(
-                    cs.id,
-                    cs.host_id,
-                    {
-                        "event": "classroom_attention_notice",
-                        "session_id": str(cs.id),
-                        "notice": notice.model_dump(mode="json"),
-                    },
-                )
-        except Exception as exc:
-            logger.warning(
-                "classroom_attention_notice_dispatch_failed "
-                "classroom_session_id=%s student_id=%s error=%s",
-                classroom_session_id,
-                student_id,
-                exc,
-            )
-
-    async def _dispatch_classroom_attention_notices(
-        self,
-        *,
-        mon_session: MonitoringSession,
         saved_signals: list[ObservationSignal],
-    ) -> None:
-        """Evaluate classroom anomalies and push contextual notices to host."""
-        if mon_session.classroom_session_id is None:
-            return
-
+    ) -> tuple[ObservationSignal, tuple[str, str, str, str]] | None:
+        """Pick the highest-severity anomaly or attention signal in a saved batch."""
         multi_face_spec = (
             "multi_face",
             AlertSeverity.HIGH.value,
@@ -1391,9 +1259,328 @@ class MonitoringService:
                 chosen_spec = spec
 
         if chosen_sig is None or chosen_spec is None:
+            return None
+        return chosen_sig, chosen_spec
+
+    def _can_auto_invoke_gemini_realtime(self) -> bool:
+        """Return True if automatic real-time Gemini calls can execute safely."""
+        if not self._settings.MONITORING_AUTO_ANALYZE_ON_ANOMALY:
+            return False
+        transport = getattr(self._gemini_analyzer, "_transport", None)
+        api_key = (self._settings.gemini_api_key_unmasked or "").strip()
+        if isinstance(transport, UrllibGeminiTransport) and (
+            not api_key or "fakeunitkey" in api_key.lower()
+        ):
+            return False
+        return True
+
+    async def _run_realtime_anomaly_analysis(
+        self,
+        *,
+        mon_session: MonitoringSession,
+        class_id: uuid.UUID | None,
+        trigger_signal: ObservationSignal,
+    ) -> tuple[MonitoringAggregate | None, str | None]:
+        """Automatically update session aggregate and run Gemini analysis in real time
+        when an anomaly signal is detected, without waiting for manual teacher click.
+        """
+        saved_agg: MonitoringAggregate | None = None
+        analysis_summary: str | None = None
+        try:
+            cfg = await self.get_effective_config(class_id=class_id)
+            all_signals = await self._repo.list_all_signals_by_session_ordered(
+                mon_session.id
+            )
+            agg = self._event_aggregator.build_aggregate(
+                mon_session,
+                all_signals,
+                face_absence_threshold=cfg.face_absence_threshold_seconds,
+                off_screen_threshold=cfg.off_screen_gaze_threshold_seconds,
+            )
+            saved_agg = await self._repo.save_aggregate(agg)
+
+            if (
+                trigger_signal.signal_type in self._SYNTHESIZED_ANOMALY_TYPES
+                and self._can_auto_invoke_gemini_realtime()
+                and cfg.gemini_analysis_enabled
+            ):
+                latest = await self._repo.get_latest_gemini_analysis(mon_session.id)
+                if (
+                    latest is not None
+                    and latest.status == GeminiAnalysisStatus.COMPLETED.value
+                ):
+                    elapsed = (
+                        datetime.now(UTC) - _as_utc(latest.created_at)
+                    ).total_seconds()
+                    if elapsed < cfg.gemini_analysis_interval_seconds:
+                        analysis_summary = latest.analysis_summary
+                        return saved_agg, analysis_summary
+
+                outcome = await self._gemini_analyzer.analyze_session(
+                    mon_session,
+                    saved_agg,
+                    all_signals,
+                    enabled_override=cfg.gemini_analysis_enabled,
+                )
+                if outcome.status == GeminiAnalysisStatus.COMPLETED.value:
+                    record = GeminiAnalysis(
+                        session_id=mon_session.id,
+                        aggregate_id=saved_agg.id,
+                        student_id=mon_session.student_id,
+                        requested_by_user_id=None,
+                        status=outcome.status,
+                        model_name=outcome.model_name,
+                        prompt_version=outcome.prompt_version,
+                        input_payload_bytes=outcome.input_payload_bytes,
+                        input_snapshot=outcome.input_snapshot,
+                        analysis_summary=outcome.analysis_summary,
+                        structured_output=(
+                            outcome.structured_output.model_dump(mode="json")
+                            if outcome.structured_output is not None
+                            else None
+                        ),
+                        observation_status=saved_agg.observation_status,
+                        error_code=outcome.error_code,
+                        error_message=outcome.error_message,
+                        retry_count=outcome.retry_count,
+                        latency_ms=outcome.latency_ms,
+                        analyzed_at=datetime.now(UTC),
+                    )
+                    saved_analysis = await self._repo.save_gemini_analysis(record)
+                    analysis_summary = saved_analysis.analysis_summary
+                    await self._record_audit(
+                        actor_user_id=None,
+                        session_id=mon_session.id,
+                        action="AUTO_GEMINI_ANALYSIS_ON_ANOMALY",
+                        resource_type="GeminiAnalysis",
+                        resource_id=str(saved_analysis.id),
+                        metadata={
+                            "status": saved_analysis.status,
+                            "trigger_signal": trigger_signal.signal_type,
+                        },
+                    )
+        except Exception as exc:
+            logger.warning(
+                "realtime_anomaly_auto_analysis_failed session_id=%s error=%s",
+                mon_session.id,
+                exc,
+            )
+        return saved_agg, analysis_summary
+
+    async def emit_classroom_camera_off_notice(
+        self,
+        *,
+        classroom_session_id: uuid.UUID,
+        student_id: uuid.UUID,
+        signal_value: str = "camera_turned_off",
+    ) -> None:
+        """Emit an immediate camera-off notice to the classroom session creator."""
+        await self.emit_classroom_attention_event(
+            classroom_session_id=classroom_session_id,
+            student_id=student_id,
+            signal_type=SignalType.CAMERA_STATE_CHANGED.value,
+            category="camera_off",
+            severity=AlertSeverity.HIGH.value,
+            title="{name}: tắt cam",
+            message="{name} đang tắt camera hoặc camera chưa được bật trong buổi học.",
+            confidence=1.0,
+            signal_value=signal_value,
+        )
+
+    async def emit_classroom_attention_event(
+        self,
+        *,
+        classroom_session_id: uuid.UUID,
+        student_id: uuid.UUID,
+        signal_type: str,
+        category: str,
+        severity: str,
+        title: str,
+        message: str,
+        confidence: float = 1.0,
+        occurred_at: datetime | None = None,
+        monitoring_session_id: uuid.UUID | None = None,
+        signal_value: str | None = None,
+        analysis_summary: str | None = None,
+    ) -> None:
+        """Persist or coalesce classroom notice and push live WS alert to room host."""
+        try:
+            cs, student = await self._repo.get_classroom_context_for_ingest(
+                classroom_session_id,
+                student_id,
+            )
+            if (
+                cs is None
+                or cs.status != ClassroomSessionStatus.LIVE.value
+                or cs.host_id == student_id
+            ):
+                return
+
+            student_name = (
+                (student.full_name or student.email)
+                if student is not None
+                else "Học viên"
+            )
+            formatted_title = title.format(name=student_name)
+            formatted_message = message.format(name=student_name)
+            if analysis_summary:
+                formatted_message = (
+                    f"{formatted_message} Phân tích AI: {analysis_summary}"
+                )
+
+            from backend.app.repositories.teacher_repository import (
+                TeacherRepository,
+            )
+
+            prev_alert = await self._session.scalar(
+                select(TeacherAlert)
+                .where(
+                    TeacherAlert.class_id == cs.class_id,
+                    TeacherAlert.student_id == student_id,
+                    TeacherAlert.alert_type == AlertType.MONITORING_ANOMALY.value,
+                    TeacherAlert.status.in_(
+                        [AlertStatus.ACTIVE.value, AlertStatus.ACKNOWLEDGED.value]
+                    ),
+                )
+                .order_by(TeacherAlert.created_at.desc())
+                .limit(1)
+            )
+            prev_category = (
+                prev_alert.signal_data.get("notice_category")
+                if prev_alert is not None and isinstance(prev_alert.signal_data, dict)
+                else None
+            )
+            prev_updated_at = (
+                _as_utc(prev_alert.updated_at) if prev_alert is not None else None
+            )
+
+            teacher_repo = TeacherRepository(self._session, settings=self._settings)
+            signal_payload: dict[str, Any] = {
+                "classroom_session_id": str(cs.id),
+                "signal_type": signal_type,
+                "notice_category": category,
+                "student_name": student_name,
+                "confidence": confidence,
+            }
+            if monitoring_session_id is not None:
+                signal_payload["monitoring_session_id"] = str(monitoring_session_id)
+                signal_payload["session_id"] = str(monitoring_session_id)
+            if signal_value is not None:
+                signal_payload["signal_value"] = signal_value
+            if analysis_summary is not None:
+                signal_payload["analysis_summary"] = analysis_summary
+
+            alert_obj, is_new = await teacher_repo.create_or_coalesce_alert(
+                class_id=cs.class_id,
+                student_id=student_id,
+                alert_type=AlertType.MONITORING_ANOMALY.value,
+                title=formatted_title,
+                message=formatted_message,
+                severity=severity,
+                signal_data=signal_payload,
+            )
+            if (
+                not is_new
+                and prev_category != category
+                and alert_obj.status == AlertStatus.ACKNOWLEDGED.value
+            ):
+                alert_obj.status = AlertStatus.ACTIVE.value
+                await self._session.commit()
+                await self._session.refresh(alert_obj)
+
+            event_time = _as_utc(occurred_at) if occurred_at else datetime.now(UTC)
+            should_notify = (
+                is_new
+                or prev_category != category
+                or prev_updated_at is None
+                or (event_time - prev_updated_at).total_seconds() >= 20
+            )
+            if should_notify:
+                notice = ClassroomAttentionNoticeResponse(
+                    alert_id=alert_obj.id,
+                    classroom_session_id=cs.id,
+                    student_id=student_id,
+                    student_name=student_name,
+                    alert_type=alert_obj.alert_type,
+                    signal_type=signal_type,
+                    severity=alert_obj.severity,
+                    status=alert_obj.status,
+                    title=alert_obj.title,
+                    message=alert_obj.message,
+                    occurred_at=event_time,
+                )
+                await classroom_realtime_manager.send_to_user(
+                    cs.id,
+                    cs.host_id,
+                    {
+                        "event": "classroom_attention_notice",
+                        "session_id": str(cs.id),
+                        "notice": notice.model_dump(mode="json"),
+                    },
+                )
+                await teacher_realtime_manager.broadcast_to_class(
+                    cs.class_id,
+                    {
+                        "event": "monitoring_alert",
+                        "class_id": str(cs.class_id),
+                        "session_id": (
+                            str(monitoring_session_id)
+                            if monitoring_session_id is not None
+                            else None
+                        ),
+                        "alert": {
+                            "id": str(alert_obj.id),
+                            "class_id": str(cs.class_id),
+                            "student_id": str(student_id),
+                            "student_name": student_name,
+                            "alert_type": alert_obj.alert_type,
+                            "severity": alert_obj.severity,
+                            "status": alert_obj.status,
+                            "title": alert_obj.title,
+                            "message": alert_obj.message,
+                            "signal_data": alert_obj.signal_data,
+                            "created_at": _as_utc(alert_obj.created_at).isoformat(),
+                            "updated_at": event_time.isoformat(),
+                        },
+                    },
+                )
+        except Exception as exc:
+            logger.warning(
+                "classroom_attention_notice_dispatch_failed "
+                "classroom_session_id=%s student_id=%s error=%s",
+                classroom_session_id,
+                student_id,
+                exc,
+            )
+
+    async def _dispatch_classroom_attention_notices(
+        self,
+        *,
+        mon_session: MonitoringSession,
+        saved_signals: list[ObservationSignal],
+    ) -> None:
+        """Evaluate classroom anomalies, auto-analyze, and push notices to host."""
+        if mon_session.classroom_session_id is None:
             return
 
+        selected = self._select_realtime_anomaly_spec(saved_signals)
+        if selected is None:
+            return
+
+        chosen_sig, chosen_spec = selected
         category, severity, title_tpl, msg_tpl = chosen_spec
+
+        cs, _ = await self._repo.get_classroom_context_for_ingest(
+            mon_session.classroom_session_id,
+            mon_session.student_id,
+        )
+        class_id = cs.class_id if cs is not None else None
+        _, analysis_summary = await self._run_realtime_anomaly_analysis(
+            mon_session=mon_session,
+            class_id=class_id,
+            trigger_signal=chosen_sig,
+        )
+
         await self.emit_classroom_attention_event(
             classroom_session_id=mon_session.classroom_session_id,
             student_id=mon_session.student_id,
@@ -1406,7 +1593,146 @@ class MonitoringService:
             occurred_at=_as_utc(chosen_sig.timestamp),
             monitoring_session_id=mon_session.id,
             signal_value=chosen_sig.signal_value,
+            analysis_summary=analysis_summary,
         )
+
+    async def _dispatch_attempt_attention_notices(
+        self,
+        *,
+        mon_session: MonitoringSession,
+        saved_signals: list[ObservationSignal],
+    ) -> None:
+        """Automatically analyze assessment attempt anomalies in real time, create
+        or coalesce TeacherAlert records, and push live WebSocket alerts to teachers.
+        """
+        if mon_session.attempt_id is None:
+            return
+
+        selected = self._select_realtime_anomaly_spec(saved_signals)
+        if selected is None:
+            return
+
+        chosen_sig, chosen_spec = selected
+        category, severity, title_tpl, msg_tpl = chosen_spec
+
+        try:
+            from backend.app.models.assessment import Assessment
+            from backend.app.models.auth import User
+            from backend.app.models.course import Class
+            from backend.app.repositories.teacher_repository import TeacherRepository
+
+            attempt_stmt = (
+                select(AssessmentAttempt, Assessment, User)
+                .join(
+                    Assessment,
+                    AssessmentAttempt.assessment_id == Assessment.id,
+                )
+                .join(User, AssessmentAttempt.student_id == User.id)
+                .where(AssessmentAttempt.id == mon_session.attempt_id)
+            )
+            row = (await self._session.execute(attempt_stmt)).first()
+            if row is None:
+                return
+            _attempt, assessment, student = row[0], row[1], row[2]
+
+            target_class_ids: list[uuid.UUID] = []
+            if assessment.class_id is not None:
+                target_class_ids.append(assessment.class_id)
+            else:
+                enrolled_stmt = (
+                    select(Enrollment.class_id)
+                    .join(Class, Enrollment.class_id == Class.id)
+                    .where(
+                        Enrollment.student_id == mon_session.student_id,
+                        Enrollment.status == EnrollmentStatus.ACTIVE.value,
+                        Class.course_id == assessment.course_id,
+                    )
+                )
+                target_class_ids = list(
+                    (await self._session.scalars(enrolled_stmt)).all()
+                )
+
+            primary_class_id = target_class_ids[0] if target_class_ids else None
+            saved_agg, analysis_summary = await self._run_realtime_anomaly_analysis(
+                mon_session=mon_session,
+                class_id=primary_class_id,
+                trigger_signal=chosen_sig,
+            )
+
+            if not target_class_ids:
+                return
+
+            student_name = student.full_name or student.email or "Học viên"
+            formatted_title = title_tpl.format(name=student_name)
+            formatted_message = (
+                f"[{assessment.title}] {msg_tpl.format(name=student_name)}"
+            )
+            if analysis_summary:
+                formatted_message = (
+                    f"{formatted_message} Phân tích AI: {analysis_summary}"
+                )
+
+            teacher_repo = TeacherRepository(self._session, settings=self._settings)
+            event_time = _as_utc(chosen_sig.timestamp)
+            signal_payload: dict[str, Any] = {
+                "session_id": str(mon_session.id),
+                "monitoring_session_id": str(mon_session.id),
+                "attempt_id": str(mon_session.attempt_id),
+                "assessment_id": str(assessment.id),
+                "assessment_title": assessment.title,
+                "signal_type": chosen_sig.signal_type,
+                "notice_category": category,
+                "student_name": student_name,
+                "confidence": float(chosen_sig.confidence),
+                "camera_state": mon_session.camera_state,
+            }
+            if chosen_sig.signal_value is not None:
+                signal_payload["signal_value"] = chosen_sig.signal_value
+            if analysis_summary is not None:
+                signal_payload["analysis_summary"] = analysis_summary
+            if saved_agg is not None:
+                signal_payload["observation_status"] = saved_agg.observation_status
+
+            for cid in target_class_ids:
+                alert_obj, _is_new = await teacher_repo.create_or_coalesce_alert(
+                    class_id=cid,
+                    student_id=mon_session.student_id,
+                    alert_type=AlertType.MONITORING_ANOMALY.value,
+                    title=formatted_title,
+                    message=formatted_message,
+                    severity=severity,
+                    signal_data=signal_payload,
+                )
+                await teacher_realtime_manager.broadcast_to_class(
+                    cid,
+                    {
+                        "event": "monitoring_alert",
+                        "class_id": str(cid),
+                        "session_id": str(mon_session.id),
+                        "alert": {
+                            "id": str(alert_obj.id),
+                            "class_id": str(cid),
+                            "student_id": str(mon_session.student_id),
+                            "student_name": student_name,
+                            "alert_type": alert_obj.alert_type,
+                            "severity": alert_obj.severity,
+                            "status": alert_obj.status,
+                            "title": alert_obj.title,
+                            "message": alert_obj.message,
+                            "signal_data": alert_obj.signal_data,
+                            "created_at": _as_utc(alert_obj.created_at).isoformat(),
+                            "updated_at": event_time.isoformat(),
+                        },
+                    },
+                )
+        except Exception as exc:
+            logger.warning(
+                "attempt_attention_notice_dispatch_failed "
+                "session_id=%s attempt_id=%s error=%s",
+                mon_session.id,
+                mon_session.attempt_id,
+                exc,
+            )
 
     # ==========================================================================
     # SESSION AUTHORIZATION & AUDIT HELPERS
@@ -2039,13 +2365,34 @@ class MonitoringService:
         )
 
         agg = await self._repo.get_latest_aggregate(session_id)
-        if agg is None:
+        if agg is None or mon_session.status == MonitoringSessionStatus.ACTIVE.value:
             signals = await self._repo.list_all_signals_by_session_ordered(session_id)
             if signals:
                 computed = self._event_aggregator.build_aggregate(mon_session, signals)
                 agg = await self._repo.save_aggregate(computed)
 
         analyses = await self._repo.list_gemini_analyses(session_id)
+        if (
+            not analyses
+            and agg is not None
+            and agg.observation_status == "OBSERVATION_REQUIRES_ATTENTION"
+            and self._can_auto_invoke_gemini_realtime()
+        ):
+            try:
+                await self.analyze_session_with_gemini(
+                    session_id=session_id,
+                    actor_user_id=user_id,
+                    is_privileged=is_privileged,
+                    force=False,
+                )
+                analyses = await self._repo.list_gemini_analyses(session_id)
+            except Exception as exc:
+                logger.warning(
+                    "auto_analyze_on_list_analyses_failed session_id=%s error=%s",
+                    session_id,
+                    exc,
+                )
+
         return MonitoringSessionAnalysesResponse(
             session_id=session_id,
             aggregate=(

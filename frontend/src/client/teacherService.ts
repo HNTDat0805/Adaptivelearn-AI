@@ -248,6 +248,10 @@ export interface TeacherStudentDetailResponse {
     ended_at: string | null
     total_signals: number
     anomalies_detected: string[]
+    observation_status?: string | null
+    average_confidence?: number | null
+    latest_gemini_status?: string | null
+    latest_gemini_summary?: string | null
   }>
   active_alerts: TeacherAlertItem[]
   interventions: TeacherInterventionItem[]

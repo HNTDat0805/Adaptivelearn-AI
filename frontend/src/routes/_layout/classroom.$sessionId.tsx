@@ -255,6 +255,7 @@ function ClassroomRoomPage() {
         )
         return [notice, ...filtered]
       })
+      setNoticesPanelOpen(true)
       toast.warning(notice.title, {
         description: notice.message,
       })

@@ -13,10 +13,12 @@ import {
   Sparkles,
   Users,
 } from "lucide-react"
+import { useEffect, useRef } from "react"
 import {
   type GeminiAnalysisDTO,
   type MonitoringAggregateDTO,
   MonitoringService,
+  type MonitoringSessionDetailDTO,
 } from "@/client/monitoringService"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -120,71 +122,127 @@ function renderStatusBadge(statusKey?: string | null) {
   )
 }
 
+function buildRealtimeDeterministicReport(
+  aggregate: MonitoringAggregateDTO | null,
+  detail: MonitoringSessionDetailDTO | undefined,
+): string | null {
+  if (!aggregate && !detail) return null
+  const anomalyCount = detail?.anomalies_count ?? 0
+  const requiresAttention =
+    aggregate?.observation_status === "OBSERVATION_REQUIRES_ATTENTION" ||
+    anomalyCount > 0
+  if (!requiresAttention && (detail?.signals_count ?? 0) === 0) {
+    return null
+  }
+  const parts: string[] = []
+  if (requiresAttention) {
+    parts.push(
+      `Hệ thống phát hiện ${anomalyCount > 0 ? `${anomalyCount} tín hiệu bất thường` : "dấu hiệu cần chú ý"} trong thời gian thực.`,
+    )
+  } else {
+    parts.push("Phiên quan sát đang hoạt động ổn định trong thời gian thực.")
+  }
+  if (aggregate) {
+    if (aggregate.multiple_face_occurrences > 0) {
+      parts.push(
+        `Ghi nhận ${aggregate.multiple_face_occurrences} lần xuất hiện nhiều khuôn mặt trong khung hình.`,
+      )
+    }
+    if (aggregate.no_face_duration_seconds > 0) {
+      parts.push(
+        `Tổng thời gian vắng mặt khỏi khung hình: ${aggregate.no_face_duration_seconds}s (hiện diện: ${aggregate.face_presence_duration_seconds}s).`,
+      )
+    }
+    if (aggregate.possible_off_screen_gaze_duration_seconds > 0) {
+      parts.push(
+        `Thời lượng hướng nhìn/hướng đầu lệch màn hình (ước lượng): ${aggregate.possible_off_screen_gaze_duration_seconds}s.`,
+      )
+    }
+  }
+  return parts.join(" ")
+}
+
 function GeminiAnalysisCard({
   latest,
+  aggregate,
+  detail,
   onTrigger,
   isPending,
 }: {
   latest: GeminiAnalysisDTO | undefined
+  aggregate: MonitoringAggregateDTO | null
+  detail: MonitoringSessionDetailDTO | undefined
   onTrigger: (force: boolean) => void
   isPending: boolean
 }) {
+  const autoReportText = buildRealtimeDeterministicReport(aggregate, detail)
   return (
     <Card className="p-4 space-y-4 border-primary/25 bg-card">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Sparkles className="size-4 text-primary" aria-hidden="true" />
           <h4 className="font-semibold text-sm text-foreground">
             Tóm tắt Quan sát bằng Trợ lý AI
           </h4>
+          <Badge variant="outline" className="text-[10px]">
+            Tự động thời gian thực
+          </Badge>
         </div>
         <Button
           size="sm"
-          variant={latest ? "outline" : "default"}
+          variant="outline"
           className="h-8 text-xs gap-1.5"
           disabled={isPending}
-          onClick={() => onTrigger(Boolean(latest))}
+          onClick={() => onTrigger(true)}
         >
           <RefreshCw
             className={`size-3.5 ${isPending ? "animate-spin" : ""}`}
             aria-hidden="true"
           />
-          {isPending
-            ? "Đang tổng hợp..."
-            : latest
-              ? "Cập nhật tóm tắt AI"
-              : "Tạo tóm tắt AI"}
+          {isPending ? "Đang phân tích..." : "Làm mới phân tích AI"}
         </Button>
       </div>
 
-      {!latest && (
+      {!latest && autoReportText && (
+        <div className="rounded-lg bg-muted/50 border p-3 text-xs leading-relaxed text-foreground space-y-1">
+          <div className="font-semibold text-primary flex items-center gap-1.5">
+            <Brain className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Báo cáo phân tích thời gian thực tự động</span>
+          </div>
+          <p>{autoReportText}</p>
+        </div>
+      )}
+
+      {!latest && !autoReportText && (
         <div className="rounded-lg border border-dashed p-4 text-xs text-muted-foreground flex items-center gap-2">
           <Brain
             className="size-4 shrink-0 text-primary/70"
             aria-hidden="true"
           />
           <span>
-            Chưa có bản tóm tắt quan sát cho phiên này. Nhấn &ldquo;Tạo tóm tắt
-            AI&rdquo; để tổng hợp chuỗi tín hiệu quan sát (không sử dụng hình
-            ảnh/video).
+            Hệ thống đang theo dõi thời gian thực và sẽ tự động phân tích, báo
+            cáo ngay khi ghi nhận dấu hiệu bất thường.
           </span>
         </div>
       )}
 
       {latest && latest.status !== "COMPLETED" && (
-        <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs space-y-1">
+        <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-foreground flex items-center gap-1.5">
               <AlertCircle
                 className="size-3.5 text-warning"
                 aria-hidden="true"
               />
-              Chưa thể tạo tóm tắt AI
+              Báo cáo phân tích tự động (Chế độ quy tắc thời gian thực)
             </span>
           </div>
-          <p className="text-muted-foreground">
+          {autoReportText && (
+            <p className="text-foreground leading-relaxed">{autoReportText}</p>
+          )}
+          <p className="text-muted-foreground text-[11px]">
             {latest.error_message ||
-              "Không thể hoàn tất tóm tắt tự động lúc này. Dữ liệu thống kê của phiên vẫn được lưu đầy đủ."}
+              "Trợ lý Gemini đang tạm tắt hoặc chưa phản hồi; hệ thống đang sử dụng bộ phân tích quy tắc thời gian thực."}
           </p>
         </div>
       )}
@@ -349,11 +407,14 @@ export function MonitoringIntelligencePanel({
 }: MonitoringIntelligencePanelProps) {
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  const autoTriggeredKeyRef = useRef<string>("")
 
   const { data: detail, isLoading: loadingDetail } = useQuery({
     queryKey: ["monitoringSessionDetail", sessionId],
     queryFn: () => MonitoringService.getSessionDetail(sessionId),
     enabled: Boolean(sessionId),
+    refetchInterval: (query) =>
+      query.state.data?.status === "ACTIVE" ? 4000 : false,
   })
 
   const {
@@ -364,6 +425,7 @@ export function MonitoringIntelligencePanel({
     queryKey: ["monitoringSessionAnalyses", sessionId],
     queryFn: () => MonitoringService.listSessionAnalyses(sessionId),
     enabled: Boolean(sessionId),
+    refetchInterval: () => (detail?.status === "ACTIVE" ? 4000 : false),
   })
 
   const analyzeMutation = useMutation({
@@ -372,8 +434,6 @@ export function MonitoringIntelligencePanel({
     onSuccess: (res) => {
       if (res.status === "COMPLETED") {
         showSuccessToast("Đã hoàn tất tóm tắt AI cho phiên quan sát.")
-      } else {
-        showErrorToast(res.error_message || "Không thể tạo tóm tắt AI lúc này.")
       }
       void queryClient.invalidateQueries({
         queryKey: ["monitoringSessionAnalyses", sessionId],
@@ -386,6 +446,41 @@ export function MonitoringIntelligencePanel({
       showErrorToast(msg)
     },
   })
+
+  useEffect(() => {
+    if (
+      !sessionId ||
+      loadingDetail ||
+      loadingAnalyses ||
+      analyzeMutation.isPending
+    ) {
+      return
+    }
+    const anomalyCount = detail?.anomalies_count ?? 0
+    const requiresAttention =
+      analysesData?.aggregate?.observation_status ===
+        "OBSERVATION_REQUIRES_ATTENTION" || anomalyCount > 0
+    const hasCompletedAnalysis = analysesData?.analyses?.some(
+      (a) => a.status === "COMPLETED",
+    )
+    const triggerKey = `${sessionId}:${anomalyCount}`
+    if (
+      requiresAttention &&
+      !hasCompletedAnalysis &&
+      autoTriggeredKeyRef.current !== triggerKey
+    ) {
+      autoTriggeredKeyRef.current = triggerKey
+      analyzeMutation.mutate(false)
+    }
+  }, [
+    sessionId,
+    loadingDetail,
+    loadingAnalyses,
+    detail?.anomalies_count,
+    analysesData?.aggregate?.observation_status,
+    analysesData?.analyses,
+    analyzeMutation,
+  ])
 
   if (loadingDetail || loadingAnalyses) {
     return (
@@ -566,6 +661,8 @@ export function MonitoringIntelligencePanel({
       {/* Gemini AI Analysis Card */}
       <GeminiAnalysisCard
         latest={latestGemini}
+        aggregate={aggregate}
+        detail={detail}
         onTrigger={(force) => analyzeMutation.mutate(force)}
         isPending={analyzeMutation.isPending}
       />

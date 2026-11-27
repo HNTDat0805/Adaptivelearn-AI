@@ -49,6 +49,7 @@ import {
 } from "@/client"
 import { client } from "@/client/client.gen"
 import {
+  type TeacherAlertItem,
   TeacherService,
   type TeacherStudentDetailResponse,
 } from "@/client/teacherService"
@@ -186,6 +187,9 @@ function TeacherDashboardPage() {
     assessmentTitle: string
   } | null>(null)
   const [monitoringDetailOpen, setMonitoringDetailOpen] = useState(false)
+  const [realtimeMonitoringAlerts, setRealtimeMonitoringAlerts] = useState<
+    TeacherAlertItem[]
+  >([])
 
   // Course & Class Creation / Management State
   const [courseView, setCourseView] = useState<
@@ -297,6 +301,56 @@ function TeacherDashboardPage() {
       setSelectedClassId(classList[0].id)
     }
   }, [classList, selectedClassId])
+
+  // Real-time WebSocket subscription for automatic anomaly analysis & alerts
+  useEffect(() => {
+    if (!selectedClassId || !hasValidRole || typeof WebSocket === "undefined") {
+      return
+    }
+    const token = localStorage.getItem("access_token")
+    if (!token) return
+
+    let ws: WebSocket | null = null
+    try {
+      ws = new WebSocket(TeacherService.getWebSocketUrl(selectedClassId))
+      ws.onmessage = (evt) => {
+        try {
+          const payload = JSON.parse(evt.data) as {
+            event?: string
+            session_id?: string | null
+            alert?: TeacherAlertItem
+          }
+          if (payload.event === "monitoring_alert" && payload.alert) {
+            const incoming = payload.alert
+            setRealtimeMonitoringAlerts((prev) => {
+              const filtered = prev.filter((a) => a.id !== incoming.id)
+              return [incoming, ...filtered].slice(0, 10)
+            })
+            toast.warning(incoming.title, {
+              description: incoming.message,
+            })
+            void queryClient.invalidateQueries({
+              queryKey: ["teacherStudents", selectedClassId],
+            })
+          }
+        } catch {
+          // Ignore malformed WS frames
+        }
+      }
+    } catch {
+      // Fallback silently when WS endpoint is unreachable in mocked environments
+    }
+
+    return () => {
+      if (ws) {
+        try {
+          ws.close()
+        } catch {
+          // Ignore socket teardown error
+        }
+      }
+    }
+  }, [selectedClassId, hasValidRole, queryClient])
 
   // 2. Fetch Student Roster
   const { data: studentsData } = useQuery({
@@ -1393,6 +1447,102 @@ function TeacherDashboardPage() {
           </Button>
         </div>
       </header>
+
+      {/* Real-time Automatic Anomaly Analysis & Alert Strip */}
+      {realtimeMonitoringAlerts.length > 0 && (
+        <Card
+          data-testid="teacher-realtime-anomaly-strip"
+          className="border-warning/50 bg-warning/10 p-3.5 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+              <AlertTriangle
+                className="size-4 text-warning shrink-0"
+                aria-hidden="true"
+              />
+              <span>
+                Phát hiện &amp; Báo cáo Bất thường Thời gian thực (
+                {realtimeMonitoringAlerts.length})
+              </span>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-xs"
+              onClick={() => setRealtimeMonitoringAlerts([])}
+            >
+              Ẩn thông báo
+            </Button>
+          </div>
+          <div className="space-y-2 max-h-48 overflow-y-auto">
+            {realtimeMonitoringAlerts.map((alert) => {
+              const monSessId =
+                alert.signal_data?.monitoring_session_id ||
+                alert.signal_data?.session_id
+              return (
+                <div
+                  key={alert.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface px-3 py-2 text-xs"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant={
+                          alert.severity === "HIGH" ? "destructive" : "outline"
+                        }
+                        className="text-[10px]"
+                      >
+                        {labelStatus(alert.severity)}
+                      </Badge>
+                      <span className="font-semibold text-foreground">
+                        {alert.title}
+                      </span>
+                    </div>
+                    <p className="text-muted-foreground">{alert.message}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {monSessId && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs gap-1"
+                        onClick={() => {
+                          setMonitoringDetailSession({
+                            sessionId: String(monSessId),
+                            studentName:
+                              alert.student_name ||
+                              alert.signal_data?.student_name ||
+                              "Học viên",
+                            assessmentTitle:
+                              alert.signal_data?.assessment_title ||
+                              selectedClass?.name ||
+                              "Phiên quan sát",
+                          })
+                          setMonitoringDetailOpen(true)
+                        }}
+                      >
+                        <Sparkles className="size-3" /> Xem báo cáo
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={() =>
+                        setRealtimeMonitoringAlerts((prev) =>
+                          prev.filter((a) => a.id !== alert.id),
+                        )
+                      }
+                    >
+                      Đóng
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </Card>
+      )}
 
       {/* Main Navigation Tabs */}
       <Tabs
@@ -3235,36 +3385,47 @@ function TeacherDashboardPage() {
                       .map((sess) => (
                         <div
                           key={sess.session_id}
-                          className="p-3 border rounded text-xs flex justify-between items-center"
+                          className="p-3 border rounded text-xs space-y-2"
                         >
-                          <div>
-                            <div>Camera: {sess.camera_state}</div>
-                            <div className="text-muted-foreground">
-                              Tín hiệu: {sess.total_signals}
+                          <div className="flex justify-between items-center gap-2">
+                            <div>
+                              <div>Camera: {sess.camera_state}</div>
+                              <div className="text-muted-foreground">
+                                Tín hiệu: {sess.total_signals}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Badge variant="outline">
+                                {sess.anomalies_detected.length} dấu hiệu quan
+                                sát
+                              </Badge>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 text-xs gap-1"
+                                onClick={() => {
+                                  setMonitoringDetailSession({
+                                    sessionId: sess.session_id,
+                                    studentName:
+                                      selectedStudentDetail.student_name,
+                                    assessmentTitle:
+                                      selectedStudentDetail.class_name,
+                                  })
+                                  setMonitoringDetailOpen(true)
+                                }}
+                              >
+                                <Sparkles className="size-3" /> Xem báo cáo
+                              </Button>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <Badge variant="outline">
-                              {sess.anomalies_detected.length} dấu hiệu quan sát
-                            </Badge>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 text-xs gap-1"
-                              onClick={() => {
-                                setMonitoringDetailSession({
-                                  sessionId: sess.session_id,
-                                  studentName:
-                                    selectedStudentDetail.student_name,
-                                  assessmentTitle:
-                                    selectedStudentDetail.class_name,
-                                })
-                                setMonitoringDetailOpen(true)
-                              }}
-                            >
-                              <Sparkles className="size-3" /> Phân tích
-                            </Button>
-                          </div>
+                          {sess.latest_gemini_summary && (
+                            <div className="rounded bg-muted/50 border px-2.5 py-1.5 text-[11px] text-foreground leading-relaxed">
+                              <span className="font-semibold text-primary">
+                                Báo cáo AI tự động:{" "}
+                              </span>
+                              {sess.latest_gemini_summary}
+                            </div>
+                          )}
                         </div>
                       ))}
                   </div>

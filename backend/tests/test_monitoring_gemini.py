@@ -2401,3 +2401,102 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
             if proc.is_alive():
                 proc.terminate()
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_realtime_auto_anomaly_analysis_and_teacher_alert_no_manual_click(
+    phase9_env: dict[str, Any],
+) -> None:
+    """Verify that ingest_batch automatically runs real-time aggregation, triggers
+    Gemini analysis on anomaly detection, creates a TeacherAlert with the AI summary,
+    and pushes a real-time alert without requiring the teacher to click 'Phân tích'.
+    """
+    from backend.app.models.teacher import AlertType, TeacherAlert
+    from backend.app.schemas.monitoring import (
+        ObservationSignalBatchCreate,
+        ObservationSignalCreate,
+    )
+
+    settings: Settings = phase9_env["settings"]
+    session_factory = phase9_env["session_factory"]
+    ids = phase9_env["ids"]
+
+    async with session_factory() as db:
+        init_svc = MonitoringService(db, settings)
+        mon_sess = await init_svc.start_session(
+            attempt_id=ids["attempt_id"],
+            student_id=ids["student_id"],
+            camera_state=CameraState.CAMERA_STREAM_STARTED.value,
+        )
+        session_id_str = str(mon_sess.id)
+
+        fake_transport = FakeGeminiTransport(
+            [
+                _make_valid_gemini_envelope(
+                    session_id_str,
+                    summary=(
+                        "Phát hiện tự động thời gian thực: "
+                        "có nhiều người trong khung hình."
+                    ),
+                )
+            ]
+        )
+        analyzer = GeminiMonitoringAnalyzer(
+            settings, transport=fake_transport, backoff_base_seconds=0.0
+        )
+        svc = MonitoringService(db, settings, gemini_analyzer=analyzer)
+
+        now = datetime.now(UTC)
+        saved = await svc.ingest_batch(
+            session_id=mon_sess.id,
+            student_id=ids["student_id"],
+            batch=ObservationSignalBatchCreate(
+                signals=[
+                    ObservationSignalCreate(
+                        signal_type=SignalType.FACE_PRESENT.value,
+                        confidence=0.95,
+                        timestamp=now - timedelta(seconds=2),
+                        client_event_id="rt-auto-1",
+                    ),
+                    ObservationSignalCreate(
+                        signal_type=SignalType.MULTIPLE_FACES_DETECTED.value,
+                        signal_value="face_count_2",
+                        confidence=0.92,
+                        timestamp=now,
+                        client_event_id="rt-auto-2",
+                    ),
+                ]
+            ),
+        )
+        assert any(
+            s.signal_type == SignalType.ANOMALY_MULTIPLE_PERSONS.value for s in saved
+        )
+        assert len(fake_transport.calls) == 1
+
+        # Verify GeminiAnalysis and MonitoringAggregate exist automatically
+        analyses_resp = await svc.list_session_analyses(
+            session_id=mon_sess.id,
+            user_id=ids["teacher_id"],
+            is_privileged=False,
+        )
+        assert analyses_resp.aggregate is not None
+        assert analyses_resp.aggregate.multiple_face_occurrences == 1
+        assert len(analyses_resp.analyses) == 1
+        assert analyses_resp.analyses[0].status == GeminiAnalysisStatus.COMPLETED.value
+        assert "Phát hiện tự động thời gian thực" in (
+            analyses_resp.analyses[0].analysis_summary or ""
+        )
+
+        # Verify TeacherAlert was automatically created for the class with AI summary
+        alert = await db.scalar(
+            select(TeacherAlert).where(
+                TeacherAlert.class_id == ids["class_id"],
+                TeacherAlert.student_id == ids["student_id"],
+                TeacherAlert.alert_type == AlertType.MONITORING_ANOMALY.value,
+            )
+        )
+        assert alert is not None
+        assert "phát hiện nhiều người trong khung hình" in alert.title
+        assert "Phát hiện tự động thời gian thực" in alert.message
+        assert (alert.signal_data or {}).get("session_id") == session_id_str
+        assert (alert.signal_data or {}).get("analysis_summary") is not None
