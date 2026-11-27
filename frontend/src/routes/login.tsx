@@ -22,6 +22,8 @@ import { LoadingButton } from "@/components/ui/loading-button"
 import { PasswordInput } from "@/components/ui/password-input"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 
+z.config({ jitless: true })
+
 const formSchema = z.object({
   username: z.string().email({ message: "Địa chỉ email không hợp lệ" }),
   password: z

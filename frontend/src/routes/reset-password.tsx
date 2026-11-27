@@ -10,6 +10,8 @@ import { AuthLayout } from "@/components/Common/AuthLayout"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { isLoggedIn } from "@/hooks/useAuth"
 
+z.config({ jitless: true })
+
 const searchSchema = z.object({
   token: z.string().catch(""),
 })

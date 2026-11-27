@@ -45,6 +45,8 @@ async def test_security_headers_present_on_responses(client: AsyncClient) -> Non
     assert headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "camera=(self)" in headers["Permissions-Policy"]
     assert "default-src 'self'" in headers["Content-Security-Policy"]
+    assert "https://fonts.googleapis.com" in headers["Content-Security-Policy"]
+    assert "https://fonts.gstatic.com" in headers["Content-Security-Policy"]
 
 
 @pytest.mark.asyncio
