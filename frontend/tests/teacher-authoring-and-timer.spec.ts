@@ -524,4 +524,127 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     ).toBeVisible()
     expect(adaptiveRequests).toBe(0)
   })
+
+  test("deleting the only lesson clears its attached resource panel even when lesson refetch is delayed", async ({
+    page,
+  }) => {
+    const lessons: Array<Record<string, unknown>> = [
+      {
+        id: LESSON_1_ID,
+        course_id: COURSE_ID,
+        title: "Báo cáo tuần 7",
+        description: null,
+        position: 1,
+        status: "DRAFT",
+        created_at: "2026-10-01T00:00:00Z",
+        updated_at: "2026-10-01T00:00:00Z",
+      },
+    ]
+    let lessonDeleted = false
+    let getDeletedLessonAfterDeleteCount = 0
+
+    await page.addInitScript(() => {
+      localStorage.setItem("access_token", "fake-teacher-token")
+    })
+
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: TEACHER_USER })
+    })
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/teacher/courses", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/teacher/students**", async (route) => {
+      await route.fulfill({
+        json: { items: [], pagination: { page: 1, page_size: 20, total: 0 } },
+      })
+    })
+    await page.route("**/api/v1/courses?*", async (route) => {
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: COURSE_ID,
+              creator_id: TEACHER_USER.id,
+              title: "Giải tích",
+              description: "Môn Giải tích",
+              status: "PUBLISHED",
+              created_at: "2026-10-01T00:00:00Z",
+              updated_at: "2026-10-01T00:00:00Z",
+            },
+          ],
+          pagination: { page: 1, page_size: 100, total: 1, pages: 1 },
+        },
+      })
+    })
+
+    await page.route(
+      `**/api/v1/courses/${COURSE_ID}/lessons`,
+      async (route) => {
+        if (lessonDeleted) {
+          // Simulate slow backend refetch after DELETE to verify zero race condition
+          await new Promise((r) => setTimeout(r, 250))
+        }
+        await route.fulfill({
+          json: {
+            items: [...lessons],
+            pagination: {
+              page: 1,
+              page_size: 20,
+              total: lessons.length,
+              pages: 1,
+            },
+          },
+        })
+      },
+    )
+
+    await page.route(`**/api/v1/lessons/${LESSON_1_ID}`, async (route) => {
+      if (route.request().method() === "DELETE") {
+        lessonDeleted = true
+        lessons.length = 0
+        await route.fulfill({ status: 204 })
+        return
+      }
+      if (lessonDeleted) {
+        getDeletedLessonAfterDeleteCount += 1
+        await route.fulfill({ status: 404, json: { detail: "Not found" } })
+        return
+      }
+      await route.fulfill({
+        json: {
+          ...lessons[0],
+          videos: [],
+          documents: [
+            {
+              id: "doc-week-7",
+              title: "Báo cáo tuần 7.docx",
+              file_name: "B_o_c_o_tu_n_7.docx",
+              mime_type:
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              file_size: 1024,
+            },
+          ],
+        },
+      })
+    })
+
+    await page.goto(`/teacher?tab=courses&view=detail&courseId=${COURSE_ID}`)
+
+    await expect(page.getByText("Danh sách Bài học (1)")).toBeVisible()
+    await expect(page.getByText("Tài nguyên cho: Báo cáo tuần 7")).toBeVisible()
+    await expect(page.getByText(/Báo cáo tuần 7\.docx/)).toBeVisible()
+
+    await page.getByRole("button", { name: "Xóa bài học" }).click()
+
+    await expect(page.getByText("Danh sách Bài học (0)")).toBeVisible()
+    await expect(
+      page.getByText("Khóa học này chưa có bài học nào."),
+    ).toBeVisible()
+    await expect(page.getByText(/Tài nguyên cho:/)).toHaveCount(0)
+    await expect(page.getByText(/Báo cáo tuần 7\.docx/)).toHaveCount(0)
+    expect(getDeletedLessonAfterDeleteCount).toBe(0)
+  })
 })

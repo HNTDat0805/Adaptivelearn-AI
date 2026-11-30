@@ -42,6 +42,7 @@ import {
   ContentService,
   type CourseResponse,
   CoursesService,
+  type LessonListResponse,
   type LessonResponse,
   LessonsService,
   type QuestionResponse,
@@ -469,8 +470,12 @@ function TeacherDashboardPage() {
   })
 
   useEffect(() => {
-    const items = authorLessonsData?.items || []
+    if (!authorLessonsData) return
+    const items = authorLessonsData.items || []
     if (items.length === 0) {
+      if (selectedAuthorLessonId) {
+        setSelectedAuthorLessonId("")
+      }
       return
     }
     if (
@@ -482,18 +487,24 @@ function TeacherDashboardPage() {
     }
   }, [authorLessonsData, selectedAuthorLessonId])
 
+  const effectiveAuthorLessonId = (authorLessonsData?.items || []).some(
+    (l) => l.id === selectedAuthorLessonId,
+  )
+    ? selectedAuthorLessonId
+    : ""
+
   // 12. Fetch Selected Lesson Details (Videos & Documents)
   const { data: authorLessonDetail, refetch: refetchAuthorLessonDetail } =
     useQuery({
-      queryKey: ["teacherAuthorLessonDetail", selectedAuthorLessonId],
+      queryKey: ["teacherAuthorLessonDetail", effectiveAuthorLessonId],
       queryFn: async () => {
-        if (!selectedAuthorLessonId) return null
+        if (!effectiveAuthorLessonId) return null
         const res = await LessonsService.getLessonApiV1LessonsLessonIdGet({
-          path: { lesson_id: selectedAuthorLessonId },
+          path: { lesson_id: effectiveAuthorLessonId },
         })
         return res.data
       },
-      enabled: !!selectedAuthorLessonId && activeTab === "courses",
+      enabled: !!effectiveAuthorLessonId && activeTab === "courses",
     })
 
   // 13. Fetch Selected Assessment Details (Attached Questions)
@@ -928,6 +939,26 @@ function TeacherDashboardPage() {
     },
   })
 
+  const registerCreatedAuthorLesson = (createdLesson: LessonResponse) => {
+    queryClient.setQueryData<LessonListResponse | null>(
+      ["teacherAuthorLessons", authorCourseId],
+      (prev) => {
+        const existing = prev?.items ?? []
+        if (existing.some((item) => item.id === createdLesson.id)) {
+          return prev
+        }
+        const items = [...existing, createdLesson]
+        return {
+          items,
+          pagination: prev?.pagination
+            ? { ...prev.pagination, total: items.length }
+            : { total: items.length, page: 1, page_size: 20, pages: 1 },
+        }
+      },
+    )
+    setSelectedAuthorLessonId(createdLesson.id)
+  }
+
   const createLessonMutation = useMutation({
     mutationFn: async () => {
       if (!authorCourseId || !newLessonTitle.trim()) {
@@ -967,7 +998,7 @@ function TeacherDashboardPage() {
         setNewVideoTitle("")
         setNewVideoPath("")
       }
-      if (created?.id) setSelectedAuthorLessonId(created.id)
+      if (created?.id) registerCreatedAuthorLesson(created)
       void refetchAuthorLessons()
       void refetchAuthorLessonDetail()
     },
@@ -1025,6 +1056,25 @@ function TeacherDashboardPage() {
     },
     onSuccess: (deletedId) => {
       toast.success("Đã xóa bài học")
+      queryClient.setQueryData<LessonListResponse | null>(
+        ["teacherAuthorLessons", authorCourseId],
+        (prev) => {
+          if (!prev) return prev
+          const items = (prev.items ?? []).filter(
+            (item) => item.id !== deletedId,
+          )
+          return {
+            ...prev,
+            items,
+            pagination: prev.pagination
+              ? { ...prev.pagination, total: items.length }
+              : prev.pagination,
+          }
+        },
+      )
+      queryClient.removeQueries({
+        queryKey: ["teacherAuthorLessonDetail", deletedId],
+      })
       if (selectedAuthorLessonId === deletedId) {
         setSelectedAuthorLessonId("")
       }
@@ -1039,7 +1089,7 @@ function TeacherDashboardPage() {
         throw new Error("Vui lòng nhập đầy đủ tên và đường dẫn video")
       }
       let targetLessonId =
-        selectedAuthorLessonId || authorLessonsData?.items?.[0]?.id || ""
+        effectiveAuthorLessonId || authorLessonsData?.items?.[0]?.id || ""
       if (!targetLessonId) {
         if (!authorCourseId) {
           throw new Error("Chưa chọn khóa học để đính kèm video")
@@ -1055,7 +1105,7 @@ function TeacherDashboardPage() {
             },
           })
         targetLessonId = createdLessonRes.data.id
-        setSelectedAuthorLessonId(targetLessonId)
+        registerCreatedAuthorLesson(createdLessonRes.data)
         setNewLessonTitle("")
         setNewLessonDesc("")
         void refetchAuthorLessons()
@@ -1087,7 +1137,7 @@ function TeacherDashboardPage() {
         throw new Error("Vui lòng chọn tệp tài liệu để tải lên")
       }
       let targetLessonId =
-        selectedAuthorLessonId || authorLessonsData?.items?.[0]?.id || ""
+        effectiveAuthorLessonId || authorLessonsData?.items?.[0]?.id || ""
       if (!targetLessonId) {
         if (!authorCourseId) {
           throw new Error("Chưa chọn khóa học để tải lên tài liệu")
@@ -1105,7 +1155,7 @@ function TeacherDashboardPage() {
             },
           })
         targetLessonId = createdLessonRes.data.id
-        setSelectedAuthorLessonId(targetLessonId)
+        registerCreatedAuthorLesson(createdLessonRes.data)
         setNewLessonTitle("")
         setNewLessonDesc("")
         void refetchAuthorLessons()
@@ -1144,9 +1194,14 @@ function TeacherDashboardPage() {
     },
     onSuccess: () => {
       toast.success("Đã xóa tài liệu")
+      void refetchAuthorLessons()
       void refetchAuthorLessonDetail()
     },
-    onError: () => toast.error("Không thể xóa tài liệu"),
+    onError: () => {
+      toast.error("Không thể xóa tài liệu")
+      void refetchAuthorLessons()
+      void refetchAuthorLessonDetail()
+    },
   })
 
   const addQuestionToAssessmentMutation = useMutation({
@@ -2970,7 +3025,7 @@ function TeacherDashboardPage() {
                         </Button>
                       </div>
 
-                      {!authorLessonDetail && (
+                      {(!effectiveAuthorLessonId || !authorLessonDetail) && (
                         <p className="text-[11px] text-muted-foreground leading-relaxed">
                           {(authorLessonsData?.items?.length ?? 0) === 0
                             ? "Có thể bấm Tải tài liệu lên ngay — hệ thống sẽ tự động tạo bài học tương ứng cho khóa học này."
@@ -3023,7 +3078,7 @@ function TeacherDashboardPage() {
                                 <div
                                   key={lsn.id}
                                   className={`p-2.5 flex items-center justify-between gap-2 text-xs ${
-                                    selectedAuthorLessonId === lsn.id
+                                    effectiveAuthorLessonId === lsn.id
                                       ? "bg-primary/5"
                                       : ""
                                   }`}
@@ -3118,7 +3173,7 @@ function TeacherDashboardPage() {
                       })()}
                     </div>
 
-                    {authorLessonDetail && (
+                    {effectiveAuthorLessonId && authorLessonDetail && (
                       <div className="space-y-3 rounded-lg border p-3.5 bg-background/60">
                         <div className="font-semibold text-xs flex items-center gap-1.5">
                           <FileText
@@ -3149,6 +3204,7 @@ function TeacherDashboardPage() {
                                   size="icon"
                                   aria-label={`Xóa tài liệu ${doc.title}`}
                                   className="size-7 text-destructive shrink-0"
+                                  disabled={deleteDocumentMutation.isPending}
                                   onClick={() =>
                                     deleteDocumentMutation.mutate(doc.id)
                                   }
