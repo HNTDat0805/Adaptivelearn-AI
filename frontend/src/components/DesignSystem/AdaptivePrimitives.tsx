@@ -82,7 +82,7 @@ export function SectionHeader({
   return (
     <div
       className={cn(
-        "flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-wrap items-center justify-between gap-2",
         className,
       )}
     >

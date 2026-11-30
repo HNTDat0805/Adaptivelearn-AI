@@ -102,6 +102,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import useAuth from "@/hooks/useAuth"
+import { useMediaBelow } from "@/hooks/useMobile"
 import { getApiErrorMessage, safeCloseWebSocket } from "@/utils"
 
 export const Route = createFileRoute("/_layout/teacher")({
@@ -123,6 +124,7 @@ export const Route = createFileRoute("/_layout/teacher")({
 
 function TeacherDashboardPage() {
   const { user: currentUser, isUserLoading, isAdmin, hasValidRole } = useAuth()
+  const isCompactRoster = useMediaBelow(768)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const routerSearch = useRouterState({
@@ -1876,8 +1878,12 @@ function TeacherDashboardPage() {
 
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="relative w-full sm:w-80">
-                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Search
+                    className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground"
+                    aria-hidden="true"
+                  />
                   <Input
+                    aria-label="Tìm người học theo tên hoặc email"
                     placeholder="Tìm người học theo tên hoặc email..."
                     value={studentSearch}
                     onChange={(e) => {
@@ -1889,102 +1895,186 @@ function TeacherDashboardPage() {
                 </div>
               </div>
 
-              <div className="border rounded-lg overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Người học</TableHead>
-                      <TableHead>Trạng thái</TableHead>
-                      <TableHead>Tiến độ</TableHead>
-                      <TableHead>Độ chính xác</TableHead>
-                      <TableHead>Dấu hiệu Giám sát</TableHead>
-                      <TableHead className="text-right">Thao tác</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {studentsData && studentsData.items.length > 0 ? (
-                      studentsData.items.map((student) => (
-                        <TableRow key={student.student_id}>
-                          <TableCell>
-                            <div className="font-medium">
+              {isCompactRoster ? (
+                <div className="space-y-2.5">
+                  {studentsData && studentsData.items.length > 0 ? (
+                    studentsData.items.map((student) => (
+                      <div
+                        key={student.student_id}
+                        className="rounded-lg border border-border bg-surface p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-sm text-foreground truncate">
                               {student.student_name}
                             </div>
-                            <div className="text-xs text-muted-foreground">
+                            <div className="text-xs text-muted-foreground truncate">
                               {student.student_email}
                             </div>
-                          </TableCell>
-                          <TableCell>
-                            <Badge
-                              variant={
-                                student.learning_status === "LEARNING"
-                                  ? "default"
-                                  : student.learning_status === "IDLE"
-                                    ? "secondary"
-                                    : "destructive"
-                              }
-                            >
-                              {labelStatus(student.learning_status)}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
+                          </div>
+                          <Badge
+                            variant={
+                              student.learning_status === "LEARNING"
+                                ? "default"
+                                : student.learning_status === "IDLE"
+                                  ? "secondary"
+                                  : "destructive"
+                            }
+                            className="shrink-0"
+                          >
+                            {labelStatus(student.learning_status)}
+                          </Badge>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="space-y-1">
+                            <span className="text-muted-foreground">
+                              Tiến độ
+                            </span>
                             <div className="flex items-center gap-2">
                               <Progress
                                 value={student.progress_percent}
-                                className="w-16 h-2"
+                                className="flex-1 h-2"
                               />
-                              <span className="text-xs">
+                              <span className="font-mono font-medium">
                                 {student.progress_percent}%
                               </span>
                             </div>
-                          </TableCell>
-                          <TableCell>
-                            {student.accuracy_percent !== null ? (
-                              <span className="font-semibold">
-                                {student.accuracy_percent}%
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground text-xs">
-                                Chưa có lượt làm
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {student.monitoring_signal_summary ? (
-                              <Badge variant="secondary" className="text-xs">
-                                {student.monitoring_signal_summary}
+                          </div>
+                          <div className="space-y-0.5 text-right">
+                            <span className="text-muted-foreground block">
+                              Độ chính xác
+                            </span>
+                            <span className="font-semibold">
+                              {student.accuracy_percent !== null
+                                ? `${student.accuracy_percent}%`
+                                : "Chưa có lượt làm"}
+                            </span>
+                          </div>
+                        </div>
+                        {student.monitoring_signal_summary && (
+                          <div className="text-xs">
+                            <Badge variant="secondary" className="text-xs">
+                              {student.monitoring_signal_summary}
+                            </Badge>
+                          </div>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full h-9 text-xs gap-1.5"
+                          onClick={() =>
+                            handleOpenStudentDetail(student.student_id)
+                          }
+                        >
+                          <Eye className="h-4 w-4" aria-hidden="true" /> Chi
+                          tiết
+                        </Button>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">
+                      Không tìm thấy người học nào khớp với tiêu chí lọc.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="border rounded-lg overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Người học</TableHead>
+                        <TableHead>Trạng thái</TableHead>
+                        <TableHead>Tiến độ</TableHead>
+                        <TableHead>Độ chính xác</TableHead>
+                        <TableHead>Dấu hiệu Giám sát</TableHead>
+                        <TableHead className="text-right">Thao tác</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {studentsData && studentsData.items.length > 0 ? (
+                        studentsData.items.map((student) => (
+                          <TableRow key={student.student_id}>
+                            <TableCell>
+                              <div className="font-medium">
+                                {student.student_name}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                {student.student_email}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={
+                                  student.learning_status === "LEARNING"
+                                    ? "default"
+                                    : student.learning_status === "IDLE"
+                                      ? "secondary"
+                                      : "destructive"
+                                }
+                              >
+                                {labelStatus(student.learning_status)}
                               </Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-xs">
-                                —
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-right space-x-2">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                handleOpenStudentDetail(student.student_id)
-                              }
-                            >
-                              <Eye className="h-4 w-4 mr-1" /> Chi tiết
-                            </Button>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <Progress
+                                  value={student.progress_percent}
+                                  className="w-16 h-2"
+                                />
+                                <span className="text-xs">
+                                  {student.progress_percent}%
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              {student.accuracy_percent !== null ? (
+                                <span className="font-semibold">
+                                  {student.accuracy_percent}%
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground text-xs">
+                                  Chưa có lượt làm
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {student.monitoring_signal_summary ? (
+                                <Badge variant="secondary" className="text-xs">
+                                  {student.monitoring_signal_summary}
+                                </Badge>
+                              ) : (
+                                <span className="text-muted-foreground text-xs">
+                                  —
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right space-x-2">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  handleOpenStudentDetail(student.student_id)
+                                }
+                              >
+                                <Eye className="h-4 w-4 mr-1" /> Chi tiết
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell
+                            colSpan={6}
+                            className="text-center py-6 text-muted-foreground"
+                          >
+                            Không tìm thấy người học nào khớp với tiêu chí lọc.
                           </TableCell>
                         </TableRow>
-                      ))
-                    ) : (
-                      <TableRow>
-                        <TableCell
-                          colSpan={6}
-                          className="text-center py-6 text-muted-foreground"
-                        >
-                          Không tìm thấy người học nào khớp với tiêu chí lọc.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
 
               {/* Pagination Controls */}
               {studentsData && studentsData.total_pages > 1 && (
@@ -2343,7 +2433,7 @@ function TeacherDashboardPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 px-2 -ml-2 gap-1 text-xs text-muted-foreground hover:text-foreground"
+                    className="h-8 px-2.5 -ml-2.5 gap-1 text-xs text-muted-foreground hover:text-foreground"
                     onClick={() => selectWorkspaceTab("classroom")}
                   >
                     <ArrowLeft className="size-3.5" aria-hidden="true" />
@@ -3266,7 +3356,7 @@ function TeacherDashboardPage() {
                           </span>
                           <span>Điểm đạt: {a.passing_score_percentage}%</span>
                         </div>
-                        <div className="flex items-center gap-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
                           <Button
                             size="sm"
                             variant={
@@ -3274,7 +3364,7 @@ function TeacherDashboardPage() {
                                 ? "secondary"
                                 : "outline"
                             }
-                            className="h-7 text-[11px]"
+                            className="h-8 text-xs"
                             onClick={() =>
                               setManagingAssessmentId(
                                 managingAssessmentId === a.id ? "" : a.id,
@@ -3288,7 +3378,7 @@ function TeacherDashboardPage() {
                             variant={
                               a.status === "PUBLISHED" ? "ghost" : "default"
                             }
-                            className="h-7 text-[11px]"
+                            className="h-8 text-xs"
                             disabled={toggleAssessmentStatusMutation.isPending}
                             onClick={() =>
                               toggleAssessmentStatusMutation.mutate({

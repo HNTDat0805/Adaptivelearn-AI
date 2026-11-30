@@ -858,7 +858,7 @@ function ClassroomRoomPage() {
               size="sm"
               variant={unacknowledgedCount > 0 ? "default" : "outline"}
               data-testid="host-attention-notices-trigger"
-              className="h-7 px-2.5 text-[11px] gap-1.5"
+              className="h-8 px-2.5 text-xs gap-1.5"
               onClick={() => setNoticesPanelOpen((v) => !v)}
             >
               <Bell className="size-3.5" aria-hidden="true" />
@@ -1249,12 +1249,13 @@ function ClassroomRoomPage() {
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     placeholder="Nhập tin nhắn lớp học..."
-                    className="h-8 text-xs"
+                    aria-label="Nhập tin nhắn lớp học"
+                    className="h-9 text-xs"
                   />
                   <Button
                     type="submit"
                     size="sm"
-                    className="h-8 px-2.5"
+                    className="h-9 px-3"
                     disabled={
                       !chatInput.trim() || sendMessageMutation.isPending
                     }
@@ -1270,13 +1271,14 @@ function ClassroomRoomPage() {
       </div>
 
       {/* Bottom Meeting Controls */}
-      <div className="rounded-xl border border-border bg-surface px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-xl border border-border bg-surface px-3.5 py-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"
             variant={rtc.micEnabled ? "default" : "outline"}
             disabled={!canUseMic}
+            aria-label={rtc.micEnabled ? "Tắt Micro" : "Bật Micro"}
             className="gap-1.5 h-9"
             onClick={() => void rtc.toggleMicrophone(true)}
             title={
@@ -1300,6 +1302,7 @@ function ClassroomRoomPage() {
             size="sm"
             variant={rtc.cameraEnabled ? "default" : "outline"}
             disabled={!canUseCam}
+            aria-label={rtc.cameraEnabled ? "Tắt Camera" : "Bật Camera"}
             className="gap-1.5 h-9"
             onClick={() => void rtc.toggleCamera(true)}
             title={
@@ -1323,6 +1326,9 @@ function ClassroomRoomPage() {
               type="button"
               size="sm"
               variant={rtc.screenSharing ? "default" : "outline"}
+              aria-label={
+                rtc.screenSharing ? "Dừng chia sẻ màn hình" : "Chia sẻ màn hình"
+              }
               className="gap-1.5 h-9"
               onClick={() => void rtc.toggleScreenShare()}
             >
@@ -1334,70 +1340,77 @@ function ClassroomRoomPage() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="gap-1.5 h-9"
-            onClick={() => void handleCopyInvite()}
-          >
-            <Copy className="size-4" aria-hidden="true" />
-            <span className="hidden md:inline">Sao chép lời mời</span>
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            variant={sidePanel === "participants" ? "secondary" : "outline"}
-            className="gap-1.5 h-9"
-            onClick={() =>
-              setSidePanel((cur) =>
-                cur === "participants" ? "none" : "participants",
-              )
-            }
-          >
-            <Users className="size-4" aria-hidden="true" />
-            <span>{joinedParticipants.length}</span>
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            variant={sidePanel === "chat" ? "secondary" : "outline"}
-            className="gap-1.5 h-9"
-            onClick={() =>
-              setSidePanel((cur) => (cur === "chat" ? "none" : "chat"))
-            }
-          >
-            <MessageSquare className="size-4" aria-hidden="true" />
-            <span className="hidden md:inline">Chat</span>
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="gap-1.5 h-9 text-destructive border-destructive/30 hover:bg-destructive/10"
-            disabled={leaveMutation.isPending}
-            onClick={() => leaveMutation.mutate()}
-          >
-            <PhoneOff className="size-4" aria-hidden="true" />
-            Rời phòng
-          </Button>
-
-          {isHost && (
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 border-t border-border/60 pt-2 sm:border-t-0 sm:pt-0">
+          <div className="flex items-center gap-1.5">
             <Button
               type="button"
               size="sm"
-              variant="destructive"
+              variant="outline"
+              aria-label="Sao chép lời mời phòng học"
               className="gap-1.5 h-9"
-              onClick={() => setConfirmEndOpen(true)}
+              onClick={() => void handleCopyInvite()}
             >
-              <CheckCircle2 className="size-4" aria-hidden="true" />
-              Kết thúc buổi học
+              <Copy className="size-4" aria-hidden="true" />
+              <span className="hidden md:inline">Sao chép lời mời</span>
             </Button>
-          )}
+
+            <Button
+              type="button"
+              size="sm"
+              variant={sidePanel === "participants" ? "secondary" : "outline"}
+              aria-label={`Danh sách người tham gia (${joinedParticipants.length})`}
+              className="gap-1.5 h-9"
+              onClick={() =>
+                setSidePanel((cur) =>
+                  cur === "participants" ? "none" : "participants",
+                )
+              }
+            >
+              <Users className="size-4" aria-hidden="true" />
+              <span>{joinedParticipants.length}</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant={sidePanel === "chat" ? "secondary" : "outline"}
+              aria-label="Mở hoặc đóng khung trò chuyện"
+              className="gap-1.5 h-9"
+              onClick={() =>
+                setSidePanel((cur) => (cur === "chat" ? "none" : "chat"))
+              }
+            >
+              <MessageSquare className="size-4" aria-hidden="true" />
+              <span className="hidden md:inline">Chat</span>
+            </Button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="gap-1.5 h-9 text-destructive border-destructive/30 hover:bg-destructive/10"
+              disabled={leaveMutation.isPending}
+              onClick={() => leaveMutation.mutate()}
+            >
+              <PhoneOff className="size-4" aria-hidden="true" />
+              Rời phòng
+            </Button>
+
+            {isHost && (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                className="gap-1.5 h-9"
+                onClick={() => setConfirmEndOpen(true)}
+              >
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                Kết thúc buổi học
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 

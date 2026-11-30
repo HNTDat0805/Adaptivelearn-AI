@@ -108,6 +108,9 @@ export function Logo({
   return (
     <Link
       to={to}
+      aria-label={
+        variant !== "full" ? "AdaptiveLearn AI - Trang chủ" : undefined
+      }
       className="inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg transition-opacity hover:opacity-90"
     >
       {content}

@@ -997,7 +997,7 @@ export function OnlineClassroomHub({
                               </span>
                               <button
                                 type="button"
-                                className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                                className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 py-1 font-mono text-[11px] text-muted-foreground hover:bg-background/80 hover:text-foreground transition-colors"
                                 title="Sao chép mã lớp để học viên tự ghi danh"
                                 onClick={() => {
                                   navigator.clipboard?.writeText(cls.id)
@@ -1041,10 +1041,10 @@ export function OnlineClassroomHub({
                             )}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+                          <div className="flex flex-col gap-2 pt-2.5 border-t border-border/60">
                             <Button
                               size="sm"
-                              className="flex-1 gap-1.5 text-xs h-8"
+                              className="w-full gap-1.5 text-xs h-9"
                               disabled={quickStartClassMutation.isPending}
                               onClick={() => {
                                 onSelectClass(cls.id)
@@ -1057,46 +1057,51 @@ export function OnlineClassroomHub({
                                 ? "Vào buổi học"
                                 : "Bắt đầu buổi học"}
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="gap-1.5 text-xs h-8 bg-surface"
-                              onClick={() => onManageClass(cls.id, "roster")}
-                            >
-                              <Users className="size-3.5" aria-hidden="true" />
-                              Học viên
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="gap-1.5 text-xs h-8 bg-surface"
-                              onClick={() => {
-                                onSelectClass(cls.id)
-                                onChangeDetailClassId(cls.id)
-                              }}
-                            >
-                              <Settings2
-                                className="size-3.5"
-                                aria-hidden="true"
-                              />
-                              Quản lý lớp
-                            </Button>
-                            {onDeleteClass && (
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <Button
-                                type="button"
                                 size="sm"
-                                variant="ghost"
-                                className="gap-1 text-xs h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                aria-label={`Xóa lớp ${cls.name}`}
-                                onClick={() => setDeletingClass(cls)}
+                                variant="outline"
+                                className="flex-1 gap-1.5 text-xs h-8 bg-surface"
+                                onClick={() => onManageClass(cls.id, "roster")}
                               >
-                                <Trash2
+                                <Users
                                   className="size-3.5"
                                   aria-hidden="true"
                                 />
-                                Xóa lớp
+                                Học viên
                               </Button>
-                            )}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="flex-1 gap-1.5 text-xs h-8 bg-surface"
+                                onClick={() => {
+                                  onSelectClass(cls.id)
+                                  onChangeDetailClassId(cls.id)
+                                }}
+                              >
+                                <Settings2
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                                Quản lý lớp
+                              </Button>
+                              {onDeleteClass && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="gap-1 text-xs h-8 px-2.5 text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
+                                  aria-label={`Xóa lớp ${cls.name}`}
+                                  onClick={() => setDeletingClass(cls)}
+                                >
+                                  <Trash2
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  Xóa lớp
+                                </Button>
+                              )}
+                            </div>
                             {cls.status === "DRAFT" && (
                               <Button
                                 size="sm"

@@ -88,6 +88,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import useAuth from "@/hooks/useAuth"
+import { useMediaBelow } from "@/hooks/useMobile"
 import { getApiErrorMessage, hasRole, normalizeRole, SystemRole } from "@/utils"
 
 interface ReadyStatusResponse {
@@ -204,6 +205,7 @@ export function AdminSuite({ section = "dashboard" }: { section?: string }) {
 /* ========================================================================= */
 
 function AdminOverviewDashboard() {
+  const isCompactViewport = useMediaBelow(768)
   const reportingDate = useMemo(
     () =>
       new Date().toLocaleDateString("vi-VN", {
@@ -442,6 +444,43 @@ function AdminOverviewDashboard() {
               <div className="p-8 text-center text-xs text-muted-foreground">
                 Chưa có tài khoản người dùng nào.
               </div>
+            ) : isCompactViewport ? (
+              <div className="divide-y divide-border">
+                {recentUsers.slice(0, 5).map((u) => (
+                  <div
+                    key={u.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-xs text-foreground truncate">
+                        {u.full_name || "Người dùng chưa đặt tên"}
+                      </div>
+                      <div className="text-[11px] font-mono text-muted-foreground truncate">
+                        {u.email}
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {u.roles.map((r) => (
+                          <Badge
+                            key={r}
+                            variant={
+                              normalizeRole(r) === SystemRole.ADMIN
+                                ? "default"
+                                : "secondary"
+                            }
+                            className="text-[10px] font-mono"
+                          >
+                            {r}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                    <StatusBadge
+                      status={u.is_active ? "ACTIVE" : "DEACTIVATED"}
+                      className="shrink-0"
+                    />
+                  </div>
+                ))}
+              </div>
             ) : (
               <Table>
                 <TableHeader>
@@ -528,6 +567,30 @@ function AdminOverviewDashboard() {
                     Tạo lớp học đầu tiên
                   </Link>
                 </Button>
+              </div>
+            ) : isCompactViewport ? (
+              <div className="divide-y divide-border">
+                {classesList.slice(0, 5).map((cls) => (
+                  <div
+                    key={cls.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-xs text-foreground truncate">
+                        {cls.name}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground truncate">
+                        {cls.course_title}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <StatusBadge status={cls.status} />
+                      <span className="font-mono text-xs font-semibold">
+                        {cls.student_count}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : (
               <Table>
@@ -726,6 +789,7 @@ function AdminOverviewDashboard() {
 /* ========================================================================= */
 
 function AdminClassesManagementSection() {
+  const isCompactViewport = useMediaBelow(1024)
   const queryClient = useQueryClient()
   const [searchQuery, setSearchQuery] = useState("")
   const [courseFilter, setCourseFilter] = useState("ALL")
@@ -1176,6 +1240,92 @@ function AdminClassesManagementSection() {
                 ) : undefined
               }
             />
+          ) : isCompactViewport ? (
+            <div className="divide-y divide-border">
+              {paginatedClasses.map((cls) => (
+                <div key={cls.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-foreground truncate">
+                        {cls.name}
+                      </div>
+                      <div className="text-[11px] font-mono text-muted-foreground">
+                        ID: {cls.id.slice(0, 8)}
+                      </div>
+                    </div>
+                    <StatusBadge status={cls.status} className="shrink-0" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <Link
+                      to="/user/courses/$courseId"
+                      params={{ courseId: cls.course_id }}
+                      className="font-medium text-primary hover:underline inline-flex items-center gap-1 truncate"
+                    >
+                      <span className="truncate">{cls.course_title}</span>
+                      <ExternalLink
+                        className="size-3 shrink-0"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                    <Badge
+                      variant="secondary"
+                      className="font-mono text-xs shrink-0"
+                    >
+                      {cls.student_count} người học
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setInspectingClass(cls)}
+                      className="flex-1 h-8 px-2.5 text-xs"
+                    >
+                      Chi tiết &amp; Danh sách
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={async () => {
+                        setEditingClass(cls)
+                        setEditName(cls.name)
+                        setEditStatus(
+                          (cls.status as "PUBLISHED" | "DRAFT" | "ARCHIVED") ||
+                            "PUBLISHED",
+                        )
+                        setEditDescription("")
+                        try {
+                          const detail =
+                            await ClassesService.getClassApiV1ClassesClassIdGet(
+                              {
+                                path: { class_id: cls.id },
+                              },
+                            )
+                          if (detail.data?.description) {
+                            setEditDescription(detail.data.description)
+                          }
+                        } catch {
+                          // fallback empty description
+                        }
+                      }}
+                      className="h-8 px-2.5 text-xs"
+                      aria-label={`Chỉnh sửa ${cls.name}`}
+                    >
+                      <Edit3 className="size-3.5" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDeletingClass(cls)}
+                      className="h-8 px-2.5 text-xs text-destructive hover:text-destructive"
+                      aria-label={`Xóa ${cls.name}`}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
             <Table>
               <TableHeader>
@@ -1198,14 +1348,17 @@ function AdminClassesManagementSection() {
                         ID: {cls.id.slice(0, 8)}
                       </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="max-w-[180px]">
                       <Link
                         to="/user/courses/$courseId"
                         params={{ courseId: cls.course_id }}
-                        className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1"
+                        className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1 max-w-full"
                       >
-                        {cls.course_title}
-                        <ExternalLink className="size-3" aria-hidden="true" />
+                        <span className="truncate">{cls.course_title}</span>
+                        <ExternalLink
+                          className="size-3 shrink-0"
+                          aria-hidden="true"
+                        />
                       </Link>
                     </TableCell>
                     <TableCell>
@@ -1222,7 +1375,7 @@ function AdminClassesManagementSection() {
                           variant="outline"
                           size="sm"
                           onClick={() => setInspectingClass(cls)}
-                          className="h-7 px-2.5 text-xs"
+                          className="h-8 px-2.5 text-xs"
                         >
                           Chi tiết &amp; Danh sách
                         </Button>
@@ -1253,7 +1406,7 @@ function AdminClassesManagementSection() {
                               // fallback empty description
                             }
                           }}
-                          className="h-7 px-2 text-xs"
+                          className="h-8 px-2 text-xs"
                           aria-label={`Chỉnh sửa ${cls.name}`}
                         >
                           <Edit3 className="size-3.5" aria-hidden="true" />
@@ -1262,7 +1415,7 @@ function AdminClassesManagementSection() {
                           variant="ghost"
                           size="sm"
                           onClick={() => setDeletingClass(cls)}
-                          className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                          className="h-8 px-2 text-xs text-destructive hover:text-destructive"
                           aria-label={`Xóa ${cls.name}`}
                         >
                           <Trash2 className="size-3.5" aria-hidden="true" />
@@ -1727,6 +1880,7 @@ function AdminClassesManagementSection() {
 /* ========================================================================= */
 
 function UserManagementSection() {
+  const isCompactViewport = useMediaBelow(1024)
   const queryClient = useQueryClient()
   const [searchTerm, setSearchTerm] = useState("")
   const [roleFilter, setRoleFilter] = useState<string>("ALL")
@@ -1807,6 +1961,7 @@ function UserManagementSection() {
               aria-hidden="true"
             />
             <Input
+              aria-label="Tìm người dùng theo tên hoặc email"
               placeholder="Tìm người dùng theo tên hoặc email..."
               value={searchTerm}
               onChange={(e) => {
@@ -1876,6 +2031,67 @@ function UserManagementSection() {
                 Không có tài khoản nào khớp bộ lọc
               </div>
             </div>
+          ) : isCompactViewport ? (
+            <div className="divide-y divide-border">
+              {users.map((u) => (
+                <div key={u.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-foreground truncate">
+                        {u.full_name || "Người dùng chưa đặt tên"}
+                      </div>
+                      <div className="text-xs text-muted-foreground font-mono truncate">
+                        {u.email}
+                      </div>
+                    </div>
+                    <StatusBadge
+                      status={u.is_active ? "ACTIVE" : "DEACTIVATED"}
+                      className="shrink-0"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {u.roles.map((r) => (
+                        <Badge
+                          key={r}
+                          variant={
+                            normalizeRole(r) === SystemRole.ADMIN
+                              ? "default"
+                              : "secondary"
+                          }
+                          className="text-[10px] font-mono"
+                        >
+                          {r}
+                        </Badge>
+                      ))}
+                      <span className="text-muted-foreground font-mono">
+                        · {(u.permissions ?? []).length} quyền
+                      </span>
+                    </div>
+                    <span className="text-muted-foreground font-mono">
+                      {new Date(u.created_at).toLocaleDateString("vi-VN")}
+                    </span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSelectedUser(u)
+                      setEditRole(
+                        hasRole(u, SystemRole.ADMIN)
+                          ? SystemRole.ADMIN
+                          : SystemRole.USER,
+                      )
+                      setEditActive(u.is_active)
+                      setIsDetailOpen(true)
+                    }}
+                    className="w-full h-9 text-xs"
+                  >
+                    Quản lý
+                  </Button>
+                </div>
+              ))}
+            </div>
           ) : (
             <Table>
               <TableHeader>
@@ -1943,7 +2159,7 @@ function UserManagementSection() {
                           setEditActive(u.is_active)
                           setIsDetailOpen(true)
                         }}
-                        className="h-7 px-2.5 text-xs"
+                        className="h-8 px-2.5 text-xs"
                       >
                         Quản lý
                       </Button>
@@ -2071,6 +2287,7 @@ function UserManagementSection() {
 /* ========================================================================= */
 
 function RoleMatrixSection() {
+  const isCompactViewport = useMediaBelow(768)
   const queryClient = useQueryClient()
   const {
     data: rolesData,
@@ -2153,6 +2370,42 @@ function RoleMatrixSection() {
                 Thử lại
               </Button>
             </div>
+          ) : isCompactViewport ? (
+            <div className="divide-y divide-border">
+              {availablePermissions.map((perm) => {
+                const hasUserPerm =
+                  userRole?.permissions.includes(perm) ?? false
+                const hasAdminPerm =
+                  adminRole?.permissions.includes(perm) ?? true
+                return (
+                  <div
+                    key={perm}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs font-medium text-foreground break-all">
+                        {perm}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        ADMIN: {hasAdminPerm ? "Toàn quyền" : "—"}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={hasUserPerm ? "default" : "outline"}
+                      className="h-8 min-w-[84px] text-xs shrink-0"
+                      disabled={updatePermsMutation.isPending}
+                      aria-pressed={hasUserPerm}
+                      aria-label={`Cấp quyền ${perm} cho vai trò USER`}
+                      onClick={() => toggleUserPermission(perm, !hasUserPerm)}
+                    >
+                      {hasUserPerm ? "Đã cấp" : "Chưa cấp"}
+                    </Button>
+                  </div>
+                )
+              })}
+            </div>
           ) : (
             <Table>
               <TableHeader>
@@ -2216,6 +2469,7 @@ function RoleMatrixSection() {
 /* ========================================================================= */
 
 function AdminCourseOversightSection() {
+  const isCompactViewport = useMediaBelow(768)
   const queryClient = useQueryClient()
   const [courseSearch, setCourseSearch] = useState("")
   const [newTitle, setNewTitle] = useState("")
@@ -2322,12 +2576,14 @@ function AdminCourseOversightSection() {
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-3">
           <Input
+            aria-label="Tiêu đề khóa học mới"
             placeholder="Tiêu đề khóa học..."
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             className="text-xs h-9"
           />
           <Input
+            aria-label="Mô tả khóa học mới"
             placeholder="Mô tả khóa học..."
             value={newDesc}
             onChange={(e) => setNewDesc(e.target.value)}
@@ -2352,6 +2608,7 @@ function AdminCourseOversightSection() {
             aria-hidden="true"
           />
           <Input
+            aria-label="Tìm kiếm khóa học"
             placeholder="Tìm kiếm khóa học..."
             value={courseSearch}
             onChange={(e) => setCourseSearch(e.target.value)}
@@ -2369,6 +2626,68 @@ function AdminCourseOversightSection() {
             <div className="p-6 space-y-2">
               <Skeleton className="h-12 w-full" />
               <Skeleton className="h-12 w-full" />
+            </div>
+          ) : isCompactViewport ? (
+            <div className="divide-y divide-border">
+              {filtered.map((c: CourseResponse) => (
+                <div key={c.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-foreground truncate">
+                        {c.title}
+                      </div>
+                      <div className="text-xs text-muted-foreground line-clamp-2">
+                        {c.description || "Chưa có mô tả"}
+                      </div>
+                    </div>
+                    <StatusBadge status={c.status} className="shrink-0" />
+                  </div>
+                  <div className="text-[11px] text-muted-foreground font-mono">
+                    Ngày tạo:{" "}
+                    {new Date(c.created_at).toLocaleDateString("vi-VN")}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <Button
+                      variant={c.status === "PUBLISHED" ? "ghost" : "default"}
+                      size="sm"
+                      className="h-8 px-2.5 text-xs"
+                      disabled={toggleCourseStatusMutation.isPending}
+                      onClick={() =>
+                        toggleCourseStatusMutation.mutate({
+                          courseId: c.id,
+                          nextStatus:
+                            c.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED",
+                        })
+                      }
+                    >
+                      {c.status === "PUBLISHED" ? "Chuyển nháp" : "Xuất bản"}
+                    </Button>
+                    <Link
+                      to="/user/courses/$courseId"
+                      params={{ courseId: c.id }}
+                      className="flex-1"
+                    >
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full h-8 px-2.5 text-xs gap-1"
+                      >
+                        Đề cương{" "}
+                        <ExternalLink className="size-3" aria-hidden="true" />
+                      </Button>
+                    </Link>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDeletingCourse(c)}
+                      className="h-8 px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
+                      aria-label={`Xóa khóa học ${c.title}`}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
             <Table>
@@ -2404,7 +2723,7 @@ function AdminCourseOversightSection() {
                             c.status === "PUBLISHED" ? "ghost" : "default"
                           }
                           size="sm"
-                          className="h-7 px-2.5 text-xs"
+                          className="h-8 px-2.5 text-xs"
                           disabled={toggleCourseStatusMutation.isPending}
                           onClick={() =>
                             toggleCourseStatusMutation.mutate({
@@ -2427,7 +2746,7 @@ function AdminCourseOversightSection() {
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-7 px-2.5 text-xs gap-1"
+                            className="h-8 px-2.5 text-xs gap-1"
                           >
                             Đề cương{" "}
                             <ExternalLink
@@ -2440,7 +2759,7 @@ function AdminCourseOversightSection() {
                           variant="ghost"
                           size="sm"
                           onClick={() => setDeletingCourse(c)}
-                          className="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
+                          className="h-8 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
                           aria-label={`Xóa khóa học ${c.title}`}
                         >
                           <Trash2 className="size-3.5" aria-hidden="true" />
@@ -2785,6 +3104,7 @@ function AdminAssessmentsSection() {
 /* ========================================================================= */
 
 function AdminPlatformAnalyticsSection() {
+  const isCompactViewport = useMediaBelow(768)
   const { data: classes, isLoading } = useQuery<TeacherClassItem[]>({
     queryKey: ["adminAllClasses"],
     queryFn: async () => {
@@ -2834,36 +3154,62 @@ function AdminPlatformAnalyticsSection() {
                   lượt ghi danh
                 </span>
               </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="text-xs">Lớp học</TableHead>
-                    <TableHead className="text-xs">Khóa học</TableHead>
-                    <TableHead className="text-xs">Trạng thái</TableHead>
-                    <TableHead className="text-right text-xs">
-                      Học viên
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
+              {isCompactViewport ? (
+                <div className="divide-y divide-border rounded-lg border">
                   {classList.map((cls) => (
-                    <TableRow key={cls.id}>
-                      <TableCell className="text-xs font-medium">
-                        {cls.name}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {cls.course_title}
-                      </TableCell>
-                      <TableCell>
+                    <div
+                      key={cls.id}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-foreground truncate">
+                          {cls.name}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {cls.course_title}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
                         <StatusBadge status={cls.status} />
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs">
-                        {cls.student_count}
-                      </TableCell>
-                    </TableRow>
+                        <span className="font-mono text-xs">
+                          {cls.student_count}
+                        </span>
+                      </div>
+                    </div>
                   ))}
-                </TableBody>
-              </Table>
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-xs">Lớp học</TableHead>
+                      <TableHead className="text-xs">Khóa học</TableHead>
+                      <TableHead className="text-xs">Trạng thái</TableHead>
+                      <TableHead className="text-right text-xs">
+                        Học viên
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {classList.map((cls) => (
+                      <TableRow key={cls.id}>
+                        <TableCell className="text-xs font-medium">
+                          {cls.name}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {cls.course_title}
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={cls.status} />
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs">
+                          {cls.student_count}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
             </div>
           )}
         </CardContent>
@@ -3114,6 +3460,7 @@ function AiConfigSection() {
 /* ========================================================================= */
 
 function SystemMonitoringSection() {
+  const isCompactViewport = useMediaBelow(768)
   const {
     data: healthData,
     isLoading: isHealthLoading,
@@ -3171,6 +3518,44 @@ function SystemMonitoringSection() {
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
+          ) : isCompactViewport ? (
+            <div className="divide-y divide-border">
+              {(["application", "database", "redis", "storage"] as const).map(
+                (key) => {
+                  const comp = readyData?.components?.[key]
+                  const statusVal =
+                    comp?.status ||
+                    (key === "application" ? healthData?.status : "UNKNOWN")
+                  const compLabels: Record<string, string> = {
+                    application: "Ứng dụng",
+                    database: "Cơ sở dữ liệu",
+                    redis: "Bộ nhớ đệm Redis",
+                    storage: "Lưu trữ tệp",
+                  }
+                  return (
+                    <div key={key} className="p-4 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-xs text-foreground">
+                          {compLabels[key] || key}
+                        </span>
+                        <StatusBadge status={statusVal} />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span className="font-mono">
+                          Độ trễ:{" "}
+                          {typeof comp?.latency_ms === "number"
+                            ? `${comp.latency_ms.toFixed(2)} ms`
+                            : "Chưa có"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {comp?.message || "Đã xác minh qua kiểm tra sẵn sàng"}
+                      </p>
+                    </div>
+                  )
+                },
+              )}
+            </div>
           ) : (
             <Table>
               <TableHeader>
@@ -3207,7 +3592,7 @@ function SystemMonitoringSection() {
                             ? `${comp.latency_ms.toFixed(2)} ms`
                             : "Chưa có"}
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
+                        <TableCell className="text-xs text-muted-foreground whitespace-normal">
                           {comp?.message || "Đã xác minh qua kiểm tra sẵn sàng"}
                         </TableCell>
                       </TableRow>
@@ -3228,6 +3613,7 @@ function SystemMonitoringSection() {
 /* ========================================================================= */
 
 function AuditLogsSection() {
+  const isCompactViewport = useMediaBelow(1024)
   const queryClient = useQueryClient()
   const [actionFilter, setActionFilter] = useState("ALL")
   const [page, setPage] = useState(1)
@@ -3356,6 +3742,33 @@ function AuditLogsSection() {
                 description="Không tìm thấy sự kiện nào khớp với bộ lọc hiện tại."
               />
             </div>
+          ) : isCompactViewport ? (
+            <div className="divide-y divide-border">
+              {data.items.map((item) => (
+                <div key={item.id} className="p-4 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge variant="outline" className="text-[10px] font-mono">
+                      {item.action}
+                    </Badge>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {new Date(item.created_at).toLocaleString("vi-VN")}
+                    </span>
+                  </div>
+                  <div className="text-xs text-foreground truncate">
+                    {item.actor_email || item.actor_user_id || "Hệ thống"}
+                  </div>
+                  <div className="text-[11px] font-mono text-muted-foreground">
+                    {item.resource_type}
+                    {item.resource_id ? `:${item.resource_id.slice(0, 8)}` : ""}
+                  </div>
+                  {item.audit_metadata && (
+                    <p className="text-[11px] text-muted-foreground font-mono break-all">
+                      {JSON.stringify(item.audit_metadata)}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
           ) : (
             <Table>
               <TableHeader>
@@ -3381,7 +3794,7 @@ function AuditLogsSection() {
                         {item.action}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-xs">
+                    <TableCell className="text-xs max-w-[160px] truncate">
                       {item.actor_email || item.actor_user_id || "Hệ thống"}
                     </TableCell>
                     <TableCell className="text-xs font-mono">
@@ -3390,7 +3803,7 @@ function AuditLogsSection() {
                         ? `:${item.resource_id.slice(0, 8)}`
                         : ""}
                     </TableCell>
-                    <TableCell className="text-[11px] text-muted-foreground font-mono max-w-xs truncate">
+                    <TableCell className="text-[11px] text-muted-foreground font-mono max-w-[200px] truncate">
                       {item.audit_metadata
                         ? JSON.stringify(item.audit_metadata)
                         : "—"}

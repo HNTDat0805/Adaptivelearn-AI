@@ -281,7 +281,7 @@ function AssessmentRunnerPage() {
     <div className="max-w-3xl mx-auto space-y-8 pb-16">
       {/* Sticky Active Attempt Header & Question Navigator */}
       <div className="sticky top-15 z-20 rounded-xl border border-border bg-surface p-4 space-y-3">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-semibold text-primary uppercase tracking-wider">
@@ -333,7 +333,7 @@ function AssessmentRunnerPage() {
                       .getElementById(`question-${q.id}`)
                       ?.scrollIntoView({ behavior: "smooth", block: "center" })
                   }
-                  className={`size-6 rounded text-[11px] font-mono font-semibold border transition-colors ${
+                  className={`size-8 sm:size-7 rounded text-xs font-mono font-semibold border transition-colors ${
                     answered
                       ? "bg-primary text-primary-foreground border-primary"
                       : "bg-muted/60 text-muted-foreground border-border hover:border-primary/40"
