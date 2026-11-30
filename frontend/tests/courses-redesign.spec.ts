@@ -159,6 +159,10 @@ test.describe("Course & Class Page Redesign", () => {
       ),
     ).toBeVisible()
 
+    await expect(
+      page.getByRole("button", { name: "Tham gia bằng mã lớp" }),
+    ).toHaveCount(1)
+
     // Compact empty banner (< 260px height, never giant blank area)
     const banner = page.getByTestId("enrolled-empty-banner")
     await expect(banner).toBeVisible()

@@ -102,7 +102,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import useAuth from "@/hooks/useAuth"
-import { getApiErrorMessage } from "@/utils"
+import { getApiErrorMessage, safeCloseWebSocket } from "@/utils"
 
 export const Route = createFileRoute("/_layout/teacher")({
   component: TeacherDashboardPage,
@@ -312,9 +312,11 @@ function TeacherDashboardPage() {
     if (!token) return
 
     let ws: WebSocket | null = null
+    let disposed = false
     try {
       ws = new WebSocket(TeacherService.getWebSocketUrl(selectedClassId))
       ws.onmessage = (evt) => {
+        if (disposed) return
         try {
           const payload = JSON.parse(evt.data) as {
             event?: string
@@ -343,13 +345,8 @@ function TeacherDashboardPage() {
     }
 
     return () => {
-      if (ws) {
-        try {
-          ws.close()
-        } catch {
-          // Ignore socket teardown error
-        }
-      }
+      disposed = true
+      safeCloseWebSocket(ws)
     }
   }, [selectedClassId, hasValidRole, queryClient])
 
@@ -1811,12 +1808,6 @@ function TeacherDashboardPage() {
                 await deleteClassMutation.mutateAsync(id)
               }}
               isDeletingClass={deleteClassMutation.isPending}
-              onOpenCreateClass={() => {
-                if (!newClassCourseId && manageableCourses.length > 0) {
-                  setNewClassCourseId(manageableCourses[0].id)
-                }
-                setNewClassDialogOpen(true)
-              }}
               createDialogTriggerMode={classroomDialogTrigger}
             />
           )}
@@ -2046,15 +2037,17 @@ function TeacherDashboardPage() {
                     mới
                   </h2>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 text-xs bg-surface"
-                  onClick={openCourseListView}
-                >
-                  <ArrowLeft className="size-3.5" aria-hidden="true" />
-                  Quay lại danh sách khóa học
-                </Button>
+                {!createdCourseForActions && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 text-xs bg-surface"
+                    onClick={openCourseListView}
+                  >
+                    <ArrowLeft className="size-3.5" aria-hidden="true" />
+                    Quay lại danh sách khóa học
+                  </Button>
+                )}
               </div>
 
               {createdCourseForActions ? (
@@ -2717,23 +2710,11 @@ function TeacherDashboardPage() {
 
               <Card className="border-primary/30 bg-card">
                 <CardHeader className="pb-3 border-b border-border/50">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <CardTitle className="text-base font-semibold flex items-center gap-2">
-                        <Layers className="size-4 text-primary" />
-                        Biên soạn Đề cương &amp; Tài nguyên:{" "}
-                        {selectedAuthorCourse?.title || ""}
-                      </CardTitle>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-xs"
-                      onClick={openCourseListView}
-                    >
-                      Đóng
-                    </Button>
-                  </div>
+                  <CardTitle className="text-base font-semibold flex items-center gap-2">
+                    <Layers className="size-4 text-primary" />
+                    Biên soạn Đề cương &amp; Tài nguyên:{" "}
+                    {selectedAuthorCourse?.title || ""}
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="p-4 grid gap-6 lg:grid-cols-2">
                   {/* Left: Lesson CRUD + Ordering */}
@@ -2765,25 +2746,6 @@ function TeacherDashboardPage() {
                           onClick={() => createLessonMutation.mutate()}
                         >
                           <Plus className="size-3.5" /> Tạo Bài học
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="text-xs gap-1.5"
-                          disabled={uploadDocumentMutation.isPending}
-                          onClick={() => uploadDocInputRef.current?.click()}
-                        >
-                          {uploadDocumentMutation.isPending ? (
-                            <>
-                              <Loader2 className="size-3.5 animate-spin" />
-                              Đang tải lên...
-                            </>
-                          ) : (
-                            <>
-                              <Upload className="size-3.5" /> Tải tài liệu lên
-                            </>
-                          )}
                         </Button>
                       </div>
                     </div>
@@ -2970,7 +2932,7 @@ function TeacherDashboardPage() {
                                 uploadDocumentMutation.mutate(file)
                               }
                             }}
-                            className="sr-only"
+                            className="hidden"
                           />
                           <Button
                             type="button"

@@ -4,7 +4,7 @@ import {
   Link as RouterLink,
   redirect,
 } from "@tanstack/react-router"
-import { Lock, Mail } from "lucide-react"
+import { AlertCircle, Lock, Mail } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 
@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { PasswordInput } from "@/components/ui/password-input"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
+import { extractErrorMessage } from "@/utils"
 
 z.config({ jitless: true })
 
@@ -64,6 +65,14 @@ function Login() {
     },
   })
 
+  const getInlineLoginError = (err: Error): string => {
+    const raw = extractErrorMessage(err)
+    if (raw === "Invalid email or password") {
+      return "Email hoặc mật khẩu không đúng. Vui lòng kiểm tra lại."
+    }
+    return raw
+  }
+
   const onSubmit = (data: FormData) => {
     if (loginMutation.isPending) return
     loginMutation.mutate(data)
@@ -74,6 +83,11 @@ function Login() {
       <Form {...form}>
         <form
           onSubmit={form.handleSubmit(onSubmit)}
+          onChange={() => {
+            if (loginMutation.isError) {
+              loginMutation.reset()
+            }
+          }}
           className="flex flex-col gap-6"
           noValidate
         >
@@ -146,6 +160,20 @@ function Login() {
                 </FormItem>
               )}
             />
+
+            {loginMutation.isError && loginMutation.error && (
+              <div
+                role="alert"
+                data-testid="login-error-alert"
+                className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive"
+              >
+                <AlertCircle
+                  className="mt-0.5 size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{getInlineLoginError(loginMutation.error)}</span>
+              </div>
+            )}
 
             <LoadingButton
               type="submit"

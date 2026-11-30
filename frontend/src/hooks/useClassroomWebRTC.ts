@@ -5,6 +5,7 @@ import {
   type ClassroomParticipantItem,
   ClassroomService,
 } from "@/client/classroomService"
+import { safeCloseWebSocket } from "@/utils"
 
 export type SignalingStatus =
   | "disconnected"
@@ -397,7 +398,7 @@ export function useClassroomWebRTC({
 
     return () => {
       if (pingTimer) clearInterval(pingTimer)
-      ws.close()
+      safeCloseWebSocket(ws)
       wsRef.current = null
       for (const peerId of Array.from(pcsRef.current.keys())) {
         removePeer(peerId)

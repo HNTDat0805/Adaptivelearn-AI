@@ -1,6 +1,6 @@
 import { AxiosError } from "axios"
 
-function extractErrorMessage(err: Error): string {
+export function extractErrorMessage(err: Error): string {
   if (err instanceof AxiosError) {
     const data = err.response?.data as
       | {
@@ -56,6 +56,33 @@ export function getApiErrorMessage(err: unknown, fallback: string): string {
 export const handleError = function (this: (msg: string) => void, err: Error) {
   const errorMessage = extractErrorMessage(err)
   this(errorMessage)
+}
+
+/**
+ * Safely closes a WebSocket without triggering Chrome's
+ * "WebSocket is closed before the connection is established" console error
+ * when tearing down mid-handshake (readyState === WebSocket.CONNECTING).
+ */
+export function safeCloseWebSocket(ws: WebSocket | null | undefined): void {
+  if (!ws) return
+  try {
+    ws.onmessage = null
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.close()
+    } else if (ws.readyState === WebSocket.CONNECTING) {
+      ws.onerror = null
+      ws.onclose = null
+      ws.onopen = () => {
+        try {
+          ws.close()
+        } catch {
+          // Ignore delayed socket teardown error
+        }
+      }
+    }
+  } catch {
+    // Ignore socket teardown error
+  }
 }
 
 export const getInitials = (name: string): string => {

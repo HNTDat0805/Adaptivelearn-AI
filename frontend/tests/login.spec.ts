@@ -62,7 +62,8 @@ test("Log in with invalid password", async ({ page }) => {
   await fillForm(page, firstSuperuser, password)
   await page.getByRole("button", { name: "Đăng nhập" }).click()
 
-  await expect(page.getByText("Incorrect email or password")).toBeVisible()
+  await expect(page.getByText("Invalid email or password")).toBeVisible()
+  await expect(page.getByTestId("login-error-alert")).toBeVisible()
 })
 
 test("Successful log out", async ({ page }) => {

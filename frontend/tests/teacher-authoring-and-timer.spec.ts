@@ -337,7 +337,10 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     await page.getByRole("button", { name: "Lên trên" }).nth(1).click()
     expect(lastReorderPayload).not.toBeNull()
 
-    // Upload document to selected lesson
+    // Upload document to selected lesson (strictly 1 upload button; file selection auto-uploads)
+    await expect(
+      page.getByRole("button", { name: "Tải tài liệu lên" }),
+    ).toHaveCount(1)
     await page
       .getByPlaceholder("Tên hiển thị tài liệu (tùy chọn)")
       .fill("Tài liệu Đạo hàm")
@@ -346,7 +349,6 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
       mimeType: "application/pdf",
       buffer: Buffer.from("%PDF-1.4 sample"),
     })
-    await page.getByRole("button", { name: /Tải lên/i }).click()
     await expect(page.getByText(/Tài liệu Đạo hàm/i)).toBeVisible()
 
     // Switch to Question Bank & Assessments tab, create MULTIPLE_CHOICE with 2 correct answers

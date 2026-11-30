@@ -81,10 +81,8 @@ const DISCOVERY_PREVIEW_LIMIT = 6
 
 function CompactNoEnrollmentBanner({
   onBrowseClasses,
-  onOpenJoinDialog,
 }: {
   onBrowseClasses: () => void
-  onOpenJoinDialog: () => void
 }) {
   return (
     <Card
@@ -108,10 +106,6 @@ function CompactNoEnrollmentBanner({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <Button size="sm" className="h-9 gap-1.5" onClick={onOpenJoinDialog}>
-            <KeyRound className="size-4" aria-hidden="true" />
-            Tham gia bằng mã lớp
-          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -426,7 +420,6 @@ function CoursesPage() {
             <div className="space-y-8">
               <CompactNoEnrollmentBanner
                 onBrowseClasses={() => setActiveTab("classes")}
-                onOpenJoinDialog={openJoinDialog}
               />
 
               {/* Discovery Section 1: Open Classes */}

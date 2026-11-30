@@ -36,6 +36,9 @@ test.describe("Teacher Classroom Workspace — Access & Core States", () => {
     await page.addInitScript(() => {
       window.localStorage.setItem("access_token", "mock-teacher-jwt")
     })
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
     await page.route("**/api/v1/auth/me", async (route) => {
       await route.fulfill({ json: TEACHER_USER })
     })
@@ -78,6 +81,9 @@ test.describe("Teacher Classroom Workspace — Access & Core States", () => {
   }) => {
     await page.addInitScript(() => {
       window.localStorage.setItem("access_token", "mock-teacher-jwt")
+    })
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
     })
     await page.route("**/api/v1/auth/me", async (route) => {
       await route.fulfill({ json: TEACHER_USER })
@@ -205,6 +211,9 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await expect(
       page.getByRole("button", { name: "Tạo lớp học", exact: true }),
     ).toBeVisible()
+    await expect(page.getByRole("button", { name: "Tạo lớp mới" })).toHaveCount(
+      0,
+    )
     await expect(
       page.getByRole("button", { name: "Quản lý lớp học" }),
     ).toHaveCount(0)
@@ -452,6 +461,9 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
       successCard.getByRole("button", { name: "Quay lại danh sách khóa học" }),
     ).toBeVisible()
     await expect(
+      createView.getByRole("button", { name: "Quay lại danh sách khóa học" }),
+    ).toHaveCount(1)
+    await expect(
       successCard.getByRole("button", { name: "Tạo khóa học khác" }),
     ).toBeVisible()
 
@@ -490,6 +502,12 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await expect(
       detailView.getByRole("heading", { name: "Cơ sở Dữ liệu Nâng cao" }),
     ).toBeVisible()
+    await expect(
+      detailView.getByRole("button", { name: "Tải tài liệu lên" }),
+    ).toHaveCount(1)
+    await expect(
+      detailView.getByRole("button", { name: "Đóng", exact: true }),
+    ).toHaveCount(0)
 
     await detailView
       .getByRole("button", { name: "Quay lại danh sách khóa học" })

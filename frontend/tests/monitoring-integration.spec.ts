@@ -119,16 +119,14 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
 
     // Must NOT activate camera silently before explicit user consent
     await expect(
-      page.getByRole("button", { name: /Cho phép bật giám sát camera/i }),
+      page.getByRole("button", { name: /Bật camera/i }),
     ).toBeVisible()
     expect(startedPayload).toBeNull()
 
     // Click explicit consent button
-    await page
-      .getByRole("button", { name: /Cho phép bật giám sát camera/i })
-      .click()
+    await page.getByRole("button", { name: /Bật camera/i }).click()
 
-    await expect(page.getByText("Từ chối quyền Camera")).toBeVisible()
+    await expect(page.getByText(/Từ chối quyền camera/i)).toBeVisible()
     expect(startedPayload?.camera_state).toBe("camera_permission_denied")
     // Assessment questions remain interactive
     await expect(page.getByText("Câu hỏi mẫu 1 + 1 bằng mấy?")).toBeVisible()
@@ -229,18 +227,14 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
     })
 
     await page.goto(`/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`)
-    await page
-      .getByRole("button", { name: /Cho phép bật giám sát camera/i })
-      .click()
+    await page.getByRole("button", { name: /Bật camera/i }).click()
 
-    await expect(
-      page.getByText(/Chế độ cơ bản \(Không có phân tích CV\)/i),
-    ).toBeVisible()
+    // Expand compact monitoring bar details to inspect fallback status
+    await page.getByRole("button", { name: /Chi tiết/i }).click()
+    await expect(page.getByText(/Chế độ cơ bản/i)).toBeVisible()
 
     // Stop monitoring and verify camera tracks cleaned up
-    await page
-      .getByRole("button", { name: "Dừng giám sát", exact: true })
-      .click()
+    await page.getByRole("button", { name: "Dừng", exact: true }).click()
     await expect(page.getByText("Đã dừng giám sát")).toBeVisible()
     const stoppedCount = await page.evaluate(
       () =>
@@ -288,6 +282,81 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
             active_alerts_count: 0,
             critical_alerts_count: 0,
             mastery_distribution: {},
+          },
+        })
+      },
+    )
+    await page.route(
+      `**/api/v1/teacher/classes/${CLASS_ID}/students?*`,
+      async (route) => {
+        await route.fulfill({
+          json: {
+            items: [
+              {
+                student_id: STUDENT_ID,
+                student_name: "Nguyễn Văn A",
+                student_email: "learner@adaptivelearn.ai",
+                learning_status: "LEARNING",
+                progress_percent: 80,
+                completed_lessons_count: 4,
+                total_lessons_count: 5,
+                average_score: 85,
+                accuracy_percent: 85,
+                last_activity_at: new Date().toISOString(),
+                monitoring_signal_summary: "1 dấu hiệu quan sát",
+                active_alerts_count: 0,
+                has_critical_alert: false,
+              },
+            ],
+            total: 1,
+            page: 1,
+            page_size: 10,
+            total_pages: 1,
+          },
+        })
+      },
+    )
+    await page.route(
+      `**/api/v1/teacher/classes/${CLASS_ID}/students/${STUDENT_ID}`,
+      async (route) => {
+        await route.fulfill({
+          json: {
+            student_id: STUDENT_ID,
+            student_name: "Nguyễn Văn A",
+            student_email: "learner@adaptivelearn.ai",
+            class_id: CLASS_ID,
+            class_name: "Lớp AI-01",
+            course_id: "33333333-3333-4333-8333-333333333333",
+            course_title: "Trí tuệ Nhân tạo",
+            progress_percent: 80,
+            completed_lessons: 4,
+            total_lessons: 5,
+            average_score: 85,
+            accuracy_percent: 85,
+            learning_status: "LEARNING",
+            last_activity_at: new Date().toISOString(),
+            weak_topics: [],
+            strong_topics: [],
+            attempts: [],
+            recent_monitoring_sessions: [
+              {
+                session_id: SESSION_ID,
+                attempt_id: ATTEMPT_ID,
+                status: "STOPPED",
+                camera_state: "camera_stream_stopped",
+                started_at: new Date().toISOString(),
+                ended_at: new Date().toISOString(),
+                total_signals: 8,
+                anomalies_detected: ["MULTIPLE_FACES_DETECTED"],
+                observation_status: "OBSERVATION_REQUIRES_ATTENTION",
+                average_confidence: 0.91,
+                latest_gemini_status: "COMPLETED",
+                latest_gemini_summary:
+                  "Phiên thi ổn định, ghi nhận 1 sự kiện nhiều khuôn mặt ngắn.",
+              },
+            ],
+            active_alerts: [],
+            interventions: [],
           },
         })
       },
@@ -468,13 +537,15 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
     )
 
     await page.goto("/teacher")
-    await page.getByRole("tab", { name: /Giám sát/i }).click()
-
-    await expect(
-      page.getByText(/Lịch sử Phiên Giám sát & Phân tích Gemini AI/i),
-    ).toBeVisible()
+    await page.getByRole("tab", { name: /Danh sách học viên/i }).click()
     await page
-      .getByRole("button", { name: /Mở Chi tiết Timeline & Gemini AI/i })
+      .getByRole("button", { name: /^Chi tiết$/i })
+      .first()
+      .click()
+
+    await expect(page.getByText(/Lịch sử Thông số Giám sát/i)).toBeVisible()
+    await page
+      .getByRole("button", { name: /Xem báo cáo/i })
       .first()
       .click()
 

@@ -65,7 +65,6 @@ interface OnlineClassroomHubProps {
   isTogglingClassPublish: boolean
   onDeleteClass?: (classId: string) => Promise<void>
   isDeletingClass?: boolean
-  onOpenCreateClass: () => void
   createDialogTriggerMode: {
     mode: "instant" | "schedule" | null
     classId?: string
@@ -156,7 +155,6 @@ export function OnlineClassroomHub({
   isTogglingClassPublish,
   onDeleteClass,
   isDeletingClass = false,
-  onOpenCreateClass,
   createDialogTriggerMode,
 }: OnlineClassroomHubProps) {
   const navigate = useNavigate()
@@ -920,15 +918,6 @@ export function OnlineClassroomHub({
                     </SelectContent>
                   </Select>
                 )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="gap-1.5 h-9 bg-surface"
-                  onClick={onOpenCreateClass}
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  Tạo lớp mới
-                </Button>
               </div>
             </div>
 

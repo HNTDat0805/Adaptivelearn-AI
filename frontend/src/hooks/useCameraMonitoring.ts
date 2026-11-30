@@ -13,6 +13,7 @@ import {
   type HeadDirection,
   MediaPipeFaceMonitor,
 } from "@/lib/monitoring/mediapipeEngine"
+import { safeCloseWebSocket } from "@/utils"
 
 export type CameraMonitoringState =
   | "camera_available"
@@ -142,11 +143,7 @@ export function useCameraMonitoring({
 
   const closeWebSocket = useCallback(() => {
     if (wsRef.current) {
-      try {
-        wsRef.current.close()
-      } catch {
-        // Ignore socket teardown errors
-      }
+      safeCloseWebSocket(wsRef.current)
       wsRef.current = null
     }
     setWsStatus("disconnected")
