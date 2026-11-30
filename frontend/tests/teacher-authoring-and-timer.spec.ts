@@ -647,4 +647,143 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     await expect(page.getByText(/Báo cáo tuần 7\.docx/)).toHaveCount(0)
     expect(getDeletedLessonAfterDeleteCount).toBe(0)
   })
+
+  test("selecting a document file before creating a lesson attaches it to that single lesson instead of creating two lessons", async ({
+    page,
+  }) => {
+    const lessons: Array<Record<string, unknown>> = []
+    const docsByLesson: Record<string, Array<Record<string, unknown>>> = {}
+
+    await page.addInitScript(() => {
+      localStorage.setItem("access_token", "fake-teacher-token")
+    })
+
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: TEACHER_USER })
+    })
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/teacher/courses", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/teacher/students**", async (route) => {
+      await route.fulfill({
+        json: { items: [], pagination: { page: 1, page_size: 20, total: 0 } },
+      })
+    })
+    await page.route("**/api/v1/courses?*", async (route) => {
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: COURSE_ID,
+              creator_id: TEACHER_USER.id,
+              title: "Giải tích",
+              description: "Môn Giải tích",
+              status: "PUBLISHED",
+              created_at: "2026-10-01T00:00:00Z",
+              updated_at: "2026-10-01T00:00:00Z",
+            },
+          ],
+          pagination: { page: 1, page_size: 100, total: 1, pages: 1 },
+        },
+      })
+    })
+
+    await page.route(
+      `**/api/v1/courses/${COURSE_ID}/lessons`,
+      async (route) => {
+        if (route.request().method() === "POST") {
+          const body = route.request().postDataJSON() as Record<string, unknown>
+          const created = {
+            id: LESSON_1_ID,
+            course_id: COURSE_ID,
+            title: String(body.title),
+            description: body.description ?? null,
+            position: lessons.length + 1,
+            status: "DRAFT",
+            created_at: "2026-10-01T00:00:00Z",
+            updated_at: "2026-10-01T00:00:00Z",
+          }
+          lessons.push(created)
+          docsByLesson[created.id] = []
+          await route.fulfill({ status: 201, json: created })
+          return
+        }
+        await route.fulfill({
+          json: {
+            items: [...lessons],
+            pagination: {
+              page: 1,
+              page_size: 20,
+              total: lessons.length,
+              pages: 1,
+            },
+          },
+        })
+      },
+    )
+
+    await page.route("**/api/v1/lessons/**", async (route) => {
+      const url = route.request().url()
+      if (url.endsWith("/documents/upload")) {
+        const doc = {
+          id: "doc-attached-1",
+          lesson_id: LESSON_1_ID,
+          title: "Báo cáo tuần 7",
+          file_name: "Bao_cao_tuan_7.docx",
+          mime_type:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          file_size: 2048,
+        }
+        docsByLesson[LESSON_1_ID] = [doc]
+        await route.fulfill({ status: 201, json: doc })
+        return
+      }
+      const lesson = lessons.find((l) => url.includes(String(l.id)))
+      if (!lesson) {
+        await route.fulfill({ status: 404, json: { detail: "Not found" } })
+        return
+      }
+      await route.fulfill({
+        json: {
+          ...lesson,
+          videos: [],
+          documents: docsByLesson[String(lesson.id)] || [],
+        },
+      })
+    })
+
+    await page.goto(`/teacher?tab=courses&view=detail&courseId=${COURSE_ID}`)
+    await expect(page.getByText("Danh sách Bài học (0)")).toBeVisible()
+
+    // Teacher selects document file FIRST on empty course, then types lesson title & creates lesson
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "Bao_cao_tuan_7.docx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      buffer: Buffer.from("PK\x03\x04"),
+    })
+    await expect(
+      page.getByText("Tệp đã chọn: Bao_cao_tuan_7.docx"),
+    ).toBeVisible()
+    // Should still have 0 lessons until lesson creation is triggered
+    await expect(page.getByText("Danh sách Bài học (0)")).toBeVisible()
+
+    await page
+      .getByPlaceholder("Tiêu đề bài học (VD: Chương 1 - Hàm số)")
+      .fill("Đạo hàm")
+    await page
+      .getByPlaceholder("Tên hiển thị tài liệu (tùy chọn)")
+      .fill("Báo cáo tuần 7")
+    await page.getByRole("button", { name: /Tạo Bài học/i }).click()
+
+    await expect(page.getByText("Danh sách Bài học (1)")).toBeVisible()
+    await expect(page.getByText("#1. Đạo hàm")).toBeVisible()
+    await expect(page.getByText("Tài nguyên cho: Đạo hàm")).toBeVisible()
+    await expect(
+      page.getByText("Báo cáo tuần 7 (Bao_cao_tuan_7.docx)"),
+    ).toBeVisible()
+  })
 })

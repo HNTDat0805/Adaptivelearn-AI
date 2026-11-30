@@ -974,6 +974,20 @@ function TeacherDashboardPage() {
         })
       const createdLesson = res.data
       let videoAttached = false
+      let documentAttached = false
+      if (createdLesson?.id && uploadDocFile) {
+        const docTitle = uploadDocTitle.trim() || uploadDocFile.name
+        await LessonsService.uploadDocumentApiV1LessonsLessonIdDocumentsUploadPost(
+          {
+            path: { lesson_id: createdLesson.id },
+            body: {
+              file: uploadDocFile,
+              title: docTitle,
+            },
+          },
+        )
+        documentAttached = true
+      }
       if (createdLesson?.id && newVideoPath.trim()) {
         await LessonsService.createVideoApiV1LessonsLessonIdVideosPost({
           path: { lesson_id: createdLesson.id },
@@ -984,16 +998,26 @@ function TeacherDashboardPage() {
         })
         videoAttached = true
       }
-      return { lesson: createdLesson, videoAttached }
+      return { lesson: createdLesson, videoAttached, documentAttached }
     },
-    onSuccess: ({ lesson: created, videoAttached }) => {
+    onSuccess: ({ lesson: created, videoAttached, documentAttached }) => {
+      const attachedParts: string[] = []
+      if (documentAttached) attachedParts.push("tài liệu")
+      if (videoAttached) attachedParts.push("video")
+      const suffix =
+        attachedParts.length > 0 ? ` kèm ${attachedParts.join(" và ")}` : ""
       toast.success(
-        videoAttached
-          ? `Đã tạo bài học "${created?.title || newLessonTitle}" kèm video`
-          : `Đã tạo bài học "${created?.title || newLessonTitle}"`,
+        `Đã tạo bài học "${created?.title || newLessonTitle}"${suffix}`,
       )
       setNewLessonTitle("")
       setNewLessonDesc("")
+      if (documentAttached) {
+        setUploadDocTitle("")
+        setUploadDocFile(null)
+        if (uploadDocInputRef.current) {
+          uploadDocInputRef.current.value = ""
+        }
+      }
       if (videoAttached) {
         setNewVideoTitle("")
         setNewVideoPath("")
@@ -1136,8 +1160,18 @@ function TeacherDashboardPage() {
       if (!targetFile) {
         throw new Error("Vui lòng chọn tệp tài liệu để tải lên")
       }
-      let targetLessonId =
-        effectiveAuthorLessonId || authorLessonsData?.items?.[0]?.id || ""
+      const draftedTitle = newLessonTitle.trim()
+      const existingLessons = authorLessonsData?.items || []
+      const matchingDraftLesson = draftedTitle
+        ? existingLessons.find(
+            (l) => l.title.trim().toLowerCase() === draftedTitle.toLowerCase(),
+          )
+        : undefined
+      let targetLessonId = draftedTitle
+        ? matchingDraftLesson?.id || ""
+        : effectiveAuthorLessonId || existingLessons[0]?.id || ""
+      let createdLesson: LessonResponse | null = null
+      let videoAttached = false
       if (!targetLessonId) {
         if (!authorCourseId) {
           throw new Error("Chưa chọn khóa học để tải lên tài liệu")
@@ -1145,7 +1179,7 @@ function TeacherDashboardPage() {
         const baseFileName =
           targetFile.name.replace(/\.[^/.]+$/, "").trim() || "Bài học 1"
         const autoLessonTitle =
-          newLessonTitle.trim() || uploadDocTitle.trim() || baseFileName
+          draftedTitle || uploadDocTitle.trim() || baseFileName
         const createdLessonRes =
           await CoursesService.createLessonApiV1CoursesCourseIdLessonsPost({
             path: { course_id: authorCourseId },
@@ -1154,11 +1188,18 @@ function TeacherDashboardPage() {
               description: newLessonDesc.trim() || null,
             },
           })
-        targetLessonId = createdLessonRes.data.id
-        registerCreatedAuthorLesson(createdLessonRes.data)
-        setNewLessonTitle("")
-        setNewLessonDesc("")
-        void refetchAuthorLessons()
+        createdLesson = createdLessonRes.data
+        targetLessonId = createdLesson.id
+        if (newVideoPath.trim()) {
+          await LessonsService.createVideoApiV1LessonsLessonIdVideosPost({
+            path: { lesson_id: targetLessonId },
+            body: {
+              title: newVideoTitle.trim() || createdLesson.title,
+              storage_path: newVideoPath.trim(),
+            },
+          })
+          videoAttached = true
+        }
       }
       const title = uploadDocTitle.trim() || targetFile.name
       const res =
@@ -1171,14 +1212,34 @@ function TeacherDashboardPage() {
             },
           },
         )
-      return res.data
+      return {
+        document: res.data,
+        createdLesson,
+        selectedLessonId: targetLessonId,
+        videoAttached,
+      }
     },
-    onSuccess: () => {
-      toast.success("Đã tải lên tài liệu cho bài học")
+    onSuccess: ({ createdLesson, selectedLessonId, videoAttached }) => {
+      toast.success(
+        createdLesson
+          ? `Đã tạo bài học "${createdLesson.title}" kèm tài liệu`
+          : "Đã tải lên tài liệu cho bài học",
+      )
       setUploadDocTitle("")
       setUploadDocFile(null)
       if (uploadDocInputRef.current) {
         uploadDocInputRef.current.value = ""
+      }
+      if (createdLesson) {
+        setNewLessonTitle("")
+        setNewLessonDesc("")
+        if (videoAttached) {
+          setNewVideoTitle("")
+          setNewVideoPath("")
+        }
+        registerCreatedAuthorLesson(createdLesson)
+      } else if (selectedLessonId) {
+        setSelectedAuthorLessonId(selectedLessonId)
       }
       void refetchAuthorLessons()
       void refetchAuthorLessonDetail()
@@ -2930,12 +2991,36 @@ function TeacherDashboardPage() {
                           onChange={(e) => {
                             const file = e.target.files?.[0] || null
                             setUploadDocFile(file)
-                            if (file) {
+                            if (!file) return
+                            const hasExistingLessons =
+                              (authorLessonsData?.items?.length ?? 0) > 0
+                            if (!newLessonTitle.trim() && hasExistingLessons) {
                               uploadDocumentMutation.mutate(file)
                             }
                           }}
                           className="hidden"
                         />
+                        {uploadDocFile && (
+                          <div className="flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs">
+                            <span className="truncate font-medium">
+                              Tệp đã chọn: {uploadDocFile.name}
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-1.5 text-[11px] shrink-0"
+                              onClick={() => {
+                                setUploadDocFile(null)
+                                if (uploadDocInputRef.current) {
+                                  uploadDocInputRef.current.value = ""
+                                }
+                              }}
+                            >
+                              Bỏ chọn
+                            </Button>
+                          </div>
+                        )}
                       </div>
 
                       {/* Video URL inputs above Create Lesson & Upload buttons */}
@@ -2987,19 +3072,35 @@ function TeacherDashboardPage() {
                           className="h-9 text-xs gap-1.5"
                           disabled={
                             !newLessonTitle.trim() ||
-                            createLessonMutation.isPending
+                            createLessonMutation.isPending ||
+                            uploadDocumentMutation.isPending
                           }
                           onClick={() => createLessonMutation.mutate()}
                         >
-                          <Plus className="size-3.5" aria-hidden="true" /> Tạo
-                          Bài học
+                          {createLessonMutation.isPending ? (
+                            <>
+                              <Loader2
+                                className="size-3.5 animate-spin"
+                                aria-hidden="true"
+                              />
+                              Đang tạo...
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="size-3.5" aria-hidden="true" />{" "}
+                              Tạo Bài học
+                            </>
+                          )}
                         </Button>
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           className="h-9 text-xs gap-1.5"
-                          disabled={uploadDocumentMutation.isPending}
+                          disabled={
+                            createLessonMutation.isPending ||
+                            uploadDocumentMutation.isPending
+                          }
                           onClick={() => {
                             if (uploadDocFile) {
                               uploadDocumentMutation.mutate(uploadDocFile)
@@ -3025,12 +3126,20 @@ function TeacherDashboardPage() {
                         </Button>
                       </div>
 
-                      {(!effectiveAuthorLessonId || !authorLessonDetail) && (
+                      {uploadDocFile ? (
                         <p className="text-[11px] text-muted-foreground leading-relaxed">
-                          {(authorLessonsData?.items?.length ?? 0) === 0
-                            ? "Có thể bấm Tải tài liệu lên ngay — hệ thống sẽ tự động tạo bài học tương ứng cho khóa học này."
-                            : "Chọn một bài học bên phải hoặc bấm Tải tài liệu lên cho bài học đầu tiên."}
+                          {newLessonTitle.trim()
+                            ? `Bấm "Tạo Bài học" để tạo bài học "${newLessonTitle.trim()}" kèm tệp "${uploadDocFile.name}".`
+                            : `Nhập tiêu đề rồi bấm "Tạo Bài học", hoặc bấm "Tải tài liệu lên" lần nữa để tạo nhanh bài học từ tệp "${uploadDocFile.name}".`}
                         </p>
+                      ) : (
+                        (!effectiveAuthorLessonId || !authorLessonDetail) && (
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            {(authorLessonsData?.items?.length ?? 0) === 0
+                              ? "Nhập tiêu đề bài học và chọn tệp (nếu có), sau đó bấm Tạo Bài học để tạo bài học kèm tài liệu."
+                              : "Chọn một bài học bên phải hoặc bấm Tải tài liệu lên cho bài học đang chọn."}
+                          </p>
+                        )
                       )}
                     </div>
                   </div>

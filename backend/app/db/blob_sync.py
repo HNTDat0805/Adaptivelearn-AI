@@ -23,6 +23,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -38,11 +39,14 @@ logger = get_logger(__name__)
 
 _BLOB_API_BASE = "https://blob.vercel-storage.com"
 _BLOB_API_VERSION = "7"
-_SQLITE_BLOB_PATHNAME = "state/adaptivelearn_vercel.db"
+_SQLITE_BLOB_PREFIX = "state/adaptivelearn_vercel"
+_SQLITE_BLOB_PATHNAME = f"{_SQLITE_BLOB_PREFIX}.db"
+_SQLITE_SNAPSHOT_RETENTION = 3
 _SQLITE_MAGIC_HEADER = b"SQLite format 3\x00"
 
 _sync_lock = asyncio.Lock()
 _last_synced_uploaded_at: str = ""
+_last_synced_pathname: str = ""
 _last_check_monotonic: float = 0.0
 
 
@@ -62,9 +66,17 @@ def is_vercel_blob_sync_enabled(settings: Settings | None = None) -> bool:
     return bool(cfg.uses_vercel_sqlite_fallback and _get_blob_token())
 
 
-def _fetch_blob_meta_sync(token: str, pathname: str) -> dict[str, Any] | None:
-    """Query Vercel Blob list endpoint for an exact pathname match."""
-    query = urllib.parse.urlencode({"prefix": pathname, "limit": "10"})
+def _build_sqlite_snapshot_pathname() -> str:
+    """Return a unique immutable pathname so Blob CDN never serves stale writes."""
+    ts_ms = int(time.time() * 1000)
+    return f"{_SQLITE_BLOB_PREFIX}-{ts_ms}-{uuid.uuid4().hex[:8]}.db"
+
+
+def _list_blobs_sync(
+    token: str, prefix: str, limit: int = 100
+) -> list[dict[str, Any]]:
+    """List Vercel Blob entries matching `prefix`."""
+    query = urllib.parse.urlencode({"prefix": prefix, "limit": str(limit)})
     url = f"{_BLOB_API_BASE}?{query}"
     req = urllib.request.Request(
         url,
@@ -77,37 +89,103 @@ def _fetch_blob_meta_sync(token: str, pathname: str) -> dict[str, Any] | None:
     try:
         with urllib.request.urlopen(req, timeout=8.0) as resp:
             if resp.status != 200:
-                return None
+                return []
             payload = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
-        logger.warning("Vercel Blob metadata check failed for '%s': %s", pathname, exc)
-        return None
+        logger.warning("Vercel Blob metadata check failed for '%s': %s", prefix, exc)
+        return []
 
     blobs = payload.get("blobs")
-    if not isinstance(blobs, list) or not blobs:
+    if not isinstance(blobs, list):
+        return []
+    return [item for item in blobs if isinstance(item, dict)]
+
+
+def _normalize_blob_meta(item: dict[str, Any]) -> dict[str, Any] | None:
+    """Normalize raw Vercel Blob listing item into metadata dict."""
+    raw_url = str(item.get("url") or "")
+    download_url = str(item.get("downloadUrl") or raw_url)
+    if not download_url:
+        return None
+    return {
+        "url": raw_url,
+        "downloadUrl": download_url,
+        "pathname": str(item.get("pathname") or ""),
+        "uploadedAt": str(item.get("uploadedAt") or ""),
+        "size": int(item.get("size") or 0),
+    }
+
+
+def _fetch_blob_meta_sync(token: str, pathname: str) -> dict[str, Any] | None:
+    """Query Vercel Blob list endpoint for an exact pathname match."""
+    blobs = _list_blobs_sync(token, pathname, limit=10)
+    if not blobs:
         return None
 
     matched: dict[str, Any] | None = None
     for item in blobs:
-        if isinstance(item, dict) and item.get("pathname") == pathname:
+        if item.get("pathname") == pathname:
             matched = item
             break
-    if matched is None and isinstance(blobs[0], dict):
-        matched = blobs[0]
     if matched is None:
-        return None
+        matched = blobs[0]
+    return _normalize_blob_meta(matched)
 
-    raw_url = str(matched.get("url") or "")
-    download_url = str(matched.get("downloadUrl") or raw_url)
-    if not download_url:
-        return None
 
-    return {
-        "url": raw_url,
-        "downloadUrl": download_url,
-        "uploadedAt": str(matched.get("uploadedAt") or ""),
-        "size": int(matched.get("size") or 0),
-    }
+def _sqlite_blob_sort_key(entry: dict[str, Any]) -> tuple[int, str, str]:
+    """Order SQLite snapshots strictly newest-first using ms suffix then uploadedAt."""
+    pname = entry["pathname"]
+    ts_part = 0
+    prefix_dash = f"{_SQLITE_BLOB_PREFIX}-"
+    if pname.startswith(prefix_dash):
+        rest = pname[len(prefix_dash) :]
+        first_tok = rest.split("-", 1)[0]
+        if first_tok.isdigit():
+            ts_part = int(first_tok)
+    return (ts_part, entry["uploadedAt"], pname)
+
+
+def _list_sqlite_snapshot_blobs_sync(token: str) -> list[dict[str, Any]]:
+    """List normalized SQLite snapshot blobs sorted newest-first."""
+    blobs = _list_blobs_sync(token, _SQLITE_BLOB_PREFIX, limit=100)
+    candidates: list[dict[str, Any]] = []
+    for item in blobs:
+        normalized = _normalize_blob_meta(item)
+        if not normalized or normalized["size"] <= 0:
+            continue
+        pname = normalized["pathname"]
+        if pname.startswith(_SQLITE_BLOB_PREFIX) and pname.endswith(".db"):
+            candidates.append(normalized)
+    candidates.sort(key=_sqlite_blob_sort_key, reverse=True)
+    return candidates
+
+
+def _fetch_latest_sqlite_blob_meta_sync(token: str) -> dict[str, Any] | None:
+    """Return metadata for the newest SQLite snapshot blob."""
+    candidates = _list_sqlite_snapshot_blobs_sync(token)
+    return candidates[0] if candidates else None
+
+
+def _delete_blob_urls_sync(token: str, urls: list[str]) -> None:
+    """Delete superseded SQLite snapshot blobs in Vercel Blob storage."""
+    clean_urls = [u for u in urls if u]
+    if not clean_urls:
+        return
+    req = urllib.request.Request(
+        f"{_BLOB_API_BASE}/delete",
+        data=json.dumps({"urls": clean_urls}).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "x-api-version": _BLOB_API_VERSION,
+            "content-type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8.0) as resp:
+            _ = resp.read()
+    except Exception as exc:
+        logger.debug("Failed pruning old SQLite snapshots: %s", exc)
 
 
 def _download_blob_bytes_sync(token: str, download_url: str) -> bytes | None:
@@ -232,7 +310,7 @@ async def restore_sqlite_from_vercel_blob(
     force: bool = False,
 ) -> bool:
     """Restore `/tmp/adaptivelearn_vercel.db` from Vercel Blob if available."""
-    global _last_synced_uploaded_at, _last_check_monotonic
+    global _last_synced_uploaded_at, _last_synced_pathname, _last_check_monotonic
 
     if not is_vercel_blob_sync_enabled(settings):
         return False
@@ -241,17 +319,17 @@ async def restore_sqlite_from_vercel_blob(
     sqlite_path = _get_sqlite_file_path()
 
     async with _sync_lock:
-        meta = await asyncio.to_thread(
-            _fetch_blob_meta_sync, token, _SQLITE_BLOB_PATHNAME
-        )
+        meta = await asyncio.to_thread(_fetch_latest_sqlite_blob_meta_sync, token)
         _last_check_monotonic = time.monotonic()
         if meta is None or meta["size"] <= 0:
             return False
 
         remote_uploaded_at = meta["uploadedAt"]
+        remote_pathname = meta["pathname"]
         if (
             not force
-            and remote_uploaded_at
+            and remote_pathname
+            and remote_pathname == _last_synced_pathname
             and remote_uploaded_at == _last_synced_uploaded_at
             and sqlite_path.is_file()
             and sqlite_path.stat().st_size > 0
@@ -267,10 +345,12 @@ async def restore_sqlite_from_vercel_blob(
         ok = await asyncio.to_thread(_write_sqlite_file_atomic_sync, sqlite_path, data)
         if ok:
             _last_synced_uploaded_at = remote_uploaded_at
+            _last_synced_pathname = remote_pathname
             logger.info(
                 "Restored serverless SQLite DB from Vercel Blob "
-                "(%d bytes, uploadedAt=%s)",
+                "(%d bytes, pathname=%s, uploadedAt=%s)",
                 len(data),
+                remote_pathname,
                 remote_uploaded_at,
             )
         return ok
@@ -279,13 +359,16 @@ async def restore_sqlite_from_vercel_blob(
 async def maybe_refresh_sqlite_from_vercel_blob(
     settings: Settings | None = None,
     *,
-    max_age_seconds: float = 1.5,
+    max_age_seconds: float = 0.0,
 ) -> bool:
     """Pull newer SQLite snapshot from Vercel Blob when check interval has elapsed."""
     if not is_vercel_blob_sync_enabled(settings):
         return False
 
-    if (time.monotonic() - _last_check_monotonic) < max_age_seconds:
+    if (
+        max_age_seconds > 0.0
+        and (time.monotonic() - _last_check_monotonic) < max_age_seconds
+    ):
         return False
 
     return await restore_sqlite_from_vercel_blob(settings, force=False)
@@ -293,7 +376,7 @@ async def maybe_refresh_sqlite_from_vercel_blob(
 
 async def sync_sqlite_to_vercel_blob(settings: Settings | None = None) -> bool:
     """Upload the current `/tmp/adaptivelearn_vercel.db` snapshot to Vercel Blob."""
-    global _last_synced_uploaded_at, _last_check_monotonic
+    global _last_synced_uploaded_at, _last_synced_pathname, _last_check_monotonic
 
     if not is_vercel_blob_sync_enabled(settings):
         return False
@@ -306,25 +389,44 @@ async def sync_sqlite_to_vercel_blob(settings: Settings | None = None) -> bool:
         if not data:
             return False
 
+        snapshot_pathname = _build_sqlite_snapshot_pathname()
         put_res = await asyncio.to_thread(
             _upload_blob_bytes_sync,
             token,
-            _SQLITE_BLOB_PATHNAME,
+            snapshot_pathname,
             data,
             "application/octet-stream",
         )
         if put_res is None:
             return False
 
-        meta = await asyncio.to_thread(
-            _fetch_blob_meta_sync, token, _SQLITE_BLOB_PATHNAME
-        )
-        if meta and meta.get("uploadedAt"):
-            _last_synced_uploaded_at = str(meta["uploadedAt"])
+        _last_synced_pathname = str(put_res.get("pathname") or snapshot_pathname)
+        if put_res.get("uploadedAt"):
+            _last_synced_uploaded_at = str(put_res["uploadedAt"])
+        else:
+            meta = await asyncio.to_thread(
+                _fetch_blob_meta_sync, token, _last_synced_pathname
+            )
+            if meta and meta.get("uploadedAt"):
+                _last_synced_uploaded_at = str(meta["uploadedAt"])
         _last_check_monotonic = time.monotonic()
+
+        # Prune older SQLite snapshots keeping the newest `_SQLITE_SNAPSHOT_RETENTION`.
+        sqlite_blobs = await asyncio.to_thread(_list_sqlite_snapshot_blobs_sync, token)
+        if len(sqlite_blobs) > _SQLITE_SNAPSHOT_RETENTION:
+            stale_urls = [
+                b["url"]
+                for b in sqlite_blobs[_SQLITE_SNAPSHOT_RETENTION:]
+                if b["pathname"] != _last_synced_pathname and b.get("url")
+            ]
+            if stale_urls:
+                await asyncio.to_thread(_delete_blob_urls_sync, token, stale_urls)
+
         logger.info(
-            "Synced serverless SQLite DB to Vercel Blob (%d bytes, uploadedAt=%s)",
+            "Synced serverless SQLite DB to Vercel Blob "
+            "(%d bytes, pathname=%s, uploadedAt=%s)",
             len(data),
+            _last_synced_pathname,
             _last_synced_uploaded_at,
         )
         return True
