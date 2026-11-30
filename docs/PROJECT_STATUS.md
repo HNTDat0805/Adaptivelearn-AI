@@ -933,3 +933,16 @@ docker info --format "{{.ServerVersion}}"            # -> Error response from da
 - Components & Primitives: [Logo.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Common/Logo.tsx), [AdaptivePrimitives.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/DesignSystem/AdaptivePrimitives.tsx), [tabs.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/ui/tabs.tsx), [table.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/ui/table.tsx), [OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx), [AdminSuite.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/AdminSuite.tsx).
 - Hooks & Routes: [useMobile.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/hooks/useMobile.ts), [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx), [classroom.$sessionId.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/classroom.$sessionId.tsx), [assessments.$assessmentId.attempt.$attemptId.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/assessments.$assessmentId.attempt.$attemptId.tsx).
 - Build Output: [backend/app/frontend/](file:///c:/Project/Adaptivelearn-AI/backend/app/frontend/index.html).
+
+---
+
+## 35. Chuẩn hóa Bố cục Form Biên soạn Bài học (2026-11-30)
+
+- **Thay đổi trong [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx):**
+  - Gom toàn bộ ô nhập liệu (`Tiêu đề bài học`, `Mô tả ngắn`, `Tên hiển thị tài liệu (tùy chọn)`, `Tiêu đề video`, `Đường dẫn lưu trữ / URL video` + nút `Đính kèm`) lên phía trên cụm nút hành động chính trong thẻ **Biên soạn Đề cương & Tài nguyên**.
+  - Đặt nút `Tải tài liệu lên` (giữ duy nhất 1 nút) nằm cạnh nút `+ Tạo Bài học`, hỗ trợ đồng thời tạo bài học kèm URL video khi nhập sẵn URL video.
+  - Sửa wrap thanh nút hành động header chi tiết khóa học (bỏ `shrink-0`) và chuyển hàng nhập URL video sang `flex-col sm:flex-row` để không bị tràn ngang hoặc cắt placeholder trên viewport `375px`.
+- **Kiểm chứng (`VERIFIED`):**
+  - `cd frontend; bun run lint` (`103 files`, `0` lỗi), `bunx tsc -p tsconfig.build.json --noEmit` (exit `0`), `bun run build` (`2361 modules`, `2.11s`, cập nhật [backend/app/frontend/](file:///c:/Project/Adaptivelearn-AI/backend/app/frontend/index.html)).
+  - Playwright `--project=chromium --no-deps`: [teacher.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/teacher.spec.ts) & [teacher-authoring-and-timer.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/teacher-authoring-and-timer.spec.ts) (**`11 passed (38.5s)`**).
+  - Xác minh trực quan qua ảnh chụp tại `1366x768` và `375x812` không tràn ngang và các nút đúng vị trí.
