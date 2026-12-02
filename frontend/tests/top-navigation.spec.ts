@@ -194,31 +194,38 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
     await assertNoHorizontalOverflow(page)
   })
 
-  test("ADMIN top navbar groups platform sections cleanly and preserves Account switcher", async ({
+  test("ADMIN workspace uses persistent Sidebar + Topbar layout and preserves Account switcher", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await setupMockSession(page, ADMIN_USER)
     await page.goto("/admin/dashboard")
 
-    const desktopNav = page
-      .getByTestId("top-navbar")
-      .getByRole("navigation", { name: "Điều hướng chính" })
+    const sidebar = page.getByTestId("admin-sidebar")
+    const topbar = page.getByTestId("admin-topbar")
+    await expect(sidebar).toBeVisible()
+    await expect(topbar).toBeVisible()
+    await expect(page.getByTestId("top-navbar")).toHaveCount(0)
+
+    const adminNav = sidebar.getByRole("navigation", {
+      name: "Điều hướng Quản trị",
+    })
     await expect(
-      desktopNav.getByRole("link", { name: "Tổng quan" }),
+      adminNav.getByRole("link", { name: "Bảng điều khiển" }),
     ).toBeVisible()
     await expect(
-      desktopNav.getByRole("button", { name: "Học vụ" }),
+      adminNav.getByRole("link", { name: "Người dùng" }),
+    ).toBeVisible()
+    await expect(adminNav.getByRole("link", { name: "Khóa học" })).toBeVisible()
+    await expect(
+      adminNav.getByRole("link", { name: "Giám sát AI" }),
     ).toBeVisible()
     await expect(
-      desktopNav.getByRole("button", { name: "Trí tuệ & Giám sát" }),
-    ).toBeVisible()
-    await expect(
-      desktopNav.getByRole("button", { name: "Hệ thống" }),
+      adminNav.getByRole("link", { name: "Nhật ký kiểm tra" }),
     ).toBeVisible()
 
-    await desktopNav.getByRole("button", { name: "Hệ thống" }).click()
-    await page.getByRole("menuitem", { name: "Nhật ký kiểm tra" }).click()
+    await expect(page.getByTestId("user-menu")).toBeVisible()
+    await adminNav.getByRole("link", { name: "Nhật ký kiểm tra" }).click()
     await expect(page).toHaveURL(/\/admin\/audit-logs$/)
     await assertNoHorizontalOverflow(page)
   })

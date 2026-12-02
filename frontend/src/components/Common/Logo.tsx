@@ -8,6 +8,7 @@ interface LogoProps {
   className?: string
   asLink?: boolean
   to?: string
+  onClick?: () => void
 }
 
 export function AdaptiveLogoIcon({ className }: { className?: string }) {
@@ -54,6 +55,7 @@ export function Logo({
   className,
   asLink = true,
   to = "/",
+  onClick,
 }: LogoProps) {
   const isLightText = tone === "inverted"
   const isLarge = size === "lg"
@@ -108,6 +110,7 @@ export function Logo({
   return (
     <Link
       to={to}
+      onClick={onClick}
       aria-label={
         variant !== "full" ? "AdaptiveLearn AI - Trang chủ" : undefined
       }

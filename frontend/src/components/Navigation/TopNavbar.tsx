@@ -17,13 +17,10 @@ import {
   LogOut,
   type LucideIcon,
   Menu,
-  Monitor,
-  Moon,
   Server,
   Settings,
   ShieldCheck,
   Sliders,
-  Sun,
   User,
   UserCheck,
   Users,
@@ -32,7 +29,7 @@ import {
 import { useEffect, useRef, useState } from "react"
 
 import { Logo } from "@/components/Common/Logo"
-import { type Theme, useTheme } from "@/components/theme-provider"
+import { ThemeMenuButton } from "@/components/Common/ThemeMenuButton"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -254,12 +251,6 @@ const ADMIN_PRIMARY_NAV: NavNode[] = [
   },
 ]
 
-const THEME_ICONS: Record<Theme, LucideIcon> = {
-  system: Monitor,
-  light: Sun,
-  dark: Moon,
-}
-
 function isPathMatch(
   pathname: string,
   target: string,
@@ -271,52 +262,6 @@ function isPathMatch(
     if (prefix === "/") return pathname === "/"
     return pathname === prefix || pathname.startsWith(`${prefix}/`)
   })
-}
-
-function ThemeMenuButton() {
-  const { setTheme, theme } = useTheme()
-  const ThemeIcon = THEME_ICONS[theme]
-
-  return (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          data-testid="theme-button"
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground hover:text-foreground hover:bg-surface-secondary"
-          aria-label="Chuyển đổi giao diện sáng tối"
-        >
-          <ThemeIcon className="size-4" aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-40">
-        <DropdownMenuItem
-          data-testid="light-mode"
-          onClick={() => setTheme("light")}
-          className="text-xs"
-        >
-          <Sun className="size-3.5" aria-hidden="true" />
-          Sáng
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          data-testid="dark-mode"
-          onClick={() => setTheme("dark")}
-          className="text-xs"
-        >
-          <Moon className="size-3.5" aria-hidden="true" />
-          Tối
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => setTheme("system")}
-          className="text-xs"
-        >
-          <Monitor className="size-3.5" aria-hidden="true" />
-          Theo hệ thống
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
 }
 
 export function TopNavbar() {
