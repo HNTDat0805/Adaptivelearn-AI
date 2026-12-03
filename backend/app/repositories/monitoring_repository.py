@@ -598,6 +598,7 @@ class MonitoringRepository:
                     [
                         "ANOMALY_SUSTAINED_ABSENCE",
                         "ANOMALY_REPEATED_STATE",
+                        "PROLONGED_EYE_CLOSURE",
                     ]
                 ),
             )

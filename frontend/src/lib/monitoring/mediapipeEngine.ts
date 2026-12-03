@@ -224,11 +224,21 @@ export interface HeadPoseAngles {
   rollDegrees: number
 }
 
+export type GazeDirection = "forward" | "left" | "right" | "up" | "down"
+
 export interface GazeEstimate {
   available: boolean
   offScreenLikely: boolean
+  direction?: GazeDirection | null
   horizontalRatio: number | null
   verticalRatio: number | null
+  reason?: string
+}
+
+export interface EyeStateEstimate {
+  available: boolean
+  eyesClosed: boolean
+  blinkScore: number | null
   reason?: string
 }
 
@@ -255,14 +265,19 @@ export interface FrameEvaluationState {
   headDirection: HeadDirection
   headPose: HeadPoseAngles | null
   gazeEstimate: GazeEstimate
+  eyeState: EyeStateEstimate
   confidence: number
   lastPresenceKind: "NONE" | "SINGLE" | "MULTIPLE" | "LOW_CONFIDENCE"
   noFaceStartedAtMs: number | null
   offScreenStartedAtMs: number | null
+  headDivertedStartedAtMs: number | null
+  eyesClosedStartedAtMs: number | null
   lastFacePresentEmitAtMs: number
   lastNoFaceEmitAtMs: number
   lastMultiFaceEmitAtMs: number
   lastOffScreenEmitAtMs: number
+  lastHeadDivertedEmitAtMs: number
+  lastEyeClosureEmitAtMs: number
   lastLowConfEmitAtMs: number
 }
 
@@ -276,17 +291,27 @@ export function createInitialEvaluationState(): FrameEvaluationState {
     gazeEstimate: {
       available: false,
       offScreenLikely: false,
+      direction: null,
       horizontalRatio: null,
       verticalRatio: null,
+    },
+    eyeState: {
+      available: false,
+      eyesClosed: false,
+      blinkScore: null,
     },
     confidence: 0,
     lastPresenceKind: "NONE",
     noFaceStartedAtMs: null,
     offScreenStartedAtMs: null,
+    headDivertedStartedAtMs: null,
+    eyesClosedStartedAtMs: null,
     lastFacePresentEmitAtMs: 0,
     lastNoFaceEmitAtMs: 0,
     lastMultiFaceEmitAtMs: 0,
     lastOffScreenEmitAtMs: 0,
+    lastHeadDivertedEmitAtMs: 0,
+    lastEyeClosureEmitAtMs: 0,
     lastLowConfEmitAtMs: 0,
   }
 }
@@ -390,68 +415,159 @@ export function classifyHeadDirection(
 }
 
 /**
- * Estimate uncalibrated approximate gaze direction using blendshapes or iris landmarks.
- * Returns available=false when eyes are not reliably detectable.
+ * Evaluate eye open/closure state from ARKit eyeBlink blendshapes or
+ * non-degenerate eyelid aspect ratio. Returns available=false when eye closure
+ * cannot be determined reliably (never fabricates closure).
  */
-export function estimateApproximateGaze(
+export function evaluateEyeState(
   landmarks: readonly NormalizedLandmark[],
   blendshapes: Classifications | undefined,
-  headAngles: HeadPoseAngles | null,
   config: MediaPipeMonitoringConfig,
-): GazeEstimate {
-  // Prefer ARKit eyeLook blendshapes if emitted by FaceLandmarker
+): EyeStateEstimate {
   if (blendshapes?.categories && blendshapes.categories.length > 0) {
     const map = new Map<string, number>()
     for (const c of blendshapes.categories) {
       map.set(c.categoryName, c.score)
     }
-    const lookOutLeft = map.get("eyeLookOutLeft") ?? 0
-    const lookInLeft = map.get("eyeLookInLeft") ?? 0
-    const lookOutRight = map.get("eyeLookOutRight") ?? 0
-    const lookInRight = map.get("eyeLookInRight") ?? 0
-    const lookUp =
-      ((map.get("eyeLookUpLeft") ?? 0) + (map.get("eyeLookUpRight") ?? 0)) / 2
-    const lookDown =
-      ((map.get("eyeLookDownLeft") ?? 0) + (map.get("eyeLookDownRight") ?? 0)) /
-      2
-    const blinkAvg =
-      ((map.get("eyeBlinkLeft") ?? 0) + (map.get("eyeBlinkRight") ?? 0)) / 2
+    if (map.has("eyeBlinkLeft") || map.has("eyeBlinkRight")) {
+      const leftBlink = map.get("eyeBlinkLeft") ?? map.get("eyeBlinkRight") ?? 0
+      const rightBlink =
+        map.get("eyeBlinkRight") ?? map.get("eyeBlinkLeft") ?? 0
+      const blinkScore = Number(((leftBlink + rightBlink) / 2).toFixed(3))
+      return {
+        available: true,
+        eyesClosed: blinkScore >= config.eyeBlinkThreshold,
+        blinkScore,
+      }
+    }
+  }
 
-    if (blinkAvg > 0.75) {
+  if (landmarks && landmarks.length >= 387) {
+    const lOuter = landmarks[33]
+    const lInner = landmarks[133]
+    const lTop = landmarks[159]
+    const lBot = landmarks[145]
+    const rInner = landmarks[362]
+    const rOuter = landmarks[263]
+    const rTop = landmarks[386]
+    const rBot = landmarks[374]
+    const hasDistinctEyelids =
+      lTop &&
+      lBot &&
+      rTop &&
+      rBot &&
+      (lTop.x !== 0.5 || lBot.x !== 0.5 || rTop.x !== 0.5 || rBot.x !== 0.5)
+    if (lOuter && lInner && rInner && rOuter && hasDistinctEyelids) {
+      const lWidth = Math.max(0.01, Math.abs(lInner.x - lOuter.x))
+      const rWidth = Math.max(0.01, Math.abs(rOuter.x - rInner.x))
+      const lEar = Math.abs(lTop.y - lBot.y) / lWidth
+      const rEar = Math.abs(rTop.y - rBot.y) / rWidth
+      const avgEar = (lEar + rEar) / 2
+      const closed = avgEar <= 0.11
+      return {
+        available: true,
+        eyesClosed: closed,
+        blinkScore: Number(
+          Math.max(0, Math.min(1, (0.22 - avgEar) * 5)).toFixed(3),
+        ),
+      }
+    }
+  }
+
+  return {
+    available: false,
+    eyesClosed: false,
+    blinkScore: null,
+    reason: "insufficient_eye_state_data",
+  }
+}
+
+const EYE_LOOK_BLENDSHAPE_KEYS = [
+  "eyeLookOutLeft",
+  "eyeLookInLeft",
+  "eyeLookOutRight",
+  "eyeLookInRight",
+  "eyeLookUpLeft",
+  "eyeLookUpRight",
+  "eyeLookDownLeft",
+  "eyeLookDownRight",
+] as const
+
+/**
+ * Estimate uncalibrated approximate gaze direction strictly from eye blendshapes
+ * or iris landmarks. Never infers gaze from head pose; returns available=false
+ * when eye gaze data is missing or occluded by blinking.
+ */
+export function estimateApproximateGaze(
+  landmarks: readonly NormalizedLandmark[],
+  blendshapes: Classifications | undefined,
+  _headAngles: HeadPoseAngles | null,
+  config: MediaPipeMonitoringConfig,
+): GazeEstimate {
+  if (blendshapes?.categories && blendshapes.categories.length > 0) {
+    const map = new Map<string, number>()
+    for (const c of blendshapes.categories) {
+      map.set(c.categoryName, c.score)
+    }
+    const blinkAvg =
+      map.has("eyeBlinkLeft") || map.has("eyeBlinkRight")
+        ? ((map.get("eyeBlinkLeft") ?? 0) + (map.get("eyeBlinkRight") ?? 0)) / 2
+        : 0
+
+    if (blinkAvg >= config.eyeBlinkThreshold) {
       return {
         available: false,
         offScreenLikely: false,
+        direction: null,
         horizontalRatio: null,
         verticalRatio: null,
         reason: "eyes_closed_or_blinking",
       }
     }
 
-    const horizMagnitude = Math.max(
-      (lookOutLeft + lookInRight) / 2,
-      (lookInLeft + lookOutRight) / 2,
-    )
-    const vertMagnitude = Math.max(lookUp, lookDown)
-    const headDiverted =
-      headAngles !== null &&
-      (Math.abs(headAngles.yawDegrees) >= config.headYawThresholdDegrees ||
-        Math.abs(headAngles.pitchDegrees) >= config.headPitchThresholdDegrees)
+    const hasEyeLook = EYE_LOOK_BLENDSHAPE_KEYS.some((k) => map.has(k))
+    if (hasEyeLook) {
+      const lookOutLeft = map.get("eyeLookOutLeft") ?? 0
+      const lookInLeft = map.get("eyeLookInLeft") ?? 0
+      const lookOutRight = map.get("eyeLookOutRight") ?? 0
+      const lookInRight = map.get("eyeLookInRight") ?? 0
+      const lookLeft = (lookOutLeft + lookInRight) / 2
+      const lookRight = (lookInLeft + lookOutRight) / 2
+      const lookUp =
+        ((map.get("eyeLookUpLeft") ?? 0) + (map.get("eyeLookUpRight") ?? 0)) / 2
+      const lookDown =
+        ((map.get("eyeLookDownLeft") ?? 0) +
+          (map.get("eyeLookDownRight") ?? 0)) /
+        2
 
-    const offScreenLikely =
-      horizMagnitude >= config.offScreenGazeThresholdRatio + 0.15 ||
-      vertMagnitude >= config.offScreenGazeThresholdRatio + 0.2 ||
-      headDiverted
+      const horizMagnitude = Math.max(lookLeft, lookRight)
+      const vertMagnitude = Math.max(lookUp, lookDown)
+      const horizThresh = config.offScreenGazeThresholdRatio + 0.15
+      const vertThresh = config.offScreenGazeThresholdRatio + 0.2
+      const offScreenLikely =
+        horizMagnitude >= horizThresh || vertMagnitude >= vertThresh
 
-    return {
-      available: true,
-      offScreenLikely,
-      horizontalRatio: Number(horizMagnitude.toFixed(3)),
-      verticalRatio: Number(vertMagnitude.toFixed(3)),
+      let direction: GazeDirection = "forward"
+      if (offScreenLikely) {
+        if (horizMagnitude >= horizThresh && horizMagnitude >= vertMagnitude) {
+          direction = lookLeft >= lookRight ? "left" : "right"
+        } else {
+          direction = lookDown >= lookUp ? "down" : "up"
+        }
+      }
+
+      return {
+        available: true,
+        offScreenLikely,
+        direction,
+        horizontalRatio: Number(horizMagnitude.toFixed(3)),
+        verticalRatio: Number(vertMagnitude.toFixed(3)),
+      }
     }
   }
 
   // Fallback: MediaPipe iris landmarks (468..477) within eye corners
-  if (landmarks.length >= 478) {
+  if (landmarks && landmarks.length >= 478) {
     const leftOuter = landmarks[33]
     const leftInner = landmarks[133]
     const leftIris = landmarks[468]
@@ -469,17 +585,54 @@ export function estimateApproximateGaze(
     ) {
       const leftWidth = Math.max(0.005, Math.abs(leftInner.x - leftOuter.x))
       const rightWidth = Math.max(0.005, Math.abs(rightOuter.x - rightInner.x))
-      const leftRatio = Math.abs((leftIris.x - leftOuter.x) / leftWidth - 0.5)
-      const rightRatio = Math.abs(
-        (rightIris.x - rightInner.x) / rightWidth - 0.5,
-      )
-      const avgOffset = (leftRatio + rightRatio) / 2
-      const offScreenLikely = avgOffset >= config.offScreenGazeThresholdRatio
+      const signedLeftX = (leftIris.x - leftOuter.x) / leftWidth - 0.5
+      const signedRightX = (rightIris.x - rightInner.x) / rightWidth - 0.5
+      const avgSignedX = (signedLeftX + signedRightX) / 2
+      const avgHorizOffset =
+        (Math.abs(signedLeftX) + Math.abs(signedRightX)) / 2
+
+      let vertRatio: number | null = null
+      let signedVert = 0
+      const lTop = landmarks[159]
+      const lBot = landmarks[145]
+      const rTop = landmarks[386]
+      const rBot = landmarks[374]
+      if (
+        lTop &&
+        lBot &&
+        rTop &&
+        rBot &&
+        Math.abs(lBot.y - lTop.y) >= 0.012 &&
+        Math.abs(rBot.y - rTop.y) >= 0.012
+      ) {
+        const lH = Math.abs(lBot.y - lTop.y)
+        const rH = Math.abs(rBot.y - rTop.y)
+        const lVy = (leftIris.y - Math.min(lTop.y, lBot.y)) / lH - 0.5
+        const rVy = (rightIris.y - Math.min(rTop.y, rBot.y)) / rH - 0.5
+        signedVert = (lVy + rVy) / 2
+        vertRatio = Number(((Math.abs(lVy) + Math.abs(rVy)) / 2).toFixed(3))
+      }
+
+      const offHoriz = avgHorizOffset >= config.offScreenGazeThresholdRatio
+      const offVert =
+        vertRatio !== null && vertRatio >= config.offScreenGazeThresholdRatio
+      const offScreenLikely = offHoriz || offVert
+
+      let direction: GazeDirection = "forward"
+      if (offScreenLikely) {
+        if (offHoriz && (vertRatio === null || avgHorizOffset >= vertRatio)) {
+          direction = avgSignedX < 0 ? "left" : "right"
+        } else {
+          direction = signedVert >= 0 ? "down" : "up"
+        }
+      }
+
       return {
         available: true,
         offScreenLikely,
-        horizontalRatio: Number(avgOffset.toFixed(3)),
-        verticalRatio: null,
+        direction,
+        horizontalRatio: Number(avgHorizOffset.toFixed(3)),
+        verticalRatio: vertRatio,
       }
     }
   }
@@ -487,6 +640,7 @@ export function estimateApproximateGaze(
   return {
     available: false,
     offScreenLikely: false,
+    direction: null,
     horizontalRatio: null,
     verticalRatio: null,
     reason: "eye_landmarks_unavailable",
@@ -619,6 +773,8 @@ export function evaluateFaceFrame(
     next.faceStable = false
     next.headPose = null
     next.offScreenStartedAtMs = null
+    next.headDivertedStartedAtMs = null
+    next.eyesClosedStartedAtMs = null
     next.confidence = 0.9
     if (next.noFaceStartedAtMs === null) {
       next.noFaceStartedAtMs = nowMs
@@ -645,6 +801,8 @@ export function evaluateFaceFrame(
     const conf = computeLandmarkConfidence(faces[0])
     next.stableFramesCount = 0
     next.faceStable = false
+    next.headDivertedStartedAtMs = null
+    next.eyesClosedStartedAtMs = null
     next.confidence = conf
     const shouldEmitMulti =
       prev.lastPresenceKind !== "MULTIPLE" ||
@@ -672,6 +830,8 @@ export function evaluateFaceFrame(
   if (confidence < config.minFaceDetectionConfidence) {
     next.stableFramesCount = 0
     next.faceStable = false
+    next.headDivertedStartedAtMs = null
+    next.eyesClosedStartedAtMs = null
     if (
       prev.lastPresenceKind !== "LOW_CONFIDENCE" ||
       nowMs - prev.lastLowConfEmitAtMs >= config.heartbeatIntervalMs
@@ -701,15 +861,18 @@ export function evaluateFaceFrame(
     (matrix?.data ? extractHeadPoseFromMatrix(matrix.data) : null) ||
     extractHeadPoseFromLandmarks(primaryLandmarks)
   const headDirection = classifyHeadDirection(pose, config)
+  const blendshapes = result?.faceBlendshapes?.[0]
+  const eyeState = evaluateEyeState(primaryLandmarks, blendshapes, config)
   const gazeEstimate = estimateApproximateGaze(
     primaryLandmarks,
-    result?.faceBlendshapes?.[0],
+    blendshapes,
     pose,
     config,
   )
 
   next.headPose = pose
   next.headDirection = headDirection
+  next.eyeState = eyeState
   next.gazeEstimate = gazeEstimate
 
   // Emit FACE_PRESENT on transition or periodic heartbeat
@@ -722,20 +885,25 @@ export function evaluateFaceFrame(
         face_count: 1,
         face_stable: next.faceStable,
         head_direction: headDirection,
+        eyes_closed: eyeState.eyesClosed,
       }),
     )
     next.lastFacePresentEmitAtMs = nowMs
   }
   next.lastPresenceKind = "SINGLE"
 
-  // Emit HEAD_DIRECTION_CHANGED whenever classification transitions
-  if (
-    prev.lastPresenceKind === "SINGLE" &&
-    prev.headDirection !== headDirection
-  ) {
+  // Emit HEAD_DIRECTION_CHANGED on transition and periodic HEAD_DOWN / HEAD_AWAY
+  // when sustained, or HEAD_FORWARD on recovery
+  const headTransitioned =
+    (prev.lastPresenceKind === "SINGLE" &&
+      prev.headDirection !== headDirection) ||
+    (prev.lastPresenceKind !== "SINGLE" && headDirection !== "forward")
+
+  if (headTransitioned) {
     events.push(
       makeEvent("HEAD_DIRECTION_CHANGED", confidence, headDirection, {
-        previous_direction: prev.headDirection,
+        previous_direction:
+          prev.lastPresenceKind === "SINGLE" ? prev.headDirection : null,
         head_direction: headDirection,
         yaw_deg: pose?.yawDegrees ?? null,
         pitch_deg: pose?.pitchDegrees ?? null,
@@ -744,7 +912,80 @@ export function evaluateFaceFrame(
     )
   }
 
-  // Emit POSSIBLE_OFF_SCREEN_GAZE when uncalibrated estimate persists or transitions
+  if (headDirection !== "forward") {
+    if (next.headDivertedStartedAtMs === null) {
+      next.headDivertedStartedAtMs = nowMs
+    }
+    const elapsedHeadMs = nowMs - next.headDivertedStartedAtMs
+    const periodicHead =
+      nowMs - prev.lastHeadDivertedEmitAtMs >=
+      Math.min(config.heartbeatIntervalMs, 4000)
+    if (headTransitioned || (elapsedHeadMs >= 1000 && periodicHead)) {
+      const directionalSignal =
+        headDirection === "down" ? "HEAD_DOWN" : "HEAD_AWAY"
+      events.push(
+        makeEvent(directionalSignal, confidence, headDirection, {
+          head_direction: headDirection,
+          yaw_deg: pose?.yawDegrees ?? null,
+          pitch_deg: pose?.pitchDegrees ?? null,
+          roll_deg: pose?.rollDegrees ?? null,
+        }),
+      )
+      next.lastHeadDivertedEmitAtMs = nowMs
+    }
+  } else {
+    if (prev.headDivertedStartedAtMs !== null) {
+      events.push(
+        makeEvent("HEAD_FORWARD", confidence, "head_returned_forward", {
+          head_direction: "forward",
+          yaw_deg: pose?.yawDegrees ?? null,
+          pitch_deg: pose?.pitchDegrees ?? null,
+        }),
+      )
+    }
+    next.headDivertedStartedAtMs = null
+  }
+
+  // Evaluate Eye Closure State (short blink vs prolonged eye closure)
+  if (eyeState.available && eyeState.eyesClosed) {
+    if (next.eyesClosedStartedAtMs === null) {
+      next.eyesClosedStartedAtMs = nowMs
+    }
+    const elapsedEyeMs = nowMs - next.eyesClosedStartedAtMs
+    if (elapsedEyeMs >= config.prolongedEyeClosureMs) {
+      const crossedThreshold =
+        prev.eyesClosedStartedAtMs === null ||
+        nowMs - prev.eyesClosedStartedAtMs < config.prolongedEyeClosureMs
+      const periodicEye =
+        nowMs - prev.lastEyeClosureEmitAtMs >=
+        Math.min(config.heartbeatIntervalMs, 4000)
+      if (crossedThreshold || periodicEye) {
+        events.push(
+          makeEvent(
+            "PROLONGED_EYE_CLOSURE",
+            confidence,
+            "prolonged_eye_closure",
+            {
+              blink_score: eyeState.blinkScore,
+              duration_ms: elapsedEyeMs,
+            },
+          ),
+        )
+        next.lastEyeClosureEmitAtMs = nowMs
+      }
+    } else if (prev.eyesClosedStartedAtMs === null) {
+      events.push(
+        makeEvent("EYES_CLOSED", confidence, "eyes_closed_brief", {
+          blink_score: eyeState.blinkScore,
+          duration_ms: elapsedEyeMs,
+        }),
+      )
+    }
+  } else {
+    next.eyesClosedStartedAtMs = null
+  }
+
+  // Emit POSSIBLE_OFF_SCREEN_GAZE strictly when actual eye gaze data is available
   if (gazeEstimate.available && gazeEstimate.offScreenLikely) {
     if (next.offScreenStartedAtMs === null) {
       next.offScreenStartedAtMs = nowMs
@@ -761,9 +1002,12 @@ export function evaluateFaceFrame(
         makeEvent(
           "POSSIBLE_OFF_SCREEN_GAZE",
           Number((confidence * 0.85).toFixed(3)),
-          `approximate_${headDirection}`,
+          gazeEstimate.direction
+            ? `gaze_${gazeEstimate.direction}`
+            : `approximate_${headDirection}`,
           {
             calibrated: false,
+            gaze_direction: gazeEstimate.direction ?? null,
             head_direction: headDirection,
             horizontal_ratio: gazeEstimate.horizontalRatio,
             vertical_ratio: gazeEstimate.verticalRatio,
@@ -777,6 +1021,7 @@ export function evaluateFaceFrame(
       events.push(
         makeEvent("GAZE_FORWARD", confidence, "gaze_returned_on_screen", {
           calibrated: false,
+          gaze_direction: "forward",
           head_direction: headDirection,
           horizontal_ratio: gazeEstimate.horizontalRatio,
           vertical_ratio: gazeEstimate.verticalRatio,

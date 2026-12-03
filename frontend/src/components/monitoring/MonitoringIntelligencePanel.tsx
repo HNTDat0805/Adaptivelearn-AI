@@ -76,6 +76,11 @@ const SEGMENT_COLORS: Record<string, { bg: string; label: string }> = {
     bg: "bg-destructive/80",
     label: "Nhiều khuôn mặt",
   },
+  CAMERA_DISABLED: { bg: "bg-muted-foreground/40", label: "Đã tắt camera" },
+  CAMERA_STREAM_INTERRUPTED: {
+    bg: "bg-warning/60",
+    label: "Gián đoạn luồng camera",
+  },
   CAMERA_UNAVAILABLE: { bg: "bg-muted-foreground/50", label: "Mất camera" },
 }
 
@@ -96,8 +101,12 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   HEAD_DIRECTION_CHANGED: "Thay đổi hướng đầu",
   POSSIBLE_OFF_SCREEN_GAZE: "Ước lượng hướng nhìn lệch màn hình",
   ATTENTION_DIVERTED: "Chệch hướng tập trung ước lượng",
+  CAMERA_DISABLED: "Người học chủ động tắt camera",
   CAMERA_UNAVAILABLE: "Camera không khả dụng",
+  CAMERA_STREAM_INTERRUPTED: "Luồng camera bị gián đoạn",
   CAMERA_STATE_CHANGED: "Trạng thái Camera thay đổi",
+  EYES_CLOSED: "Nhắm mắt ngắn",
+  PROLONGED_EYE_CLOSURE: "Nhắm mắt kéo dài",
   LOW_DETECTION_CONFIDENCE: "Độ tin cậy nhận diện thấp",
   FACE_DETECTION_UNCERTAIN: "Nhận diện khuôn mặt chưa chắc chắn",
   WINDOW_BLUR: "Rời tiêu điểm cửa sổ",
@@ -106,6 +115,7 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   ANOMALY_SUSTAINED_ABSENCE: "Tín hiệu tổng hợp: vắng mặt kéo dài",
   ANOMALY_MULTIPLE_PERSONS: "Tín hiệu tổng hợp: nhiều người",
   ANOMALY_CAMERA_DROPOUT: "Tín hiệu tổng hợp: gián đoạn camera",
+  ANOMALY_STREAM_INTERRUPTED: "Tín hiệu tổng hợp: ngắt luồng camera",
   ANOMALY_REPEATED_STATE: "Tín hiệu tổng hợp: lặp trạng thái quan sát",
 }
 

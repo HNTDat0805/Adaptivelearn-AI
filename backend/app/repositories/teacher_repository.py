@@ -1379,7 +1379,10 @@ class TeacherRepository:
         )
         cutoff = datetime.now(UTC) - timedelta(minutes=window)
 
-        # Check for existing ACTIVE or ACKNOWLEDGED alert of same type within window
+        # Check for existing ACTIVE or ACKNOWLEDGED alert of same type, category,
+        # and session scope within the deduplication window so distinct alert
+        # categories (e.g. camera_off vs tab_switch vs absence vs multi_face)
+        # NEVER overwrite one another.
         dedup_stmt = (
             select(TeacherAlert)
             .where(
@@ -1392,17 +1395,56 @@ class TeacherRepository:
                 TeacherAlert.created_at >= cutoff,
             )
             .order_by(TeacherAlert.created_at.desc())
-            .limit(1)
         )
-        existing = await self._session.scalar(dedup_stmt)
+        candidates = list((await self._session.scalars(dedup_stmt)).all())
+
+        inc_meta = signal_data if isinstance(signal_data, dict) else {}
+        inc_category = inc_meta.get("notice_category")
+        inc_classroom_id = inc_meta.get("classroom_session_id")
+        inc_mon_session_id = inc_meta.get("monitoring_session_id") or inc_meta.get(
+            "session_id"
+        )
+
+        existing: TeacherAlert | None = None
+        for cand in candidates:
+            cand_meta = cand.signal_data if isinstance(cand.signal_data, dict) else {}
+            cand_category = cand_meta.get("notice_category")
+            cand_classroom_id = cand_meta.get("classroom_session_id")
+            cand_mon_session_id = cand_meta.get(
+                "monitoring_session_id"
+            ) or cand_meta.get("session_id")
+
+            if inc_category is not None or cand_category is not None:
+                if inc_category != cand_category:
+                    continue
+
+            if inc_classroom_id is not None or cand_classroom_id is not None:
+                if str(inc_classroom_id or "") != str(cand_classroom_id or ""):
+                    continue
+            elif inc_mon_session_id is not None or cand_mon_session_id is not None:
+                if str(inc_mon_session_id or "") != str(cand_mon_session_id or ""):
+                    continue
+
+            existing = cand
+            break
 
         if existing:
-            # Coalesce: update timestamp, title, message without duplicate row
+            # Coalesce same-category alert without duplicate row
             existing.updated_at = datetime.now(UTC)
             existing.title = title
             existing.message = message
             if signal_data:
-                existing.signal_data = signal_data
+                merged_data = dict(
+                    existing.signal_data
+                    if isinstance(existing.signal_data, dict)
+                    else {}
+                )
+                merged_data.update(signal_data)
+                if "recovered" not in signal_data:
+                    merged_data.pop("recovered", None)
+                    merged_data.pop("recovered_at", None)
+                    merged_data.pop("recovery_signal_type", None)
+                existing.signal_data = merged_data
             # Upgrade severity if incoming is higher priority
             severity_order = {
                 AlertSeverity.LOW.value: 1,

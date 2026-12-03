@@ -72,9 +72,7 @@ def _build_sqlite_snapshot_pathname() -> str:
     return f"{_SQLITE_BLOB_PREFIX}-{ts_ms}-{uuid.uuid4().hex[:8]}.db"
 
 
-def _list_blobs_sync(
-    token: str, prefix: str, limit: int = 100
-) -> list[dict[str, Any]]:
+def _list_blobs_sync(token: str, prefix: str, limit: int = 100) -> list[dict[str, Any]]:
     """List Vercel Blob entries matching `prefix`."""
     query = urllib.parse.urlencode({"prefix": prefix, "limit": str(limit)})
     url = f"{_BLOB_API_BASE}?{query}"

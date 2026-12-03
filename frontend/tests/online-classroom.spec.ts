@@ -811,4 +811,236 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       page.getByRole("button", { name: /Kết thúc buổi học/i }),
     ).toHaveCount(0)
   })
+
+  test("Student toggling camera ON -> OFF -> ON emits CAMERA_DISABLED without fake TAB_SWITCH/FACE_ABSENT or duplicate MonitoringSession", async ({
+    page,
+  }) => {
+    const MON_SESSION_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    let monitoringSessionCreates = 0
+    const mediaPatches: Array<Record<string, unknown>> = []
+    const ingestedSignals: Array<{
+      signal_type: string
+      signal_value?: string
+    }> = []
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "mock-student-jwt")
+      // Provide deterministic synthetic canvas MediaStream for browser getUserMedia
+      const makeStream = () => {
+        const canvas = document.createElement("canvas")
+        canvas.width = 64
+        canvas.height = 48
+        const ctx = canvas.getContext("2d")
+        if (ctx) {
+          ctx.fillStyle = "#336699"
+          ctx.fillRect(0, 0, 64, 48)
+        }
+        return canvas.captureStream(5)
+      }
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          getUserMedia: async () => makeStream(),
+        },
+      })
+    })
+
+    const baseRoom = {
+      id: SESSION_ID,
+      class_id: CLASS_ID,
+      class_name: "Toán Rời rạc - K24",
+      course_id: COURSE_ID,
+      course_title: "Toán Rời rạc",
+      host_id: TEACHER_USER.id,
+      host_name: TEACHER_USER.full_name,
+      title: "Buổi học Camera Lifecycle",
+      description: null,
+      room_code: "RM-CAMTEST1",
+      room_mode: "WEBRTC_P2P_MESH",
+      status: "LIVE",
+      scheduled_start_at: null,
+      started_at: new Date().toISOString(),
+      ended_at: null,
+      allow_student_mic: true,
+      allow_student_camera: true,
+      allow_screen_share: false,
+      active_participants_count: 2,
+      caller_can_manage: false,
+      ice_servers: [],
+      media_capabilities: {
+        signaling_available: true,
+        transport_mode: "WEBRTC_P2P_MESH",
+        has_stun_turn: false,
+        has_sfu: false,
+        recommended_max_participants: 6,
+      },
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: STUDENT_USER })
+    })
+    await page.route("**/api/v1/monitoring/config", async (route) => {
+      await route.fulfill({
+        json: {
+          mediapipe_enabled: false,
+          processing_fps: 2,
+          face_absence_threshold_seconds: 10,
+          off_screen_gaze_threshold_seconds: 15,
+          head_yaw_threshold_degrees: 22,
+          head_pitch_threshold_degrees: 20,
+          confidence_threshold: 0.5,
+          gemini_analysis_enabled: false,
+          gemini_analysis_interval_seconds: 60,
+          retention_days: 90,
+        },
+      })
+    })
+    await page.route("**/api/v1/monitoring/sessions", async (route) => {
+      if (route.request().method() === "POST") {
+        monitoringSessionCreates += 1
+        await route.fulfill({
+          status: 201,
+          json: {
+            id: MON_SESSION_ID,
+            classroom_session_id: SESSION_ID,
+            student_id: STUDENT_USER.id,
+            status: "ACTIVE",
+            camera_state: "camera_disabled",
+          },
+        })
+        return
+      }
+      await route.fulfill({ json: [] })
+    })
+    await page.route(
+      `**/api/v1/monitoring/sessions/${MON_SESSION_ID}/signals`,
+      async (route) => {
+        const body = route.request().postDataJSON() as {
+          signals?: Array<{ signal_type: string; signal_value?: string }>
+        }
+        const batch = body.signals ?? []
+        ingestedSignals.push(...batch)
+        await route.fulfill({ status: 200, json: batch })
+      },
+    )
+    await page.route(
+      `**/api/v1/classrooms/sessions/${SESSION_ID}**`,
+      async (route) => {
+        const req = route.request()
+        const url = req.url()
+        if (url.endsWith("/media-state") && req.method() === "PATCH") {
+          const body = req.postDataJSON() as Record<string, unknown>
+          mediaPatches.push(body)
+          await route.fulfill({
+            json: {
+              id: "part-student",
+              session_id: SESSION_ID,
+              user_id: STUDENT_USER.id,
+              full_name: STUDENT_USER.full_name,
+              email: STUDENT_USER.email,
+              room_role: "PARTICIPANT",
+              participant_status: "JOINED",
+              mic_enabled: Boolean(body.mic_enabled),
+              camera_enabled: Boolean(body.camera_enabled),
+              screen_sharing: false,
+              joined_at: new Date().toISOString(),
+              left_at: null,
+            },
+          })
+          return
+        }
+        if (url.endsWith("/join") && req.method() === "POST") {
+          await route.fulfill({
+            json: {
+              ...baseRoom,
+              participants: [
+                {
+                  id: "part-student",
+                  session_id: SESSION_ID,
+                  user_id: STUDENT_USER.id,
+                  full_name: STUDENT_USER.full_name,
+                  email: STUDENT_USER.email,
+                  room_role: "PARTICIPANT",
+                  participant_status: "JOINED",
+                  mic_enabled: false,
+                  camera_enabled: false,
+                  screen_sharing: false,
+                  joined_at: new Date().toISOString(),
+                  left_at: null,
+                },
+              ],
+              messages: [],
+              caller_monitoring_session_id: MON_SESSION_ID,
+              attention_notices: [],
+              monitoring_summary: null,
+            },
+          })
+          return
+        }
+        await route.fulfill({
+          json: {
+            ...baseRoom,
+            participants: [],
+            messages: [],
+            caller_monitoring_session_id: null,
+            attention_notices: [],
+            monitoring_summary: null,
+          },
+        })
+      },
+    )
+
+    await page.goto(`/classroom/${SESSION_ID}`)
+    await page.getByRole("button", { name: /Tham gia buổi học/i }).click()
+    await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
+
+    await expect.poll(() => monitoringSessionCreates).toBe(1)
+
+    // 1. Turn Camera ON
+    await page.getByRole("button", { name: "Bật Camera" }).click()
+    await expect(page.getByRole("button", { name: "Tắt Camera" })).toBeVisible()
+    await expect
+      .poll(() =>
+        mediaPatches.some((payload) => payload.camera_enabled === true),
+      )
+      .toBe(true)
+
+    // 2. Turn Camera OFF -> sends CAMERA_DISABLED, never TAB_SWITCH / WINDOW_BLUR / FACE_ABSENT
+    await page.getByRole("button", { name: "Tắt Camera" }).click()
+    await expect(page.getByRole("button", { name: "Bật Camera" })).toBeVisible()
+    await expect
+      .poll(() =>
+        ingestedSignals.some(
+          (s) =>
+            s.signal_type === "CAMERA_DISABLED" &&
+            s.signal_value === "camera_disabled",
+        ),
+      )
+      .toBe(true)
+
+    // 3. Turn Camera back ON -> restores without creating duplicate MonitoringSession
+    await page.getByRole("button", { name: "Bật Camera" }).click()
+    await expect(page.getByRole("button", { name: "Tắt Camera" })).toBeVisible()
+    await expect
+      .poll(() =>
+        ingestedSignals.some(
+          (s) =>
+            s.signal_type === "CAMERA_STATE_CHANGED" &&
+            s.signal_value === "camera_stream_started",
+        ),
+      )
+      .toBe(true)
+
+    expect(monitoringSessionCreates).toBe(1)
+    const signalTypes = ingestedSignals.map((s) => s.signal_type)
+    expect(signalTypes).not.toContain("TAB_SWITCH")
+    expect(signalTypes).not.toContain("WINDOW_BLUR")
+    expect(signalTypes).not.toContain("FACE_ABSENT")
+    expect(signalTypes).not.toContain("NO_FACE_DETECTED")
+  })
 })

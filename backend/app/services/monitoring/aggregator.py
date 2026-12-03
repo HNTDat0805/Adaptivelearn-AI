@@ -49,7 +49,6 @@ class EventAggregationService:
         SignalType.HEAD_AWAY.value,
         SignalType.HEAD_DOWN.value,
         SignalType.GAZE_AWAY_FROM_SCREEN.value,
-        SignalType.EYES_CLOSED.value,
         SignalType.PROLONGED_EYE_CLOSURE.value,
     }
     HEAD_CHANGE_TYPES = {
@@ -69,6 +68,7 @@ class EventAggregationService:
         CameraState.CAMERA_PERMISSION_DENIED.value,
         CameraState.CAMERA_ERROR.value,
         CameraState.CAMERA_DISABLED.value,
+        CameraState.CAMERA_STREAM_INTERRUPTED.value,
     }
 
     def __init__(self, settings: Settings | None = None) -> None:
@@ -179,7 +179,11 @@ class EventAggregationService:
                 camera_total_samples += 1
                 if sig_val not in self.UNAVAILABLE_CAMERA_STATES:
                     camera_available_samples += 1
-            elif sig_type == SignalType.CAMERA_UNAVAILABLE.value:
+            elif sig_type in (
+                SignalType.CAMERA_UNAVAILABLE.value,
+                SignalType.CAMERA_DISABLED.value,
+                SignalType.CAMERA_STREAM_INTERRUPTED.value,
+            ):
                 camera_total_samples += 1
             elif sig_type in (
                 self.FACE_PRESENT_TYPES | self.NO_FACE_TYPES | self.MULTI_FACE_TYPES
@@ -195,6 +199,16 @@ class EventAggregationService:
                 new_presence = "NO_FACE_DETECTED"
             elif sig_type in self.MULTI_FACE_TYPES:
                 new_presence = "MULTIPLE_FACES_DETECTED"
+            elif sig_type == SignalType.CAMERA_DISABLED.value or (
+                sig_type == SignalType.CAMERA_STATE_CHANGED.value
+                and sig_val == CameraState.CAMERA_DISABLED.value
+            ):
+                new_presence = "CAMERA_DISABLED"
+            elif sig_type == SignalType.CAMERA_STREAM_INTERRUPTED.value or (
+                sig_type == SignalType.CAMERA_STATE_CHANGED.value
+                and sig_val == CameraState.CAMERA_STREAM_INTERRUPTED.value
+            ):
+                new_presence = "CAMERA_STREAM_INTERRUPTED"
             elif sig_type == SignalType.CAMERA_UNAVAILABLE.value or (
                 sig_type == SignalType.CAMERA_STATE_CHANGED.value
                 and sig_val in self.UNAVAILABLE_CAMERA_STATES
@@ -338,8 +352,13 @@ class EventAggregationService:
             count for key, count in event_counts.items() if key.startswith("ANOMALY_")
         )
 
-        cam_unavailable_events = event_counts.get(
-            SignalType.CAMERA_UNAVAILABLE.value, 0
+        cam_unavailable_events = sum(
+            event_counts.get(t, 0)
+            for t in (
+                SignalType.CAMERA_UNAVAILABLE.value,
+                SignalType.CAMERA_DISABLED.value,
+                SignalType.CAMERA_STREAM_INTERRUPTED.value,
+            )
         )
         if (
             mon_session.camera_state in self.UNAVAILABLE_CAMERA_STATES

@@ -25,6 +25,8 @@ export interface MediaPipeMonitoringConfig {
   offScreenGazeThresholdRatio: number
   offScreenSustainedMs: number
   noFaceSustainedMs: number
+  eyeBlinkThreshold: number
+  prolongedEyeClosureMs: number
   darkFrameVarianceThreshold: number
   darkFrameMeanThreshold: number
   heartbeatIntervalMs: number
@@ -141,6 +143,18 @@ export function getDefaultMediaPipeConfig(): MediaPipeMonitoringConfig {
     offScreenGazeThresholdRatio: 0.32,
     offScreenSustainedMs: 4000,
     noFaceSustainedMs: 3000,
+    eyeBlinkThreshold: readEnvNumber(
+      "VITE_MEDIAPIPE_EYE_BLINK_THRESHOLD",
+      0.65,
+      0.3,
+      0.95,
+    ),
+    prolongedEyeClosureMs: readEnvNumber(
+      "VITE_MEDIAPIPE_PROLONGED_EYE_CLOSURE_MS",
+      3000,
+      1000,
+      30000,
+    ),
     darkFrameVarianceThreshold: 12,
     darkFrameMeanThreshold: 10,
     heartbeatIntervalMs: 10000,

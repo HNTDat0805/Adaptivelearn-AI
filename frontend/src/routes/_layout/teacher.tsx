@@ -332,12 +332,29 @@ function TeacherDashboardPage() {
               const filtered = prev.filter((a) => a.id !== incoming.id)
               return [incoming, ...filtered].slice(0, 10)
             })
-            toast.warning(incoming.title, {
-              description: incoming.message,
-            })
+            if (incoming.status === "ACTIVE") {
+              toast.warning(incoming.title, {
+                description: incoming.message,
+              })
+            }
             void queryClient.invalidateQueries({
               queryKey: ["teacherStudents", selectedClassId],
             })
+          } else if (payload.event === "alert_resolved" && payload.alert) {
+            const resolvedId = payload.alert.id
+            setRealtimeMonitoringAlerts((prev) =>
+              prev.filter((a) => a.id !== resolvedId),
+            )
+            void queryClient.invalidateQueries({
+              queryKey: ["teacherStudents", selectedClassId],
+            })
+          } else if (payload.event === "alert_acknowledged" && payload.alert) {
+            const ackAlert = payload.alert
+            setRealtimeMonitoringAlerts((prev) =>
+              prev.map((a) =>
+                a.id === ackAlert.id ? { ...a, status: ackAlert.status } : a,
+              ),
+            )
           }
         } catch {
           // Ignore malformed WS frames

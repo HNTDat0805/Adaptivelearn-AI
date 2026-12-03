@@ -30,9 +30,16 @@ class CameraStateDetector(BaseMonitoringDetector):
     """Processes, validates, and normalizes webcam hardware lifecycle telemetry."""
 
     VALID_CAMERA_STATES = {state.value for state in CameraState}
+    UNAVAILABLE_HARDWARE_STATES = {
+        CameraState.CAMERA_UNAVAILABLE.value,
+        CameraState.CAMERA_PERMISSION_DENIED.value,
+        CameraState.CAMERA_ERROR.value,
+    }
     SUPPORTED_SIGNALS = {
         SignalType.CAMERA_STATE_CHANGED.value,
+        SignalType.CAMERA_DISABLED.value,
         SignalType.CAMERA_UNAVAILABLE.value,
+        SignalType.CAMERA_STREAM_INTERRUPTED.value,
         SignalType.CAMERA_OCCLUDED.value,
         SignalType.LOW_VISIBILITY.value,
     }
@@ -62,11 +69,23 @@ class CameraStateDetector(BaseMonitoringDetector):
             signal.source = "camera_state_detector"
             return signal
 
+        if signal.signal_type == SignalType.CAMERA_DISABLED.value:
+            signal.signal_value = CameraState.CAMERA_DISABLED.value
+            signal.confidence = max(0.0, min(1.0, float(signal.confidence)))
+            signal.source = "camera_state_detector"
+            return signal
+
+        if signal.signal_type == SignalType.CAMERA_STREAM_INTERRUPTED.value:
+            signal.signal_value = CameraState.CAMERA_STREAM_INTERRUPTED.value
+            signal.confidence = max(0.0, min(1.0, float(signal.confidence)))
+            signal.source = "camera_state_detector"
+            return signal
+
         if signal.signal_type == SignalType.CAMERA_UNAVAILABLE.value:
             raw_state = (signal.signal_value or "").strip().lower()
             signal.signal_value = (
                 raw_state
-                if raw_state in self.VALID_CAMERA_STATES
+                if raw_state in self.UNAVAILABLE_HARDWARE_STATES
                 else CameraState.CAMERA_UNAVAILABLE.value
             )
             signal.confidence = max(0.0, min(1.0, float(signal.confidence)))
@@ -254,6 +273,9 @@ class AnomalyAggregator:
         SignalType.HEAD_AWAY.value,
         SignalType.HEAD_DOWN.value,
         SignalType.GAZE_AWAY_FROM_SCREEN.value,
+        SignalType.PROLONGED_EYE_CLOSURE.value,
+    }
+    EYE_CLOSURE_SIGNALS = {
         SignalType.EYES_CLOSED.value,
         SignalType.PROLONGED_EYE_CLOSURE.value,
     }
@@ -266,6 +288,20 @@ class AnomalyAggregator:
         SignalType.CAMERA_UNAVAILABLE.value,
         SignalType.CAMERA_OCCLUDED.value,
         SignalType.LOW_VISIBILITY.value,
+    }
+    CAMERA_DISABLED_SIGNALS = {
+        SignalType.CAMERA_DISABLED.value,
+    }
+    CAMERA_INTERRUPTED_SIGNALS = {
+        SignalType.CAMERA_STREAM_INTERRUPTED.value,
+    }
+    NON_STREAMING_CAMERA_VALUES = {
+        CameraState.CAMERA_UNAVAILABLE.value,
+        CameraState.CAMERA_DISABLED.value,
+        CameraState.CAMERA_STREAM_STOPPED.value,
+        CameraState.CAMERA_STREAM_INTERRUPTED.value,
+        CameraState.CAMERA_PERMISSION_DENIED.value,
+        CameraState.CAMERA_ERROR.value,
     }
 
     def __init__(self, settings: Settings | None = None) -> None:
@@ -309,23 +345,26 @@ class AnomalyAggregator:
         return windows
 
     @classmethod
+    def _is_camera_inactive_signal(cls, sig: ObservationSignalCreate) -> bool:
+        return (
+            sig.signal_type in cls.CAMERA_LOSS_SIGNALS
+            or sig.signal_type in cls.CAMERA_DISABLED_SIGNALS
+            or sig.signal_type in cls.CAMERA_INTERRUPTED_SIGNALS
+            or (
+                sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value
+                and (sig.signal_value or "").strip().lower()
+                in cls.NON_STREAMING_CAMERA_VALUES
+            )
+        )
+
+    @classmethod
     def is_absence_target(cls, sig: ObservationSignalCreate) -> bool:
         return sig.signal_type in cls.ABSENCE_SIGNALS
 
     @classmethod
     def is_absence_break(cls, sig: ObservationSignalCreate) -> bool:
-        return (
-            sig.signal_type in cls.PRESENT_SIGNALS
-            or sig.signal_type in cls.CAMERA_LOSS_SIGNALS
-            or (
-                sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value
-                and (sig.signal_value or "").lower()
-                in (
-                    CameraState.CAMERA_UNAVAILABLE.value,
-                    CameraState.CAMERA_DISABLED.value,
-                    CameraState.CAMERA_STREAM_STOPPED.value,
-                )
-            )
+        return sig.signal_type in cls.PRESENT_SIGNALS or cls._is_camera_inactive_signal(
+            sig
         )
 
     @classmethod
@@ -341,19 +380,27 @@ class AnomalyAggregator:
         return (
             sig.signal_type in cls.FORWARD_GAZE_SIGNALS
             or sig.signal_type in cls.ABSENCE_SIGNALS
-            or sig.signal_type in cls.CAMERA_LOSS_SIGNALS
+            or cls._is_camera_inactive_signal(sig)
             or (
                 sig.signal_type == SignalType.HEAD_DIRECTION_CHANGED.value
                 and (sig.signal_value or "").strip().lower() == "forward"
             )
+        )
+
+    @classmethod
+    def is_eye_closure_target(cls, sig: ObservationSignalCreate) -> bool:
+        return sig.signal_type in cls.EYE_CLOSURE_SIGNALS
+
+    @classmethod
+    def is_eye_closure_break(cls, sig: ObservationSignalCreate) -> bool:
+        meta = sig.signal_metadata or {}
+        return (
+            sig.signal_type in cls.FORWARD_GAZE_SIGNALS
+            or sig.signal_type in cls.ABSENCE_SIGNALS
+            or cls._is_camera_inactive_signal(sig)
             or (
-                sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value
-                and (sig.signal_value or "").lower()
-                in (
-                    CameraState.CAMERA_UNAVAILABLE.value,
-                    CameraState.CAMERA_DISABLED.value,
-                    CameraState.CAMERA_STREAM_STOPPED.value,
-                )
+                sig.signal_type == SignalType.FACE_PRESENT.value
+                and not bool(meta.get("eyes_closed"))
             )
         )
 
@@ -461,6 +508,7 @@ class AnomalyAggregator:
         *,
         face_absence_threshold: float | None = None,
         off_screen_threshold: float | None = None,
+        eye_closure_threshold: float | None = None,
         max_gap_seconds: float | None = None,
         new_batch_only_signals: list[ObservationSignalCreate] | None = None,
         existing_temporal_anomalies: Sequence[ObservationSignal] | None = None,
@@ -480,6 +528,11 @@ class AnomalyAggregator:
             off_screen_threshold
             if off_screen_threshold is not None
             else self._settings.MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS
+        )
+        eye_threshold = (
+            eye_closure_threshold
+            if eye_closure_threshold is not None
+            else self._settings.MONITORING_PROLONGED_EYE_CLOSURE_THRESHOLD_SECONDS
         )
         # Disconnection / missing data gap boundary: gaps larger than max_step
         # are treated as disconnects and NEVER accumulated as continuous absence.
@@ -609,11 +662,13 @@ class AnomalyAggregator:
                 )
             )
 
-        # 3. Evaluate Unexpected Camera Dropout / Occlusion / Low Visibility
+        # 3. Evaluate Unexpected Camera Dropout / Stream Interruption / Occlusion
+        # Note: Intentional CAMERA_DISABLED is NOT an unexpected camera dropout.
         for idx, sig in enumerate(candidate_instant_signals):
             sig_ts = _as_utc(sig.timestamp)
             obs_id = self._obs_id_of(sig, idx)
             det_cam_id = f"evt-camdrop-{obs_id}"[:64]
+            det_int_id = f"evt-streamint-{obs_id}"[:64]
             if sig.signal_type in self.CAMERA_LOSS_SIGNALS:
                 cam_summary = (
                     f"Cảnh báo chất lượng/trạng thái camera: "
@@ -637,6 +692,36 @@ class AnomalyAggregator:
                                 MonitoringEventType.CAMERA_QUALITY_WARNING.value
                             ),
                             "evidence_summary": cam_summary,
+                            "source_observation_ids": [obs_id],
+                            "schema_version": schema_ver,
+                            "model_version": model_ver,
+                        },
+                    )
+                )
+            elif sig.signal_type in self.CAMERA_INTERRUPTED_SIGNALS:
+                int_summary = (
+                    "Luồng video từ camera bị gián đoạn bất ngờ trong phiên quan sát."
+                )
+                anomalies.append(
+                    ObservationSignalCreate(
+                        signal_type=SignalType.ANOMALY_STREAM_INTERRUPTED.value,
+                        signal_value=CameraState.CAMERA_STREAM_INTERRUPTED.value,
+                        confidence=sig.confidence,
+                        timestamp=sig_ts,
+                        captured_at=sig_ts,
+                        source="anomaly_aggregator",
+                        client_event_id=det_int_id,
+                        observation_id=det_int_id,
+                        schema_version=schema_ver,
+                        model_version=model_ver,
+                        signal_metadata={
+                            "camera_state": (
+                                CameraState.CAMERA_STREAM_INTERRUPTED.value
+                            ),
+                            "canonical_event_type": (
+                                MonitoringEventType.CAMERA_QUALITY_WARNING.value
+                            ),
+                            "evidence_summary": int_summary,
                             "source_observation_ids": [obs_id],
                             "schema_version": schema_ver,
                             "model_version": model_ver,
@@ -669,6 +754,32 @@ class AnomalyAggregator:
                                     MonitoringEventType.CAMERA_QUALITY_WARNING.value
                                 ),
                                 "evidence_summary": cam_summary,
+                                "source_observation_ids": [obs_id],
+                                "schema_version": schema_ver,
+                                "model_version": model_ver,
+                            },
+                        )
+                    )
+                elif val == CameraState.CAMERA_STREAM_INTERRUPTED.value:
+                    int_summary = f"Trạng thái luồng camera bị gián đoạn ({val})."
+                    anomalies.append(
+                        ObservationSignalCreate(
+                            signal_type=SignalType.ANOMALY_STREAM_INTERRUPTED.value,
+                            signal_value=CameraState.CAMERA_STREAM_INTERRUPTED.value,
+                            confidence=1.0,
+                            timestamp=sig_ts,
+                            captured_at=sig_ts,
+                            source="anomaly_aggregator",
+                            client_event_id=det_int_id,
+                            observation_id=det_int_id,
+                            schema_version=schema_ver,
+                            model_version=model_ver,
+                            signal_metadata={
+                                "camera_state": val,
+                                "canonical_event_type": (
+                                    MonitoringEventType.CAMERA_QUALITY_WARNING.value
+                                ),
+                                "evidence_summary": int_summary,
                                 "source_observation_ids": [obs_id],
                                 "schema_version": schema_ver,
                                 "model_version": model_ver,
@@ -729,5 +840,64 @@ class AnomalyAggregator:
                 build_event_fn=_build_off_screen_event,
             )
         )
+
+        # 5. Evaluate Sustained Eye Closure (brief blinks < threshold are ignored)
+        has_explicit_prolonged_eye = any(
+            s.signal_type == SignalType.PROLONGED_EYE_CLOSURE.value
+            for s in candidate_instant_signals
+        )
+        if not has_explicit_prolonged_eye:
+            existing_eye_windows = self._parse_existing_episode_windows(
+                existing_temporal_anomalies,
+                SignalType.PROLONGED_EYE_CLOSURE.value,
+            )
+
+            def _build_eye_closure_event(
+                ep_start: datetime,
+                trig_ts: datetime,
+                dur: float,
+                src_ids: list[str],
+            ) -> ObservationSignalCreate:
+                ep_key = int(ep_start.timestamp() * 1000)
+                det_eye_id = f"evt-eyeclosure-{ep_key}"
+                eye_summary = (
+                    f"Ghi nhận trạng thái nhắm mắt kéo dài khoảng "
+                    f"{round(dur, 1)}s (chỉ mang tính tham khảo quan sát)."
+                )
+                return ObservationSignalCreate(
+                    signal_type=SignalType.PROLONGED_EYE_CLOSURE.value,
+                    signal_value=f"prolonged_eye_closure_{round(dur, 1)}s",
+                    confidence=0.85,
+                    timestamp=trig_ts,
+                    captured_at=trig_ts,
+                    source="anomaly_aggregator",
+                    client_event_id=det_eye_id,
+                    observation_id=det_eye_id,
+                    schema_version=schema_ver,
+                    model_version=model_ver,
+                    signal_metadata={
+                        "duration_seconds": round(dur, 2),
+                        "canonical_event_type": (
+                            MonitoringEventType.POSSIBLE_ATTENTION_DROP.value
+                        ),
+                        "evidence_summary": eye_summary,
+                        "source_observation_ids": list(src_ids),
+                        "episode_started_at": ep_start.isoformat(),
+                        "schema_version": schema_ver,
+                        "model_version": model_ver,
+                    },
+                )
+
+            anomalies.extend(
+                self._evaluate_sustained_episode_chains(
+                    sorted_signals=sorted_signals,
+                    target_predicate=self.is_eye_closure_target,
+                    break_predicate=self.is_eye_closure_break,
+                    threshold_seconds=eye_threshold,
+                    max_step=max_step,
+                    existing_windows=existing_eye_windows,
+                    build_event_fn=_build_eye_closure_event,
+                )
+            )
 
         return anomalies

@@ -58,6 +58,7 @@ class CameraState(StrEnum):
     CAMERA_DISABLED = "camera_disabled"
     CAMERA_STREAM_STARTED = "camera_stream_started"
     CAMERA_STREAM_STOPPED = "camera_stream_stopped"
+    CAMERA_STREAM_INTERRUPTED = "camera_stream_interrupted"
     CAMERA_ERROR = "camera_error"
 
 
@@ -66,7 +67,9 @@ class SignalType(StrEnum):
 
     # Camera State & Quality
     CAMERA_STATE_CHANGED = "CAMERA_STATE_CHANGED"
+    CAMERA_DISABLED = "CAMERA_DISABLED"
     CAMERA_UNAVAILABLE = "CAMERA_UNAVAILABLE"
+    CAMERA_STREAM_INTERRUPTED = "CAMERA_STREAM_INTERRUPTED"
     CAMERA_OCCLUDED = "CAMERA_OCCLUDED"
     LOW_VISIBILITY = "LOW_VISIBILITY"
     UNKNOWN = "UNKNOWN"

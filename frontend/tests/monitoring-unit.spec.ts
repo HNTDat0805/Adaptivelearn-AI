@@ -8,6 +8,7 @@ import {
   createInitialEvaluationState,
   detectClientCapabilities,
   estimateApproximateGaze,
+  evaluateEyeState,
   evaluateFaceFrame,
   extractHeadPoseFromLandmarks,
   extractHeadPoseFromMatrix,
@@ -417,5 +418,145 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
     expect(initFailed.inferenceExecution).toBe("init_failed")
     expect(initFailed.canRunCvInference).toBe(false)
     expect(initFailed.fallbackReason).toBe("model_404")
+  })
+
+  test("never fabricates gaze off-screen from head pose alone when eye data is unavailable", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const noIrisFace = buildSyntheticFaceLandmarks({
+      includeIris: false,
+      noseX: 0.65,
+    })
+
+    // Non-gaze blendshape only (e.g. mouthSmile) + strong head yaw must still report gaze unavailable
+    const nonGazeBlendshapes = {
+      headIndex: 0,
+      headName: "default",
+      categories: [
+        {
+          categoryName: "mouthSmileLeft",
+          score: 0.7,
+          index: 0,
+          displayName: "",
+        },
+      ],
+    }
+    const gaze = estimateApproximateGaze(
+      noIrisFace,
+      nonGazeBlendshapes,
+      { yawDegrees: 38, pitchDegrees: 25, rollDegrees: 0 },
+      cfg,
+    )
+    expect(gaze.available).toBe(false)
+    expect(gaze.offScreenLikely).toBe(false)
+
+    // Frame evaluation emits HEAD_AWAY / HEAD_DIRECTION_CHANGED, never POSSIBLE_OFF_SCREEN_GAZE
+    const res = evaluateFaceFrame(
+      { faceLandmarks: [noIrisFace], faceBlendshapes: [nonGazeBlendshapes] },
+      createInitialEvaluationState(),
+      10000,
+      cfg,
+    )
+    const types = res.events.map((e) => e.signal_type)
+    expect(types).toContain("HEAD_DIRECTION_CHANGED")
+    expect(types).toContain("HEAD_AWAY")
+    expect(types).not.toContain("POSSIBLE_OFF_SCREEN_GAZE")
+  })
+
+  test("distinguishes brief eye closure from prolonged eye closure and missing eye data", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const face = buildSyntheticFaceLandmarks({ includeIris: false })
+
+    // Missing eye data -> available=false
+    const missingEye = evaluateEyeState(face, undefined, cfg)
+    expect(missingEye.available).toBe(false)
+    expect(missingEye.eyesClosed).toBe(false)
+
+    const closedBlendshapes = {
+      headIndex: 0,
+      headName: "default",
+      categories: [
+        {
+          categoryName: "eyeBlinkLeft",
+          score: 0.85,
+          index: 0,
+          displayName: "",
+        },
+        {
+          categoryName: "eyeBlinkRight",
+          score: 0.88,
+          index: 1,
+          displayName: "",
+        },
+      ],
+    }
+    const openBlendshapes = {
+      headIndex: 0,
+      headName: "default",
+      categories: [
+        {
+          categoryName: "eyeBlinkLeft",
+          score: 0.05,
+          index: 0,
+          displayName: "",
+        },
+        {
+          categoryName: "eyeBlinkRight",
+          score: 0.04,
+          index: 1,
+          displayName: "",
+        },
+      ],
+    }
+
+    // 1. Brief blink (500ms < 3000ms) emits EYES_CLOSED, never PROLONGED_EYE_CLOSURE
+    let state = createInitialEvaluationState()
+    const f1 = evaluateFaceFrame(
+      { faceLandmarks: [face], faceBlendshapes: [closedBlendshapes] },
+      state,
+      10000,
+      cfg,
+    )
+    state = f1.nextState
+    expect(f1.events.map((e) => e.signal_type)).toContain("EYES_CLOSED")
+    expect(f1.events.map((e) => e.signal_type)).not.toContain(
+      "PROLONGED_EYE_CLOSURE",
+    )
+
+    const f2 = evaluateFaceFrame(
+      { faceLandmarks: [face], faceBlendshapes: [closedBlendshapes] },
+      state,
+      10500,
+      cfg,
+    )
+    state = f2.nextState
+    expect(f2.events.map((e) => e.signal_type)).not.toContain(
+      "PROLONGED_EYE_CLOSURE",
+    )
+
+    // Re-open eyes resets timer
+    state = evaluateFaceFrame(
+      { faceLandmarks: [face], faceBlendshapes: [openBlendshapes] },
+      state,
+      11000,
+      cfg,
+    ).nextState
+    expect(state.eyesClosedStartedAtMs).toBeNull()
+
+    // 2. Sustained closure (>= 3000ms) emits PROLONGED_EYE_CLOSURE
+    state = evaluateFaceFrame(
+      { faceLandmarks: [face], faceBlendshapes: [closedBlendshapes] },
+      state,
+      20000,
+      cfg,
+    ).nextState
+    const fProlonged = evaluateFaceFrame(
+      { faceLandmarks: [face], faceBlendshapes: [closedBlendshapes] },
+      state,
+      23200,
+      cfg,
+    )
+    expect(fProlonged.events.map((e) => e.signal_type)).toContain(
+      "PROLONGED_EYE_CLOSURE",
+    )
   })
 })

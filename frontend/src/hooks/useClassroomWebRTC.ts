@@ -513,18 +513,32 @@ export function useClassroomWebRTC({
 
       const currentStream = localStreamRef.current
       const existingTrack = currentStream?.getVideoTracks()[0]
-      if (existingTrack) {
-        const nextState = !cameraEnabled
-        existingTrack.enabled = nextState
-        setCameraEnabled(nextState)
+      if (existingTrack && cameraEnabled) {
+        existingTrack.onended = null
+        existingTrack.onmute = null
+        existingTrack.enabled = false
+        existingTrack.stop()
+        currentStream?.removeTrack(existingTrack)
+        const remainingTracks = currentStream?.getTracks() ?? []
+        if (remainingTracks.length > 0) {
+          setLocalMediaStream(new MediaStream(remainingTracks))
+        } else {
+          localStreamRef.current = null
+          setLocalMediaStream(null)
+        }
+        setCameraEnabled(false)
+        await syncAllPeersTracks()
         if (syncBackend && sessionId) {
           void ClassroomService.updateMediaState(sessionId, {
             mic_enabled: micEnabled,
-            camera_enabled: nextState,
+            camera_enabled: false,
             screen_sharing: screenSharing,
           }).catch(() => undefined)
         }
-        return nextState
+        return false
+      }
+      if (existingTrack && existingTrack.readyState !== "live") {
+        currentStream?.removeTrack(existingTrack)
       }
 
       try {

@@ -620,7 +620,7 @@ class ClassroomService:
                 camera_state=(
                     CameraState.CAMERA_STREAM_STARTED.value
                     if cam
-                    else CameraState.CAMERA_AVAILABLE.value
+                    else CameraState.CAMERA_DISABLED.value
                 ),
             )
             mon_session_id = mon_session.id
@@ -629,6 +629,7 @@ class ClassroomService:
                     classroom_session_id=session_id,
                     student_id=user.id,
                     signal_value="camera_off_on_join",
+                    monitoring_session_id=mon_session_id,
                 )
             refreshed = await self._repo.get_session_by_id(session_id) or refreshed
 
@@ -700,6 +701,7 @@ class ClassroomService:
             if is_manager
             else ClassroomParticipantRole.PARTICIPANT.value
         )
+        prev_camera_enabled = existing.camera_enabled if existing is not None else None
         updated = await self._repo.upsert_participant(
             session_id=session_id,
             user_id=user.id,
@@ -711,19 +713,27 @@ class ClassroomService:
         )
         await self._session.commit()
 
-        if (
-            not is_manager
-            and session_obj.status == ClassroomSessionStatus.LIVE.value
-            and not payload.camera_enabled
-            and (existing is None or existing.camera_enabled)
-        ):
-            await MonitoringService(
-                self._session, settings=self._settings
-            ).emit_classroom_camera_off_notice(
-                classroom_session_id=session_id,
-                student_id=user.id,
-                signal_value="camera_turned_off",
-            )
+        if not is_manager and session_obj.status == ClassroomSessionStatus.LIVE.value:
+            if not payload.camera_enabled and (
+                prev_camera_enabled is None or prev_camera_enabled
+            ):
+                await MonitoringService(
+                    self._session, settings=self._settings
+                ).record_classroom_camera_state_change(
+                    classroom_session_id=session_id,
+                    student_id=user.id,
+                    camera_enabled=False,
+                )
+            elif payload.camera_enabled and (
+                prev_camera_enabled is None or not prev_camera_enabled
+            ):
+                await MonitoringService(
+                    self._session, settings=self._settings
+                ).record_classroom_camera_state_change(
+                    classroom_session_id=session_id,
+                    student_id=user.id,
+                    camera_enabled=True,
+                )
 
         mapped = _map_participant(updated)
         await self._realtime.broadcast_to_room(

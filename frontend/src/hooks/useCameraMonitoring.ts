@@ -22,6 +22,7 @@ export type CameraMonitoringState =
   | "camera_disabled"
   | "camera_stream_started"
   | "camera_stream_stopped"
+  | "camera_stream_interrupted"
   | "camera_error"
 
 export type MediaPipeRuntimeStatus =
@@ -56,6 +57,8 @@ interface UseCameraMonitoringOptions {
   enabled?: boolean
   userConsent?: boolean
   throttleIntervalMs?: number
+  externalCameraEnabled?: boolean
+  externalMediaStream?: MediaStream | null
 }
 
 const MAX_OFFLINE_BUFFER_SIZE = 500
@@ -75,6 +78,8 @@ export function useCameraMonitoring({
   enabled = true,
   userConsent = true,
   throttleIntervalMs = 2000,
+  externalCameraEnabled,
+  externalMediaStream,
 }: UseCameraMonitoringOptions) {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [sessionStatus, setSessionStatus] =
@@ -113,6 +118,21 @@ export function useCameraMonitoring({
   )
   const wsRef = useRef<WebSocket | null>(null)
   const isPausedRef = useRef<boolean>(false)
+  const isAcquiringMediaRef = useRef<boolean>(false)
+  const cvEpochRef = useRef<number>(0)
+  const usesExternalCamera = externalCameraEnabled !== undefined
+  const externalCameraEnabledRef = useRef<boolean | undefined>(
+    externalCameraEnabled,
+  )
+  const externalMediaStreamRef = useRef<MediaStream | null | undefined>(
+    externalMediaStream,
+  )
+  const prevExternalCameraEnabledRef = useRef<boolean | undefined>(
+    externalCameraEnabled,
+  )
+
+  externalCameraEnabledRef.current = externalCameraEnabled
+  externalMediaStreamRef.current = externalMediaStream
 
   useEffect(() => {
     sessionIdRef.current = sessionId
@@ -123,6 +143,7 @@ export function useCameraMonitoring({
   }, [isPaused])
 
   const releaseMediaAndCv = useCallback(() => {
+    cvEpochRef.current += 1
     if (monitorRef.current) {
       monitorRef.current.dispose()
       monitorRef.current = null
@@ -139,6 +160,27 @@ export function useCameraMonitoring({
       videoRef.current.srcObject = null
     }
     setIsStreaming(false)
+  }, [])
+
+  const stopCvOnly = useCallback((purgeBufferedOpticalSignals = false) => {
+    cvEpochRef.current += 1
+    if (monitorRef.current) {
+      monitorRef.current.dispose()
+      monitorRef.current = null
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+    if (purgeBufferedOpticalSignals && signalBufferRef.current.length > 0) {
+      signalBufferRef.current = signalBufferRef.current.filter(
+        (sig) => sig.source !== "mediapipe_face_landmarker",
+      )
+      setOfflineQueueSize(signalBufferRef.current.length)
+    }
+    setIsStreaming(false)
+    setFaceCount(0)
+    setHeadDirection("forward")
+    setConfidence(0)
   }, [])
 
   const closeWebSocket = useCallback(() => {
@@ -362,6 +404,7 @@ export function useCameraMonitoring({
         )
         return { stream: null, state: "camera_unavailable" }
       }
+      isAcquiringMediaRef.current = true
       const mediaStream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 320 },
@@ -370,6 +413,9 @@ export function useCameraMonitoring({
         },
         audio: false,
       })
+      setTimeout(() => {
+        isAcquiringMediaRef.current = false
+      }, 250)
       setErrorMessage(null)
 
       const videoTrack = mediaStream.getVideoTracks()[0]
@@ -387,21 +433,23 @@ export function useCameraMonitoring({
               // Ignore teardown cleanup error on detached video element
             }
           }
-          setCameraState("camera_unavailable")
+          setCameraState("camera_stream_interrupted")
           setMediaPipeStatus("fallback_unavailable")
           setIsStreaming(false)
-          setErrorMessage("Kết nối camera đã bị ngắt trong quá trình học.")
+          setErrorMessage(
+            "Kết nối luồng camera bị gián đoạn trong quá trình học.",
+          )
           queueSignal({
-            signal_type: "CAMERA_UNAVAILABLE",
-            signal_value: "camera_disconnected",
+            signal_type: "CAMERA_STREAM_INTERRUPTED",
+            signal_value: "camera_stream_interrupted",
             confidence: 1.0,
             source: "client_camera_sensor",
           })
         }
         videoTrack.onmute = () => {
           queueSignal({
-            signal_type: "CAMERA_UNAVAILABLE",
-            signal_value: "camera_track_muted",
+            signal_type: "CAMERA_STREAM_INTERRUPTED",
+            signal_value: "camera_stream_interrupted",
             confidence: 0.9,
             source: "client_camera_sensor",
           })
@@ -409,6 +457,7 @@ export function useCameraMonitoring({
       }
       return { stream: mediaStream, state: "camera_stream_started" }
     } catch (err: unknown) {
+      isAcquiringMediaRef.current = false
       const error = err as { name?: string; message?: string }
       if (
         error.name === "NotAllowedError" ||
@@ -476,11 +525,31 @@ export function useCameraMonitoring({
           : configRef.current.processingFps,
       )
 
-      const { stream: mediaStream, state: resolvedCameraState } =
-        await acquireCameraStream()
+      let mediaStream: MediaStream | null = null
+      let resolvedCameraState: CameraMonitoringState = "camera_disabled"
+
+      if (usesExternalCamera) {
+        const extCamOn = Boolean(externalCameraEnabledRef.current)
+        const extStream = externalMediaStreamRef.current ?? null
+        const liveTrack = extStream
+          ?.getVideoTracks()
+          .find((t) => t.readyState === "live" && t.enabled)
+        if (extCamOn && extStream && liveTrack) {
+          mediaStream = extStream
+          resolvedCameraState = "camera_stream_started"
+        } else if (extCamOn) {
+          resolvedCameraState = "camera_available"
+        } else {
+          resolvedCameraState = "camera_disabled"
+        }
+      } else {
+        const acquired = await acquireCameraStream()
+        mediaStream = acquired.stream
+        resolvedCameraState = acquired.state
+      }
 
       if (!isSubscribed) {
-        if (mediaStream) {
+        if (mediaStream && !usesExternalCamera) {
           for (const track of mediaStream.getTracks()) {
             track.stop()
           }
@@ -490,7 +559,9 @@ export function useCameraMonitoring({
 
       setCameraState(resolvedCameraState)
       if (mediaStream) {
-        streamRef.current = mediaStream
+        if (!usesExternalCamera) {
+          streamRef.current = mediaStream
+        }
         setIsStreaming(true)
         if (videoRef.current) {
           try {
@@ -500,6 +571,8 @@ export function useCameraMonitoring({
             // Autoplay or video attachment fallback
           }
         }
+      } else if (resolvedCameraState === "camera_disabled") {
+        setMediaPipeStatus("paused")
       } else {
         setMediaPipeStatus("fallback_unavailable")
       }
@@ -568,21 +641,28 @@ export function useCameraMonitoring({
 
           queueSignal({
             signal_type:
-              resolvedCameraState === "camera_unavailable" ||
-              resolvedCameraState === "camera_permission_denied" ||
-              resolvedCameraState === "camera_error"
-                ? "CAMERA_UNAVAILABLE"
-                : "CAMERA_STATE_CHANGED",
+              resolvedCameraState === "camera_disabled"
+                ? "CAMERA_DISABLED"
+                : resolvedCameraState === "camera_unavailable" ||
+                    resolvedCameraState === "camera_permission_denied" ||
+                    resolvedCameraState === "camera_error"
+                  ? "CAMERA_UNAVAILABLE"
+                  : "CAMERA_STATE_CHANGED",
             signal_value: resolvedCameraState,
             confidence: 1.0,
             source: "client_camera_sensor",
           })
 
           if (mediaStream && videoRef.current) {
+            const startEpoch = ++cvEpochRef.current
             void startLocalCvPipeline(
               videoRef.current,
               configRef.current,
-              () => isSubscribed,
+              () =>
+                isSubscribed &&
+                cvEpochRef.current === startEpoch &&
+                (!usesExternalCamera ||
+                  Boolean(externalCameraEnabledRef.current)),
             )
           }
         }
@@ -613,7 +693,8 @@ export function useCameraMonitoring({
     }
 
     const handleBlur = () => {
-      if (isPausedRef.current) return
+      if (isPausedRef.current || isAcquiringMediaRef.current) return
+      if (typeof document !== "undefined" && document.hidden) return
       queueSignal({
         signal_type: "WINDOW_BLUR",
         signal_value: "window_blurred",
@@ -623,7 +704,7 @@ export function useCameraMonitoring({
     }
 
     const handleFocus = () => {
-      if (isPausedRef.current) return
+      if (isPausedRef.current || isAcquiringMediaRef.current) return
       queueSignal({
         signal_type: "WINDOW_FOCUS",
         signal_value: "window_focused",
@@ -698,6 +779,7 @@ export function useCameraMonitoring({
     classroomSessionId,
     enabled,
     userConsent,
+    usesExternalCamera,
     throttleIntervalMs,
     queueSignal,
     flushSignals,
@@ -707,16 +789,122 @@ export function useCameraMonitoring({
     closeWebSocket,
   ])
 
+  // Synchronize classroom external camera toggle (ON <-> OFF) without ending
+  // or duplicating MonitoringSession and without leaking stale CV frames.
+  useEffect(() => {
+    if (!usesExternalCamera) return
+    const prevEnabled = prevExternalCameraEnabledRef.current
+    prevExternalCameraEnabledRef.current = externalCameraEnabled
+
+    if (!sessionId || isPausedRef.current) {
+      if (!externalCameraEnabled) {
+        stopCvOnly(true)
+        setCameraState("camera_disabled")
+        setMediaPipeStatus("paused")
+      }
+      return
+    }
+
+    if (!externalCameraEnabled) {
+      stopCvOnly(true)
+      setCameraState("camera_disabled")
+      setMediaPipeStatus("paused")
+      setErrorMessage(null)
+      if (prevEnabled === true) {
+        queueSignal({
+          signal_type: "CAMERA_DISABLED",
+          signal_value: "camera_disabled",
+          confidence: 1.0,
+          source: "client_camera_sensor",
+        })
+        void flushSignals()
+      }
+      return
+    }
+
+    const liveTrack = externalMediaStream
+      ?.getVideoTracks()
+      .find((t) => t.readyState === "live" && t.enabled)
+
+    if (!externalMediaStream || !liveTrack) {
+      return
+    }
+
+    const handleUnexpectedEnded = () => {
+      if (!externalCameraEnabledRef.current) return
+      stopCvOnly(true)
+      setCameraState("camera_stream_interrupted")
+      setMediaPipeStatus("fallback_unavailable")
+      setErrorMessage("Kết nối luồng camera bị gián đoạn trong buổi học.")
+      queueSignal({
+        signal_type: "CAMERA_STREAM_INTERRUPTED",
+        signal_value: "camera_stream_interrupted",
+        confidence: 1.0,
+        source: "client_camera_sensor",
+      })
+      void flushSignals()
+    }
+    liveTrack.addEventListener("ended", handleUnexpectedEnded)
+
+    const shouldRestartCv =
+      prevEnabled === false || !monitorRef.current || !isStreaming
+    if (shouldRestartCv && videoRef.current) {
+      stopCvOnly(false)
+      setCameraState("camera_stream_started")
+      setIsStreaming(true)
+      setErrorMessage(null)
+      try {
+        videoRef.current.srcObject = externalMediaStream
+        void videoRef.current.play().catch(() => {})
+      } catch {
+        // Ignore detached playback error
+      }
+      if (prevEnabled === false) {
+        queueSignal({
+          signal_type: "CAMERA_STATE_CHANGED",
+          signal_value: "camera_stream_started",
+          confidence: 1.0,
+          source: "client_camera_sensor",
+        })
+        void flushSignals()
+      }
+      const nextEpoch = ++cvEpochRef.current
+      void startLocalCvPipeline(
+        videoRef.current,
+        configRef.current,
+        () =>
+          Boolean(sessionIdRef.current) &&
+          !isPausedRef.current &&
+          cvEpochRef.current === nextEpoch &&
+          Boolean(externalCameraEnabledRef.current),
+      )
+    }
+
+    return () => {
+      liveTrack.removeEventListener("ended", handleUnexpectedEnded)
+    }
+  }, [
+    usesExternalCamera,
+    externalCameraEnabled,
+    externalMediaStream,
+    sessionId,
+    isStreaming,
+    stopCvOnly,
+    queueSignal,
+    flushSignals,
+    startLocalCvPipeline,
+  ])
+
   const pauseMonitoring = useCallback(async () => {
     if (!sessionIdRef.current || isPausedRef.current) return
+    stopCvOnly(true)
     queueSignal({
-      signal_type: "CAMERA_STATE_CHANGED",
+      signal_type: "CAMERA_DISABLED",
       signal_value: "camera_disabled",
       confidence: 1.0,
       source: "client_camera_sensor",
     })
     await flushSignals()
-    monitorRef.current?.pause()
     releaseMediaAndCv()
     setIsPaused(true)
     setSessionStatus("PAUSED")
@@ -730,7 +918,7 @@ export function useCameraMonitoring({
     } catch (err) {
       console.warn("monitoring_pause_request_failed", err)
     }
-  }, [flushSignals, queueSignal, releaseMediaAndCv])
+  }, [flushSignals, queueSignal, releaseMediaAndCv, stopCvOnly])
 
   const resumeMonitoring = useCallback(async () => {
     if (!sessionIdRef.current || !isPausedRef.current) return

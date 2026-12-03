@@ -211,14 +211,6 @@ function ClassroomRoomPage() {
       !isCreatorHost,
   )
 
-  const studentMonitoring = useCameraMonitoring({
-    classroomSessionId: sessionDetail?.id,
-    enabled: isStudentInLiveMeeting,
-    userConsent: true,
-  })
-  const stopMonitoringRef = useRef(studentMonitoring.stopMonitoring)
-  stopMonitoringRef.current = studentMonitoring.stopMonitoring
-
   const rtc = useClassroomWebRTC({
     sessionId,
     selfUserId: user?.id ?? "",
@@ -240,6 +232,17 @@ function ClassroomRoomPage() {
         }
         return list
       })
+      if (participant.camera_enabled) {
+        setAttentionNotices((prev) =>
+          prev.map((item) =>
+            item.student_id === participant.user_id &&
+            (item.signal_type === "CAMERA_DISABLED" ||
+              item.title.endsWith(": tắt cam"))
+              ? { ...item, status: "RESOLVED" }
+              : item,
+          ),
+        )
+      }
     },
     onChatMessage: (msg) => {
       setLiveMessages((prev) => {
@@ -255,10 +258,12 @@ function ClassroomRoomPage() {
         )
         return [notice, ...filtered]
       })
-      setNoticesPanelOpen(true)
-      toast.warning(notice.title, {
-        description: notice.message,
-      })
+      if (notice.status === "ACTIVE") {
+        setNoticesPanelOpen(true)
+        toast.warning(notice.title, {
+          description: notice.message,
+        })
+      }
     },
     onSessionStateChange: (evt) => {
       if (evt === "session_started") {
@@ -278,6 +283,16 @@ function ClassroomRoomPage() {
       void queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
     },
   })
+
+  const studentMonitoring = useCameraMonitoring({
+    classroomSessionId: sessionDetail?.id,
+    enabled: isStudentInLiveMeeting,
+    userConsent: true,
+    externalCameraEnabled: rtc.cameraEnabled,
+    externalMediaStream: rtc.localMediaStream,
+  })
+  const stopMonitoringRef = useRef(studentMonitoring.stopMonitoring)
+  stopMonitoringRef.current = studentMonitoring.stopMonitoring
 
   const joinMutation = useMutation({
     mutationFn: () =>
@@ -1096,7 +1111,7 @@ function ClassroomRoomPage() {
                   data-testid={`participant-tile-${p.user_id}`}
                   className="relative aspect-video rounded-xl overflow-hidden bg-foreground/95 border border-border flex items-center justify-center"
                 >
-                  {stream ? (
+                  {p.camera_enabled && stream ? (
                     <MediaStreamVideo
                       stream={stream}
                       className="size-full object-cover"
@@ -1107,7 +1122,7 @@ function ClassroomRoomPage() {
                         {getInitials(p.full_name || p.email || "U")}
                       </div>
                       <span className="text-[11px] text-surface/75">
-                        {pcState === "connected"
+                        {!p.camera_enabled || pcState === "connected"
                           ? "Đang tắt camera"
                           : "Đang kết nối..."}
                       </span>
