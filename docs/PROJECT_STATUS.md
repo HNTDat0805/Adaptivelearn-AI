@@ -1042,3 +1042,17 @@ docker info --format "{{.ServerVersion}}"            # -> Error response from da
 | **Docker Compose Config** | `docker compose -f docker-compose.yml config --quiet` & `deploy/docker-compose.release.yml config --quiet` | Cả 2 cấu hình Compose đều hợp lệ (`exit 0`) | `VERIFIED` |
 | **Docker Engine / Live Postgres & Redis Containers** | `docker ps` | `BLOCKED`: Docker Desktop Linux Engine chưa chạy trên máy host (`open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.`) | `BLOCKED` |
 | **Webcam Vật lý & Mạng WAN Đa Máy** | — | Đã chạy MediaPipe WASM `FaceLandmarker` thực trên luồng fake-device của Chrome (`XNNPACK delegate`); chưa kiểm thử với phần cứng webcam vật lý thật ngoài đời và TURN WAN đa máy | `UNVERIFIED` |
+
+---
+
+## 39. Tinh gọn Nút Thao tác & Hiển thị Khóa học kèm Lớp thuộc Khóa tại Tab Phòng học & Lớp học (2026-12-03)
+
+- **Nguyên nhân đã xác định:**
+  - Tại [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx), tab `Phòng học & Lớp học` trước đây kiểm tra `classList.length === 0` để hiển thị khối trống `"Chưa có Lớp học được phân công"` kèm 2 nút lớn (`"+ Tạo Lớp học mới"` và `"Tạo Khóa học mới"`) ngay cả khi giảng viên **đã có sẵn khóa học** (ví dụ `"Giải tích"`).
+  - Tại [OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx), danh sách nhóm khóa học (`groupedClasses`) chỉ được dựng từ `classList`, nên những khóa học chưa mở lớp nào sẽ không xuất hiện cùng các khóa học khác.
+- **Khắc phục:**
+  - [teacher.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/routes/_layout/teacher.tsx): Chỉ hiển thị khối trống `teacher-empty-classes` khi giảng viên chưa có cả khóa học lẫn lớp học (`classList.length === 0 && manageableCourses.length === 0`, chờ `isCoursesLoading` hoàn tất); khi đã có khóa học, ẩn nút `"Tạo phòng học"` trên header nếu chưa có lớp nào (giữ duy nhất 1 nút `"Tạo lớp học"`) và chuyển thẳng vào `OnlineClassroomHub`.
+  - [OnlineClassroomHub.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Teacher/OnlineClassroomHub.tsx): Hợp nhất toàn bộ `manageableCourses` và `classList` theo từng khóa học để hiển thị mỗi khóa học (trạng thái `Đã xuất bản`/`Bản nháp`, số lượng lớp, liên kết `Biên soạn nội dung`) kèm đầy đủ các thẻ lớp thuộc khóa học đó (hoặc khung trạng thái khóa chưa có lớp kèm nút chọn nhanh khóa khi có nhiều khóa học), đồng thời ẩn mục `"Buổi học sắp tới"` khi chưa tồn tại lớp học nào.
+- **Kiểm chứng (`VERIFIED`):**
+  - `cd frontend; bunx biome check ./` (`112 files`, `0` lỗi), `bunx tsc -p tsconfig.build.json --noEmit` (exit `0`), `bun run build` (`2374 modules`, `784ms`, đồng bộ [backend/app/frontend/](file:///c:/Project/Adaptivelearn-AI/backend/app/frontend/index.html)).
+  - Playwright `--project=chromium --no-deps`: **`28/28 passed`** trên 5 bộ ([teacher.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/teacher.spec.ts) `10/10` gồm test mới cho khóa `"Giải tích"` chưa có lớp & đa khóa học, [classes-join-flow.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/classes-join-flow.spec.ts), [online-classroom.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/online-classroom.spec.ts), [teacher-authoring-and-timer.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/teacher-authoring-and-timer.spec.ts), [top-navigation.spec.ts](file:///c:/Project/Adaptivelearn-AI/frontend/tests/top-navigation.spec.ts)).

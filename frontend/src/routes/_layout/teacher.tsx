@@ -1419,7 +1419,7 @@ function TeacherDashboardPage() {
     )
   }
 
-  if (isClassesLoading) {
+  if (isClassesLoading || (classList.length === 0 && isCoursesLoading)) {
     return (
       <div
         data-testid="teacher-loading"
@@ -1630,39 +1630,45 @@ function TeacherDashboardPage() {
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            className="gap-1.5 h-9"
-            onClick={() => {
-              setActiveTab("classroom")
-              setClassroomDialogTrigger((prev) => ({
-                mode: "instant",
-                classId: selectedClassId || undefined,
-                nonce: (prev?.nonce ?? 0) + 1,
-              }))
-            }}
-          >
-            <Video className="size-4" aria-hidden="true" />
-            Tạo phòng học
-          </Button>
+        {(classList.length > 0 ||
+          manageableCourses.length > 0 ||
+          activeTab !== "classroom") && (
+          <div className="flex flex-wrap items-center gap-2">
+            {classList.length > 0 && (
+              <Button
+                size="sm"
+                className="gap-1.5 h-9"
+                onClick={() => {
+                  setActiveTab("classroom")
+                  setClassroomDialogTrigger((prev) => ({
+                    mode: "instant",
+                    classId: selectedClassId || undefined,
+                    nonce: (prev?.nonce ?? 0) + 1,
+                  }))
+                }}
+              >
+                <Video className="size-4" aria-hidden="true" />
+                Tạo phòng học
+              </Button>
+            )}
 
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5 h-9 bg-surface"
-            onClick={() => {
-              void refetchCourses()
-              if (!newClassCourseId && manageableCourses.length > 0) {
-                setNewClassCourseId(manageableCourses[0].id)
-              }
-              setNewClassDialogOpen(true)
-            }}
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            Tạo lớp học
-          </Button>
-        </div>
+            <Button
+              size="sm"
+              variant={classList.length > 0 ? "outline" : "default"}
+              className={`gap-1.5 h-9 ${classList.length > 0 ? "bg-surface" : ""}`}
+              onClick={() => {
+                void refetchCourses()
+                if (!newClassCourseId && manageableCourses.length > 0) {
+                  setNewClassCourseId(manageableCourses[0].id)
+                }
+                setNewClassDialogOpen(true)
+              }}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Tạo lớp học
+            </Button>
+          </div>
+        )}
       </header>
 
       {/* Real-time Automatic Anomaly Analysis & Alert Strip */}
@@ -1847,7 +1853,7 @@ function TeacherDashboardPage() {
         {/* TAB 0 (PRIMARY): ONLINE CLASSROOM & MY CLASSES                 */}
         {/* ============================================================== */}
         <TabsContent value="classroom" className="mt-6">
-          {classList.length === 0 ? (
+          {classList.length === 0 && manageableCourses.length === 0 ? (
             <div
               data-testid="teacher-empty-classes"
               className="p-8 border rounded-lg text-center flex flex-col items-center justify-center gap-3 my-4 bg-surface"
@@ -1867,9 +1873,6 @@ function TeacherDashboardPage() {
                   className="gap-1.5"
                   onClick={() => {
                     void refetchCourses()
-                    if (!newClassCourseId && manageableCourses.length > 0) {
-                      setNewClassCourseId(manageableCourses[0].id)
-                    }
                     setNewClassDialogOpen(true)
                   }}
                 >
@@ -1884,62 +1887,11 @@ function TeacherDashboardPage() {
                   <BookOpen className="size-4" /> Tạo Khóa học mới
                 </Button>
               </div>
-
-              {manageableCourses.length > 0 && (
-                <div
-                  data-testid="teacher-empty-classes-course-list"
-                  className="w-full max-w-2xl mt-4 pt-4 border-t border-border/80 text-left space-y-2.5"
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-foreground flex items-center gap-1.5">
-                      <BookOpen className="size-3.5 text-primary" />
-                      Danh sách Khóa học của bạn ({manageableCourses.length})
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 text-xs text-primary"
-                      onClick={openCourseListView}
-                    >
-                      Quản lý tất cả khóa học
-                    </Button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {manageableCourses.map((course) => (
-                      <div
-                        key={course.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-background/70 px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-semibold text-foreground truncate">
-                            {course.title}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground truncate">
-                            {course.status === "PUBLISHED"
-                              ? "Đã xuất bản"
-                              : "Bản nháp"}
-                          </p>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs gap-1 shrink-0"
-                          onClick={() => {
-                            setNewClassCourseId(course.id)
-                            setNewClassDialogOpen(true)
-                          }}
-                        >
-                          <Plus className="size-3" /> Tạo lớp
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           ) : (
             <OnlineClassroomHub
               classList={classList}
+              courses={manageableCourses}
               selectedClassId={selectedClassId}
               detailClassId={detailClassId}
               onChangeDetailClassId={setDetailClassId}
@@ -1951,10 +1903,22 @@ function TeacherDashboardPage() {
                 setSelectedClassId(id)
                 setStudentPage(1)
                 if (targetTab === "courses") {
-                  openCourseListView()
+                  const targetCls = classList.find((c) => c.id === id)
+                  if (targetCls?.course_id) {
+                    openCourseDetailView(targetCls.course_id)
+                  } else {
+                    openCourseListView()
+                  }
                   return
                 }
                 selectWorkspaceTab(targetTab)
+              }}
+              onCreateClassForCourse={(courseId) => {
+                setNewClassCourseId(courseId)
+                setNewClassDialogOpen(true)
+              }}
+              onOpenCourseDetail={(courseId) => {
+                openCourseDetailView(courseId)
               }}
               onToggleClassPublish={(params) =>
                 toggleClassPublishMutation.mutate(params)

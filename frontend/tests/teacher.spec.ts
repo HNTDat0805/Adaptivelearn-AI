@@ -544,7 +544,11 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await page
       .getByRole("button", { name: "Quay lại Teacher Workspace" })
       .click()
-    await expect(page.getByTestId("teacher-empty-classes")).toBeVisible()
+    await expect(page.getByTestId("teacher-empty-classes")).toHaveCount(0)
+    await expect(page.getByText("Khóa/Môn: Toán Rời Rạc")).toBeVisible()
+    await expect(
+      page.getByText("Khóa/Môn: Cơ sở Dữ liệu Nâng cao"),
+    ).toBeVisible()
 
     // 7. Another USER does not see TEACHER_USER's courses and cannot open edit view for them
     const firstCourseId = String(coursesStore[0]?.id || "")
@@ -967,5 +971,163 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
 
     await expect.poll(() => deletedCourseId).toBe(courseId)
     await expect(page.getByText("Bạn chưa có khóa học nào")).toBeVisible()
+  })
+
+  test("When courses already exist (e.g. Giải tích), hides empty-state redundant buttons and displays each course with its classes", async ({
+    page,
+  }) => {
+    const courseCalcId = "aaaa0001-1111-4111-8111-111111111111"
+    const courseAlgId = "bbbb0002-2222-4222-8222-222222222222"
+    const createdClassId = "cccc0003-3333-4333-8333-333333333333"
+
+    const coursesStore = [
+      {
+        id: courseCalcId,
+        creator_id: TEACHER_USER.id,
+        title: "Giải tích",
+        description: "Giải tích hàm một biến",
+        status: "PUBLISHED",
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+    ]
+    const classesStore: Array<Record<string, unknown>> = []
+
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({ json: classesStore })
+    })
+    await page.route("**/api/v1/courses**", async (route) => {
+      const req = route.request()
+      if (req.method() === "POST" && req.url().endsWith("/courses")) {
+        const body = req.postDataJSON() as {
+          title: string
+          description?: string | null
+        }
+        const createdCourse = {
+          id: courseAlgId,
+          creator_id: TEACHER_USER.id,
+          title: body.title,
+          description: body.description ?? null,
+          status: "PUBLISHED",
+          created_at: "2026-12-02T00:00:00Z",
+          updated_at: "2026-12-02T00:00:00Z",
+        }
+        coursesStore.push(createdCourse)
+        await route.fulfill({ status: 201, json: createdCourse })
+        return
+      }
+      if (req.method() === "PATCH" && req.url().includes("/api/v1/courses/")) {
+        const target = coursesStore.find((c) => req.url().includes(c.id))
+        await route.fulfill({
+          status: 200,
+          json: { ...(target ?? coursesStore[0]), status: "PUBLISHED" },
+        })
+        return
+      }
+      if (req.method() === "POST" && req.url().endsWith("/classes")) {
+        const body = req.postDataJSON() as {
+          name: string
+          description?: string | null
+        }
+        const created = {
+          id: createdClassId,
+          name: body.name,
+          description: body.description ?? null,
+          course_id: courseCalcId,
+          course_title: "Giải tích",
+          status: "PUBLISHED",
+          student_count: 0,
+          next_or_active_session: null,
+        }
+        classesStore.push(created)
+        await route.fulfill({ status: 201, json: created })
+        return
+      }
+      await route.fulfill({
+        json: {
+          items: coursesStore,
+          pagination: {
+            page: 1,
+            page_size: 100,
+            total: coursesStore.length,
+            pages: 1,
+          },
+        },
+      })
+    })
+    await page.route("**/api/v1/classes/**", async (route) => {
+      await route.fulfill({
+        json: {
+          id: createdClassId,
+          name: "Giải tích - Lớp 1",
+          course_id: courseCalcId,
+          status: "PUBLISHED",
+        },
+      })
+    })
+
+    await page.goto("/teacher")
+
+    // 1. Existing course "Giải tích" (0 classes) shows course group directly, NOT empty-state redundant buttons
+    await expect(page.getByTestId("teacher-empty-classes")).toHaveCount(0)
+    await expect(page.getByText("Chưa có Lớp học được phân công")).toHaveCount(
+      0,
+    )
+    await expect(
+      page.getByRole("button", { name: /Tạo Lớp học mới/i }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole("button", { name: /Tạo Khóa học mới/i }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole("button", { name: "Tạo phòng học", exact: true }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole("button", { name: "Tạo lớp học", exact: true }),
+    ).toHaveCount(1)
+
+    const calcGroup = page.getByTestId(`course-class-group-${courseCalcId}`)
+    await expect(calcGroup).toBeVisible()
+    await expect(calcGroup.getByText("Khóa/Môn: Giải tích")).toBeVisible()
+    await expect(calcGroup.getByText("Đã xuất bản")).toBeVisible()
+    await expect(calcGroup.getByText("0 lớp")).toBeVisible()
+    await expect(
+      calcGroup.getByText("Chưa có lớp học nào thuộc khóa Giải tích"),
+    ).toBeVisible()
+
+    // 2. Create class for "Giải tích" -> return to hub -> shows "Giải tích" with its class
+    await page.getByRole("button", { name: "Tạo lớp học", exact: true }).click()
+    await page.locator("#newClassName").fill("Giải tích - Lớp 1")
+    await page.getByRole("button", { name: "Tạo Lớp học", exact: true }).click()
+
+    const detail = page.getByTestId("teacher-class-detail")
+    await expect(detail).toBeVisible()
+    await detail.getByRole("button", { name: "Quay lại" }).click()
+
+    await expect(
+      calcGroup.getByTestId(`teacher-class-card-${createdClassId}`),
+    ).toBeVisible()
+    await expect(calcGroup.getByText("Giải tích - Lớp 1")).toBeVisible()
+    await expect(calcGroup.getByText("1 lớp")).toBeVisible()
+
+    // 3. Create a second course ("Đại số Tuyến tính") and return to Classroom tab -> both courses show with their classes
+    await page.getByRole("tab", { name: /Khóa học & Nội dung/i }).click()
+    await page.getByRole("button", { name: "Tạo khóa học" }).click()
+    await page.locator("#courseTitle").fill("Đại số Tuyến tính")
+    await page
+      .getByTestId("teacher-course-create")
+      .getByRole("button", { name: "Lưu khóa học" })
+      .click()
+    await page.getByRole("tab", { name: /Phòng học & Lớp học/i }).click()
+
+    const algGroup = page.getByTestId(`course-class-group-${courseAlgId}`)
+    await expect(algGroup).toBeVisible()
+    await expect(
+      algGroup.getByText("Khóa/Môn: Đại số Tuyến tính"),
+    ).toBeVisible()
+    await expect(algGroup.getByText("0 lớp")).toBeVisible()
+    await expect(
+      algGroup.getByRole("button", { name: "Mở lớp cho khóa này" }),
+    ).toBeVisible()
   })
 })
