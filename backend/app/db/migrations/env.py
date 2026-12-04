@@ -9,7 +9,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 import backend.app.models  # noqa: F401
-from backend.app.core.config import get_settings
+from backend.app.core.config import get_settings, parse_asyncpg_url_and_connect_args
 from backend.app.db.base import Base
 
 # Alembic Config object
@@ -23,20 +23,20 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
-def get_url() -> str:
-    """Retrieve dynamic database URL from Alembic config, environment, or settings."""
+def get_url_and_connect_args() -> tuple[str, dict[str, object]]:
+    """Retrieve dynamic database URL and connect_args for Alembic migrations."""
     custom_url = config.get_main_option("sqlalchemy.url")
     if custom_url:
-        if custom_url.startswith("postgresql://"):
-            return custom_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        if custom_url.startswith("postgresql+psycopg://"):
-            return custom_url.replace(
-                "postgresql+psycopg://", "postgresql+asyncpg://", 1
-            )
-        return custom_url
+        return parse_asyncpg_url_and_connect_args(custom_url)
 
     settings = get_settings()
-    return settings.async_database_url
+    return settings.async_database_url, dict(settings.async_database_connect_args)
+
+
+def get_url() -> str:
+    """Retrieve dynamic database URL from Alembic config, environment, or settings."""
+    url, _ = get_url_and_connect_args()
+    return url
 
 
 def run_migrations_offline() -> None:
@@ -71,13 +71,15 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     """Run migrations in 'online' async mode."""
+    url, connect_args = get_url_and_connect_args()
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = get_url()
+    configuration["sqlalchemy.url"] = url
 
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:

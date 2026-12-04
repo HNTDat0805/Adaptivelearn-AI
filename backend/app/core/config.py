@@ -2,10 +2,12 @@
 
 import json
 import os
+import ssl
 import tempfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import BeforeValidator, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -47,6 +49,87 @@ def _is_weak_secret(value: str) -> bool:
     return _is_placeholder(value) or len(value) < 32
 
 
+_ASYNCPG_STRIPPED_QUERY_PARAMS = frozenset(
+    {
+        "sslmode",
+        "channel_binding",
+        "gssencmode",
+        "target_session_attrs",
+        "pgbouncer",
+        "supa",
+    }
+)
+
+
+def _is_local_database_url(url: str) -> bool:
+    """Return True when a database URL targets localhost or loopback."""
+    return "@localhost" in url or "@127.0.0.1" in url
+
+
+def parse_asyncpg_url_and_connect_args(
+    raw_url: str, *, is_vercel_serverless: bool = False
+) -> tuple[str, dict[str, Any]]:
+    """Convert a Postgres URL into an asyncpg URL plus driver connect_args.
+
+    Strips libpq/PgBouncer query parameters unsupported by asyncpg.connect()
+    and maps sslmode to asyncpg's ``ssl`` argument while disabling statement
+    caching for PgBouncer/serverless transaction poolers.
+    """
+    if "sqlite" in raw_url:
+        return raw_url, {}
+
+    url = raw_url
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgresql+psycopg://"):
+        url = url.replace("postgresql+psycopg://", "postgresql+asyncpg://", 1)
+
+    parts = urlsplit(url)
+    kept_params: list[tuple[str, str]] = []
+    sslmode: str | None = None
+    has_pgbouncer_param = False
+
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        lower_key = key.lower()
+        if lower_key in _ASYNCPG_STRIPPED_QUERY_PARAMS:
+            if lower_key == "sslmode" and value:
+                sslmode = value.strip().lower()
+            elif lower_key == "pgbouncer":
+                has_pgbouncer_param = value.strip().lower() in ("", "1", "true", "yes")
+            continue
+        kept_params.append((key, value))
+
+    sanitized_url = urlunsplit(
+        (
+            parts.scheme,
+            parts.netloc,
+            parts.path,
+            urlencode(kept_params),
+            parts.fragment,
+        )
+    )
+
+    connect_args: dict[str, Any] = {}
+    if sslmode == "disable":
+        connect_args["ssl"] = False
+    elif sslmode in ("allow", "prefer", "require"):
+        connect_args["ssl"] = "require"
+    elif sslmode == "verify-ca":
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        connect_args["ssl"] = ctx
+    elif sslmode == "verify-full":
+        connect_args["ssl"] = ssl.create_default_context()
+
+    hostname = (parts.hostname or "").lower()
+    if is_vercel_serverless or "-pooler" in hostname or has_pgbouncer_param:
+        connect_args["statement_cache_size"] = 0
+
+    return sanitized_url, connect_args
+
+
 class Settings(BaseSettings):
     """Application settings with environment variable support and validation."""
 
@@ -77,6 +160,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str = (
         "postgresql+asyncpg://postgres:postgres@localhost:5432/adaptivelearn"
     )
+    DATABASE_URL_POOLED: str | None = None
+    POSTGRES_URL: str | None = None
+    POSTGRES_PRISMA_URL: str | None = None
     DATABASE_POOL_SIZE: int = 10
     DATABASE_MAX_OVERFLOW: int = 20
     DATABASE_POOL_TIMEOUT: float = 30.0
@@ -387,10 +473,32 @@ class Settings(BaseSettings):
         return bool(os.environ.get("VERCEL"))
 
     @property
+    def effective_database_url(self) -> str:
+        """Resolve the active database URL, preferring remote Postgres on Vercel."""
+        if self.is_vercel_serverless:
+            for candidate in (
+                self.DATABASE_URL,
+                self.DATABASE_URL_POOLED,
+                self.POSTGRES_URL,
+                self.POSTGRES_PRISMA_URL,
+            ):
+                if candidate and not _is_local_database_url(candidate):
+                    return candidate
+            return self.DATABASE_URL
+        if "DATABASE_URL" in self.model_fields_set:
+            return self.DATABASE_URL
+        return (
+            self.DATABASE_URL_POOLED
+            or self.POSTGRES_URL
+            or self.POSTGRES_PRISMA_URL
+            or self.DATABASE_URL
+        )
+
+    @property
     def uses_vercel_sqlite_fallback(self) -> bool:
         """Return True when Vercel has no remote DATABASE_URL configured."""
-        return self.is_vercel_serverless and (
-            "@localhost" in self.DATABASE_URL or "@127.0.0.1" in self.DATABASE_URL
+        return self.is_vercel_serverless and _is_local_database_url(
+            self.effective_database_url
         )
 
     @property
@@ -408,14 +516,22 @@ class Settings(BaseSettings):
                 Path(tempfile.gettempdir()) / "adaptivelearn_vercel.db"
             ).as_posix()
             return f"sqlite+aiosqlite:///{sqlite_file}"
-        url = self.DATABASE_URL
-        if url.startswith("postgres://"):
-            return url.replace("postgres://", "postgresql+asyncpg://", 1)
-        if url.startswith("postgresql://"):
-            return url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        if url.startswith("postgresql+psycopg://"):
-            return url.replace("postgresql+psycopg://", "postgresql+asyncpg://", 1)
-        return url
+        sanitized_url, _ = parse_asyncpg_url_and_connect_args(
+            self.effective_database_url,
+            is_vercel_serverless=self.is_vercel_serverless,
+        )
+        return sanitized_url
+
+    @property
+    def async_database_connect_args(self) -> dict[str, Any]:
+        """Return driver-specific keyword arguments for asyncpg connections."""
+        if self.uses_vercel_sqlite_fallback:
+            return {}
+        _, connect_args = parse_asyncpg_url_and_connect_args(
+            self.effective_database_url,
+            is_vercel_serverless=self.is_vercel_serverless,
+        )
+        return connect_args
 
     @property
     def jwt_secret_key_resolved(self) -> str:
@@ -452,7 +568,21 @@ class Settings(BaseSettings):
 
             # Fail fast instead of silently falling back to local-development
             # defaults (localhost database/cache, localhost CORS origins).
-            for required in ("DATABASE_URL", "REDIS_URL", "ALLOWED_ORIGINS"):
+            db_configured = any(
+                field in self.model_fields_set
+                for field in (
+                    "DATABASE_URL",
+                    "DATABASE_URL_POOLED",
+                    "POSTGRES_URL",
+                    "POSTGRES_PRISMA_URL",
+                )
+            )
+            if not db_configured:
+                raise ValueError(
+                    "DATABASE_URL must be explicitly configured when "
+                    f"APP_ENV='{self.APP_ENV}' (no development default is used)."
+                )
+            for required in ("REDIS_URL", "ALLOWED_ORIGINS"):
                 if required not in self.model_fields_set:
                     raise ValueError(
                         f"{required} must be explicitly configured when "

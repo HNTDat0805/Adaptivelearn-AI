@@ -46,6 +46,7 @@ def get_async_engine(settings: Settings | None = None) -> AsyncEngine:
                 url,
                 echo=cfg.DATABASE_ECHO,
                 poolclass=NullPool,
+                connect_args=cfg.async_database_connect_args,
             )
         else:
             budget = cfg.db_capacity_budget()
@@ -75,6 +76,7 @@ def get_async_engine(settings: Settings | None = None) -> AsyncEngine:
                 pool_recycle=cfg.DATABASE_POOL_RECYCLE,
                 pool_pre_ping=cfg.DATABASE_POOL_PRE_PING,
                 pool_use_lifo=True,
+                connect_args=cfg.async_database_connect_args,
             )
             if (
                 cfg.DATABASE_POOL_PRE_PING

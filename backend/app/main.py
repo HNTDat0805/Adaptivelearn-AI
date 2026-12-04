@@ -8,6 +8,8 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from starlette.middleware.cors import CORSMiddleware
 
 from backend.app.api.v1.endpoints.health import router as health_router
@@ -182,6 +184,40 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await ensure_serverless_sqlite_seeded(session, settings)
         if not restored_from_blob:
             await sync_sqlite_to_vercel_blob(settings)
+    elif settings.is_vercel_serverless:
+        async with engine.connect() as conn:
+            roles_table = (
+                await conn.execute(text("SELECT to_regclass('public.roles')"))
+            ).scalar_one_or_none()
+            if roles_table is not None:
+                roles_exist_stmt = text("SELECT EXISTS(SELECT 1 FROM roles LIMIT 1)")
+                has_roles = bool((await conn.execute(roles_exist_stmt)).scalar_one())
+            else:
+                has_roles = False
+
+        if roles_table is None or not has_roles:
+            import backend.app.models  # noqa: F401
+            from backend.app.db.base import Base
+            from backend.app.db.init_db import ensure_serverless_sqlite_seeded
+
+            if roles_table is None:
+                async with engine.begin() as conn:
+                    await conn.execute(text("SELECT pg_advisory_xact_lock(742819)"))
+                    rechecked_roles = (
+                        await conn.execute(text("SELECT to_regclass('public.roles')"))
+                    ).scalar_one_or_none()
+                    if rechecked_roles is None:
+                        await conn.run_sync(Base.metadata.create_all)
+
+            factory = get_session_factory(settings)
+            async with factory() as session:
+                try:
+                    await ensure_serverless_sqlite_seeded(session, settings)
+                except IntegrityError:
+                    await session.rollback()
+                    logger.info(
+                        "Serverless PostgreSQL baseline seed already done concurrently"
+                    )
     elif not settings.is_vercel_serverless:
         await warm_db_pool(settings)
         get_redis_pool(settings)
