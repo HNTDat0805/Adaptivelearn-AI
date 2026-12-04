@@ -155,42 +155,259 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
     expect(multiEvt?.confidence).toBeLessThanOrEqual(0.72)
   })
 
-  test("preserves HEAD_AWAY during brief profile landmark loss before falling back to NO_FACE_DETECTED", () => {
+  test("preserves HEAD_AWAY during brief horizontal profile loss, and emits NO_FACE_DETECTED immediately for vertical tilt or transient turns", () => {
     const cfg = getDefaultMediaPipeConfig()
     let state = createInitialEvaluationState()
 
-    // Strong right head turn -> HEAD_AWAY
+    // Strong right head turn held >= 1000ms -> HEAD_AWAY
     const turnedFace = buildSyntheticFaceLandmarks({ noseX: 0.61 })
-    const turnRes = evaluateFaceFrame(
+    const turn1 = evaluateFaceFrame(
       { faceLandmarks: [turnedFace] },
       state,
       10000,
       cfg,
     )
-    state = turnRes.nextState
-    expect(turnRes.events.map((e) => e.signal_type)).toContain("HEAD_AWAY")
+    state = turn1.nextState
+    expect(turn1.events.map((e) => e.signal_type)).toContain("HEAD_AWAY")
 
-    // Brief landmark loss (< 5000ms) -> continues HEAD_AWAY instead of NO_FACE_DETECTED
-    const loss1 = evaluateFaceFrame({ faceLandmarks: [] }, state, 12000, cfg)
+    const turn2 = evaluateFaceFrame(
+      { faceLandmarks: [turnedFace] },
+      state,
+      11100,
+      cfg,
+    )
+    state = turn2.nextState
+
+    // Brief horizontal landmark loss (< 2000ms) -> continues HEAD_AWAY instead of NO_FACE_DETECTED
+    const loss1 = evaluateFaceFrame({ faceLandmarks: [] }, state, 11500, cfg)
     state = loss1.nextState
     expect(state.headDirection).toBe("right")
     expect(loss1.events.map((e) => e.signal_type)).not.toContain(
       "NO_FACE_DETECTED",
     )
 
-    const loss2 = evaluateFaceFrame({ faceLandmarks: [] }, state, 14500, cfg)
+    // At 13200 (1700ms after first loss < 2000ms, 2100ms since last HEAD_AWAY >= 2000ms) -> inferred HEAD_AWAY
+    const loss2 = evaluateFaceFrame({ faceLandmarks: [] }, state, 13200, cfg)
     state = loss2.nextState
     expect(loss2.events.map((e) => e.signal_type)).toContain("HEAD_AWAY")
     expect(loss2.events.map((e) => e.signal_type)).not.toContain(
       "NO_FACE_DETECTED",
     )
 
-    // After grace period expires (>= 5000ms from first loss at 12000) -> NO_FACE_DETECTED
-    const expired = evaluateFaceFrame({ faceLandmarks: [] }, state, 17500, cfg)
+    // After grace period expires (>= 2000ms from first loss at 11500) -> NO_FACE_DETECTED
+    const expired = evaluateFaceFrame({ faceLandmarks: [] }, state, 13600, cfg)
     expect(expired.nextState.lastPresenceKind).toBe("NONE")
     expect(expired.events.map((e) => e.signal_type)).toContain(
       "NO_FACE_DETECTED",
     )
+
+    // Vertical tilt (e.g. standing up / tilting camera to ceiling) -> NO_FACE_DETECTED immediately
+    let upState = createInitialEvaluationState()
+    const upFace = buildSyntheticFaceLandmarks({ noseY: 0.32 })
+    upState = evaluateFaceFrame(
+      { faceLandmarks: [upFace] },
+      upState,
+      20000,
+      cfg,
+    ).nextState
+    upState = evaluateFaceFrame(
+      { faceLandmarks: [upFace] },
+      upState,
+      21200,
+      cfg,
+    ).nextState
+    const upLoss = evaluateFaceFrame({ faceLandmarks: [] }, upState, 21700, cfg)
+    expect(upLoss.events.map((e) => e.signal_type)).toContain(
+      "NO_FACE_DETECTED",
+    )
+
+    // Brief (< 1000ms) horizontal turn before camera points to ceiling -> NO_FACE_DETECTED immediately
+    let transientState = createInitialEvaluationState()
+    transientState = evaluateFaceFrame(
+      { faceLandmarks: [turnedFace] },
+      transientState,
+      30000,
+      cfg,
+    ).nextState
+    const transientLoss = evaluateFaceFrame(
+      { faceLandmarks: [] },
+      transientState,
+      30500,
+      cfg,
+    )
+    expect(transientLoss.events.map((e) => e.signal_type)).toContain(
+      "NO_FACE_DETECTED",
+    )
+  })
+
+  test("suppresses GAZE_FORWARD while headDirection remains turned away", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const turnedHead = buildSyntheticFaceLandmarks({
+      noseX: 0.61,
+      includeIris: false,
+    })
+    const offEyeBlendshapes = {
+      headIndex: 0,
+      headName: "default",
+      categories: [
+        {
+          categoryName: "eyeLookOutLeft",
+          score: 0.8,
+          index: 0,
+          displayName: "",
+        },
+        {
+          categoryName: "eyeLookInRight",
+          score: 0.75,
+          index: 1,
+          displayName: "",
+        },
+      ],
+    }
+    const centeredEyeBlendshapes = {
+      headIndex: 0,
+      headName: "default",
+      categories: [
+        {
+          categoryName: "eyeLookOutLeft",
+          score: 0.02,
+          index: 0,
+          displayName: "",
+        },
+        {
+          categoryName: "eyeLookInRight",
+          score: 0.02,
+          index: 1,
+          displayName: "",
+        },
+      ],
+    }
+
+    let state = createInitialEvaluationState()
+    const f1 = evaluateFaceFrame(
+      { faceLandmarks: [turnedHead], faceBlendshapes: [offEyeBlendshapes] },
+      state,
+      10000,
+      cfg,
+    )
+    state = f1.nextState
+    expect(state.headDirection).toBe("right")
+    expect(state.offScreenStartedAtMs).toBe(10000)
+
+    // Eyes center inside skull while head is STILL turned right -> must NOT emit GAZE_FORWARD
+    const f2 = evaluateFaceFrame(
+      {
+        faceLandmarks: [turnedHead],
+        faceBlendshapes: [centeredEyeBlendshapes],
+      },
+      state,
+      11000,
+      cfg,
+    )
+    expect(f2.nextState.headDirection).toBe("right")
+    expect(f2.events.map((e) => e.signal_type)).not.toContain("GAZE_FORWARD")
+  })
+
+  test("requires hysteresis clearance and 2 consecutive forward frames before emitting HEAD_FORWARD", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    let state = createInitialEvaluationState()
+
+    // Turn head right (yaw ~ 28 deg >= 18 deg)
+    const turnedRight = buildSyntheticFaceLandmarks({ noseX: 0.562 })
+    const r1 = evaluateFaceFrame(
+      { faceLandmarks: [turnedRight] },
+      state,
+      10000,
+      cfg,
+    )
+    state = r1.nextState
+    expect(state.headDirection).toBe("right")
+
+    // Slight dip still inside hysteresis band (yaw ~ 14 deg >= 13 deg exit) -> stays "right"
+    const boundaryFace = buildSyntheticFaceLandmarks({ noseX: 0.531 })
+    const rBand = evaluateFaceFrame(
+      { faceLandmarks: [boundaryFace] },
+      state,
+      10500,
+      cfg,
+    )
+    state = rBand.nextState
+    expect(state.headDirection).toBe("right")
+    expect(rBand.events.map((e) => e.signal_type)).not.toContain("HEAD_FORWARD")
+
+    // Single clearly-forward frame (< 2 consecutive) -> still holds "right"
+    const forwardFace = buildSyntheticFaceLandmarks({ noseX: 0.5 })
+    const rFwd1 = evaluateFaceFrame(
+      { faceLandmarks: [forwardFace] },
+      state,
+      11000,
+      cfg,
+    )
+    state = rFwd1.nextState
+    expect(state.headDirection).toBe("right")
+    expect(rFwd1.events.map((e) => e.signal_type)).not.toContain("HEAD_FORWARD")
+
+    // 2nd consecutive clearly-forward frame -> emits HEAD_FORWARD
+    const rFwd2 = evaluateFaceFrame(
+      { faceLandmarks: [forwardFace] },
+      state,
+      11500,
+      cfg,
+    )
+    expect(rFwd2.nextState.headDirection).toBe("forward")
+    expect(rFwd2.events.map((e) => e.signal_type)).toContain("HEAD_FORWARD")
+  })
+
+  test("requires absenceRecoveryMinFrames consecutive valid single-face frames before clearing absence", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    let state = createInitialEvaluationState()
+    state.lastPresenceKind = "SINGLE"
+
+    // Enter absence
+    state = evaluateFaceFrame(
+      { faceLandmarks: [] },
+      state,
+      10000,
+      cfg,
+    ).nextState
+    expect(state.noFaceStartedAtMs).toBe(10000)
+    expect(state.lastPresenceKind).toBe("NONE")
+
+    const validFace = buildSyntheticFaceLandmarks()
+
+    // Frames 1 & 2 (< 3) during absence -> suppressed, no FACE_PRESENT, absence timer preserved
+    const g1 = evaluateFaceFrame(
+      { faceLandmarks: [validFace] },
+      state,
+      10500,
+      cfg,
+    )
+    state = g1.nextState
+    expect(state.noFaceStartedAtMs).toBe(10000)
+    expect(g1.events.map((e) => e.signal_type)).not.toContain("FACE_PRESENT")
+
+    const g2 = evaluateFaceFrame(
+      { faceLandmarks: [validFace] },
+      state,
+      11000,
+      cfg,
+    )
+    state = g2.nextState
+    expect(state.noFaceStartedAtMs).toBe(10000)
+    expect(g2.events.map((e) => e.signal_type)).not.toContain("FACE_PRESENT")
+
+    // Frame 3 (>= absenceRecoveryMinFrames) -> clears absence and emits stable FACE_PRESENT
+    const g3 = evaluateFaceFrame(
+      { faceLandmarks: [validFace] },
+      state,
+      11500,
+      cfg,
+    )
+    expect(g3.nextState.noFaceStartedAtMs).toBeNull()
+    expect(g3.nextState.lastPresenceKind).toBe("SINGLE")
+    const fpEvt = g3.events.find((e) => e.signal_type === "FACE_PRESENT")
+    expect(fpEvt).toBeDefined()
+    expect(fpEvt?.signal_metadata?.face_stable).toBe(true)
   })
 
   test("flags low detection confidence -> LOW_DETECTION_CONFIDENCE", () => {
@@ -653,7 +870,7 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
     )
   })
 
-  test("emits repeated NO_FACE_DETECTED heartbeat after 3000ms so sustained absence reaches threshold cleanly", () => {
+  test("emits repeated NO_FACE_DETECTED heartbeat after 2000ms so sustained absence reaches threshold cleanly", () => {
     const cfg = getDefaultMediaPipeConfig()
     let state = createInitialEvaluationState()
     state.lastPresenceKind = "SINGLE"
@@ -662,13 +879,13 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
     state = first.nextState
     expect(first.events.map((e) => e.signal_type)).toEqual(["NO_FACE_DETECTED"])
 
-    // Before 3000ms elapsed -> does not spam duplicates
-    const mid = evaluateFaceFrame({ faceLandmarks: [] }, state, 12000, cfg)
+    // Before 2000ms elapsed -> does not spam duplicates
+    const mid = evaluateFaceFrame({ faceLandmarks: [] }, state, 11000, cfg)
     state = mid.nextState
     expect(mid.events).toEqual([])
 
-    // At >= 3000ms elapsed -> emits repeat NO_FACE_DETECTED heartbeat
-    const repeat = evaluateFaceFrame({ faceLandmarks: [] }, state, 13100, cfg)
+    // At >= 2000ms elapsed -> emits repeat NO_FACE_DETECTED heartbeat
+    const repeat = evaluateFaceFrame({ faceLandmarks: [] }, state, 12100, cfg)
     expect(repeat.events.map((e) => e.signal_type)).toEqual([
       "NO_FACE_DETECTED",
     ])

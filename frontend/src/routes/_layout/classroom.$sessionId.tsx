@@ -158,7 +158,7 @@ function ClassroomRoomPage() {
     refetchInterval: (query) => {
       const status = query.state.data?.status
       if (status === "ENDED" || status === "CANCELLED") return false
-      return status === "LIVE" && inMeeting ? 5000 : 12000
+      return status === "LIVE" && inMeeting ? 2500 : 12000
     },
   })
 

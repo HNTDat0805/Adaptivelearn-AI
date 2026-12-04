@@ -1015,3 +1015,190 @@ async def test_multi_face_recovery_and_preserved_occurred_at(
             assert row is not None
             assert (row.signal_data or {}).get("recovered") is True
             assert (row.signal_data or {}).get("recovered_at") is not None
+
+
+def test_gaze_forward_while_head_turned_does_not_break_head_away_chain() -> None:
+    """GAZE_FORWARD emitted while head_direction is still turned (left/right/up/down)
+    must NOT break an ongoing HEAD_AWAY chain in AnomalyAggregator.
+    """
+    settings = Settings(
+        APP_ENV="local",
+        MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS=5.0,
+        MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS=6.0,
+        MONITORING_CONFIDENCE_THRESHOLD=0.5,
+    )
+    agg = AnomalyAggregator(settings)
+    t0 = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
+
+    anoms = agg.evaluate_batch(
+        [
+            ObservationSignalCreate(
+                signal_type=SignalType.HEAD_AWAY.value,
+                signal_value="left",
+                confidence=0.9,
+                timestamp=t0,
+            ),
+            ObservationSignalCreate(
+                signal_type=SignalType.GAZE_FORWARD.value,
+                signal_value="gaze_returned_on_screen",
+                confidence=0.9,
+                timestamp=t0 + timedelta(seconds=3),
+                signal_metadata={"head_direction": "left"},
+            ),
+            ObservationSignalCreate(
+                signal_type=SignalType.HEAD_AWAY.value,
+                signal_value="left",
+                confidence=0.9,
+                timestamp=t0 + timedelta(seconds=6.5),
+            ),
+        ]
+    )
+    assert [a.signal_type for a in anoms] == [SignalType.ANOMALY_REPEATED_STATE.value]
+
+    # When head_direction IS forward, GAZE_FORWARD properly breaks the chain
+    broken = agg.evaluate_batch(
+        [
+            ObservationSignalCreate(
+                signal_type=SignalType.HEAD_AWAY.value,
+                signal_value="left",
+                confidence=0.9,
+                timestamp=t0,
+            ),
+            ObservationSignalCreate(
+                signal_type=SignalType.GAZE_FORWARD.value,
+                signal_value="gaze_returned_on_screen",
+                confidence=0.9,
+                timestamp=t0 + timedelta(seconds=3),
+                signal_metadata={"head_direction": "forward"},
+            ),
+            ObservationSignalCreate(
+                signal_type=SignalType.HEAD_AWAY.value,
+                signal_value="left",
+                confidence=0.9,
+                timestamp=t0 + timedelta(seconds=6.5),
+            ),
+        ]
+    )
+    assert broken == []
+
+
+@pytest.mark.asyncio
+async def test_unstable_face_present_does_not_mark_classroom_absence_recovered(
+    monitoring_reg_env: dict[str, Any],
+) -> None:
+    """Unstable FACE_PRESENT (face_stable=False) must NOT mark an active absence
+    alert as recovered=True; only face_stable=True triggers recovery.
+    """
+    app = monitoring_reg_env["app"]
+    t_hdr = {"Authorization": f"Bearer {monitoring_reg_env['teacher_token']}"}
+    s_hdr = {"Authorization": f"Bearer {monitoring_reg_env['student_token']}"}
+    class_a_id = monitoring_reg_env["class_a_id"]
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        create_res = await client.post(
+            "/api/v1/classrooms/sessions",
+            headers=t_hdr,
+            json={
+                "class_id": str(class_a_id),
+                "title": "Unstable Face Present Guard Room",
+                "start_immediately": True,
+            },
+        )
+        assert create_res.status_code == status.HTTP_201_CREATED
+        room_id = create_res.json()["id"]
+
+        join_res = await client.post(
+            f"/api/v1/classrooms/sessions/{room_id}/join",
+            headers=s_hdr,
+            json={
+                "mic_enabled": False,
+                "camera_enabled": True,
+                "screen_sharing": False,
+            },
+        )
+        assert join_res.status_code == status.HTTP_200_OK
+        mon_id = join_res.json()["caller_monitoring_session_id"]
+
+        now = datetime.now(UTC)
+        t_start = (now - timedelta(seconds=15)).replace(microsecond=0)
+        # Trigger sustained absence (>= 10s in test env)
+        abs_res = await client.post(
+            f"/api/v1/monitoring/sessions/{mon_id}/signals",
+            headers=s_hdr,
+            json={
+                "signals": [
+                    {
+                        "signal_type": "NO_FACE_DETECTED",
+                        "confidence": 0.9,
+                        "timestamp": t_start.isoformat(),
+                        "client_event_id": "evt-abs-1",
+                    },
+                    {
+                        "signal_type": "NO_FACE_DETECTED",
+                        "confidence": 0.9,
+                        "timestamp": (t_start + timedelta(seconds=11)).isoformat(),
+                        "client_event_id": "evt-abs-2",
+                    },
+                ]
+            },
+        )
+        assert abs_res.status_code == status.HTTP_200_OK
+
+        # Send unstable FACE_PRESENT -> must NOT mark recovered=True
+        unstable_res = await client.post(
+            f"/api/v1/monitoring/sessions/{mon_id}/signals",
+            headers=s_hdr,
+            json={
+                "signals": [
+                    {
+                        "signal_type": "FACE_PRESENT",
+                        "signal_value": "face_detected",
+                        "confidence": 0.9,
+                        "timestamp": (now + timedelta(seconds=1)).isoformat(),
+                        "client_event_id": "evt-abs-fp-unstable",
+                        "signal_metadata": {"face_stable": False},
+                    }
+                ]
+            },
+        )
+        assert unstable_res.status_code == status.HTTP_200_OK
+
+        detail_1 = await client.get(
+            f"/api/v1/classrooms/sessions/{room_id}",
+            headers=t_hdr,
+        )
+        assert detail_1.status_code == status.HTTP_200_OK
+        notices_1 = detail_1.json()["attention_notices"]
+        assert len(notices_1) == 1
+        assert notices_1[0]["recovered"] is False
+
+        # Send stable FACE_PRESENT -> marks recovered=True
+        stable_res = await client.post(
+            f"/api/v1/monitoring/sessions/{mon_id}/signals",
+            headers=s_hdr,
+            json={
+                "signals": [
+                    {
+                        "signal_type": "FACE_PRESENT",
+                        "signal_value": "face_detected",
+                        "confidence": 0.95,
+                        "timestamp": (now + timedelta(seconds=3)).isoformat(),
+                        "client_event_id": "evt-abs-fp-stable",
+                        "signal_metadata": {"face_stable": True},
+                    }
+                ]
+            },
+        )
+        assert stable_res.status_code == status.HTTP_200_OK
+
+        detail_2 = await client.get(
+            f"/api/v1/classrooms/sessions/{room_id}",
+            headers=t_hdr,
+        )
+        assert detail_2.status_code == status.HTTP_200_OK
+        notices_2 = detail_2.json()["attention_notices"]
+        assert len(notices_2) == 1
+        assert notices_2[0]["recovered"] is True

@@ -377,6 +377,14 @@ class AnomalyAggregator:
 
     @classmethod
     def is_off_screen_break(cls, sig: ObservationSignalCreate) -> bool:
+        if sig.signal_type in {
+            SignalType.GAZE_FORWARD.value,
+            SignalType.GAZE_TOWARD_SCREEN.value,
+        }:
+            meta = sig.signal_metadata or {}
+            head_dir = str(meta.get("head_direction") or "").strip().lower()
+            if head_dir in {"left", "right", "up", "down"}:
+                return False
         return (
             sig.signal_type in cls.FORWARD_GAZE_SIGNALS
             or sig.signal_type in cls.ABSENCE_SIGNALS

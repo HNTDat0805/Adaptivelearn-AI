@@ -276,6 +276,7 @@ export interface FrameEvaluationState {
   multiFaceStartedAtMs: number | null
   profileTurnGraceStartedAtMs: number | null
   lastNonForwardHeadDirection: Exclude<HeadDirection, "forward"> | null
+  headForwardConsecutiveFrames: number
   lastFacePresentEmitAtMs: number
   lastNoFaceEmitAtMs: number
   lastMultiFaceEmitAtMs: number
@@ -314,6 +315,7 @@ export function createInitialEvaluationState(): FrameEvaluationState {
     multiFaceStartedAtMs: null,
     profileTurnGraceStartedAtMs: null,
     lastNonForwardHeadDirection: null,
+    headForwardConsecutiveFrames: 0,
     lastFacePresentEmitAtMs: 0,
     lastNoFaceEmitAtMs: 0,
     lastMultiFaceEmitAtMs: 0,
@@ -932,6 +934,7 @@ export function evaluateFaceFrame(
   if (faceCount === 0) {
     next.multiFaceConsecutiveFrames = 0
     next.multiFaceStartedAtMs = null
+    next.headForwardConsecutiveFrames = 0
     next.stableFramesCount = 0
     next.faceStable = false
     next.headPose = null
@@ -939,8 +942,10 @@ export function evaluateFaceFrame(
     next.eyesClosedStartedAtMs = null
 
     if (
-      prev.lastNonForwardHeadDirection !== null &&
-      prev.headDivertedStartedAtMs !== null
+      (prev.lastNonForwardHeadDirection === "left" ||
+        prev.lastNonForwardHeadDirection === "right") &&
+      prev.headDivertedStartedAtMs !== null &&
+      nowMs - prev.headDivertedStartedAtMs >= 1000
     ) {
       const graceStart = prev.profileTurnGraceStartedAtMs ?? nowMs
       if (nowMs - graceStart < config.headAwayLossGraceMs) {
@@ -956,12 +961,10 @@ export function evaluateFaceFrame(
 
         if (
           nowMs - prev.lastHeadDivertedEmitAtMs >=
-          Math.min(config.heartbeatIntervalMs, 4000)
+          Math.min(config.heartbeatIntervalMs, 2000)
         ) {
-          const directionalSignal =
-            preservedDir === "down" ? "HEAD_DOWN" : "HEAD_AWAY"
           events.push(
-            makeEvent(directionalSignal, graceConfidence, preservedDir, {
+            makeEvent("HEAD_AWAY", graceConfidence, preservedDir, {
               head_direction: preservedDir,
               inferred_from_profile_loss: true,
             }),
@@ -982,7 +985,7 @@ export function evaluateFaceFrame(
     const shouldEmitNoFace =
       prev.lastPresenceKind !== "NONE" ||
       nowMs - prev.lastNoFaceEmitAtMs >=
-        Math.min(config.heartbeatIntervalMs, 3000)
+        Math.min(config.heartbeatIntervalMs, 2000)
     if (shouldEmitNoFace) {
       events.push(
         makeEvent("NO_FACE_DETECTED", 0.9, "no_face_in_frame", {
@@ -995,8 +998,6 @@ export function evaluateFaceFrame(
     return { nextState: next, events }
   }
 
-  next.noFaceStartedAtMs = null
-
   // Case 2: Multiple faces detected
   if (faceCount > 1) {
     const conf = Number(
@@ -1005,8 +1006,10 @@ export function evaluateFaceFrame(
         distinctFaces[1].confidence,
       ).toFixed(3),
     )
+    next.noFaceStartedAtMs = null
     next.profileTurnGraceStartedAtMs = null
     next.lastNonForwardHeadDirection = null
+    next.headForwardConsecutiveFrames = 0
     next.stableFramesCount = 0
     next.faceStable = false
     next.headDivertedStartedAtMs = null
@@ -1049,9 +1052,16 @@ export function evaluateFaceFrame(
   const confidence = primaryCandidate.confidence
   next.confidence = confidence
 
-  if (confidence < config.minFaceDetectionConfidence) {
+  if (
+    confidence < config.minFaceDetectionConfidence ||
+    (prev.noFaceStartedAtMs !== null &&
+      primaryCandidate.bbox !== null &&
+      primaryCandidate.bbox.area < config.multiFaceMinAreaRatio)
+  ) {
+    next.noFaceStartedAtMs = prev.noFaceStartedAtMs
     next.stableFramesCount = 0
     next.faceStable = false
+    next.headForwardConsecutiveFrames = 0
     next.headDivertedStartedAtMs = null
     next.lastNonForwardHeadDirection = null
     next.eyesClosedStartedAtMs = null
@@ -1079,11 +1089,48 @@ export function evaluateFaceFrame(
   next.stableFramesCount = prev.stableFramesCount + 1
   next.faceStable = next.stableFramesCount >= 3
 
+  if (
+    prev.noFaceStartedAtMs !== null &&
+    next.stableFramesCount < config.absenceRecoveryMinFrames
+  ) {
+    next.noFaceStartedAtMs = prev.noFaceStartedAtMs
+    next.lastPresenceKind = prev.lastPresenceKind
+    next.headForwardConsecutiveFrames = 0
+    return { nextState: next, events }
+  }
+  next.noFaceStartedAtMs = null
+
   const matrix = result?.facialTransformationMatrixes?.[origIdx]
   const pose =
     (matrix?.data ? extractHeadPoseFromMatrix(matrix.data) : null) ||
     extractHeadPoseFromLandmarks(primaryLandmarks)
-  const headDirection = classifyHeadDirection(pose, config)
+  const rawHeadDirection = classifyHeadDirection(pose, config)
+  let headDirection: HeadDirection = rawHeadDirection
+  if (
+    prev.headDivertedStartedAtMs !== null &&
+    prev.lastNonForwardHeadDirection !== null &&
+    rawHeadDirection === "forward"
+  ) {
+    const yawExit = Math.max(8, config.headYawThresholdDegrees - 5)
+    const pitchExit = Math.max(8, config.headPitchThresholdDegrees - 5)
+    const clearlyForward =
+      pose !== null &&
+      Math.abs(pose.yawDegrees) < yawExit &&
+      Math.abs(pose.pitchDegrees) < pitchExit
+    if (!clearlyForward) {
+      headDirection = prev.lastNonForwardHeadDirection
+      next.headForwardConsecutiveFrames = 0
+    } else {
+      next.headForwardConsecutiveFrames = prev.headForwardConsecutiveFrames + 1
+      if (next.headForwardConsecutiveFrames < 2) {
+        headDirection = prev.lastNonForwardHeadDirection
+      }
+    }
+  } else if (rawHeadDirection !== "forward") {
+    next.headForwardConsecutiveFrames = 0
+  } else {
+    next.headForwardConsecutiveFrames = prev.headForwardConsecutiveFrames + 1
+  }
   const blendshapes = result?.faceBlendshapes?.[origIdx]
   const eyeState = evaluateEyeState(primaryLandmarks, blendshapes, config)
   const gazeEstimate = estimateApproximateGaze(
@@ -1143,7 +1190,7 @@ export function evaluateFaceFrame(
     const elapsedHeadMs = nowMs - next.headDivertedStartedAtMs
     const periodicHead =
       nowMs - prev.lastHeadDivertedEmitAtMs >=
-      Math.min(config.heartbeatIntervalMs, 4000)
+      Math.min(config.heartbeatIntervalMs, 2000)
     if (headTransitioned || (elapsedHeadMs >= 1000 && periodicHead)) {
       const directionalSignal =
         headDirection === "down" ? "HEAD_DOWN" : "HEAD_AWAY"
@@ -1242,7 +1289,11 @@ export function evaluateFaceFrame(
       next.lastOffScreenEmitAtMs = nowMs
     }
   } else {
-    if (prev.offScreenStartedAtMs !== null && gazeEstimate.available) {
+    if (
+      prev.offScreenStartedAtMs !== null &&
+      gazeEstimate.available &&
+      headDirection === "forward"
+    ) {
       events.push(
         makeEvent("GAZE_FORWARD", confidence, "gaze_returned_on_screen", {
           calibrated: false,

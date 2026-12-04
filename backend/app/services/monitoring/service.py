@@ -1557,17 +1557,23 @@ class MonitoringService:
             }:
                 camera_restored_sig = sig
             elif s_type == SignalType.FACE_PRESENT.value:
-                face_recovered_sig = sig
-                if mon_session.camera_state != CameraState.CAMERA_DISABLED.value:
-                    camera_restored_sig = camera_restored_sig or sig
-            elif s_type in {
-                SignalType.HEAD_FORWARD.value,
-                SignalType.GAZE_FORWARD.value,
-                SignalType.GAZE_TOWARD_SCREEN.value,
-            } or (
+                s_meta = sig.signal_metadata or {}
+                if s_meta.get("face_stable") is not False:
+                    face_recovered_sig = sig
+                    if mon_session.camera_state != CameraState.CAMERA_DISABLED.value:
+                        camera_restored_sig = camera_restored_sig or sig
+            elif s_type == SignalType.HEAD_FORWARD.value or (
                 s_type == SignalType.HEAD_DIRECTION_CHANGED.value and s_val == "forward"
             ):
                 gaze_recovered_sig = sig
+            elif s_type in {
+                SignalType.GAZE_FORWARD.value,
+                SignalType.GAZE_TOWARD_SCREEN.value,
+            }:
+                s_meta = sig.signal_metadata or {}
+                head_dir = str(s_meta.get("head_direction") or "").strip().lower()
+                if head_dir not in {"left", "right", "up", "down"}:
+                    gaze_recovered_sig = sig
             elif s_type == SignalType.WINDOW_FOCUS.value:
                 focus_recovered_sig = sig
 

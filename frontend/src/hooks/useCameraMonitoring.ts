@@ -77,7 +77,7 @@ export function useCameraMonitoring({
   classroomSessionId,
   enabled = true,
   userConsent = true,
-  throttleIntervalMs = 2000,
+  throttleIntervalMs = 1500,
   externalCameraEnabled,
   externalMediaStream,
 }: UseCameraMonitoringOptions) {

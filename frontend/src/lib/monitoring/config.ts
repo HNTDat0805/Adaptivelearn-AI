@@ -27,6 +27,7 @@ export interface MediaPipeMonitoringConfig {
   multiFaceOverlapIouThreshold: number
   multiFaceMinAreaRatio: number
   headAwayLossGraceMs: number
+  absenceRecoveryMinFrames: number
   headYawThresholdDegrees: number
   headPitchThresholdDegrees: number
   offScreenGazeThresholdRatio: number
@@ -169,13 +170,19 @@ export function getDefaultMediaPipeConfig(): MediaPipeMonitoringConfig {
     ),
     headAwayLossGraceMs: readEnvNumber(
       "VITE_MEDIAPIPE_HEAD_AWAY_LOSS_GRACE_MS",
-      5000,
+      2000,
       0,
       15000,
     ),
+    absenceRecoveryMinFrames: readEnvNumber(
+      "VITE_MEDIAPIPE_ABSENCE_RECOVERY_FRAMES",
+      3,
+      1,
+      6,
+    ),
     headYawThresholdDegrees: readEnvNumber(
       "VITE_MEDIAPIPE_HEAD_YAW_DEG",
-      22,
+      18,
       5,
       75,
     ),
