@@ -127,3 +127,28 @@ def test_local_postgres_url_remains_unchanged_outside_vercel(
         == "postgresql+asyncpg://postgres:postgres@localhost:5432/adaptivelearn"
     )
     assert settings.async_database_connect_args == {}
+
+
+def test_vercel_prefers_neon_database_url_over_localhost_database_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When VERCEL=1 and Neon uses NEON_ prefix, remote NEON_DATABASE_URL wins."""
+    monkeypatch.setenv("VERCEL", "1")
+    settings = Settings(
+        _env_file=None,
+        DATABASE_URL="postgresql+asyncpg://postgres:postgres@localhost:5432/adaptivelearn",
+        NEON_DATABASE_URL=(
+            "postgresql://neondb_owner:secret@ep-icy-leaf-pooler.ap-southeast-1.aws.neon.tech/"
+            "neondb?sslmode=require&channel_binding=require"
+        ),
+    )
+
+    assert settings.uses_vercel_sqlite_fallback is False
+    assert (
+        settings.async_database_url
+        == "postgresql+asyncpg://neondb_owner:secret@ep-icy-leaf-pooler.ap-southeast-1.aws.neon.tech/neondb"
+    )
+    assert settings.async_database_connect_args == {
+        "ssl": "require",
+        "statement_cache_size": 0,
+    }

@@ -163,6 +163,9 @@ class Settings(BaseSettings):
     DATABASE_URL_POOLED: str | None = None
     POSTGRES_URL: str | None = None
     POSTGRES_PRISMA_URL: str | None = None
+    NEON_DATABASE_URL: str | None = None
+    NEON_POSTGRES_URL: str | None = None
+    NEON_POSTGRES_PRISMA_URL: str | None = None
     DATABASE_POOL_SIZE: int = 10
     DATABASE_MAX_OVERFLOW: int = 20
     DATABASE_POOL_TIMEOUT: float = 30.0
@@ -478,8 +481,11 @@ class Settings(BaseSettings):
         if self.is_vercel_serverless:
             for candidate in (
                 self.DATABASE_URL,
+                self.NEON_DATABASE_URL,
+                self.NEON_POSTGRES_URL,
                 self.DATABASE_URL_POOLED,
                 self.POSTGRES_URL,
+                self.NEON_POSTGRES_PRISMA_URL,
                 self.POSTGRES_PRISMA_URL,
             ):
                 if candidate and not _is_local_database_url(candidate):
@@ -488,8 +494,11 @@ class Settings(BaseSettings):
         if "DATABASE_URL" in self.model_fields_set:
             return self.DATABASE_URL
         return (
-            self.DATABASE_URL_POOLED
+            self.NEON_DATABASE_URL
+            or self.NEON_POSTGRES_URL
+            or self.DATABASE_URL_POOLED
             or self.POSTGRES_URL
+            or self.NEON_POSTGRES_PRISMA_URL
             or self.POSTGRES_PRISMA_URL
             or self.DATABASE_URL
         )
@@ -572,8 +581,11 @@ class Settings(BaseSettings):
                 field in self.model_fields_set
                 for field in (
                     "DATABASE_URL",
+                    "NEON_DATABASE_URL",
+                    "NEON_POSTGRES_URL",
                     "DATABASE_URL_POOLED",
                     "POSTGRES_URL",
+                    "NEON_POSTGRES_PRISMA_URL",
                     "POSTGRES_PRISMA_URL",
                 )
             )
