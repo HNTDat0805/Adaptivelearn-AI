@@ -13,6 +13,7 @@ import {
   extractHeadPoseFromLandmarks,
   extractHeadPoseFromMatrix,
   MediaPipeFaceMonitor,
+  resolveReachableAssetUrl,
 } from "../src/lib/monitoring/mediapipeEngine"
 
 function buildSyntheticFaceLandmarks(overrides?: {
@@ -558,5 +559,96 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
     expect(fProlonged.events.map((e) => e.signal_type)).toContain(
       "PROLONGED_EYE_CLOSURE",
     )
+  })
+
+  test("emits repeated NO_FACE_DETECTED heartbeat after 3000ms so sustained absence reaches threshold cleanly", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    let state = createInitialEvaluationState()
+    state.lastPresenceKind = "SINGLE"
+
+    const first = evaluateFaceFrame({ faceLandmarks: [] }, state, 10000, cfg)
+    state = first.nextState
+    expect(first.events.map((e) => e.signal_type)).toEqual(["NO_FACE_DETECTED"])
+
+    // Before 3000ms elapsed -> does not spam duplicates
+    const mid = evaluateFaceFrame({ faceLandmarks: [] }, state, 12000, cfg)
+    state = mid.nextState
+    expect(mid.events).toEqual([])
+
+    // At >= 3000ms elapsed -> emits repeat NO_FACE_DETECTED heartbeat
+    const repeat = evaluateFaceFrame({ faceLandmarks: [] }, state, 13100, cfg)
+    expect(repeat.events.map((e) => e.signal_type)).toEqual([
+      "NO_FACE_DETECTED",
+    ])
+  })
+
+  test("resolveReachableAssetUrl uses primary when reachable and falls back cleanly on 404 or HTML fallback", async () => {
+    const origFetch = globalThis.fetch
+    try {
+      // 1. Primary 200 non-HTML -> returns primary immediately
+      globalThis.fetch = (async () =>
+        new Response(null, {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        })) as typeof fetch
+      await expect(
+        resolveReachableAssetUrl(
+          "/models/face_landmarker.task",
+          "https://cdn.example/model.task",
+        ),
+      ).resolves.toBe("/models/face_landmarker.task")
+
+      // 2. Primary 404 -> falls back to secondary URL
+      globalThis.fetch = (async (input) => {
+        const url = String(input)
+        if (url.startsWith("/mediapipe/wasm")) {
+          return new Response(null, { status: 404 })
+        }
+        return new Response(null, {
+          status: 200,
+          headers: { "content-type": "application/javascript" },
+        })
+      }) as typeof fetch
+      await expect(
+        resolveReachableAssetUrl(
+          "/mediapipe/wasm",
+          "https://cdn.example/wasm",
+          "/vision_wasm_internal.js",
+        ),
+      ).resolves.toBe("https://cdn.example/wasm")
+
+      // 3. Primary SPA HTML 200 -> rejected and falls back cleanly
+      globalThis.fetch = (async (input) => {
+        const url = String(input)
+        if (url.startsWith("/models/")) {
+          return new Response(null, {
+            status: 200,
+            headers: { "content-type": "text/html; charset=utf-8" },
+          })
+        }
+        return new Response(null, {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        })
+      }) as typeof fetch
+      await expect(
+        resolveReachableAssetUrl(
+          "/models/face_landmarker.task",
+          "https://cdn.example/model.task",
+        ),
+      ).resolves.toBe("https://cdn.example/model.task")
+
+      // 4. Both fail -> throws explicit diagnostic error
+      globalThis.fetch = (async () =>
+        new Response(null, { status: 404 })) as typeof fetch
+      await expect(
+        resolveReachableAssetUrl(
+          "/models/face_landmarker.task",
+          "https://cdn.example/model.task",
+        ),
+      ).rejects.toThrow(/MediaPipe asset unavailable/)
+    } finally {
+      globalThis.fetch = origFetch
+    }
   })
 })

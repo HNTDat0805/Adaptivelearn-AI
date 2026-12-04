@@ -141,6 +141,8 @@ function ClassroomRoomPage() {
   const [noticesPanelOpen, setNoticesPanelOpen] = useState(false)
   const [studentAiConsent, setStudentAiConsent] = useState(true)
   const lobbyEnteredRef = useRef(false)
+  const seenNoticeIdsRef = useRef<Set<string>>(new Set())
+  const noticesHydratedRef = useRef(false)
 
   const {
     data: sessionDetail,
@@ -156,7 +158,7 @@ function ClassroomRoomPage() {
     refetchInterval: (query) => {
       const status = query.state.data?.status
       if (status === "ENDED" || status === "CANCELLED") return false
-      return 12000
+      return status === "LIVE" && inMeeting ? 5000 : 12000
     },
   })
 
@@ -166,6 +168,25 @@ function ClassroomRoomPage() {
       setLiveParticipants(sessionDetail.participants)
       setLiveMessages(sessionDetail.messages)
       if (Array.isArray(sessionDetail.attention_notices)) {
+        if (!noticesHydratedRef.current) {
+          for (const notice of sessionDetail.attention_notices) {
+            seenNoticeIdsRef.current.add(notice.alert_id)
+          }
+          noticesHydratedRef.current = true
+        } else {
+          for (const notice of sessionDetail.attention_notices) {
+            if (
+              notice.status === "ACTIVE" &&
+              !seenNoticeIdsRef.current.has(notice.alert_id)
+            ) {
+              seenNoticeIdsRef.current.add(notice.alert_id)
+              setNoticesPanelOpen(true)
+              toast.warning(notice.title, {
+                description: notice.message,
+              })
+            }
+          }
+        }
         setAttentionNotices(sessionDetail.attention_notices)
       }
     }
@@ -252,6 +273,7 @@ function ClassroomRoomPage() {
       })
     },
     onAttentionNotice: (notice) => {
+      seenNoticeIdsRef.current.add(notice.alert_id)
       setAttentionNotices((prev) => {
         const filtered = prev.filter(
           (item) => item.alert_id !== notice.alert_id,
@@ -352,8 +374,23 @@ function ClassroomRoomPage() {
           n.alert_id === alertId ? { ...n, status: "ACKNOWLEDGED" } : n,
         ),
       )
+      void queryClient.invalidateQueries({
+        queryKey: ["classroomSession", sessionId],
+      })
     },
-    onError: () => toast.error("Không thể cập nhật trạng thái thông báo."),
+    onError: (err: unknown, alertId: string) => {
+      const httpStatus = (err as { response?: { status?: number } })?.response
+        ?.status
+      if (httpStatus === 404) {
+        setAttentionNotices((prev) =>
+          prev.filter((n) => n.alert_id !== alertId),
+        )
+        toast.info("Thông báo này đã được cập nhật trước đó.")
+        void refetch()
+        return
+      }
+      toast.error("Không thể cập nhật trạng thái thông báo.")
+    },
   })
 
   const resolveNoticeMutation = useMutation({
@@ -364,8 +401,23 @@ function ClassroomRoomPage() {
       ),
     onSuccess: (_, alertId) => {
       setAttentionNotices((prev) => prev.filter((n) => n.alert_id !== alertId))
+      void queryClient.invalidateQueries({
+        queryKey: ["classroomSession", sessionId],
+      })
     },
-    onError: () => toast.error("Không thể đóng thông báo."),
+    onError: (err: unknown, alertId: string) => {
+      const httpStatus = (err as { response?: { status?: number } })?.response
+        ?.status
+      if (httpStatus === 404) {
+        setAttentionNotices((prev) =>
+          prev.filter((n) => n.alert_id !== alertId),
+        )
+        toast.info("Thông báo này đã được cập nhật trước đó.")
+        void refetch()
+        return
+      }
+      toast.error("Không thể đóng thông báo.")
+    },
   })
 
   const endMutation = useMutation({
@@ -839,9 +891,12 @@ function ClassroomRoomPage() {
       {!isHost && (
         <video
           ref={studentMonitoring.videoRef}
+          autoPlay
           muted
           playsInline
-          className="hidden"
+          tabIndex={-1}
+          data-testid="student-monitoring-video"
+          className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0"
         />
       )}
 
@@ -995,6 +1050,19 @@ function ClassroomRoomPage() {
               Hệ thống đang theo dõi mức độ chú ý qua camera ở chế độ nền (chỉ
               lưu tín hiệu quan sát, không lưu video).
             </span>
+            <Badge
+              variant="outline"
+              data-testid="student-cv-status-badge"
+              className="text-[11px] font-normal shrink-0"
+            >
+              {studentMonitoring.mediaPipeStatus === "active"
+                ? "CV hoạt động"
+                : studentMonitoring.mediaPipeStatus === "initializing"
+                  ? "Đang tải mô hình CV..."
+                  : studentMonitoring.mediaPipeStatus === "paused"
+                    ? "Đã tạm dừng"
+                    : "Chế độ cơ bản"}
+            </Badge>
           </div>
           <Button
             type="button"

@@ -781,7 +781,8 @@ export function evaluateFaceFrame(
     }
     const shouldEmitNoFace =
       prev.lastPresenceKind !== "NONE" ||
-      nowMs - prev.lastNoFaceEmitAtMs >= config.heartbeatIntervalMs
+      nowMs - prev.lastNoFaceEmitAtMs >=
+        Math.min(config.heartbeatIntervalMs, 3000)
     if (shouldEmitNoFace) {
       events.push(
         makeEvent("NO_FACE_DETECTED", 0.9, "no_face_in_frame", {
@@ -806,7 +807,8 @@ export function evaluateFaceFrame(
     next.confidence = conf
     const shouldEmitMulti =
       prev.lastPresenceKind !== "MULTIPLE" ||
-      nowMs - prev.lastMultiFaceEmitAtMs >= config.heartbeatIntervalMs
+      nowMs - prev.lastMultiFaceEmitAtMs >=
+        Math.min(config.heartbeatIntervalMs, 3000)
     if (shouldEmitMulti) {
       events.push(
         makeEvent(
@@ -1069,6 +1071,39 @@ export function isFrameOccluded(
   )
 }
 
+export async function resolveReachableAssetUrl(
+  primaryUrl: string,
+  fallbackUrl?: string,
+  probeSuffix = "",
+): Promise<string> {
+  const isReachable = async (baseUrl: string): Promise<boolean> => {
+    const cleanBase = baseUrl.replace(/\/+$/, "")
+    try {
+      const res = await fetch(`${cleanBase}${probeSuffix}`, {
+        method: "HEAD",
+      })
+      const contentType = res.headers.get("content-type") || ""
+      return res.ok && !contentType.includes("text/html")
+    } catch {
+      return false
+    }
+  }
+
+  if (await isReachable(primaryUrl)) {
+    return primaryUrl
+  }
+  if (
+    fallbackUrl &&
+    fallbackUrl !== primaryUrl &&
+    (await isReachable(fallbackUrl))
+  ) {
+    return fallbackUrl
+  }
+  throw new Error(
+    `MediaPipe asset unavailable at ${primaryUrl}${fallbackUrl ? ` and fallback ${fallbackUrl}` : ""}.`,
+  )
+}
+
 export class MediaPipeFaceMonitor {
   private landmarker: FaceLandmarker | null = null
   private loopTimer: ReturnType<typeof setTimeout> | null = null
@@ -1098,28 +1133,26 @@ export class MediaPipeFaceMonitor {
   async init(): Promise<void> {
     if (this.landmarker) return
 
-    // Pre-verify model binary URL so SPA HTML fallbacks are caught explicitly
-    const headCheck = await fetch(this.config.modelAssetPath, {
-      method: "HEAD",
-    })
-    const contentType = headCheck.headers.get("content-type") || ""
-    if (!headCheck.ok || contentType.includes("text/html")) {
-      throw new Error(
-        `MediaPipe model asset unavailable at ${this.config.modelAssetPath} (status=${headCheck.status}).`,
-      )
-    }
+    const resolvedModelPath = await resolveReachableAssetUrl(
+      this.config.modelAssetPath,
+      this.config.modelFallbackAssetPath,
+    )
+    const resolvedWasmBasePath = await resolveReachableAssetUrl(
+      this.config.wasmBasePath,
+      this.config.wasmFallbackBasePath,
+      "/vision_wasm_internal.js",
+    )
 
     const visionModule = await import("@mediapipe/tasks-vision")
-    const filesetResolver = await visionModule.FilesetResolver.forVisionTasks(
-      this.config.wasmBasePath,
-    )
+    const filesetResolver =
+      await visionModule.FilesetResolver.forVisionTasks(resolvedWasmBasePath)
 
     try {
       this.landmarker = await visionModule.FaceLandmarker.createFromOptions(
         filesetResolver,
         {
           baseOptions: {
-            modelAssetPath: this.config.modelAssetPath,
+            modelAssetPath: resolvedModelPath,
             delegate: "GPU",
           },
           runningMode: "VIDEO",
@@ -1137,7 +1170,7 @@ export class MediaPipeFaceMonitor {
         filesetResolver,
         {
           baseOptions: {
-            modelAssetPath: this.config.modelAssetPath,
+            modelAssetPath: resolvedModelPath,
             delegate: "CPU",
           },
           runningMode: "VIDEO",

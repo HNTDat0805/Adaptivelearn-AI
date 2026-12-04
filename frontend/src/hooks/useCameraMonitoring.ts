@@ -380,6 +380,7 @@ export function useCameraMonitoring({
           err instanceof Error
             ? err.message
             : "Không thể khởi tạo mô hình nhận diện khuôn mặt cục bộ."
+        console.warn("mediapipe_cv_init_failed", msg)
         setCapabilities(
           detectClientCapabilities(effectiveCfg, {
             modelInitFailed: true,

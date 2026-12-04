@@ -41,6 +41,11 @@ from backend.app.core.security import (
     TokenType,
     ensure_token_not_revoked,
 )
+from backend.app.db.blob_sync import (
+    is_vercel_blob_sync_enabled,
+    maybe_refresh_sqlite_from_vercel_blob,
+    sync_sqlite_to_vercel_blob,
+)
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
 from backend.app.models.auth import User
@@ -484,6 +489,8 @@ async def monitoring_websocket_stream(
     # 2. Authorize user & session ownership inside a short-lived handshake session
     student_uuid: uuid.UUID | None = None
     try:
+        if is_vercel_blob_sync_enabled(settings):
+            await maybe_refresh_sqlite_from_vercel_blob(settings)
         async with _get_ws_handshake_semaphore(settings.DATABASE_POOL_SIZE):
             async with _open_ws_db_session(websocket) as handshake_db:
                 monitoring_service = MonitoringService(
@@ -553,6 +560,9 @@ async def monitoring_websocket_stream(
                     redis_svc=redis_svc,
                 )
 
+                if is_vercel_blob_sync_enabled(settings):
+                    await maybe_refresh_sqlite_from_vercel_blob(settings)
+
                 async with _open_ws_db_session(websocket) as msg_db:
                     monitoring_service = MonitoringService(
                         session=msg_db, settings=settings, redis_svc=redis_svc
@@ -566,6 +576,9 @@ async def monitoring_websocket_stream(
                     saved_count = len(saved)
                     if msg_db.in_transaction():
                         await msg_db.commit()
+
+                if saved_count > 0 and is_vercel_blob_sync_enabled(settings):
+                    await sync_sqlite_to_vercel_blob(settings)
 
                 await websocket.send_json(
                     {

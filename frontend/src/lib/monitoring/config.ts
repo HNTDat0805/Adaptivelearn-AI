@@ -7,7 +7,9 @@
 export interface MediaPipeMonitoringConfig {
   enabled: boolean
   modelAssetPath: string
+  modelFallbackAssetPath: string
   wasmBasePath: string
+  wasmFallbackBasePath: string
   schemaVersion: string
   modelVersion: string
   clientProcessingVersion: string
@@ -89,7 +91,15 @@ export function getDefaultMediaPipeConfig(): MediaPipeMonitoringConfig {
       "VITE_MEDIAPIPE_MODEL_PATH",
       "/models/face_landmarker.task",
     ),
+    modelFallbackAssetPath: readEnvString(
+      "VITE_MEDIAPIPE_MODEL_FALLBACK_PATH",
+      "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+    ),
     wasmBasePath: readEnvString("VITE_MEDIAPIPE_WASM_PATH", "/mediapipe/wasm"),
+    wasmFallbackBasePath: readEnvString(
+      "VITE_MEDIAPIPE_WASM_FALLBACK_PATH",
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm",
+    ),
     schemaVersion: readEnvString("VITE_MONITORING_SCHEMA_VERSION", "1.0"),
     modelVersion: readEnvString(
       "VITE_MEDIAPIPE_MODEL_VERSION",

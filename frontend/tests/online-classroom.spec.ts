@@ -998,6 +998,10 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await page.goto(`/classroom/${SESSION_ID}`)
     await page.getByRole("button", { name: /Tham gia buổi học/i }).click()
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
+    await expect(page.getByTestId("student-monitoring-video")).not.toHaveCSS(
+      "display",
+      "none",
+    )
 
     await expect.poll(() => monitoringSessionCreates).toBe(1)
 
@@ -1042,5 +1046,109 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     expect(signalTypes).not.toContain("WINDOW_BLUR")
     expect(signalTypes).not.toContain("FACE_ABSENT")
     expect(signalTypes).not.toContain("NO_FACE_DETECTED")
+  })
+
+  test("Host cleans up stale notice gracefully when resolve endpoint returns 404", async ({
+    page,
+  }) => {
+    const staleAlertId = "99999999-9999-9999-9999-999999999992"
+    let noticeRemovedOnServer = false
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "mock-host-jwt")
+    })
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: TEACHER_USER })
+    })
+    await page.route(
+      `**/api/v1/teacher/alerts/${staleAlertId}/resolve`,
+      async (route) => {
+        noticeRemovedOnServer = true
+        await route.fulfill({
+          status: 404,
+          json: {
+            error: {
+              code: "RESOURCE_NOT_FOUND",
+              message: "Alert not found",
+            },
+          },
+        })
+      },
+    )
+    await page.route("**/api/v1/classrooms/sessions**", async (route) => {
+      await route.fulfill({
+        json: {
+          id: SESSION_ID,
+          class_id: CLASS_ID,
+          class_name: "Toán Rời rạc - K24",
+          course_id: COURSE_ID,
+          course_title: "Toán Rời rạc",
+          host_id: TEACHER_USER.id,
+          host_name: TEACHER_USER.full_name,
+          title: "Phòng học Stale Alert 404",
+          description: null,
+          room_code: "RM-404CLEAN",
+          room_mode: "WEBRTC_P2P_MESH",
+          status: "LIVE",
+          scheduled_start_at: null,
+          started_at: new Date().toISOString(),
+          ended_at: null,
+          allow_student_mic: true,
+          allow_student_camera: true,
+          allow_screen_share: false,
+          active_participants_count: 2,
+          caller_can_manage: true,
+          ice_servers: [],
+          media_capabilities: {
+            signaling_available: true,
+            transport_mode: "WEBRTC_P2P_MESH",
+            has_stun_turn: false,
+            has_sfu: false,
+            recommended_max_participants: 6,
+          },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          participants: [],
+          messages: [],
+          attention_notices: noticeRemovedOnServer
+            ? []
+            : [
+                {
+                  alert_id: staleAlertId,
+                  classroom_session_id: SESSION_ID,
+                  student_id: STUDENT_USER.id,
+                  student_name: STUDENT_USER.full_name,
+                  alert_type: "MONITORING_ANOMALY",
+                  signal_type: "TAB_SWITCH",
+                  severity: "MEDIUM",
+                  status: "ACTIVE",
+                  title: "First User 2: làm việc riêng",
+                  message: "First User 2 vừa rời cửa sổ buổi học.",
+                  occurred_at: new Date().toISOString(),
+                },
+              ],
+          monitoring_summary: null,
+        },
+      })
+    })
+
+    await page.goto(`/classroom/${SESSION_ID}`)
+    await page.getByRole("button", { name: /Vào phòng học ngay/i }).click()
+    await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
+
+    await page.getByTestId("host-attention-notices-trigger").click()
+    await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
+    await expect(page.getByText("First User 2: làm việc riêng")).toBeVisible()
+
+    await page
+      .getByTestId("host-attention-notices-panel")
+      .getByRole("button", { name: "Đóng", exact: true })
+      .click()
+
+    await expect(page.getByText("First User 2: làm việc riêng")).toHaveCount(0)
+    await expect(page.getByText("Không thể đóng thông báo.")).toHaveCount(0)
   })
 })

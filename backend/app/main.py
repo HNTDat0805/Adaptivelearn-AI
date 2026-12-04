@@ -98,14 +98,32 @@ def _mount_frontend_spa(application: FastAPI) -> None:
             name="frontend-assets",
         )
 
-    for static_subdir in ("mediapipe", "models"):
-        subdir_path = frontend_dir / static_subdir
-        if subdir_path.is_dir():
-            application.mount(
-                f"/{static_subdir}",
-                StaticFiles(directory=str(subdir_path)),
-                name=f"frontend-{static_subdir}",
-            )
+    mediapipe_dir = frontend_dir / "mediapipe"
+    if mediapipe_dir.is_dir():
+        application.mount(
+            "/mediapipe",
+            StaticFiles(directory=str(mediapipe_dir)),
+            name="frontend-mediapipe",
+        )
+
+    models_dir = frontend_dir / "models"
+    public_models_dir = (
+        Path(__file__).resolve().parents[2] / "frontend" / "public" / "models"
+    )
+    resolved_models_dir: Path | None = None
+    if (models_dir / "face_landmarker.task").is_file():
+        resolved_models_dir = models_dir
+    elif (public_models_dir / "face_landmarker.task").is_file():
+        resolved_models_dir = public_models_dir
+    elif models_dir.is_dir():
+        resolved_models_dir = models_dir
+
+    if resolved_models_dir is not None:
+        application.mount(
+            "/models",
+            StaticFiles(directory=str(resolved_models_dir)),
+            name="frontend-models",
+        )
 
     async def _serve_spa_index(subpath: str = "") -> FileResponse:
         _ = subpath

@@ -181,8 +181,8 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
       },
     )
 
-    // Force MediaPipe model HEAD request to return 404 to test init failure fallback
-    await page.route("**/models/face_landmarker.task", async (route) => {
+    // Force MediaPipe model HEAD requests (primary & fallback) to return 404 to test init failure fallback
+    await page.route("**/face_landmarker.task", async (route) => {
       await route.fulfill({ status: 404, body: "Not found" })
     })
 

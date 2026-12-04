@@ -29,11 +29,16 @@ from backend.app.api.deps import (
     require_authenticated_role,
 )
 from backend.app.core.authorization import has_authenticated_role
+from backend.app.core.config import get_settings
 from backend.app.core.errors import AppException
 from backend.app.core.security import (
     JWTService,
     TokenType,
     ensure_token_not_revoked,
+)
+from backend.app.db.blob_sync import (
+    is_vercel_blob_sync_enabled,
+    maybe_refresh_sqlite_from_vercel_blob,
 )
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
@@ -403,6 +408,9 @@ async def classroom_signaling_websocket(
     is_manager = False
     user_name = ""
     try:
+        ws_settings = getattr(websocket.app.state, "settings", None) or get_settings()
+        if is_vercel_blob_sync_enabled(ws_settings):
+            await maybe_refresh_sqlite_from_vercel_blob(ws_settings)
         async with _open_ws_db_session(websocket) as handshake_db:
             user_stmt = (
                 select(User)

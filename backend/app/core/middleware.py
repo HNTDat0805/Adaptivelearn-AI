@@ -107,11 +107,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; "
                 "img-src 'self' data: https:; "
-                "script-src 'self' 'wasm-unsafe-eval'; "
+                "script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; "
                 "worker-src 'self' blob:; "
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                 "font-src 'self' data: https://fonts.gstatic.com; "
-                "connect-src 'self' ws: wss:; "
+                "connect-src 'self' ws: wss: "
+                "https://cdn.jsdelivr.net https://storage.googleapis.com; "
                 "frame-ancestors 'none'; "
                 "object-src 'none'"
             )
