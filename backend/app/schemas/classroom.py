@@ -157,6 +157,8 @@ class ClassroomAttentionNoticeResponse(BaseModel):
     title: str
     message: str
     occurred_at: datetime
+    recovered: bool = False
+    recovered_at: datetime | None = None
 
 
 class ClassroomMonitoringSummaryResponse(BaseModel):

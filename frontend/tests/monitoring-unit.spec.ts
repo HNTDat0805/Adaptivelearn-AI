@@ -22,47 +22,35 @@ function buildSyntheticFaceLandmarks(overrides?: {
   visibility?: number
   includeIris?: boolean
   irisOffsetX?: number
+  offsetX?: number
+  offsetY?: number
+  scale?: number
 }) {
   const total = overrides?.includeIris === false ? 468 : 478
-  const landmarks = Array.from({ length: total }, () => ({
-    x: 0.5,
-    y: 0.5,
-    z: 0,
-    visibility: overrides?.visibility ?? 0.95,
-    presence: overrides?.visibility ?? 0.95,
-  }))
+  const ox = overrides?.offsetX ?? 0
+  const oy = overrides?.offsetY ?? 0
+  const sc = overrides?.scale ?? 1
+  const pt = (x: number, y: number, z = 0, visOverride?: number) => ({
+    x: 0.5 + (x - 0.5) * sc + ox,
+    y: 0.5 + (y - 0.5) * sc + oy,
+    z,
+    visibility: visOverride ?? overrides?.visibility ?? 0.95,
+    presence: visOverride ?? overrides?.visibility ?? 0.95,
+  })
+  const landmarks = Array.from({ length: total }, () => pt(0.5, 0.5, 0))
   // Eye corners & forehead/chin/nose reference points
-  const vis = overrides?.visibility ?? 0.95
-  landmarks[1] = {
-    x: overrides?.noseX ?? 0.5,
-    y: overrides?.noseY ?? 0.5,
-    z: -0.05,
-    visibility: vis,
-    presence: vis,
-  }
-  landmarks[33] = { x: 0.4, y: 0.45, z: 0, visibility: vis, presence: vis }
-  landmarks[133] = { x: 0.46, y: 0.45, z: 0, visibility: vis, presence: vis }
-  landmarks[362] = { x: 0.54, y: 0.45, z: 0, visibility: vis, presence: vis }
-  landmarks[263] = { x: 0.6, y: 0.45, z: 0, visibility: vis, presence: vis }
-  landmarks[10] = { x: 0.5, y: 0.3, z: 0, visibility: vis, presence: vis }
-  landmarks[152] = { x: 0.5, y: 0.7, z: 0, visibility: vis, presence: vis }
+  landmarks[1] = pt(overrides?.noseX ?? 0.5, overrides?.noseY ?? 0.5, -0.05)
+  landmarks[33] = pt(0.4, 0.45, 0)
+  landmarks[133] = pt(0.46, 0.45, 0)
+  landmarks[362] = pt(0.54, 0.45, 0)
+  landmarks[263] = pt(0.6, 0.45, 0)
+  landmarks[10] = pt(0.5, 0.3, 0)
+  landmarks[152] = pt(0.5, 0.7, 0)
 
   if (total >= 478) {
     const offset = overrides?.irisOffsetX ?? 0
-    landmarks[468] = {
-      x: 0.43 + offset,
-      y: 0.45,
-      z: 0,
-      visibility: 0.95,
-      presence: 0.95,
-    }
-    landmarks[473] = {
-      x: 0.57 + offset,
-      y: 0.45,
-      z: 0,
-      visibility: 0.95,
-      presence: 0.95,
-    }
+    landmarks[468] = pt(0.43 + offset, 0.45, 0, 0.95)
+    landmarks[473] = pt(0.57 + offset, 0.45, 0, 0.95)
   }
   return landmarks
 }
@@ -84,20 +72,124 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
     expect(events.map((e) => e.signal_type)).toContain("NO_FACE_DETECTED")
   })
 
-  test("detects multiple faces -> MULTIPLE_FACES_DETECTED", () => {
+  test("deduplicates overlapping faces and ignores tiny/weak ghost secondary faces", () => {
     const cfg = getDefaultMediaPipeConfig()
-    const state = createInitialEvaluationState()
-    const face = buildSyntheticFaceLandmarks()
+    const primaryFace = buildSyntheticFaceLandmarks()
 
-    const { nextState, events } = evaluateFaceFrame(
-      { faceLandmarks: [face, face] },
+    // 1. Overlapping duplicate faces deduplicate to 1 face (no MULTIPLE_FACES_DETECTED)
+    const dupRes = evaluateFaceFrame(
+      { faceLandmarks: [primaryFace, primaryFace] },
+      createInitialEvaluationState(),
+      10000,
+      cfg,
+    )
+    expect(dupRes.nextState.faceCount).toBe(1)
+    expect(dupRes.events.map((e) => e.signal_type)).toContain("FACE_PRESENT")
+    expect(dupRes.events.map((e) => e.signal_type)).not.toContain(
+      "MULTIPLE_FACES_DETECTED",
+    )
+
+    // 2. Tiny or low-confidence ghost secondary face alongside primary is filtered out
+    const tinyGhost = buildSyntheticFaceLandmarks({
+      offsetX: 0.35,
+      offsetY: -0.35,
+      scale: 0.15,
+    })
+    const weakGhost = buildSyntheticFaceLandmarks({
+      offsetX: -0.3,
+      visibility: 0.2,
+    })
+    const ghostRes = evaluateFaceFrame(
+      { faceLandmarks: [primaryFace, tinyGhost, weakGhost] },
+      createInitialEvaluationState(),
+      10500,
+      cfg,
+    )
+    expect(ghostRes.nextState.faceCount).toBe(1)
+    expect(ghostRes.events.map((e) => e.signal_type)).toContain("FACE_PRESENT")
+    expect(ghostRes.events.map((e) => e.signal_type)).not.toContain(
+      "MULTIPLE_FACES_DETECTED",
+    )
+  })
+
+  test("requires sustained distinct faces before emitting MULTIPLE_FACES_DETECTED with honest confidence", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    let state = createInitialEvaluationState()
+    const leftFace = buildSyntheticFaceLandmarks({ offsetX: -0.22 })
+    const rightFace = buildSyntheticFaceLandmarks({
+      offsetX: 0.22,
+      visibility: 0.72,
+    })
+
+    // Frame 1 & 2 (< 3 frames, < 1500ms): suppressed
+    const f1 = evaluateFaceFrame(
+      { faceLandmarks: [leftFace, rightFace] },
       state,
       10000,
       cfg,
     )
-    expect(nextState.faceCount).toBe(2)
-    expect(events.map((e) => e.signal_type)).toContain(
-      "MULTIPLE_FACES_DETECTED",
+    state = f1.nextState
+    expect(state.faceCount).toBe(2)
+    expect(f1.events).toEqual([])
+
+    const f2 = evaluateFaceFrame(
+      { faceLandmarks: [leftFace, rightFace] },
+      state,
+      10800,
+      cfg,
+    )
+    state = f2.nextState
+    expect(f2.events).toEqual([])
+
+    // Frame 3 at +1600ms (>= 3 frames & >= 1500ms): emits MULTIPLE_FACES_DETECTED
+    const f3 = evaluateFaceFrame(
+      { faceLandmarks: [leftFace, rightFace] },
+      state,
+      11600,
+      cfg,
+    )
+    const multiEvt = f3.events.find(
+      (e) => e.signal_type === "MULTIPLE_FACES_DETECTED",
+    )
+    expect(multiEvt).toBeDefined()
+    expect(multiEvt?.confidence).toBeLessThanOrEqual(0.72)
+  })
+
+  test("preserves HEAD_AWAY during brief profile landmark loss before falling back to NO_FACE_DETECTED", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    let state = createInitialEvaluationState()
+
+    // Strong right head turn -> HEAD_AWAY
+    const turnedFace = buildSyntheticFaceLandmarks({ noseX: 0.61 })
+    const turnRes = evaluateFaceFrame(
+      { faceLandmarks: [turnedFace] },
+      state,
+      10000,
+      cfg,
+    )
+    state = turnRes.nextState
+    expect(turnRes.events.map((e) => e.signal_type)).toContain("HEAD_AWAY")
+
+    // Brief landmark loss (< 5000ms) -> continues HEAD_AWAY instead of NO_FACE_DETECTED
+    const loss1 = evaluateFaceFrame({ faceLandmarks: [] }, state, 12000, cfg)
+    state = loss1.nextState
+    expect(state.headDirection).toBe("right")
+    expect(loss1.events.map((e) => e.signal_type)).not.toContain(
+      "NO_FACE_DETECTED",
+    )
+
+    const loss2 = evaluateFaceFrame({ faceLandmarks: [] }, state, 14500, cfg)
+    state = loss2.nextState
+    expect(loss2.events.map((e) => e.signal_type)).toContain("HEAD_AWAY")
+    expect(loss2.events.map((e) => e.signal_type)).not.toContain(
+      "NO_FACE_DETECTED",
+    )
+
+    // After grace period expires (>= 5000ms from first loss at 12000) -> NO_FACE_DETECTED
+    const expired = evaluateFaceFrame({ faceLandmarks: [] }, state, 17500, cfg)
+    expect(expired.nextState.lastPresenceKind).toBe("NONE")
+    expect(expired.events.map((e) => e.signal_type)).toContain(
+      "NO_FACE_DETECTED",
     )
   })
 

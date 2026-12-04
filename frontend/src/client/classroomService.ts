@@ -86,6 +86,8 @@ export interface ClassroomAttentionNoticeItem {
   title: string
   message: string
   occurred_at: string
+  recovered?: boolean
+  recovered_at?: string | null
 }
 
 export interface ClassroomMonitoringSummary {

@@ -123,6 +123,20 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
+def _parse_optional_iso_utc(raw: Any) -> datetime | None:
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return _as_utc(datetime.fromisoformat(raw.strip().replace("Z", "+00:00")))
+        except ValueError:
+            pass
+    return None
+
+
+def _parse_iso_utc(raw: Any, fallback: datetime) -> datetime:
+    parsed = _parse_optional_iso_utc(raw)
+    return parsed if parsed is not None else _as_utc(fallback)
+
+
 class MonitoringService:
     """Manages monitoring lifecycle, telemetry ingestion, and Gemini analysis."""
 
@@ -1582,6 +1596,7 @@ class MonitoringService:
         now_utc = datetime.now(UTC)
         changed_alerts: list[TeacherAlert] = []
         resolved_camera_alerts: list[TeacherAlert] = []
+        recovered_non_camera_alerts: list[TeacherAlert] = []
 
         for alert in open_alerts:
             meta = dict(alert.signal_data or {})
@@ -1612,6 +1627,20 @@ class MonitoringService:
                 changed_alerts.append(alert)
                 resolved_camera_alerts.append(alert)
             elif (
+                cat == "multi_face"
+                and face_recovered_sig is not None
+                and _as_utc(face_recovered_sig.timestamp) >= _as_utc(alert.created_at)
+                and not meta.get("recovered")
+            ):
+                rec_ts = _as_utc(face_recovered_sig.timestamp)
+                meta["recovered"] = True
+                meta["recovered_at"] = rec_ts.isoformat()
+                meta["recovery_signal_type"] = face_recovered_sig.signal_type
+                alert.signal_data = meta
+                alert.updated_at = now_utc
+                changed_alerts.append(alert)
+                recovered_non_camera_alerts.append(alert)
+            elif (
                 cat == "absence"
                 and face_recovered_sig is not None
                 and _as_utc(face_recovered_sig.timestamp) >= _as_utc(alert.created_at)
@@ -1624,6 +1653,7 @@ class MonitoringService:
                 alert.signal_data = meta
                 alert.updated_at = now_utc
                 changed_alerts.append(alert)
+                recovered_non_camera_alerts.append(alert)
             elif (
                 cat == "distracted"
                 and gaze_recovered_sig is not None
@@ -1637,6 +1667,7 @@ class MonitoringService:
                 alert.signal_data = meta
                 alert.updated_at = now_utc
                 changed_alerts.append(alert)
+                recovered_non_camera_alerts.append(alert)
             elif (
                 cat == "tab_switch"
                 and focus_recovered_sig is not None
@@ -1650,6 +1681,7 @@ class MonitoringService:
                 alert.signal_data = meta
                 alert.updated_at = now_utc
                 changed_alerts.append(alert)
+                recovered_non_camera_alerts.append(alert)
 
         if changed_alerts:
             await self._session.commit()
@@ -1668,7 +1700,12 @@ class MonitoringService:
                         status=alert.status,
                         title=alert.title,
                         message=alert.message,
-                        occurred_at=now_utc,
+                        occurred_at=_parse_iso_utc(
+                            meta.get("last_detected_at"), alert.created_at
+                        ),
+                        recovered=True,
+                        recovered_at=_parse_optional_iso_utc(meta.get("recovered_at"))
+                        or now_utc,
                     )
                     await classroom_realtime_manager.send_to_user(
                         classroom_session_id,
@@ -1691,6 +1728,38 @@ class MonitoringService:
                             "status": alert.status,
                             "signal_data": alert.signal_data,
                         },
+                    },
+                )
+            for alert in recovered_non_camera_alerts:
+                if classroom_session_id is None or classroom_host_id is None:
+                    continue
+                meta = alert.signal_data or {}
+                student_name = str(meta.get("student_name") or "Học viên")
+                notice = ClassroomAttentionNoticeResponse(
+                    alert_id=alert.id,
+                    classroom_session_id=classroom_session_id,
+                    student_id=alert.student_id,
+                    student_name=student_name,
+                    alert_type=alert.alert_type,
+                    signal_type=str(meta.get("signal_type") or alert.alert_type),
+                    severity=alert.severity,
+                    status=alert.status,
+                    title=alert.title,
+                    message=alert.message,
+                    occurred_at=_parse_iso_utc(
+                        meta.get("last_detected_at"), alert.created_at
+                    ),
+                    recovered=True,
+                    recovered_at=_parse_optional_iso_utc(meta.get("recovered_at"))
+                    or now_utc,
+                )
+                await classroom_realtime_manager.send_to_user(
+                    classroom_session_id,
+                    classroom_host_id,
+                    {
+                        "event": "classroom_attention_notice",
+                        "session_id": str(classroom_session_id),
+                        "notice": notice.model_dump(mode="json"),
                     },
                 )
 
@@ -1889,6 +1958,7 @@ class MonitoringService:
                 _as_utc(prev_alert.updated_at) if prev_alert is not None else None
             )
 
+            event_time = _as_utc(occurred_at) if occurred_at else datetime.now(UTC)
             teacher_repo = TeacherRepository(self._session, settings=self._settings)
             signal_payload: dict[str, Any] = {
                 "classroom_session_id": str(cs.id),
@@ -1896,6 +1966,7 @@ class MonitoringService:
                 "notice_category": category,
                 "student_name": student_name,
                 "confidence": confidence,
+                "last_detected_at": event_time.isoformat(),
             }
             if monitoring_session_id is not None:
                 signal_payload["monitoring_session_id"] = str(monitoring_session_id)
@@ -1915,7 +1986,6 @@ class MonitoringService:
                 signal_data=signal_payload,
             )
 
-            event_time = _as_utc(occurred_at) if occurred_at else datetime.now(UTC)
             should_notify = (
                 is_new
                 or (
@@ -1943,6 +2013,8 @@ class MonitoringService:
                     title=alert_obj.title,
                     message=alert_obj.message,
                     occurred_at=event_time,
+                    recovered=False,
+                    recovered_at=None,
                 )
                 await classroom_realtime_manager.send_to_user(
                     cs.id,
@@ -3119,7 +3191,11 @@ class MonitoringService:
                         status=alert.status,
                         title=alert.title,
                         message=alert.message,
-                        occurred_at=_as_utc(alert.updated_at or alert.created_at),
+                        occurred_at=_parse_iso_utc(
+                            meta.get("last_detected_at"), alert.created_at
+                        ),
+                        recovered=bool(meta.get("recovered")),
+                        recovered_at=_parse_optional_iso_utc(meta.get("recovered_at")),
                     )
                 )
 

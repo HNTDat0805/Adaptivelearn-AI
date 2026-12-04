@@ -879,3 +879,139 @@ def test_regression18_websocket_delivers_alerts_only_to_authorized_teacher(
 
             ws_dash_teacher_b.send_json({"type": "ping"})
             assert ws_dash_teacher_b.receive_json() == {"type": "pong"}
+
+
+@pytest.mark.asyncio
+async def test_multi_face_recovery_and_preserved_occurred_at(
+    monitoring_reg_env: dict[str, Any],
+) -> None:
+    """Verify multi_face alert marks recovered=True on FACE_PRESENT recovery and
+    preserves original last_detected_at occurred_at across recovery and acknowledge.
+    """
+    app = monitoring_reg_env["app"]
+    session_factory = monitoring_reg_env["session_factory"]
+    t_hdr = {"Authorization": f"Bearer {monitoring_reg_env['teacher_token']}"}
+    s_hdr = {"Authorization": f"Bearer {monitoring_reg_env['student_token']}"}
+    class_a_id = monitoring_reg_env["class_a_id"]
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        create_res = await client.post(
+            "/api/v1/classrooms/sessions",
+            headers=t_hdr,
+            json={
+                "class_id": str(class_a_id),
+                "title": "Multi-face Recovery Room",
+                "start_immediately": True,
+            },
+        )
+        assert create_res.status_code == status.HTTP_201_CREATED
+        room_id = create_res.json()["id"]
+
+        join_res = await client.post(
+            f"/api/v1/classrooms/sessions/{room_id}/join",
+            headers=s_hdr,
+            json={
+                "mic_enabled": False,
+                "camera_enabled": True,
+                "screen_sharing": False,
+            },
+        )
+        assert join_res.status_code == status.HTTP_200_OK
+        mon_id = join_res.json()["caller_monitoring_session_id"]
+        assert mon_id
+
+        now = datetime.now(UTC)
+        detect_ts = (now - timedelta(seconds=10)).replace(microsecond=0)
+        recover_ts = (now + timedelta(seconds=2)).replace(microsecond=0)
+
+        ingest_multi = await client.post(
+            f"/api/v1/monitoring/sessions/{mon_id}/signals",
+            headers=s_hdr,
+            json={
+                "signals": [
+                    {
+                        "signal_type": "MULTIPLE_FACES_DETECTED",
+                        "signal_value": "face_count_2",
+                        "confidence": 0.91,
+                        "timestamp": detect_ts.isoformat(),
+                        "source": "mediapipe_face_landmarker",
+                        "client_event_id": "evt-mf-rec-1",
+                    }
+                ]
+            },
+        )
+        assert ingest_multi.status_code == status.HTTP_200_OK
+
+        detail_1 = await client.get(
+            f"/api/v1/classrooms/sessions/{room_id}",
+            headers=t_hdr,
+        )
+        assert detail_1.status_code == status.HTTP_200_OK
+        notices_1 = detail_1.json()["attention_notices"]
+        assert len(notices_1) == 1
+        notice_1 = notices_1[0]
+        alert_id = notice_1["alert_id"]
+        assert notice_1["recovered"] is False
+        assert notice_1["recovered_at"] is None
+        assert datetime.fromisoformat(notice_1["occurred_at"]) == detect_ts
+
+        # Student returns to single face -> multi_face alert marks recovered=True
+        ingest_recover = await client.post(
+            f"/api/v1/monitoring/sessions/{mon_id}/signals",
+            headers=s_hdr,
+            json={
+                "signals": [
+                    {
+                        "signal_type": "FACE_PRESENT",
+                        "signal_value": "face_detected",
+                        "confidence": 0.95,
+                        "timestamp": recover_ts.isoformat(),
+                        "source": "mediapipe_face_landmarker",
+                        "client_event_id": "evt-mf-rec-2",
+                    }
+                ]
+            },
+        )
+        assert ingest_recover.status_code == status.HTTP_200_OK
+
+        detail_2 = await client.get(
+            f"/api/v1/classrooms/sessions/{room_id}",
+            headers=t_hdr,
+        )
+        assert detail_2.status_code == status.HTTP_200_OK
+        notices_2 = detail_2.json()["attention_notices"]
+        assert len(notices_2) == 1
+        notice_2 = notices_2[0]
+        assert notice_2["alert_id"] == alert_id
+        assert notice_2["recovered"] is True
+        assert notice_2["recovered_at"] is not None
+        assert datetime.fromisoformat(notice_2["occurred_at"]) == detect_ts
+
+        # Teacher acknowledges alert -> occurred_at still preserved
+        ack_res = await client.post(
+            f"/api/v1/teacher/alerts/{alert_id}/acknowledge",
+            headers=t_hdr,
+            json={"notes": "Đã kiểm tra"},
+        )
+        assert ack_res.status_code == status.HTTP_200_OK
+
+        detail_3 = await client.get(
+            f"/api/v1/classrooms/sessions/{room_id}",
+            headers=t_hdr,
+        )
+        assert detail_3.status_code == status.HTTP_200_OK
+        notice_3 = detail_3.json()["attention_notices"][0]
+        assert notice_3["status"] == AlertStatus.ACKNOWLEDGED.value
+        assert notice_3["recovered"] is True
+        assert datetime.fromisoformat(notice_3["occurred_at"]) == detect_ts
+
+        async with session_factory() as db:
+            row = await db.scalar(
+                select(TeacherAlert).where(TeacherAlert.id == uuid.UUID(alert_id))
+            )
+            assert row is not None
+            assert (row.signal_data or {}).get("recovered") is True
+            assert (row.signal_data or {}).get("recovered_at") is not None

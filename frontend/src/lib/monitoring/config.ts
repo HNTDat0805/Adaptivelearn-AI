@@ -22,6 +22,11 @@ export interface MediaPipeMonitoringConfig {
   minFacePresenceConfidence: number
   minTrackingConfidence: number
   maxFacesToDetect: number
+  multiFaceMinConsecutiveFrames: number
+  multiFaceMinSustainedMs: number
+  multiFaceOverlapIouThreshold: number
+  multiFaceMinAreaRatio: number
+  headAwayLossGraceMs: number
   headYawThresholdDegrees: number
   headPitchThresholdDegrees: number
   offScreenGazeThresholdRatio: number
@@ -135,9 +140,39 @@ export function getDefaultMediaPipeConfig(): MediaPipeMonitoringConfig {
       0.1,
       0.99,
     ),
-    minFacePresenceConfidence: 0.5,
-    minTrackingConfidence: 0.5,
+    minFacePresenceConfidence: 0.65,
+    minTrackingConfidence: 0.65,
     maxFacesToDetect: 4,
+    multiFaceMinConsecutiveFrames: readEnvNumber(
+      "VITE_MEDIAPIPE_MULTI_FACE_MIN_FRAMES",
+      3,
+      1,
+      10,
+    ),
+    multiFaceMinSustainedMs: readEnvNumber(
+      "VITE_MEDIAPIPE_MULTI_FACE_SUSTAINED_MS",
+      1500,
+      0,
+      10000,
+    ),
+    multiFaceOverlapIouThreshold: readEnvNumber(
+      "VITE_MEDIAPIPE_MULTI_FACE_IOU",
+      0.3,
+      0.1,
+      0.9,
+    ),
+    multiFaceMinAreaRatio: readEnvNumber(
+      "VITE_MEDIAPIPE_MULTI_FACE_MIN_AREA",
+      0.008,
+      0.001,
+      0.2,
+    ),
+    headAwayLossGraceMs: readEnvNumber(
+      "VITE_MEDIAPIPE_HEAD_AWAY_LOSS_GRACE_MS",
+      5000,
+      0,
+      15000,
+    ),
     headYawThresholdDegrees: readEnvNumber(
       "VITE_MEDIAPIPE_HEAD_YAW_DEG",
       22,

@@ -177,6 +177,7 @@ function ClassroomRoomPage() {
           for (const notice of sessionDetail.attention_notices) {
             if (
               notice.status === "ACTIVE" &&
+              !notice.recovered &&
               !seenNoticeIdsRef.current.has(notice.alert_id)
             ) {
               seenNoticeIdsRef.current.add(notice.alert_id)
@@ -280,7 +281,7 @@ function ClassroomRoomPage() {
         )
         return [notice, ...filtered]
       })
-      if (notice.status === "ACTIVE") {
+      if (notice.status === "ACTIVE" && !notice.recovered) {
         setNoticesPanelOpen(true)
         toast.warning(notice.title, {
           description: notice.message,
@@ -968,7 +969,7 @@ function ClassroomRoomPage() {
                 <div
                   key={notice.alert_id}
                   data-testid={`attention-notice-${notice.alert_id}`}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border/80 bg-muted/25 px-3 py-2 text-xs"
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border/80 bg-muted/25 px-3 py-2 text-xs ${notice.recovered ? "opacity-75" : ""}`}
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -980,6 +981,14 @@ function ClassroomRoomPage() {
                       >
                         {notice.severity}
                       </Badge>
+                      {notice.recovered && (
+                        <Badge
+                          variant="secondary"
+                          className="text-[10px] bg-success/15 text-success border border-success/30"
+                        >
+                          Đã trở lại bình thường
+                        </Badge>
+                      )}
                       <span className="font-semibold text-foreground">
                         {notice.student_name}
                       </span>

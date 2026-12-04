@@ -272,6 +272,10 @@ export interface FrameEvaluationState {
   offScreenStartedAtMs: number | null
   headDivertedStartedAtMs: number | null
   eyesClosedStartedAtMs: number | null
+  multiFaceConsecutiveFrames: number
+  multiFaceStartedAtMs: number | null
+  profileTurnGraceStartedAtMs: number | null
+  lastNonForwardHeadDirection: Exclude<HeadDirection, "forward"> | null
   lastFacePresentEmitAtMs: number
   lastNoFaceEmitAtMs: number
   lastMultiFaceEmitAtMs: number
@@ -306,6 +310,10 @@ export function createInitialEvaluationState(): FrameEvaluationState {
     offScreenStartedAtMs: null,
     headDivertedStartedAtMs: null,
     eyesClosedStartedAtMs: null,
+    multiFaceConsecutiveFrames: 0,
+    multiFaceStartedAtMs: null,
+    profileTurnGraceStartedAtMs: null,
+    lastNonForwardHeadDirection: null,
     lastFacePresentEmitAtMs: 0,
     lastNoFaceEmitAtMs: 0,
     lastMultiFaceEmitAtMs: 0,
@@ -715,6 +723,158 @@ export function computeLandmarkConfidence(
   )
 }
 
+export interface FaceBoundingBox {
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+  width: number
+  height: number
+  area: number
+}
+
+export interface ValidatedFaceCandidate {
+  landmarks: readonly NormalizedLandmark[]
+  index: number
+  confidence: number
+  bbox: FaceBoundingBox | null
+}
+
+export function computeFaceBoundingBox(
+  landmarks: readonly NormalizedLandmark[],
+): FaceBoundingBox | null {
+  if (!landmarks || landmarks.length === 0) return null
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  let validCount = 0
+
+  for (const lm of landmarks) {
+    if (!lm || !Number.isFinite(lm.x) || !Number.isFinite(lm.y)) {
+      continue
+    }
+    validCount += 1
+    if (lm.x < minX) minX = lm.x
+    if (lm.y < minY) minY = lm.y
+    if (lm.x > maxX) maxX = lm.x
+    if (lm.y > maxY) maxY = lm.y
+  }
+
+  if (validCount === 0) return null
+  const clampedMinX = Math.max(0, Math.min(1, minX))
+  const clampedMinY = Math.max(0, Math.min(1, minY))
+  const clampedMaxX = Math.max(0, Math.min(1, maxX))
+  const clampedMaxY = Math.max(0, Math.min(1, maxY))
+  const width = Math.max(0, clampedMaxX - clampedMinX)
+  const height = Math.max(0, clampedMaxY - clampedMinY)
+  const area = width * height
+  if (area <= 0) return null
+
+  return {
+    minX: clampedMinX,
+    minY: clampedMinY,
+    maxX: clampedMaxX,
+    maxY: clampedMaxY,
+    width,
+    height,
+    area,
+  }
+}
+
+export function computeBoxOverlap(
+  a: FaceBoundingBox,
+  b: FaceBoundingBox,
+): { iou: number; overlapOverMinArea: number } {
+  const interMinX = Math.max(a.minX, b.minX)
+  const interMinY = Math.max(a.minY, b.minY)
+  const interMaxX = Math.min(a.maxX, b.maxX)
+  const interMaxY = Math.min(a.maxY, b.maxY)
+  const interW = Math.max(0, interMaxX - interMinX)
+  const interH = Math.max(0, interMaxY - interMinY)
+  const intersection = interW * interH
+  if (intersection <= 0) {
+    return { iou: 0, overlapOverMinArea: 0 }
+  }
+  const union = a.area + b.area - intersection
+  const minArea = Math.min(a.area, b.area)
+  return {
+    iou: union > 0 ? intersection / union : 0,
+    overlapOverMinArea: minArea > 0 ? intersection / minArea : 0,
+  }
+}
+
+export function filterDistinctValidFaces(
+  faces: readonly (readonly NormalizedLandmark[])[],
+  config: MediaPipeMonitoringConfig,
+): ValidatedFaceCandidate[] {
+  if (!faces || faces.length === 0) return []
+  if (faces.length === 1) {
+    return [
+      {
+        landmarks: faces[0],
+        index: 0,
+        confidence: computeLandmarkConfidence(faces[0]),
+        bbox: computeFaceBoundingBox(faces[0]),
+      },
+    ]
+  }
+
+  const scored: Array<ValidatedFaceCandidate & { bbox: FaceBoundingBox }> = []
+  for (let i = 0; i < faces.length; i += 1) {
+    const face = faces[i]
+    const bbox = computeFaceBoundingBox(face)
+    if (!bbox || bbox.area <= 0) continue
+    scored.push({
+      landmarks: face,
+      index: i,
+      confidence: computeLandmarkConfidence(face),
+      bbox,
+    })
+  }
+  if (scored.length === 0) return []
+
+  scored.sort((a, b) => b.confidence * b.bbox.area - a.confidence * a.bbox.area)
+
+  const kept: Array<ValidatedFaceCandidate & { bbox: FaceBoundingBox }> = []
+  for (const cand of scored) {
+    const overlapsExisting = kept.some((existing) => {
+      const { iou, overlapOverMinArea } = computeBoxOverlap(
+        cand.bbox,
+        existing.bbox,
+      )
+      return (
+        iou >= config.multiFaceOverlapIouThreshold || overlapOverMinArea >= 0.55
+      )
+    })
+    if (!overlapsExisting) {
+      kept.push(cand)
+    }
+  }
+
+  if (kept.length === 0) return []
+  const primary = kept[0]
+  if (
+    primary.confidence < config.minFaceDetectionConfidence &&
+    primary.bbox.area < config.multiFaceMinAreaRatio
+  ) {
+    return []
+  }
+
+  const result: ValidatedFaceCandidate[] = [primary]
+  for (let i = 1; i < kept.length; i += 1) {
+    const cand = kept[i]
+    if (
+      cand.confidence >= config.minFaceDetectionConfidence &&
+      cand.bbox.area >= config.multiFaceMinAreaRatio &&
+      cand.bbox.area >= primary.bbox.area * 0.18
+    ) {
+      result.push(cand)
+    }
+  }
+  return result
+}
+
 /**
  * Evaluate a single MediaPipe FaceLandmarkerResult against previous state and
  * emit bounded, structured observational events without over-emitting duplicates.
@@ -727,8 +887,9 @@ export function evaluateFaceFrame(
 ): { nextState: FrameEvaluationState; events: ObservationEventPayload[] } {
   const events: ObservationEventPayload[] = []
   const tsIso = new Date(nowMs).toISOString()
-  const faces = result?.faceLandmarks ?? []
-  const faceCount = faces.length
+  const rawFaces = result?.faceLandmarks ?? []
+  const distinctFaces = filterDistinctValidFaces(rawFaces, config)
+  const faceCount = distinctFaces.length
   const next: FrameEvaluationState = { ...prev, faceCount }
 
   const makeEvent = (
@@ -769,12 +930,51 @@ export function evaluateFaceFrame(
 
   // Case 1: Zero faces detected
   if (faceCount === 0) {
+    next.multiFaceConsecutiveFrames = 0
+    next.multiFaceStartedAtMs = null
     next.stableFramesCount = 0
     next.faceStable = false
     next.headPose = null
     next.offScreenStartedAtMs = null
-    next.headDivertedStartedAtMs = null
     next.eyesClosedStartedAtMs = null
+
+    if (
+      prev.lastNonForwardHeadDirection !== null &&
+      prev.headDivertedStartedAtMs !== null
+    ) {
+      const graceStart = prev.profileTurnGraceStartedAtMs ?? nowMs
+      if (nowMs - graceStart < config.headAwayLossGraceMs) {
+        const preservedDir = prev.lastNonForwardHeadDirection
+        const graceConfidence = Math.max(config.minFaceDetectionConfidence, 0.7)
+        next.headDirection = preservedDir
+        next.headDivertedStartedAtMs = prev.headDivertedStartedAtMs
+        next.lastNonForwardHeadDirection = preservedDir
+        next.profileTurnGraceStartedAtMs = graceStart
+        next.noFaceStartedAtMs = null
+        next.confidence = graceConfidence
+        next.lastPresenceKind = prev.lastPresenceKind
+
+        if (
+          nowMs - prev.lastHeadDivertedEmitAtMs >=
+          Math.min(config.heartbeatIntervalMs, 4000)
+        ) {
+          const directionalSignal =
+            preservedDir === "down" ? "HEAD_DOWN" : "HEAD_AWAY"
+          events.push(
+            makeEvent(directionalSignal, graceConfidence, preservedDir, {
+              head_direction: preservedDir,
+              inferred_from_profile_loss: true,
+            }),
+          )
+          next.lastHeadDivertedEmitAtMs = nowMs
+        }
+        return { nextState: next, events }
+      }
+    }
+
+    next.profileTurnGraceStartedAtMs = null
+    next.lastNonForwardHeadDirection = null
+    next.headDivertedStartedAtMs = null
     next.confidence = 0.9
     if (next.noFaceStartedAtMs === null) {
       next.noFaceStartedAtMs = nowMs
@@ -799,40 +999,61 @@ export function evaluateFaceFrame(
 
   // Case 2: Multiple faces detected
   if (faceCount > 1) {
-    const conf = computeLandmarkConfidence(faces[0])
+    const conf = Number(
+      Math.min(
+        distinctFaces[0].confidence,
+        distinctFaces[1].confidence,
+      ).toFixed(3),
+    )
+    next.profileTurnGraceStartedAtMs = null
+    next.lastNonForwardHeadDirection = null
     next.stableFramesCount = 0
     next.faceStable = false
     next.headDivertedStartedAtMs = null
     next.eyesClosedStartedAtMs = null
     next.confidence = conf
+    next.multiFaceConsecutiveFrames = prev.multiFaceConsecutiveFrames + 1
+    next.multiFaceStartedAtMs = prev.multiFaceStartedAtMs ?? nowMs
+    const elapsedMultiMs = nowMs - next.multiFaceStartedAtMs
+    const confirmedMulti =
+      next.multiFaceConsecutiveFrames >= config.multiFaceMinConsecutiveFrames &&
+      elapsedMultiMs >= config.multiFaceMinSustainedMs
+
     const shouldEmitMulti =
-      prev.lastPresenceKind !== "MULTIPLE" ||
-      nowMs - prev.lastMultiFaceEmitAtMs >=
-        Math.min(config.heartbeatIntervalMs, 3000)
+      confirmedMulti &&
+      (prev.lastPresenceKind !== "MULTIPLE" ||
+        nowMs - prev.lastMultiFaceEmitAtMs >=
+          Math.min(config.heartbeatIntervalMs, 3000))
     if (shouldEmitMulti) {
       events.push(
-        makeEvent(
-          "MULTIPLE_FACES_DETECTED",
-          Math.max(conf, config.minFaceDetectionConfidence),
-          `face_count_${faceCount}`,
-          { face_count: faceCount },
-        ),
+        makeEvent("MULTIPLE_FACES_DETECTED", conf, `face_count_${faceCount}`, {
+          face_count: faceCount,
+          consecutive_frames: next.multiFaceConsecutiveFrames,
+          sustained_ms: elapsedMultiMs,
+        }),
       )
       next.lastMultiFaceEmitAtMs = nowMs
     }
-    next.lastPresenceKind = "MULTIPLE"
+    next.lastPresenceKind = confirmedMulti ? "MULTIPLE" : prev.lastPresenceKind
     return { nextState: next, events }
   }
 
   // Case 3: Exactly one face detected -> extract landmarks, pose, confidence, gaze
-  const primaryLandmarks = faces[0]
-  const confidence = computeLandmarkConfidence(primaryLandmarks)
+  next.multiFaceConsecutiveFrames = 0
+  next.multiFaceStartedAtMs = null
+  next.profileTurnGraceStartedAtMs = null
+
+  const primaryCandidate = distinctFaces[0]
+  const primaryLandmarks = primaryCandidate.landmarks
+  const origIdx = primaryCandidate.index
+  const confidence = primaryCandidate.confidence
   next.confidence = confidence
 
   if (confidence < config.minFaceDetectionConfidence) {
     next.stableFramesCount = 0
     next.faceStable = false
     next.headDivertedStartedAtMs = null
+    next.lastNonForwardHeadDirection = null
     next.eyesClosedStartedAtMs = null
     if (
       prev.lastPresenceKind !== "LOW_CONFIDENCE" ||
@@ -858,12 +1079,12 @@ export function evaluateFaceFrame(
   next.stableFramesCount = prev.stableFramesCount + 1
   next.faceStable = next.stableFramesCount >= 3
 
-  const matrix = result?.facialTransformationMatrixes?.[0]
+  const matrix = result?.facialTransformationMatrixes?.[origIdx]
   const pose =
     (matrix?.data ? extractHeadPoseFromMatrix(matrix.data) : null) ||
     extractHeadPoseFromLandmarks(primaryLandmarks)
   const headDirection = classifyHeadDirection(pose, config)
-  const blendshapes = result?.faceBlendshapes?.[0]
+  const blendshapes = result?.faceBlendshapes?.[origIdx]
   const eyeState = evaluateEyeState(primaryLandmarks, blendshapes, config)
   const gazeEstimate = estimateApproximateGaze(
     primaryLandmarks,
@@ -915,6 +1136,7 @@ export function evaluateFaceFrame(
   }
 
   if (headDirection !== "forward") {
+    next.lastNonForwardHeadDirection = headDirection
     if (next.headDivertedStartedAtMs === null) {
       next.headDivertedStartedAtMs = nowMs
     }
@@ -945,6 +1167,7 @@ export function evaluateFaceFrame(
         }),
       )
     }
+    next.lastNonForwardHeadDirection = null
     next.headDivertedStartedAtMs = null
   }
 
@@ -1157,9 +1380,18 @@ export class MediaPipeFaceMonitor {
           },
           runningMode: "VIDEO",
           numFaces: this.config.maxFacesToDetect,
-          minFaceDetectionConfidence: this.config.minFaceDetectionConfidence,
-          minFacePresenceConfidence: this.config.minFacePresenceConfidence,
-          minTrackingConfidence: this.config.minTrackingConfidence,
+          minFaceDetectionConfidence: Math.max(
+            this.config.minFaceDetectionConfidence,
+            0.65,
+          ),
+          minFacePresenceConfidence: Math.max(
+            this.config.minFacePresenceConfidence,
+            0.65,
+          ),
+          minTrackingConfidence: Math.max(
+            this.config.minTrackingConfidence,
+            0.65,
+          ),
           outputFaceBlendshapes: true,
           outputFacialTransformationMatrixes: true,
         },
@@ -1175,9 +1407,18 @@ export class MediaPipeFaceMonitor {
           },
           runningMode: "VIDEO",
           numFaces: this.config.maxFacesToDetect,
-          minFaceDetectionConfidence: this.config.minFaceDetectionConfidence,
-          minFacePresenceConfidence: this.config.minFacePresenceConfidence,
-          minTrackingConfidence: this.config.minTrackingConfidence,
+          minFaceDetectionConfidence: Math.max(
+            this.config.minFaceDetectionConfidence,
+            0.65,
+          ),
+          minFacePresenceConfidence: Math.max(
+            this.config.minFacePresenceConfidence,
+            0.65,
+          ),
+          minTrackingConfidence: Math.max(
+            this.config.minTrackingConfidence,
+            0.65,
+          ),
           outputFaceBlendshapes: true,
           outputFacialTransformationMatrixes: true,
         },
