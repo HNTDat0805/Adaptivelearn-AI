@@ -2,10 +2,10 @@
 
 import uuid
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -425,21 +425,63 @@ class MonitoringRepository:
             self._session.expunge(sig)
         return signals
 
+    async def acquire_ingestion_locks(
+        self,
+        *,
+        session_id: uuid.UUID,
+        coalescing_keys: Sequence[tuple[uuid.UUID, uuid.UUID, str]] = (),
+    ) -> None:
+        """Serialize concurrent writes for a session and alert coalescing keys.
+
+        On PostgreSQL, acquires FOR UPDATE on the pre-existing monitoring_session row
+        plus deterministic transaction-scoped advisory locks ordered by coalescing key
+        so parallel workers cannot race when creating the first alert row.
+        """
+        bind = self._session.get_bind()
+        dialect_name = bind.dialect.name if bind is not None else ""
+        if dialect_name != "postgresql":
+            return
+
+        await self._session.execute(
+            text("SELECT id FROM monitoring_sessions WHERE id = :sid FOR UPDATE"),
+            {"sid": session_id},
+        )
+        unique_sorted_keys = sorted(
+            {(cid, sid, cat) for cid, sid, cat in coalescing_keys},
+            key=lambda item: (str(item[0]), str(item[1]), item[2]),
+        )
+        for cid, sid, cat in unique_sorted_keys:
+            lock_key = f"alert:{cid}:{sid}:{cat}"
+            await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                {"lock_key": lock_key},
+            )
+
     async def persist_ingestion_atomic(
         self,
         *,
         session_id: uuid.UUID,
         signals: list[ObservationSignal],
         new_camera_state: str | None = None,
+        new_client_metadata: dict[str, Any] | None = None,
+        update_signal_metadata: Sequence[tuple[uuid.UUID, dict[str, Any]]]
+        | None = None,
+        commit: bool = True,
     ) -> list[ObservationSignal]:
         """Atomically persist observation/event signals with DB conflict safety
-        and update monitoring_session.camera_state in the same transaction.
+        and update monitoring_session.camera_state / client_metadata / episode states
+        in the same transaction.
 
         Uses INSERT ... ON CONFLICT (session_id, client_event_id) DO NOTHING
         on PostgreSQL and SQLite so a duplicate event or concurrent insert from
         another worker NEVER rolls back valid new observations in the same batch.
         """
-        if not signals and new_camera_state is None:
+        if (
+            not signals
+            and new_camera_state is None
+            and new_client_metadata is None
+            and not update_signal_metadata
+        ):
             return []
 
         now_utc = datetime.now(UTC)
@@ -507,18 +549,31 @@ class MonitoringRepository:
             self._session.add_all(unkeyed_rows)
             saved_signals.extend(unkeyed_rows)
 
-        if new_camera_state is not None:
+        if update_signal_metadata:
+            for sig_row_id, updated_meta in update_signal_metadata:
+                await self._session.execute(
+                    update(ObservationSignal)
+                    .where(ObservationSignal.id == sig_row_id)
+                    .values(signal_metadata=updated_meta, updated_at=now_utc)
+                )
+
+        if new_camera_state is not None or new_client_metadata is not None:
+            session_values: dict[str, Any] = {"updated_at": now_utc}
+            if new_camera_state is not None:
+                session_values["camera_state"] = new_camera_state
+            if new_client_metadata is not None:
+                session_values["client_metadata"] = new_client_metadata
             await self._session.execute(
                 update(MonitoringSession)
-                .where(
-                    MonitoringSession.id == session_id,
-                    MonitoringSession.camera_state != new_camera_state,
-                )
-                .values(camera_state=new_camera_state, updated_at=now_utc)
+                .where(MonitoringSession.id == session_id)
+                .values(**session_values)
             )
 
-        await self._session.commit()
-        self._session.expunge_all()
+        if commit:
+            await self._session.commit()
+            self._session.expunge_all()
+        else:
+            await self._session.flush()
         return saved_signals
 
     async def list_signals_by_session(
@@ -599,6 +654,7 @@ class MonitoringRepository:
                         "ANOMALY_SUSTAINED_ABSENCE",
                         "ANOMALY_REPEATED_STATE",
                         "PROLONGED_EYE_CLOSURE",
+                        "ANOMALY_MULTIPLE_PERSONS",
                     ]
                 ),
             )
@@ -618,6 +674,7 @@ class MonitoringRepository:
         batch_min_ts: datetime,
         batch_max_ts: datetime,
         max_step_seconds: float,
+        min_lookback_seconds: float | None = None,
         is_break_signal_fn: Callable[[ObservationSignal], bool] | None = None,
         chunk_size: int = 100,
         max_chunks: int = 50,
@@ -686,6 +743,12 @@ class MonitoringRepository:
             fwd_cursor_id = chunk[-1].id
 
         # 2. Backward walk (<= batch_max_ts) in chunks until break or disconnect gap
+        # Wait to break past guaranteed lookback window (e.g. 75s for W_med=60s).
+        lookback_cutoff = (
+            batch_max_ts - timedelta(seconds=min_lookback_seconds)
+            if min_lookback_seconds is not None
+            else batch_min_ts
+        )
         backward_rows: list[ObservationSignal] = []
         bwd_cursor_ts: datetime | None = None
         bwd_cursor_id: uuid.UUID | None = None
@@ -724,8 +787,8 @@ class MonitoringRepository:
                     if row.timestamp.tzinfo is None
                     else row.timestamp.astimezone(UTC)
                 )
-                # Only stop at gap/break strictly before batch_min_ts
-                if row_ts < batch_min_ts:
+                # Only stop at gap/break strictly before batch_min_ts & lookback_cutoff
+                if row_ts < batch_min_ts and row_ts < lookback_cutoff:
                     if (next_bwd_ts - row_ts).total_seconds() > max_step_seconds:
                         hit_boundary = True
                         break
@@ -854,6 +917,28 @@ class MonitoringRepository:
     # CONFIGURATION & AUDIT LOG OPERATIONS
     # ==========================================================================
 
+    async def get_configuration_layers(
+        self, class_id: uuid.UUID | None = None
+    ) -> tuple[MonitoringConfiguration | None, MonitoringConfiguration | None]:
+        """Fetch (class_config, global_config) layers for provenance resolution."""
+        class_cfg: MonitoringConfiguration | None = None
+        if class_id is not None:
+            class_stmt = select(MonitoringConfiguration).where(
+                MonitoringConfiguration.scope_type == "CLASS",
+                MonitoringConfiguration.class_id == class_id,
+            )
+            class_cfg = await self._session.scalar(class_stmt)
+
+        global_stmt = select(MonitoringConfiguration).where(
+            MonitoringConfiguration.scope_type == "GLOBAL",
+            MonitoringConfiguration.class_id.is_(None),
+        )
+        global_cfg = cast(
+            MonitoringConfiguration | None,
+            await self._session.scalar(global_stmt),
+        )
+        return class_cfg, global_cfg
+
     async def get_configuration(
         self, class_id: uuid.UUID | None = None
     ) -> MonitoringConfiguration | None:
@@ -908,6 +993,7 @@ class MonitoringRepository:
             for field_name, field_val in values.items():
                 setattr(existing, field_name, field_val)
             existing.updated_by = updated_by
+            existing.updated_at = datetime.now(UTC)
         await self._session.commit()
         await self._session.refresh(existing)
         return existing

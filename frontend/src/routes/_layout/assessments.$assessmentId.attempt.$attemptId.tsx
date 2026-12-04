@@ -87,6 +87,9 @@ function AssessmentRunnerPage() {
     signalsCount,
     lastAnomaly,
     errorMessage: cameraErrorMessage,
+    configError,
+    imageQualityState,
+    lensOcclusionState,
     pauseMonitoring,
     resumeMonitoring,
     stopMonitoring,
@@ -356,6 +359,9 @@ function AssessmentRunnerPage() {
         signalsCount={signalsCount}
         lastAnomaly={lastAnomaly}
         errorMessage={cameraErrorMessage}
+        configError={configError}
+        imageQualityState={imageQualityState}
+        lensOcclusionState={lensOcclusionState}
         sessionStatus={sessionStatus}
         isPaused={isPaused}
         mediaPipeStatus={mediaPipeStatus}

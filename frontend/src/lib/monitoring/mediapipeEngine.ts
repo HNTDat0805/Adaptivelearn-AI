@@ -226,12 +226,76 @@ export interface HeadPoseAngles {
 
 export type GazeDirection = "forward" | "left" | "right" | "up" | "down"
 
+export type ConfidenceBasis =
+  | "landmark_geometry_proxy"
+  | "model_blendshape_score"
+  | "hardware_state"
+  | "temporal_rule_ratio"
+  | "legacy_untyped_proxy"
+  | "unknown"
+
+export type CameraDeviceStateAxis =
+  | "CAMERA_ACTIVE"
+  | "CAMERA_DISABLED"
+  | "CAMERA_UNAVAILABLE"
+  | "CAMERA_PERMISSION_DENIED"
+  | "CAMERA_ERROR"
+  | "CAMERA_STREAM_INTERRUPTED"
+  | "PAUSED"
+
+export type ImageQualityStateAxis =
+  | "USABLE"
+  | "LOW_VISIBILITY"
+  | "CAMERA_IMAGE_UNUSABLE"
+  | "NOT_EVALUATED"
+  | "UNKNOWN"
+
+export type LensOcclusionStateAxis =
+  | "NONE"
+  | "SUSPECTED_LENS_OCCLUSION"
+  | "NOT_EVALUATED"
+  | "UNKNOWN"
+
+export type FaceDetectionStateAxis =
+  | "FACE_PRESENT"
+  | "NO_FACE"
+  | "MULTIPLE_FACES"
+  | "FACE_DETECTION_UNCERTAIN"
+  | "NOT_EVALUATED"
+
+export interface FrameVisualQualityInput {
+  cameraDeviceState?: CameraDeviceStateAxis
+  readyState?: number
+  videoWidth?: number
+  videoHeight?: number
+  lumaMean?: number | null
+  lumaStd?: number | null
+  edgeEnergy?: number | null
+  baselineEdgeEnergy?: number | null
+  baselineFramesCount?: number
+}
+
+export interface FrameVisualQualityResult {
+  camera_device_state: CameraDeviceStateAxis
+  image_quality_state: ImageQualityStateAxis
+  lens_occlusion_state: LensOcclusionStateAxis
+  luma_mean: number | null
+  luma_std: number | null
+  edge_energy: number | null
+  edge_energy_drop: number | null
+  baseline_frames_count: number
+  is_heuristic_only: boolean
+  reason: string
+}
+
 export interface GazeEstimate {
   available: boolean
   offScreenLikely: boolean
   direction?: GazeDirection | null
   horizontalRatio: number | null
   verticalRatio: number | null
+  calibrated?: boolean
+  confidenceBasis?: ConfidenceBasis
   reason?: string
 }
 
@@ -239,6 +303,8 @@ export interface EyeStateEstimate {
   available: boolean
   eyesClosed: boolean
   blinkScore: number | null
+  earValue?: number | null
+  confidenceBasis?: ConfidenceBasis
   reason?: string
 }
 
@@ -277,6 +343,10 @@ export interface FrameEvaluationState {
   profileTurnGraceStartedAtMs: number | null
   lastNonForwardHeadDirection: Exclude<HeadDirection, "forward"> | null
   headForwardConsecutiveFrames: number
+  offScreenConsecutiveFrames: number
+  onScreenConsecutiveFrames: number
+  imageQualityState: ImageQualityStateAxis
+  lensOcclusionState: LensOcclusionStateAxis
   lastFacePresentEmitAtMs: number
   lastNoFaceEmitAtMs: number
   lastMultiFaceEmitAtMs: number
@@ -284,6 +354,7 @@ export interface FrameEvaluationState {
   lastHeadDivertedEmitAtMs: number
   lastEyeClosureEmitAtMs: number
   lastLowConfEmitAtMs: number
+  lastLowVisibilityEmitAtMs: number
 }
 
 export function createInitialEvaluationState(): FrameEvaluationState {
@@ -316,6 +387,10 @@ export function createInitialEvaluationState(): FrameEvaluationState {
     profileTurnGraceStartedAtMs: null,
     lastNonForwardHeadDirection: null,
     headForwardConsecutiveFrames: 0,
+    offScreenConsecutiveFrames: 0,
+    onScreenConsecutiveFrames: 0,
+    imageQualityState: "NOT_EVALUATED",
+    lensOcclusionState: "NOT_EVALUATED",
     lastFacePresentEmitAtMs: 0,
     lastNoFaceEmitAtMs: 0,
     lastMultiFaceEmitAtMs: 0,
@@ -323,6 +398,7 @@ export function createInitialEvaluationState(): FrameEvaluationState {
     lastHeadDivertedEmitAtMs: 0,
     lastEyeClosureEmitAtMs: 0,
     lastLowConfEmitAtMs: 0,
+    lastLowVisibilityEmitAtMs: 0,
   }
 }
 
@@ -338,19 +414,50 @@ export function generateClientEventId(): string {
 
 /**
  * Extract Euler head pose angles (degrees) from MediaPipe 4x4 column-major
- * facial transformation matrix.
+ * facial transformation matrix. Validates finiteness, column orthogonality,
+ * unit norm, and right-handed det(R) ≈ +1; keeps +pitch = downward tilt.
  */
 export function extractHeadPoseFromMatrix(
   matrixData: ArrayLike<number>,
 ): HeadPoseAngles | null {
-  if (!matrixData || matrixData.length < 12) return null
+  if (!matrixData || matrixData.length < 16) return null
+  for (let i = 0; i < 16; i += 1) {
+    if (!Number.isFinite(matrixData[i])) return null
+  }
   // Column-major 4x4 rotation upper-left 3x3:
-  // m00=0, m10=1, m20=2, m01=4, m11=5, m21=6, m02=8, m12=9, m22=10
   const m00 = matrixData[0]
   const m10 = matrixData[1]
   const m20 = matrixData[2]
+  const m01 = matrixData[4]
+  const m11 = matrixData[5]
   const m21 = matrixData[6]
+  const m02 = matrixData[8]
+  const m12 = matrixData[9]
   const m22 = matrixData[10]
+
+  const norm0 = Math.hypot(m00, m10, m20)
+  const norm1 = Math.hypot(m01, m11, m21)
+  const norm2 = Math.hypot(m02, m12, m22)
+  if (
+    norm0 < 0.85 ||
+    norm0 > 1.15 ||
+    norm1 < 0.85 ||
+    norm1 > 1.15 ||
+    norm2 < 0.85 ||
+    norm2 > 1.15
+  ) {
+    return null
+  }
+  const dot01 = Math.abs(m00 * m01 + m10 * m11 + m20 * m21)
+  const dot02 = Math.abs(m00 * m02 + m10 * m12 + m20 * m22)
+  const dot12 = Math.abs(m01 * m02 + m11 * m12 + m21 * m22)
+  if (dot01 > 0.15 || dot02 > 0.15 || dot12 > 0.15) return null
+
+  const det =
+    m00 * (m11 * m22 - m21 * m12) -
+    m01 * (m10 * m22 - m20 * m12) +
+    m02 * (m10 * m21 - m20 * m11)
+  if (det < 0.85 || det > 1.15) return null
 
   const radToDeg = 180 / Math.PI
   const sy = Math.sqrt(m00 * m00 + m10 * m10)
@@ -365,7 +472,7 @@ export function extractHeadPoseFromMatrix(
     yawRad = Math.atan2(-m20, sy)
     rollRad = Math.atan2(m10, m00)
   } else {
-    pitchRad = Math.atan2(-matrixData[9], matrixData[5])
+    pitchRad = Math.atan2(-m12, m11)
     yawRad = Math.atan2(-m20, sy)
     rollRad = 0
   }
@@ -377,9 +484,25 @@ export function extractHeadPoseFromMatrix(
   }
 }
 
+function unrotatePoint(
+  pt: { x: number; y: number },
+  cx: number,
+  cy: number,
+  cosTheta: number,
+  sinTheta: number,
+): { x: number; y: number } {
+  const dx = pt.x - cx
+  const dy = pt.y - cy
+  return {
+    x: cx + dx * cosTheta + dy * sinTheta,
+    y: cy - dx * sinTheta + dy * cosTheta,
+  }
+}
+
 /**
  * Geometric fallback for head pose estimation from core facial landmarks
- * (nose tip=1, left cheek/eye outer=33, right eye outer=263, forehead=10, chin=152).
+ * with roll sign aligned to right-handed +Y-up matrix Rz(roll) and -roll unrotation
+ * before computing yaw and pitch.
  */
 export function extractHeadPoseFromLandmarks(
   landmarks: readonly NormalizedLandmark[],
@@ -392,22 +515,37 @@ export function extractHeadPoseFromLandmarks(
   const chin = landmarks[152]
   if (!nose || !leftEye || !rightEye || !top || !chin) return null
 
-  const eyeSpan = Math.max(0.01, Math.abs(rightEye.x - leftEye.x))
+  const screenTiltRad = Math.atan2(
+    rightEye.y - leftEye.y,
+    rightEye.x - leftEye.x,
+  )
+  // Align roll sign with right-handed Rz(roll): image +Y is down, so negate tilt
+  const rollRad = -screenTiltRad
+  const rollDegrees = Number(((rollRad * 180) / Math.PI).toFixed(2))
+
   const eyeMidX = (leftEye.x + rightEye.x) / 2
-  const yawNormalized = (nose.x - eyeMidX) / (eyeSpan * 0.5)
+  const eyeMidY = (leftEye.y + rightEye.y) / 2
+  const cosT = Math.cos(screenTiltRad)
+  const sinT = Math.sin(screenTiltRad)
+  const uLeft = unrotatePoint(leftEye, eyeMidX, eyeMidY, cosT, sinT)
+  const uRight = unrotatePoint(rightEye, eyeMidX, eyeMidY, cosT, sinT)
+  const uNose = unrotatePoint(nose, eyeMidX, eyeMidY, cosT, sinT)
+  const uTop = unrotatePoint(top, eyeMidX, eyeMidY, cosT, sinT)
+  const uChin = unrotatePoint(chin, eyeMidX, eyeMidY, cosT, sinT)
+
+  const eyeSpan = Math.max(0.01, Math.abs(uRight.x - uLeft.x))
+  const uEyeMidX = (uLeft.x + uRight.x) / 2
+  const yawNormalized = (uNose.x - uEyeMidX) / (eyeSpan * 0.5)
   const yawDegrees = Number(
     (Math.max(-1.5, Math.min(1.5, yawNormalized)) * 45).toFixed(2),
   )
 
-  const faceHeight = Math.max(0.01, Math.abs(chin.y - top.y))
-  const faceMidY = (top.y + chin.y) / 2
-  const pitchNormalized = (nose.y - faceMidY) / (faceHeight * 0.5)
+  const faceHeight = Math.max(0.01, Math.abs(uChin.y - uTop.y))
+  const faceMidY = (uTop.y + uChin.y) / 2
+  const pitchNormalized = (uNose.y - faceMidY) / (faceHeight * 0.5)
   const pitchDegrees = Number(
     (Math.max(-1.5, Math.min(1.5, pitchNormalized)) * 40).toFixed(2),
   )
-
-  const rollRad = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x)
-  const rollDegrees = Number(((rollRad * 180) / Math.PI).toFixed(2))
 
   return { yawDegrees, pitchDegrees, rollDegrees }
 }
@@ -424,10 +562,14 @@ export function classifyHeadDirection(
   return "forward"
 }
 
+function dist2d(a: NormalizedLandmark, b: NormalizedLandmark): number {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
 /**
- * Evaluate eye open/closure state from ARKit eyeBlink blendshapes or
- * non-degenerate eyelid aspect ratio. Returns available=false when eye closure
- * cannot be determined reliably (never fabricates closure).
+ * Evaluate eye open/closure state from ARKit eyeBlink blendshapes or 6-point
+ * roll-invariant Eye Aspect Ratio (EAR). Note: 2 FPS sampling does NOT measure
+ * physiological blink rate or PERCLOS drowsiness.
  */
 export function evaluateEyeState(
   landmarks: readonly NormalizedLandmark[],
@@ -448,38 +590,91 @@ export function evaluateEyeState(
         available: true,
         eyesClosed: blinkScore >= config.eyeBlinkThreshold,
         blinkScore,
+        earValue: null,
+        confidenceBasis: "model_blendshape_score",
       }
     }
   }
 
-  if (landmarks && landmarks.length >= 387) {
-    const lOuter = landmarks[33]
-    const lInner = landmarks[133]
+  // 6-point EAR fallback (Euclidean distances are roll-invariant):
+  // Left eye: [33, 160, 158, 133, 153, 144]
+  // Right eye: [362, 385, 387, 263, 373, 380]
+  if (landmarks && landmarks.length >= 388) {
+    const l33 = landmarks[33]
+    const l133 = landmarks[133]
+    const l160 = landmarks[160]
+    const l158 = landmarks[158]
+    const l153 = landmarks[153]
+    const l144 = landmarks[144]
+
+    const r362 = landmarks[362]
+    const r263 = landmarks[263]
+    const r385 = landmarks[385]
+    const r387 = landmarks[387]
+    const r373 = landmarks[373]
+    const r380 = landmarks[380]
+
+    const has6Point =
+      l33 &&
+      l133 &&
+      l160 &&
+      l158 &&
+      l153 &&
+      l144 &&
+      r362 &&
+      r263 &&
+      r385 &&
+      r387 &&
+      r373 &&
+      r380 &&
+      (l160.x !== 0.5 || l144.x !== 0.5 || r385.x !== 0.5 || r380.x !== 0.5)
+
+    if (has6Point) {
+      const lHoriz = Math.max(0.01, dist2d(l33, l133))
+      const rHoriz = Math.max(0.01, dist2d(r362, r263))
+      const lEar = (dist2d(l160, l144) + dist2d(l158, l153)) / (2 * lHoriz)
+      const rEar = (dist2d(r385, r380) + dist2d(r387, r373)) / (2 * rHoriz)
+      const avgEar = (lEar + rEar) / 2
+      const closed = avgEar <= 0.14
+      return {
+        available: true,
+        eyesClosed: closed,
+        blinkScore: Number(
+          Math.max(0, Math.min(1, (0.24 - avgEar) * 5)).toFixed(3),
+        ),
+        earValue: Number(avgEar.toFixed(4)),
+        confidenceBasis: "landmark_geometry_proxy",
+      }
+    }
+
     const lTop = landmarks[159]
     const lBot = landmarks[145]
-    const rInner = landmarks[362]
-    const rOuter = landmarks[263]
     const rTop = landmarks[386]
     const rBot = landmarks[374]
-    const hasDistinctEyelids =
+    const has2Point =
+      l33 &&
+      l133 &&
+      r362 &&
+      r263 &&
       lTop &&
       lBot &&
       rTop &&
       rBot &&
       (lTop.x !== 0.5 || lBot.x !== 0.5 || rTop.x !== 0.5 || rBot.x !== 0.5)
-    if (lOuter && lInner && rInner && rOuter && hasDistinctEyelids) {
-      const lWidth = Math.max(0.01, Math.abs(lInner.x - lOuter.x))
-      const rWidth = Math.max(0.01, Math.abs(rOuter.x - rInner.x))
-      const lEar = Math.abs(lTop.y - lBot.y) / lWidth
-      const rEar = Math.abs(rTop.y - rBot.y) / rWidth
+    if (has2Point) {
+      const lWidth = Math.max(0.01, dist2d(l133, l33))
+      const rWidth = Math.max(0.01, dist2d(r263, r362))
+      const lEar = dist2d(lTop, lBot) / lWidth
+      const rEar = dist2d(rTop, rBot) / rWidth
       const avgEar = (lEar + rEar) / 2
-      const closed = avgEar <= 0.11
       return {
         available: true,
-        eyesClosed: closed,
+        eyesClosed: avgEar <= 0.11,
         blinkScore: Number(
           Math.max(0, Math.min(1, (0.22 - avgEar) * 5)).toFixed(3),
         ),
+        earValue: Number(avgEar.toFixed(4)),
+        confidenceBasis: "landmark_geometry_proxy",
       }
     }
   }
@@ -488,6 +683,8 @@ export function evaluateEyeState(
     available: false,
     eyesClosed: false,
     blinkScore: null,
+    earValue: null,
+    confidenceBasis: "landmark_geometry_proxy",
     reason: "insufficient_eye_state_data",
   }
 }
@@ -505,13 +702,12 @@ const EYE_LOOK_BLENDSHAPE_KEYS = [
 
 /**
  * Estimate uncalibrated approximate gaze direction strictly from eye blendshapes
- * or iris landmarks. Never infers gaze from head pose; returns available=false
- * when eye gaze data is missing or occluded by blinking.
+ * or roll-compensated iris landmarks. Never infers gaze from head pose alone.
  */
 export function estimateApproximateGaze(
   landmarks: readonly NormalizedLandmark[],
   blendshapes: Classifications | undefined,
-  _headAngles: HeadPoseAngles | null,
+  headAngles: HeadPoseAngles | null,
   config: MediaPipeMonitoringConfig,
 ): GazeEstimate {
   if (blendshapes?.categories && blendshapes.categories.length > 0) {
@@ -531,6 +727,8 @@ export function estimateApproximateGaze(
         direction: null,
         horizontalRatio: null,
         verticalRatio: null,
+        calibrated: false,
+        confidenceBasis: "model_blendshape_score",
         reason: "eyes_closed_or_blinking",
       }
     }
@@ -572,11 +770,13 @@ export function estimateApproximateGaze(
         direction,
         horizontalRatio: Number(horizMagnitude.toFixed(3)),
         verticalRatio: Number(vertMagnitude.toFixed(3)),
+        calibrated: false,
+        confidenceBasis: "model_blendshape_score",
       }
     }
   }
 
-  // Fallback: MediaPipe iris landmarks (468..477) within eye corners
+  // Fallback: MediaPipe iris landmarks (468..477) within roll-compensated eye corners
   if (landmarks && landmarks.length >= 478) {
     const leftOuter = landmarks[33]
     const leftInner = landmarks[133]
@@ -593,10 +793,25 @@ export function estimateApproximateGaze(
       rightOuter &&
       rightIris
     ) {
-      const leftWidth = Math.max(0.005, Math.abs(leftInner.x - leftOuter.x))
-      const rightWidth = Math.max(0.005, Math.abs(rightOuter.x - rightInner.x))
-      const signedLeftX = (leftIris.x - leftOuter.x) / leftWidth - 0.5
-      const signedRightX = (rightIris.x - rightInner.x) / rightWidth - 0.5
+      const tiltRad =
+        headAngles && Number.isFinite(headAngles.rollDegrees)
+          ? -(headAngles.rollDegrees * Math.PI) / 180
+          : Math.atan2(rightOuter.y - leftOuter.y, rightOuter.x - leftOuter.x)
+      const cosT = Math.cos(tiltRad)
+      const sinT = Math.sin(tiltRad)
+      const cx = (leftOuter.x + rightOuter.x) / 2
+      const cy = (leftOuter.y + rightOuter.y) / 2
+      const uLO = unrotatePoint(leftOuter, cx, cy, cosT, sinT)
+      const uLI = unrotatePoint(leftInner, cx, cy, cosT, sinT)
+      const uLIris = unrotatePoint(leftIris, cx, cy, cosT, sinT)
+      const uRI = unrotatePoint(rightInner, cx, cy, cosT, sinT)
+      const uRO = unrotatePoint(rightOuter, cx, cy, cosT, sinT)
+      const uRIris = unrotatePoint(rightIris, cx, cy, cosT, sinT)
+
+      const leftWidth = Math.max(0.005, Math.abs(uLI.x - uLO.x))
+      const rightWidth = Math.max(0.005, Math.abs(uRO.x - uRI.x))
+      const signedLeftX = (uLIris.x - uLO.x) / leftWidth - 0.5
+      const signedRightX = (uRIris.x - uRI.x) / rightWidth - 0.5
       const avgSignedX = (signedLeftX + signedRightX) / 2
       const avgHorizOffset =
         (Math.abs(signedLeftX) + Math.abs(signedRightX)) / 2
@@ -607,20 +822,22 @@ export function estimateApproximateGaze(
       const lBot = landmarks[145]
       const rTop = landmarks[386]
       const rBot = landmarks[374]
-      if (
-        lTop &&
-        lBot &&
-        rTop &&
-        rBot &&
-        Math.abs(lBot.y - lTop.y) >= 0.012 &&
-        Math.abs(rBot.y - rTop.y) >= 0.012
-      ) {
-        const lH = Math.abs(lBot.y - lTop.y)
-        const rH = Math.abs(rBot.y - rTop.y)
-        const lVy = (leftIris.y - Math.min(lTop.y, lBot.y)) / lH - 0.5
-        const rVy = (rightIris.y - Math.min(rTop.y, rBot.y)) / rH - 0.5
-        signedVert = (lVy + rVy) / 2
-        vertRatio = Number(((Math.abs(lVy) + Math.abs(rVy)) / 2).toFixed(3))
+      if (lTop && lBot && rTop && rBot) {
+        const uLT = unrotatePoint(lTop, cx, cy, cosT, sinT)
+        const uLB = unrotatePoint(lBot, cx, cy, cosT, sinT)
+        const uRT = unrotatePoint(rTop, cx, cy, cosT, sinT)
+        const uRB = unrotatePoint(rBot, cx, cy, cosT, sinT)
+        if (
+          Math.abs(uLB.y - uLT.y) >= 0.012 &&
+          Math.abs(uRB.y - uRT.y) >= 0.012
+        ) {
+          const lH = Math.abs(uLB.y - uLT.y)
+          const rH = Math.abs(uRB.y - uRT.y)
+          const lVy = (uLIris.y - Math.min(uLT.y, uLB.y)) / lH - 0.5
+          const rVy = (uRIris.y - Math.min(uRT.y, uRB.y)) / rH - 0.5
+          signedVert = (lVy + rVy) / 2
+          vertRatio = Number(((Math.abs(lVy) + Math.abs(rVy)) / 2).toFixed(3))
+        }
       }
 
       const offHoriz = avgHorizOffset >= config.offScreenGazeThresholdRatio
@@ -643,6 +860,8 @@ export function estimateApproximateGaze(
         direction,
         horizontalRatio: Number(avgHorizOffset.toFixed(3)),
         verticalRatio: vertRatio,
+        calibrated: false,
+        confidenceBasis: "landmark_geometry_proxy",
       }
     }
   }
@@ -653,8 +872,67 @@ export function estimateApproximateGaze(
     direction: null,
     horizontalRatio: null,
     verticalRatio: null,
+    calibrated: false,
+    confidenceBasis: "landmark_geometry_proxy",
     reason: "eye_landmarks_unavailable",
   }
+}
+
+export function computeLandmarkQualityMetadata(
+  landmarks: readonly NormalizedLandmark[],
+  visualQuality?: FrameVisualQualityResult,
+): Record<string, number> {
+  const keyIndices = [1, 33, 133, 263, 362, 10, 152]
+  const keyLandmarks = keyIndices
+    .map((idx) => landmarks?.[idx])
+    .filter((lm): lm is NormalizedLandmark => Boolean(lm))
+  let inBoundsCount = 0
+  for (const lm of keyLandmarks) {
+    if (
+      Number.isFinite(lm.x) &&
+      Number.isFinite(lm.y) &&
+      lm.x >= 0 &&
+      lm.x <= 1 &&
+      lm.y >= 0 &&
+      lm.y <= 1
+    ) {
+      inBoundsCount += 1
+    }
+  }
+  const inBoundsRatio =
+    keyLandmarks.length > 0 ? inBoundsCount / keyLandmarks.length : 0
+  const leftEye = landmarks?.[33]
+  const rightEye = landmarks?.[263]
+  const eyeSpanRatio =
+    leftEye && rightEye
+      ? Math.max(0, Math.min(1, dist2d(leftEye, rightEye)))
+      : 0
+  const bbox = computeFaceBoundingBox(landmarks)
+  const faceAreaRatio = bbox ? Math.max(0, Math.min(1, bbox.area)) : 0
+  const meta: Record<string, number> = {
+    in_bounds_ratio: Number(inBoundsRatio.toFixed(4)),
+    face_area_ratio: Number(faceAreaRatio.toFixed(4)),
+    eye_span_ratio: Number(eyeSpanRatio.toFixed(4)),
+  }
+  if (
+    visualQuality?.luma_mean != null &&
+    Number.isFinite(visualQuality.luma_mean)
+  ) {
+    meta.luma_mean = Number(visualQuality.luma_mean.toFixed(2))
+  }
+  if (
+    visualQuality?.luma_std != null &&
+    Number.isFinite(visualQuality.luma_std)
+  ) {
+    meta.luma_std = Number(visualQuality.luma_std.toFixed(2))
+  }
+  if (
+    visualQuality?.edge_energy != null &&
+    Number.isFinite(visualQuality.edge_energy)
+  ) {
+    meta.edge_energy = Number(visualQuality.edge_energy.toFixed(2))
+  }
+  return meta
 }
 
 export function computeLandmarkConfidence(
@@ -879,25 +1157,62 @@ export function filterDistinctValidFaces(
 
 /**
  * Evaluate a single MediaPipe FaceLandmarkerResult against previous state and
- * emit bounded, structured observational events without over-emitting duplicates.
+ * emit bounded, structured observational events with 4-axis metadata,
+ * confidence_basis provenance, LOW_VISIBILITY gating, and gaze hysteresis.
  */
 export function evaluateFaceFrame(
   result: Partial<FaceLandmarkerResult> | null | undefined,
   prev: FrameEvaluationState,
   nowMs: number,
   config: MediaPipeMonitoringConfig,
+  visualQuality?: FrameVisualQualityResult,
 ): { nextState: FrameEvaluationState; events: ObservationEventPayload[] } {
   const events: ObservationEventPayload[] = []
   const tsIso = new Date(nowMs).toISOString()
   const rawFaces = result?.faceLandmarks ?? []
   const distinctFaces = filterDistinctValidFaces(rawFaces, config)
   const faceCount = distinctFaces.length
-  const next: FrameEvaluationState = { ...prev, faceCount }
+
+  const effVisual: FrameVisualQualityResult = visualQuality ?? {
+    camera_device_state: "CAMERA_ACTIVE",
+    image_quality_state: "USABLE",
+    lens_occlusion_state: "NONE",
+    luma_mean: 120,
+    luma_std: 38,
+    edge_energy: 18,
+    edge_energy_drop: null,
+    baseline_frames_count: 6,
+    is_heuristic_only: false,
+    reason: "synthetic_or_assumed_usable_unit",
+  }
+
+  const next: FrameEvaluationState = {
+    ...prev,
+    faceCount,
+    imageQualityState: effVisual.image_quality_state,
+    lensOcclusionState: effVisual.lens_occlusion_state,
+  }
+
+  const resolveFaceAxis = (
+    count: number,
+    isLowConf: boolean,
+  ): FaceDetectionStateAxis => {
+    if (effVisual.image_quality_state === "CAMERA_IMAGE_UNUSABLE") {
+      return "NOT_EVALUATED"
+    }
+    if (count === 0) return "NO_FACE"
+    if (count > 1) return "MULTIPLE_FACES"
+    if (isLowConf) return "FACE_DETECTION_UNCERTAIN"
+    return "FACE_PRESENT"
+  }
 
   const makeEvent = (
     signal_type: string,
     confidence: number,
-    signal_value?: string,
+    signal_value: string | undefined,
+    faceAxis: FaceDetectionStateAxis,
+    confidenceBasis: ConfidenceBasis,
+    qualityMetadata: Record<string, number>,
     signal_metadata?: Record<string, unknown>,
   ): ObservationEventPayload => {
     const evtId = generateClientEventId()
@@ -925,9 +1240,56 @@ export function evaluateFaceFrame(
         model_version: config.modelVersion,
         client_processing_version: config.clientProcessingVersion,
         quality,
+        camera_device_state: effVisual.camera_device_state,
+        image_quality_state: effVisual.image_quality_state,
+        lens_occlusion_state: effVisual.lens_occlusion_state,
+        face_detection_state: faceAxis,
+        confidence_basis: confidenceBasis,
+        quality_metadata: qualityMetadata,
         ...signal_metadata,
       },
     }
+  }
+
+  // LOW_VISIBILITY gate (Section 5.3): FaceLandmarker runs locally for preview,
+  // emits LOW_VISIBILITY, and suppresses optical target signals.
+  if (effVisual.image_quality_state === "LOW_VISIBILITY") {
+    const prim = distinctFaces[0]
+    const primConf = prim ? prim.confidence : 0.6
+    next.confidence = primConf
+    next.faceStable = false
+    next.stableFramesCount = 0
+    if (prim) {
+      const m = result?.facialTransformationMatrixes?.[prim.index]
+      const p =
+        (m?.data ? extractHeadPoseFromMatrix(m.data) : null) ||
+        extractHeadPoseFromLandmarks(prim.landmarks)
+      next.headPose = p
+      next.headDirection = classifyHeadDirection(p, config)
+    }
+    const qMeta = computeLandmarkQualityMetadata(
+      prim?.landmarks ?? [],
+      effVisual,
+    )
+    const shouldEmitLowVis =
+      prev.imageQualityState !== "LOW_VISIBILITY" ||
+      nowMs - prev.lastLowVisibilityEmitAtMs >=
+        config.opticalPresenceHeartbeatMs
+    if (shouldEmitLowVis) {
+      events.push(
+        makeEvent(
+          "LOW_VISIBILITY",
+          0.8,
+          "low_light_or_contrast",
+          resolveFaceAxis(faceCount, false),
+          "landmark_geometry_proxy",
+          qMeta,
+          { reason: effVisual.reason },
+        ),
+      )
+      next.lastLowVisibilityEmitAtMs = nowMs
+    }
+    return { nextState: next, events }
   }
 
   // Case 1: Zero faces detected
@@ -939,7 +1301,10 @@ export function evaluateFaceFrame(
     next.faceStable = false
     next.headPose = null
     next.offScreenStartedAtMs = null
+    next.offScreenConsecutiveFrames = 0
+    next.onScreenConsecutiveFrames = 0
     next.eyesClosedStartedAtMs = null
+    const zeroQMeta = computeLandmarkQualityMetadata([], effVisual)
 
     if (
       (prev.lastNonForwardHeadDirection === "left" ||
@@ -964,10 +1329,18 @@ export function evaluateFaceFrame(
           Math.min(config.heartbeatIntervalMs, 2000)
         ) {
           events.push(
-            makeEvent("HEAD_AWAY", graceConfidence, preservedDir, {
-              head_direction: preservedDir,
-              inferred_from_profile_loss: true,
-            }),
+            makeEvent(
+              "HEAD_AWAY",
+              graceConfidence,
+              preservedDir,
+              "FACE_PRESENT",
+              "landmark_geometry_proxy",
+              zeroQMeta,
+              {
+                head_direction: preservedDir,
+                inferred_from_profile_loss: true,
+              },
+            ),
           )
           next.lastHeadDivertedEmitAtMs = nowMs
         }
@@ -988,9 +1361,15 @@ export function evaluateFaceFrame(
         Math.min(config.heartbeatIntervalMs, 2000)
     if (shouldEmitNoFace) {
       events.push(
-        makeEvent("NO_FACE_DETECTED", 0.9, "no_face_in_frame", {
-          face_count: 0,
-        }),
+        makeEvent(
+          "NO_FACE_DETECTED",
+          0.9,
+          "no_face_in_frame",
+          "NO_FACE",
+          "model_blendshape_score",
+          zeroQMeta,
+          { face_count: 0 },
+        ),
       )
       next.lastNoFaceEmitAtMs = nowMs
     }
@@ -1014,6 +1393,8 @@ export function evaluateFaceFrame(
     next.faceStable = false
     next.headDivertedStartedAtMs = null
     next.eyesClosedStartedAtMs = null
+    next.offScreenConsecutiveFrames = 0
+    next.onScreenConsecutiveFrames = 0
     next.confidence = conf
     next.multiFaceConsecutiveFrames = prev.multiFaceConsecutiveFrames + 1
     next.multiFaceStartedAtMs = prev.multiFaceStartedAtMs ?? nowMs
@@ -1022,18 +1403,30 @@ export function evaluateFaceFrame(
       next.multiFaceConsecutiveFrames >= config.multiFaceMinConsecutiveFrames &&
       elapsedMultiMs >= config.multiFaceMinSustainedMs
 
+    const mfQMeta = computeLandmarkQualityMetadata(
+      distinctFaces[0].landmarks,
+      effVisual,
+    )
     const shouldEmitMulti =
       confirmedMulti &&
       (prev.lastPresenceKind !== "MULTIPLE" ||
         nowMs - prev.lastMultiFaceEmitAtMs >=
-          Math.min(config.heartbeatIntervalMs, 3000))
+          Math.min(config.heartbeatIntervalMs, config.multiFaceRepeatMs))
     if (shouldEmitMulti) {
       events.push(
-        makeEvent("MULTIPLE_FACES_DETECTED", conf, `face_count_${faceCount}`, {
-          face_count: faceCount,
-          consecutive_frames: next.multiFaceConsecutiveFrames,
-          sustained_ms: elapsedMultiMs,
-        }),
+        makeEvent(
+          "MULTIPLE_FACES_DETECTED",
+          conf,
+          `face_count_${faceCount}`,
+          "MULTIPLE_FACES",
+          "model_blendshape_score",
+          mfQMeta,
+          {
+            face_count: faceCount,
+            consecutive_frames: next.multiFaceConsecutiveFrames,
+            sustained_ms: elapsedMultiMs,
+          },
+        ),
       )
       next.lastMultiFaceEmitAtMs = nowMs
     }
@@ -1050,6 +1443,7 @@ export function evaluateFaceFrame(
   const primaryLandmarks = primaryCandidate.landmarks
   const origIdx = primaryCandidate.index
   const confidence = primaryCandidate.confidence
+  const qMeta = computeLandmarkQualityMetadata(primaryLandmarks, effVisual)
   next.confidence = confidence
 
   if (
@@ -1065,6 +1459,8 @@ export function evaluateFaceFrame(
     next.headDivertedStartedAtMs = null
     next.lastNonForwardHeadDirection = null
     next.eyesClosedStartedAtMs = null
+    next.offScreenConsecutiveFrames = 0
+    next.onScreenConsecutiveFrames = 0
     if (
       prev.lastPresenceKind !== "LOW_CONFIDENCE" ||
       nowMs - prev.lastLowConfEmitAtMs >= config.heartbeatIntervalMs
@@ -1074,6 +1470,9 @@ export function evaluateFaceFrame(
           "LOW_DETECTION_CONFIDENCE",
           confidence,
           "low_landmark_confidence",
+          "FACE_DETECTION_UNCERTAIN",
+          "landmark_geometry_proxy",
+          qMeta,
           {
             face_count: 1,
             threshold: config.minFaceDetectionConfidence,
@@ -1145,25 +1544,31 @@ export function evaluateFaceFrame(
   next.eyeState = eyeState
   next.gazeEstimate = gazeEstimate
 
-  // Emit FACE_PRESENT on transition or periodic heartbeat
+  // Emit FACE_PRESENT heartbeat every opticalPresenceHeartbeatMs (4000ms)
   const shouldEmitPresent =
     prev.lastPresenceKind !== "SINGLE" ||
-    nowMs - prev.lastFacePresentEmitAtMs >= config.heartbeatIntervalMs
+    nowMs - prev.lastFacePresentEmitAtMs >= config.opticalPresenceHeartbeatMs
   if (shouldEmitPresent) {
     events.push(
-      makeEvent("FACE_PRESENT", confidence, "face_detected", {
-        face_count: 1,
-        face_stable: next.faceStable,
-        head_direction: headDirection,
-        eyes_closed: eyeState.eyesClosed,
-      }),
+      makeEvent(
+        "FACE_PRESENT",
+        confidence,
+        "face_detected",
+        "FACE_PRESENT",
+        "landmark_geometry_proxy",
+        qMeta,
+        {
+          face_count: 1,
+          face_stable: next.faceStable,
+          head_direction: headDirection,
+          eyes_closed: eyeState.eyesClosed,
+        },
+      ),
     )
     next.lastFacePresentEmitAtMs = nowMs
   }
   next.lastPresenceKind = "SINGLE"
 
-  // Emit HEAD_DIRECTION_CHANGED on transition and periodic HEAD_DOWN / HEAD_AWAY
-  // when sustained, or HEAD_FORWARD on recovery
   const headTransitioned =
     (prev.lastPresenceKind === "SINGLE" &&
       prev.headDirection !== headDirection) ||
@@ -1171,14 +1576,22 @@ export function evaluateFaceFrame(
 
   if (headTransitioned) {
     events.push(
-      makeEvent("HEAD_DIRECTION_CHANGED", confidence, headDirection, {
-        previous_direction:
-          prev.lastPresenceKind === "SINGLE" ? prev.headDirection : null,
-        head_direction: headDirection,
-        yaw_deg: pose?.yawDegrees ?? null,
-        pitch_deg: pose?.pitchDegrees ?? null,
-        roll_deg: pose?.rollDegrees ?? null,
-      }),
+      makeEvent(
+        "HEAD_DIRECTION_CHANGED",
+        confidence,
+        headDirection,
+        "FACE_PRESENT",
+        "landmark_geometry_proxy",
+        qMeta,
+        {
+          previous_direction:
+            prev.lastPresenceKind === "SINGLE" ? prev.headDirection : null,
+          head_direction: headDirection,
+          yaw_deg: pose?.yawDegrees ?? null,
+          pitch_deg: pose?.pitchDegrees ?? null,
+          roll_deg: pose?.rollDegrees ?? null,
+        },
+      ),
     )
   }
 
@@ -1195,35 +1608,52 @@ export function evaluateFaceFrame(
       const directionalSignal =
         headDirection === "down" ? "HEAD_DOWN" : "HEAD_AWAY"
       events.push(
-        makeEvent(directionalSignal, confidence, headDirection, {
-          head_direction: headDirection,
-          yaw_deg: pose?.yawDegrees ?? null,
-          pitch_deg: pose?.pitchDegrees ?? null,
-          roll_deg: pose?.rollDegrees ?? null,
-        }),
+        makeEvent(
+          directionalSignal,
+          confidence,
+          headDirection,
+          "FACE_PRESENT",
+          "landmark_geometry_proxy",
+          qMeta,
+          {
+            head_direction: headDirection,
+            yaw_deg: pose?.yawDegrees ?? null,
+            pitch_deg: pose?.pitchDegrees ?? null,
+            roll_deg: pose?.rollDegrees ?? null,
+          },
+        ),
       )
       next.lastHeadDivertedEmitAtMs = nowMs
     }
   } else {
     if (prev.headDivertedStartedAtMs !== null) {
       events.push(
-        makeEvent("HEAD_FORWARD", confidence, "head_returned_forward", {
-          head_direction: "forward",
-          yaw_deg: pose?.yawDegrees ?? null,
-          pitch_deg: pose?.pitchDegrees ?? null,
-        }),
+        makeEvent(
+          "HEAD_FORWARD",
+          confidence,
+          "head_returned_forward",
+          "FACE_PRESENT",
+          "landmark_geometry_proxy",
+          qMeta,
+          {
+            head_direction: "forward",
+            yaw_deg: pose?.yawDegrees ?? null,
+            pitch_deg: pose?.pitchDegrees ?? null,
+          },
+        ),
       )
     }
     next.lastNonForwardHeadDirection = null
     next.headDivertedStartedAtMs = null
   }
 
-  // Evaluate Eye Closure State (short blink vs prolonged eye closure)
+  // Evaluate Eye Closure State (2 FPS does NOT measure blinks or PERCLOS)
   if (eyeState.available && eyeState.eyesClosed) {
     if (next.eyesClosedStartedAtMs === null) {
       next.eyesClosedStartedAtMs = nowMs
     }
     const elapsedEyeMs = nowMs - next.eyesClosedStartedAtMs
+    const eyeBasis = eyeState.confidenceBasis ?? "landmark_geometry_proxy"
     if (elapsedEyeMs >= config.prolongedEyeClosureMs) {
       const crossedThreshold =
         prev.eyesClosedStartedAtMs === null ||
@@ -1237,8 +1667,12 @@ export function evaluateFaceFrame(
             "PROLONGED_EYE_CLOSURE",
             confidence,
             "prolonged_eye_closure",
+            "FACE_PRESENT",
+            eyeBasis,
+            qMeta,
             {
               blink_score: eyeState.blinkScore,
+              ear_value: eyeState.earValue ?? null,
               duration_ms: elapsedEyeMs,
             },
           ),
@@ -1247,28 +1681,43 @@ export function evaluateFaceFrame(
       }
     } else if (prev.eyesClosedStartedAtMs === null) {
       events.push(
-        makeEvent("EYES_CLOSED", confidence, "eyes_closed_brief", {
-          blink_score: eyeState.blinkScore,
-          duration_ms: elapsedEyeMs,
-        }),
+        makeEvent(
+          "EYES_CLOSED",
+          confidence,
+          "eyes_closed_brief",
+          "FACE_PRESENT",
+          eyeBasis,
+          qMeta,
+          {
+            blink_score: eyeState.blinkScore,
+            ear_value: eyeState.earValue ?? null,
+            duration_ms: elapsedEyeMs,
+          },
+        ),
       )
     }
   } else {
     next.eyesClosedStartedAtMs = null
   }
 
-  // Emit POSSIBLE_OFF_SCREEN_GAZE strictly when actual eye gaze data is available
+  // Approximate Off-Screen Gaze with 2-frame hysteresis
+  const gazeHyst = Math.max(1, config.gazeHysteresisFrames || 2)
   if (gazeEstimate.available && gazeEstimate.offScreenLikely) {
+    next.offScreenConsecutiveFrames = prev.offScreenConsecutiveFrames + 1
+    next.onScreenConsecutiveFrames = 0
     if (next.offScreenStartedAtMs === null) {
       next.offScreenStartedAtMs = nowMs
     }
+    const gazeBasis = gazeEstimate.confidenceBasis ?? "landmark_geometry_proxy"
     const elapsedOffMs = nowMs - next.offScreenStartedAtMs
     const isPeriodic =
       nowMs - prev.lastOffScreenEmitAtMs >=
       Math.min(config.heartbeatIntervalMs, 5000)
+    const hysteresisConfirmed = next.offScreenConsecutiveFrames >= gazeHyst
     if (
-      prev.offScreenStartedAtMs === null ||
-      (elapsedOffMs >= 1000 && isPeriodic)
+      hysteresisConfirmed &&
+      (prev.offScreenConsecutiveFrames < gazeHyst ||
+        (elapsedOffMs >= 1000 && isPeriodic))
     ) {
       events.push(
         makeEvent(
@@ -1277,6 +1726,9 @@ export function evaluateFaceFrame(
           gazeEstimate.direction
             ? `gaze_${gazeEstimate.direction}`
             : `approximate_${headDirection}`,
+          "FACE_PRESENT",
+          gazeBasis,
+          qMeta,
           {
             calibrated: false,
             gaze_direction: gazeEstimate.direction ?? null,
@@ -1289,59 +1741,230 @@ export function evaluateFaceFrame(
       next.lastOffScreenEmitAtMs = nowMs
     }
   } else {
-    if (
-      prev.offScreenStartedAtMs !== null &&
-      gazeEstimate.available &&
-      headDirection === "forward"
-    ) {
-      events.push(
-        makeEvent("GAZE_FORWARD", confidence, "gaze_returned_on_screen", {
-          calibrated: false,
-          gaze_direction: "forward",
-          head_direction: headDirection,
-          horizontal_ratio: gazeEstimate.horizontalRatio,
-          vertical_ratio: gazeEstimate.verticalRatio,
-        }),
-      )
+    next.offScreenConsecutiveFrames = 0
+    if (gazeEstimate.available && headDirection === "forward") {
+      next.onScreenConsecutiveFrames = prev.onScreenConsecutiveFrames + 1
+      if (
+        prev.offScreenStartedAtMs !== null &&
+        next.onScreenConsecutiveFrames >= gazeHyst
+      ) {
+        events.push(
+          makeEvent(
+            "GAZE_FORWARD",
+            confidence,
+            "gaze_returned_on_screen",
+            "FACE_PRESENT",
+            gazeEstimate.confidenceBasis ?? "landmark_geometry_proxy",
+            qMeta,
+            {
+              calibrated: false,
+              gaze_direction: "forward",
+              head_direction: headDirection,
+              horizontal_ratio: gazeEstimate.horizontalRatio,
+              vertical_ratio: gazeEstimate.verticalRatio,
+            },
+          ),
+        )
+        next.offScreenStartedAtMs = null
+      }
+    } else {
+      next.onScreenConsecutiveFrames = 0
+      if (!gazeEstimate.available) {
+        next.offScreenStartedAtMs = null
+      }
     }
-    next.offScreenStartedAtMs = null
   }
 
   return { nextState: next, events }
 }
 
 /**
- * Evaluate pixel brightness/variance on a downsampled 32x24 video frame to
- * detect covered lenses or dead black camera feeds cleanly.
+ * Sample 32x24 video frame luma mean, standard deviation, and Laplacian-style
+ * edge energy without leaking raw image pixels outside local memory.
+ */
+export function sampleFrameVisualMetrics(
+  video: HTMLVideoElement,
+  scratchCanvas: HTMLCanvasElement | null,
+): { lumaMean: number; lumaStd: number; edgeEnergy: number } | null {
+  if (!scratchCanvas || video.readyState < 2 || video.videoWidth === 0) {
+    return null
+  }
+  const ctx = scratchCanvas.getContext("2d", { willReadFrequently: true })
+  if (!ctx) return null
+  const w = 32
+  const h = 24
+  scratchCanvas.width = w
+  scratchCanvas.height = h
+  ctx.drawImage(video, 0, 0, w, h)
+  const pixels = ctx.getImageData(0, 0, w, h).data
+  const total = w * h
+  const lumas = new Float32Array(total)
+  let sum = 0
+  let sumSq = 0
+  for (let p = 0, i = 0; p < total; p += 1, i += 4) {
+    const luma =
+      0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]
+    lumas[p] = luma
+    sum += luma
+    sumSq += luma * luma
+  }
+  const lumaMean = sum / total
+  const lumaStd = Math.sqrt(Math.max(0, sumSq / total - lumaMean * lumaMean))
+
+  let edgeSum = 0
+  let edgeCount = 0
+  for (let y = 0; y < h - 1; y += 1) {
+    for (let x = 0; x < w - 1; x += 1) {
+      const idx = y * w + x
+      edgeSum +=
+        Math.abs(lumas[idx + 1] - lumas[idx]) +
+        Math.abs(lumas[idx + w] - lumas[idx])
+      edgeCount += 1
+    }
+  }
+  const edgeEnergy = edgeCount > 0 ? edgeSum / edgeCount : 0
+  return { lumaMean, lumaStd, edgeEnergy }
+}
+
+/**
+ * 5-level visual quality classification:
+ * 1) NOT_EVALUATED (camera inactive)
+ * 2) UNKNOWN (missing stream/metrics)
+ * 3) CAMERA_IMAGE_UNUSABLE (+ SUSPECTED_LENS_OCCLUSION heuristic only with >=6 usable baseline frames & >=80% edge drop)
+ * 4) LOW_VISIBILITY (dim/low contrast textured frame)
+ * 5) USABLE (explicit thresholds verified; never implicit default)
+ */
+export function classifyFrameVisualQuality(
+  input: FrameVisualQualityInput,
+  config: MediaPipeMonitoringConfig,
+): FrameVisualQualityResult {
+  const device = input.cameraDeviceState ?? "CAMERA_ACTIVE"
+  const baseCount = input.baselineFramesCount ?? 0
+
+  if (device !== "CAMERA_ACTIVE") {
+    return {
+      camera_device_state: device,
+      image_quality_state: "NOT_EVALUATED",
+      lens_occlusion_state: "NOT_EVALUATED",
+      luma_mean: null,
+      luma_std: null,
+      edge_energy: null,
+      edge_energy_drop: null,
+      baseline_frames_count: baseCount,
+      is_heuristic_only: false,
+      reason: "camera_device_not_active",
+    }
+  }
+
+  const readyOk = (input.readyState ?? 2) >= 2 && (input.videoWidth ?? 320) > 0
+  if (
+    !readyOk ||
+    input.lumaMean === null ||
+    input.lumaMean === undefined ||
+    !Number.isFinite(input.lumaMean) ||
+    input.lumaStd === null ||
+    input.lumaStd === undefined ||
+    !Number.isFinite(input.lumaStd) ||
+    input.edgeEnergy === null ||
+    input.edgeEnergy === undefined ||
+    !Number.isFinite(input.edgeEnergy)
+  ) {
+    return {
+      camera_device_state: device,
+      image_quality_state: "UNKNOWN",
+      lens_occlusion_state: "UNKNOWN",
+      luma_mean: null,
+      luma_std: null,
+      edge_energy: null,
+      edge_energy_drop: null,
+      baseline_frames_count: baseCount,
+      is_heuristic_only: false,
+      reason: "frame_metrics_unavailable",
+    }
+  }
+
+  const mean = input.lumaMean
+  const std = input.lumaStd
+  const edge = input.edgeEnergy
+  const baseEdge = input.baselineEdgeEnergy ?? null
+
+  const darkStdCutoff = Math.sqrt(
+    Math.max(1, config.darkFrameVarianceThreshold),
+  )
+  const isUnusable =
+    (mean < config.darkFrameMeanThreshold && std < darkStdCutoff) ||
+    std < 3.0 ||
+    (edge < 1.8 && std < 6.0)
+
+  if (isUnusable) {
+    let drop: number | null = null
+    let suspectedOcclusion = false
+    if (baseCount >= 6 && baseEdge !== null && baseEdge >= 6.0) {
+      drop = Math.max(0, (baseEdge - edge) / baseEdge)
+      if (drop >= 0.8) {
+        suspectedOcclusion = true
+      }
+    }
+    return {
+      camera_device_state: device,
+      image_quality_state: "CAMERA_IMAGE_UNUSABLE",
+      lens_occlusion_state: suspectedOcclusion
+        ? "SUSPECTED_LENS_OCCLUSION"
+        : "NONE",
+      luma_mean: Number(mean.toFixed(2)),
+      luma_std: Number(std.toFixed(2)),
+      edge_energy: Number(edge.toFixed(2)),
+      edge_energy_drop: drop !== null ? Number(drop.toFixed(4)) : null,
+      baseline_frames_count: baseCount,
+      is_heuristic_only: suspectedOcclusion,
+      reason: suspectedOcclusion
+        ? "heuristic_flat_occlusion_edge_drop"
+        : "camera_image_unusable",
+    }
+  }
+
+  if (mean < 42 || std < 14) {
+    return {
+      camera_device_state: device,
+      image_quality_state: "LOW_VISIBILITY",
+      lens_occlusion_state: "NONE",
+      luma_mean: Number(mean.toFixed(2)),
+      luma_std: Number(std.toFixed(2)),
+      edge_energy: Number(edge.toFixed(2)),
+      edge_energy_drop: null,
+      baseline_frames_count: baseCount,
+      is_heuristic_only: false,
+      reason: "low_light_or_contrast",
+    }
+  }
+
+  return {
+    camera_device_state: device,
+    image_quality_state: "USABLE",
+    lens_occlusion_state: "NONE",
+    luma_mean: Number(mean.toFixed(2)),
+    luma_std: Number(std.toFixed(2)),
+    edge_energy: Number(edge.toFixed(2)),
+    edge_energy_drop: null,
+    baseline_frames_count: baseCount,
+    is_heuristic_only: false,
+    reason: "explicit_usable_thresholds_met",
+  }
+}
+
+/**
+ * Legacy helper evaluating pixel brightness/variance on a downsampled 32x24 frame.
  */
 export function isFrameOccluded(
   video: HTMLVideoElement,
   scratchCanvas: HTMLCanvasElement | null,
   config: MediaPipeMonitoringConfig,
 ): boolean {
-  if (!scratchCanvas || video.readyState < 2 || video.videoWidth === 0) {
-    return false
-  }
-  const ctx = scratchCanvas.getContext("2d", { willReadFrequently: true })
-  if (!ctx) return false
-  scratchCanvas.width = 32
-  scratchCanvas.height = 24
-  ctx.drawImage(video, 0, 0, 32, 24)
-  const pixels = ctx.getImageData(0, 0, 32, 24).data
-  const total = 32 * 24
-  let sum = 0
-  let sumSq = 0
-  for (let i = 0; i < pixels.length; i += 4) {
-    const luma =
-      0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]
-    sum += luma
-    sumSq += luma * luma
-  }
-  const mean = sum / total
-  const variance = Math.max(0, sumSq / total - mean * mean)
+  const metrics = sampleFrameVisualMetrics(video, scratchCanvas)
+  if (!metrics) return false
   return (
-    mean < config.darkFrameMeanThreshold &&
-    variance < config.darkFrameVarianceThreshold
+    metrics.lumaMean < config.darkFrameMeanThreshold &&
+    metrics.lumaStd * metrics.lumaStd < config.darkFrameVarianceThreshold
   )
 }
 
@@ -1388,6 +2011,8 @@ export class MediaPipeFaceMonitor {
   private scratchCanvas: HTMLCanvasElement | null = null
   private occludedConsecutiveCount = 0
   private lastOccludedEmitAtMs = 0
+  private baselineEdgeSum = 0
+  private baselineFramesCount = 0
   private lastVideoTimestampMs = 0
   private consecutiveErrors = 0
 
@@ -1504,13 +2129,40 @@ export class MediaPipeFaceMonitor {
         (typeof document === "undefined" || !document.hidden)
       ) {
         try {
-          const occluded = isFrameOccluded(
+          const metrics = sampleFrameVisualMetrics(
             videoElement,
             this.scratchCanvas,
+          )
+          const baselineAvg =
+            this.baselineFramesCount > 0
+              ? this.baselineEdgeSum / this.baselineFramesCount
+              : null
+          const visualQuality = classifyFrameVisualQuality(
+            {
+              cameraDeviceState: "CAMERA_ACTIVE",
+              readyState: videoElement.readyState,
+              videoWidth: videoElement.videoWidth,
+              videoHeight: videoElement.videoHeight,
+              lumaMean: metrics?.lumaMean ?? null,
+              lumaStd: metrics?.lumaStd ?? null,
+              edgeEnergy: metrics?.edgeEnergy ?? null,
+              baselineEdgeEnergy: baselineAvg,
+              baselineFramesCount: this.baselineFramesCount,
+            },
             this.config,
           )
-          if (occluded) {
+
+          if (visualQuality.image_quality_state === "CAMERA_IMAGE_UNUSABLE") {
+            // Do NOT run FaceLandmarker on unusable frames -> face_detection_state = NOT_EVALUATED
             this.occludedConsecutiveCount += 1
+            this.evalState = {
+              ...this.evalState,
+              imageQualityState: visualQuality.image_quality_state,
+              lensOcclusionState: visualQuality.lens_occlusion_state,
+            }
+            onSnapshot(this.evalState, this.currentFps)
+            const isSuspectedOcclusion =
+              visualQuality.lens_occlusion_state === "SUSPECTED_LENS_OCCLUSION"
             if (
               this.occludedConsecutiveCount >= 2 &&
               nowMs - this.lastOccludedEmitAtMs >=
@@ -1519,13 +2171,28 @@ export class MediaPipeFaceMonitor {
               this.lastOccludedEmitAtMs = nowMs
               onEvents([
                 {
-                  signal_type: "CAMERA_UNAVAILABLE",
-                  signal_value: "camera_occluded_or_dark",
+                  signal_type: isSuspectedOcclusion
+                    ? "CAMERA_OCCLUDED"
+                    : "CAMERA_UNAVAILABLE",
+                  signal_value: isSuspectedOcclusion
+                    ? "suspected_lens_occlusion"
+                    : "camera_image_unusable",
                   confidence: 0.9,
                   timestamp: new Date(nowMs).toISOString(),
                   source: "mediapipe_face_landmarker",
                   client_event_id: generateClientEventId(),
                   signal_metadata: {
+                    camera_device_state: "CAMERA_ACTIVE",
+                    image_quality_state: "CAMERA_IMAGE_UNUSABLE",
+                    lens_occlusion_state: visualQuality.lens_occlusion_state,
+                    face_detection_state: "NOT_EVALUATED",
+                    confidence_basis: "landmark_geometry_proxy",
+                    is_heuristic_only: isSuspectedOcclusion,
+                    quality_metadata: {
+                      luma_mean: visualQuality.luma_mean ?? 0,
+                      luma_std: visualQuality.luma_std ?? 0,
+                      edge_energy: visualQuality.edge_energy ?? 0,
+                    },
                     occluded_frames: this.occludedConsecutiveCount,
                   },
                 },
@@ -1534,6 +2201,16 @@ export class MediaPipeFaceMonitor {
             this.consecutiveErrors = 0
           } else {
             this.occludedConsecutiveCount = 0
+            if (
+              visualQuality.image_quality_state === "USABLE" &&
+              metrics &&
+              metrics.edgeEnergy >= 6.0 &&
+              this.baselineFramesCount < 30
+            ) {
+              this.baselineEdgeSum += metrics.edgeEnergy
+              this.baselineFramesCount += 1
+            }
+
             const perfStart = performance.now()
             const videoTs = Math.max(
               this.lastVideoTimestampMs + 1,
@@ -1544,7 +2221,6 @@ export class MediaPipeFaceMonitor {
             const inferenceMs = performance.now() - perfStart
             this.consecutiveErrors = 0
 
-            // Adaptive FPS shedding for weak devices without blocking UI thread
             if (
               inferenceMs > this.config.maxInferenceTimeMs &&
               this.currentFps > this.config.minFps
@@ -1560,6 +2236,7 @@ export class MediaPipeFaceMonitor {
               this.evalState,
               nowMs,
               this.config,
+              visualQuality,
             )
             this.evalState = nextState
             onSnapshot(nextState, this.currentFps)
@@ -1604,6 +2281,8 @@ export class MediaPipeFaceMonitor {
     this.paused = false
     this.lastVideoTimestampMs = 0
     this.consecutiveErrors = 0
+    this.baselineEdgeSum = 0
+    this.baselineFramesCount = 0
     if (this.loopTimer) {
       clearTimeout(this.loopTimer)
       this.loopTimer = null

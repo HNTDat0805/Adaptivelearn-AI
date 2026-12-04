@@ -38,6 +38,10 @@ export interface MediaPipeMonitoringConfig {
   darkFrameVarianceThreshold: number
   darkFrameMeanThreshold: number
   heartbeatIntervalMs: number
+  opticalPresenceHeartbeatMs: number
+  multiFaceRepeatMs: number
+  headDownThresholdSeconds: number
+  gazeHysteresisFrames: number
 }
 
 export interface ServerMonitoringConfigDTO {
@@ -210,6 +214,10 @@ export function getDefaultMediaPipeConfig(): MediaPipeMonitoringConfig {
     darkFrameVarianceThreshold: 12,
     darkFrameMeanThreshold: 10,
     heartbeatIntervalMs: 10000,
+    opticalPresenceHeartbeatMs: 4000,
+    multiFaceRepeatMs: 1500,
+    headDownThresholdSeconds: 12,
+    gazeHysteresisFrames: 2,
   }
 }
 

@@ -7,6 +7,7 @@ Strict Invariant: All schemas represent purely observational telemetry.
 Cheating or disciplinary fields are prohibited.
 """
 
+import math
 import re
 import uuid
 from datetime import UTC, datetime
@@ -18,10 +19,40 @@ SUPPORTED_OBSERVATION_QUALITIES: frozenset[str] = frozenset(
     {"HIGH", "MEDIUM", "LOW", "INSUFFICIENT", "UNKNOWN"}
 )
 
+SUPPORTED_CONFIDENCE_BASES: frozenset[str] = frozenset(
+    {
+        "landmark_geometry_proxy",
+        "model_blendshape_score",
+        "hardware_state",
+        "temporal_rule_ratio",
+        "legacy_untyped_proxy",
+        "unknown",
+    }
+)
+
+HEURISTIC_CONFIDENCE_BASES: frozenset[str] = frozenset(
+    {
+        "landmark_geometry_proxy",
+        "temporal_rule_ratio",
+    }
+)
+
+_QUALITY_METADATA_BOUNDS: dict[str, tuple[float, float]] = {
+    "in_bounds_ratio": (0.0, 1.0),
+    "face_area_ratio": (0.0, 1.0),
+    "eye_span_ratio": (0.0, 1.0),
+    "luma_mean": (0.0, 255.0),
+    "luma_std": (0.0, 127.5),
+    "edge_energy": (0.0, 510.0),
+}
+
 _FORBIDDEN_ACCUSATORY_RE = re.compile(
     r"(cheating detected|student is cheating|student is dishonest|"
     r"confirmed cheating|academic dishonesty detected|exam fraud|"
-    r"phát hiện gian lận|sinh viên gian lận|kết luận gian lận)",
+    r"phát hiện gian lận|sinh viên gian lận|học sinh gian lận|"
+    r"kết luận gian lận|vi phạm quy chế|làm việc riêng|"
+    r"học sinh mất tập trung|người học mất tập trung|sinh viên mất tập trung|"
+    r"bỏ học|thi hộ)",
     re.IGNORECASE,
 )
 
@@ -197,6 +228,43 @@ class ObservationSignalCreate(BaseModel):
                 f"{sorted(SUPPORTED_OBSERVATION_QUALITIES)}"
             )
         return normalized
+
+    @field_validator("signal_metadata")
+    @classmethod
+    def validate_signal_metadata_fields(
+        cls, value: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        sanitized = dict(value)
+
+        raw_basis = sanitized.get("confidence_basis")
+        if raw_basis is not None:
+            norm_basis = str(raw_basis).strip().lower()
+            sanitized["confidence_basis"] = (
+                norm_basis if norm_basis in SUPPORTED_CONFIDENCE_BASES else "unknown"
+            )
+
+        raw_qmeta = sanitized.get("quality_metadata")
+        if raw_qmeta is not None:
+            if not isinstance(raw_qmeta, dict):
+                raise ValueError("quality_metadata must be an object when provided.")
+            cleaned_q: dict[str, Any] = dict(raw_qmeta)
+            for field_name, (lo, hi) in _QUALITY_METADATA_BOUNDS.items():
+                val = cleaned_q.get(field_name)
+                if val is None:
+                    continue
+                if isinstance(val, bool) or not isinstance(val, (int, float)):
+                    raise ValueError(f"quality_metadata.{field_name} must be numeric.")
+                num_val = float(val)
+                if not math.isfinite(num_val) or num_val < lo or num_val > hi:
+                    raise ValueError(
+                        f"quality_metadata.{field_name} must be within [{lo}, {hi}]."
+                    )
+                cleaned_q[field_name] = num_val
+            sanitized["quality_metadata"] = cleaned_q
+
+        return sanitized
 
 
 class ObservationSignalBatchCreate(BaseModel):
@@ -383,6 +451,8 @@ class MonitoringAggregateResponse(BaseModel):
     event_counts: dict[str, int]
     head_direction_distribution: dict[str, int]
     timeline_segments: list[TimelineSegment] = Field(default_factory=list)
+    interval_accounting: dict[str, Any] | None = None
+    long_window_trends: dict[str, Any] | None = None
     created_at: datetime
     updated_at: datetime
 

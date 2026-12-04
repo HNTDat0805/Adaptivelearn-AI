@@ -76,6 +76,14 @@ const SEGMENT_COLORS: Record<string, { bg: string; label: string }> = {
     bg: "bg-destructive/80",
     label: "Nhiều khuôn mặt",
   },
+  LOW_VISIBILITY: {
+    bg: "bg-amber-400/70",
+    label: "Ánh sáng yếu / tương phản thấp",
+  },
+  CAMERA_IMAGE_UNUSABLE: {
+    bg: "bg-orange-500/70",
+    label: "Hình ảnh camera không dùng được",
+  },
   CAMERA_DISABLED: { bg: "bg-muted-foreground/40", label: "Đã tắt camera" },
   CAMERA_STREAM_INTERRUPTED: {
     bg: "bg-warning/60",
@@ -99,10 +107,18 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   MULTIPLE_FACES_DETECTED: "Nhiều khuôn mặt cùng lúc",
   MULTIPLE_FACES: "Nhiều khuôn mặt",
   HEAD_DIRECTION_CHANGED: "Thay đổi hướng đầu",
+  HEAD_AWAY: "Quay đầu lệch màn hình",
+  HEAD_DOWN: "Cúi đầu xuống",
+  HEAD_FORWARD: "Đầu hướng về màn hình",
   POSSIBLE_OFF_SCREEN_GAZE: "Ước lượng hướng nhìn lệch màn hình",
-  ATTENTION_DIVERTED: "Chệch hướng tập trung ước lượng",
+  GAZE_AWAY_FROM_SCREEN: "Hướng nhìn ước lượng ngoài màn hình",
+  GAZE_FORWARD: "Hướng nhìn ước lượng về màn hình",
+  ATTENTION_DIVERTED: "Tín hiệu đầu/mắt lệch màn hình ước lượng",
   CAMERA_DISABLED: "Người học chủ động tắt camera",
   CAMERA_UNAVAILABLE: "Camera không khả dụng",
+  CAMERA_OCCLUDED: "Nghi ngờ che ống kính camera (heuristic)",
+  LOW_VISIBILITY: "Ánh sáng yếu / tương phản thấp",
+  CAMERA_IMAGE_UNUSABLE: "Hình ảnh camera không sử dụng được",
   CAMERA_STREAM_INTERRUPTED: "Luồng camera bị gián đoạn",
   CAMERA_STATE_CHANGED: "Trạng thái Camera thay đổi",
   EYES_CLOSED: "Nhắm mắt ngắn",
@@ -110,11 +126,11 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   LOW_DETECTION_CONFIDENCE: "Độ tin cậy nhận diện thấp",
   FACE_DETECTION_UNCERTAIN: "Nhận diện khuôn mặt chưa chắc chắn",
   WINDOW_BLUR: "Rời tiêu điểm cửa sổ",
-  WINDOW_FOCUS: "Quay lại cửa sổ bài thi",
+  WINDOW_FOCUS: "Quay lại cửa sổ buổi học",
   TAB_SWITCH: "Chuyển tab trình duyệt",
   ANOMALY_SUSTAINED_ABSENCE: "Tín hiệu tổng hợp: vắng mặt kéo dài",
-  ANOMALY_MULTIPLE_PERSONS: "Tín hiệu tổng hợp: nhiều người",
-  ANOMALY_CAMERA_DROPOUT: "Tín hiệu tổng hợp: gián đoạn camera",
+  ANOMALY_MULTIPLE_PERSONS: "Tín hiệu tổng hợp: nhiều khuôn mặt",
+  ANOMALY_CAMERA_DROPOUT: "Tín hiệu tổng hợp: gián đoạn/chất lượng camera",
   ANOMALY_STREAM_INTERRUPTED: "Tín hiệu tổng hợp: ngắt luồng camera",
   ANOMALY_REPEATED_STATE: "Tín hiệu tổng hợp: lặp trạng thái quan sát",
 }
@@ -419,7 +435,12 @@ export function MonitoringIntelligencePanel({
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const autoTriggeredKeyRef = useRef<string>("")
 
-  const { data: detail, isLoading: loadingDetail } = useQuery({
+  const {
+    data: detail,
+    isLoading: loadingDetail,
+    isError: errorDetail,
+    error: detailErrObj,
+  } = useQuery({
     queryKey: ["monitoringSessionDetail", sessionId],
     queryFn: () => MonitoringService.getSessionDetail(sessionId),
     enabled: Boolean(sessionId),
@@ -427,9 +448,17 @@ export function MonitoringIntelligencePanel({
       query.state.data?.status === "ACTIVE" ? 4000 : false,
   })
 
+  const { data: eventsData } = useQuery({
+    queryKey: ["monitoringSessionEvents", sessionId],
+    queryFn: () => MonitoringService.listSessionEvents(sessionId, 30, 0),
+    enabled: Boolean(sessionId),
+    refetchInterval: () => (detail?.status === "ACTIVE" ? 5000 : false),
+  })
+
   const {
     data: analysesData,
     isLoading: loadingAnalyses,
+    isError: errorAnalyses,
     refetch,
   } = useQuery({
     queryKey: ["monitoringSessionAnalyses", sessionId],
@@ -498,6 +527,25 @@ export function MonitoringIntelligencePanel({
         <Skeleton className="h-20 w-full rounded-lg" />
         <Skeleton className="h-32 w-full rounded-lg" />
         <Skeleton className="h-48 w-full rounded-lg" />
+      </div>
+    )
+  }
+
+  if (errorDetail || errorAnalyses) {
+    const errMsg =
+      detailErrObj instanceof Error
+        ? detailErrObj.message
+        : "Không thể tải dữ liệu quan sát từ máy chủ."
+    return (
+      <div
+        data-testid="monitoring-intelligence-error"
+        className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive space-y-1"
+      >
+        <div className="font-semibold flex items-center gap-1.5">
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          Lỗi tải thông tin quan sát phiên
+        </div>
+        <p>{errMsg}</p>
       </div>
     )
   }
@@ -676,6 +724,48 @@ export function MonitoringIntelligencePanel({
         onTrigger={(force) => analyzeMutation.mutate(force)}
         isPending={analyzeMutation.isPending}
       />
+
+      {/* Chronological Canonical Monitoring Events */}
+      {eventsData && eventsData.items.length > 0 && (
+        <Card className="p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="font-semibold text-sm">
+              Sự kiện Chuẩn hóa ({eventsData.total})
+            </h4>
+            <span className="text-[11px] text-muted-foreground">
+              Tóm tắt bằng chứng thời gian (chỉ tham khảo)
+            </span>
+          </div>
+          <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+            {eventsData.items.map((ev) => (
+              <div
+                key={ev.event_id}
+                className="rounded border px-2.5 py-2 text-xs space-y-1 bg-muted/20"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-foreground">
+                    {EVENT_TYPE_LABELS[ev.legacy_signal_type || ev.type] ||
+                      ev.type}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground font-mono">
+                    {Math.round(ev.confidence * 100)}% ·{" "}
+                    {new Date(ev.occurred_at).toLocaleTimeString("vi-VN")}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {ev.evidence_summary}
+                </p>
+                {ev.source_observation_ids.length > 0 && (
+                  <p className="text-[10px] font-mono text-muted-foreground">
+                    Bằng chứng ({ev.source_observation_ids.length}):{" "}
+                    {ev.source_observation_ids.slice(0, 3).join(", ")}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Chronological Observation Events Timeline */}
       <Card className="p-4 space-y-3">

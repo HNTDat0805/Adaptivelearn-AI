@@ -11,6 +11,8 @@ import {
   detectClientCapabilities,
   generateClientEventId,
   type HeadDirection,
+  type ImageQualityStateAxis,
+  type LensOcclusionStateAxis,
   MediaPipeFaceMonitor,
 } from "@/lib/monitoring/mediapipeEngine"
 import { safeCloseWebSocket } from "@/utils"
@@ -94,6 +96,12 @@ export function useCameraMonitoring({
   const [signalsCount, setSignalsCount] = useState<number>(0)
   const [lastAnomaly, setLastAnomaly] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [configError, setConfigError] = useState<string | null>(null)
+  const [configDegraded, setConfigDegraded] = useState<boolean>(false)
+  const [imageQualityState, setImageQualityState] =
+    useState<ImageQualityStateAxis>("NOT_EVALUATED")
+  const [lensOcclusionState, setLensOcclusionState] =
+    useState<LensOcclusionStateAxis>("NOT_EVALUATED")
   const [mediaPipeStatus, setMediaPipeStatus] =
     useState<MediaPipeRuntimeStatus>("idle")
   const [modelInitError, setModelInitError] = useState<string | null>(null)
@@ -356,6 +364,8 @@ export function useCameraMonitoring({
             setHeadDirection(snapshot.headDirection)
             setConfidence(snapshot.confidence)
             setCurrentFps(fps)
+            setImageQualityState(snapshot.imageQualityState)
+            setLensOcclusionState(snapshot.lensOcclusionState)
           },
           (err) => {
             if (!isStillActive()) return
@@ -506,16 +516,27 @@ export function useCameraMonitoring({
     let isSubscribed = true
 
     async function initMonitoring() {
-      // Fetch central monitoring thresholds without blocking on transient error
+      // Fail-closed config resolution: never run silent unverified defaults if server config fails
       try {
         const serverCfg = await MonitoringService.getConfig()
         configRef.current = mergeServerMonitoringConfig(
           getDefaultMediaPipeConfig(),
           serverCfg,
         )
+        setConfigError(null)
+        setConfigDegraded(false)
         setCurrentFps(configRef.current.processingFps)
-      } catch {
-        configRef.current = getDefaultMediaPipeConfig()
+      } catch (err: unknown) {
+        if (!isSubscribed) return
+        const msg =
+          err instanceof Error
+            ? `Không thể tải cấu hình giám sát từ máy chủ (${err.message}). Đã tạm dừng kích hoạt CV cục bộ theo chế độ an toàn.`
+            : "Không thể tải cấu hình giám sát từ máy chủ. Đã tạm dừng kích hoạt CV cục bộ."
+        setConfigError(msg)
+        setConfigDegraded(true)
+        setErrorMessage(msg)
+        setMediaPipeStatus("fallback_unavailable")
+        return
       }
 
       const preCapabilities = detectClientCapabilities(configRef.current)
@@ -1016,6 +1037,10 @@ export function useCameraMonitoring({
     signalsCount,
     lastAnomaly,
     errorMessage,
+    configError,
+    configDegraded,
+    imageQualityState,
+    lensOcclusionState,
     videoRef,
     queueSignal,
     pauseMonitoring,

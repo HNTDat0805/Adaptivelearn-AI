@@ -189,6 +189,9 @@ async def phase9_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS=5.0,
         MONITORING_CONFIDENCE_THRESHOLD=0.5,
         MONITORING_INGEST_RATE_LIMIT_PER_MINUTE=30,
+        MONITORING_STALE_TIMESTAMP_MAX_AGE_SECONDS=600.0,
+        MONITORING_BOUNDED_LATENESS_SECONDS=300.0,
+        MONITORING_FUTURE_TIMESTAMP_TOLERANCE_SECONDS=60.0,
         GEMINI_ANALYSIS_ENABLED=True,
         GEMINI_API_KEY="AIzaSyTestFakeUnitKeyForUnitTestsOnly12345",  # type: ignore[arg-type]
         GEMINI_MODEL="gemini-2.5-flash",
@@ -535,8 +538,26 @@ async def test_aggregation_metrics_quality_and_no_missing_data_fabrication(
         total_paused_seconds=10.0,
     )
 
-    # Gap between t=2s (NO_FACE_DETECTED) and t=60s (FACE_PRESENT) must be capped
-    # at max_step_seconds (10s), never fabricated as 58s of absence!
+    # Contiguous absence t=2s..6s (4.0s), followed by missing gap t=6s..60s (54s)
+    # which must be excluded as 0s missing gap (never fabricated!).
+    _abs_meta = {
+        "camera_device_state": "CAMERA_ACTIVE",
+        "image_quality_state": "USABLE",
+        "lens_occlusion_state": "NONE",
+        "face_detection_state": "NO_FACE",
+    }
+    _fp_meta = {
+        "camera_device_state": "CAMERA_ACTIVE",
+        "image_quality_state": "USABLE",
+        "lens_occlusion_state": "NONE",
+        "face_detection_state": "FACE_PRESENT",
+    }
+    _mf_meta = {
+        "camera_device_state": "CAMERA_ACTIVE",
+        "image_quality_state": "USABLE",
+        "lens_occlusion_state": "NONE",
+        "face_detection_state": "MULTIPLE_FACES",
+    }
     signals = [
         ObservationSignal(
             session_id=mon_session.id,
@@ -545,7 +566,7 @@ async def test_aggregation_metrics_quality_and_no_missing_data_fabrication(
             signal_type=SignalType.FACE_PRESENT.value,
             confidence=0.95,
             timestamp=start_ts,
-            signal_metadata={"head_direction": "forward"},
+            signal_metadata={**_fp_meta, "head_direction": "forward"},
         ),
         ObservationSignal(
             session_id=mon_session.id,
@@ -554,6 +575,25 @@ async def test_aggregation_metrics_quality_and_no_missing_data_fabrication(
             signal_type=SignalType.NO_FACE_DETECTED.value,
             confidence=0.9,
             timestamp=start_ts + timedelta(seconds=2),
+            signal_metadata=_abs_meta,
+        ),
+        ObservationSignal(
+            session_id=mon_session.id,
+            attempt_id=mon_session.attempt_id,
+            student_id=mon_session.student_id,
+            signal_type=SignalType.NO_FACE_DETECTED.value,
+            confidence=0.9,
+            timestamp=start_ts + timedelta(seconds=5),
+            signal_metadata=_abs_meta,
+        ),
+        ObservationSignal(
+            session_id=mon_session.id,
+            attempt_id=mon_session.attempt_id,
+            student_id=mon_session.student_id,
+            signal_type=SignalType.NO_FACE_DETECTED.value,
+            confidence=0.9,
+            timestamp=start_ts + timedelta(seconds=6),
+            signal_metadata=_abs_meta,
         ),
         ObservationSignal(
             session_id=mon_session.id,
@@ -562,7 +602,7 @@ async def test_aggregation_metrics_quality_and_no_missing_data_fabrication(
             signal_type=SignalType.FACE_PRESENT.value,
             confidence=0.9,
             timestamp=start_ts + timedelta(seconds=60),
-            signal_metadata={"head_direction": "forward"},
+            signal_metadata={**_fp_meta, "head_direction": "forward"},
         ),
         ObservationSignal(
             session_id=mon_session.id,
@@ -571,8 +611,8 @@ async def test_aggregation_metrics_quality_and_no_missing_data_fabrication(
             signal_type=SignalType.HEAD_DIRECTION_CHANGED.value,
             signal_value="left",
             confidence=0.88,
-            timestamp=start_ts + timedelta(seconds=64),
-            signal_metadata={"head_direction": "left"},
+            timestamp=start_ts + timedelta(seconds=65),
+            signal_metadata={**_fp_meta, "head_direction": "left"},
         ),
         ObservationSignal(
             session_id=mon_session.id,
@@ -580,7 +620,8 @@ async def test_aggregation_metrics_quality_and_no_missing_data_fabrication(
             student_id=mon_session.student_id,
             signal_type=SignalType.POSSIBLE_OFF_SCREEN_GAZE.value,
             confidence=0.85,
-            timestamp=start_ts + timedelta(seconds=65),
+            timestamp=start_ts + timedelta(seconds=68.5),
+            signal_metadata=_fp_meta,
         ),
         ObservationSignal(
             session_id=mon_session.id,
@@ -589,12 +630,13 @@ async def test_aggregation_metrics_quality_and_no_missing_data_fabrication(
             signal_type=SignalType.MULTIPLE_FACES_DETECTED.value,
             confidence=0.82,
             timestamp=start_ts + timedelta(seconds=72),
+            signal_metadata=_mf_meta,
         ),
     ]
 
     agg = aggregator.build_aggregate(mon_session, signals)
     assert agg.total_monitoring_duration_seconds == 80.0
-    assert agg.no_face_duration_seconds == 10.0  # capped, NOT 58s
+    assert agg.no_face_duration_seconds == 4.0  # contiguous only, 0s missing gap
     assert agg.multiple_face_occurrences == 1
     assert agg.head_direction_changes == 1
     assert agg.possible_off_screen_gaze_duration_seconds == 7.0
@@ -753,7 +795,13 @@ async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
                         "timestamp": (now - timedelta(seconds=10)).isoformat(),
                         "source": "mediapipe_face_landmarker",
                         "client_event_id": "evt-1",
-                        "signal_metadata": {"head_direction": "forward"},
+                        "signal_metadata": {
+                            "head_direction": "forward",
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "FACE_PRESENT",
+                        },
                     },
                     {
                         "signal_type": SignalType.HEAD_DIRECTION_CHANGED.value,
@@ -762,7 +810,13 @@ async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
                         "timestamp": (now - timedelta(seconds=6)).isoformat(),
                         "source": "mediapipe_face_landmarker",
                         "client_event_id": "evt-2",
-                        "signal_metadata": {"head_direction": "right"},
+                        "signal_metadata": {
+                            "head_direction": "right",
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "FACE_PRESENT",
+                        },
                     },
                     {
                         "signal_type": SignalType.NO_FACE_DETECTED.value,
@@ -770,6 +824,12 @@ async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
                         "timestamp": (now - timedelta(seconds=4)).isoformat(),
                         "source": "mediapipe_face_landmarker",
                         "client_event_id": "evt-3",
+                        "signal_metadata": {
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "NO_FACE",
+                        },
                     },
                     {
                         "signal_type": SignalType.NO_FACE_DETECTED.value,
@@ -777,6 +837,12 @@ async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
                         "timestamp": now.isoformat(),
                         "source": "mediapipe_face_landmarker",
                         "client_event_id": "evt-4",
+                        "signal_metadata": {
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "NO_FACE",
+                        },
                     },
                 ]
             },
@@ -1292,6 +1358,12 @@ async def test_task2_cross_batch_temporal_analysis_and_monitoring_events_api(
                             "observation_id": obs_id,
                             "schema_version": "1.0",
                             "model_version": "face_landmarker_float16_v1",
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "NO_FACE",
+                            },
                         }
                     ]
                 },
@@ -1319,6 +1391,12 @@ async def test_task2_cross_batch_temporal_analysis_and_monitoring_events_api(
                                 base_ts + timedelta(seconds=offset_sec)
                             ).isoformat(),
                             "observation_id": obs_id,
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "FACE_PRESENT",
+                            },
                         }
                     ]
                 },
@@ -1343,6 +1421,12 @@ async def test_task2_cross_batch_temporal_analysis_and_monitoring_events_api(
                                 base_ts + timedelta(seconds=offset_sec)
                             ).isoformat(),
                             "observation_id": obs_id,
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "FACE_PRESENT",
+                            },
                         }
                     ]
                 },
@@ -1443,6 +1527,12 @@ async def test_task4_concurrent_websocket_load_and_resilience(
                                         base_ts + timedelta(seconds=offset_s)
                                     ).isoformat(),
                                     "observation_id": obs_id,
+                                    "signal_metadata": {
+                                        "camera_device_state": "CAMERA_ACTIVE",
+                                        "image_quality_state": "USABLE",
+                                        "lens_occlusion_state": "NONE",
+                                        "face_detection_state": "NO_FACE",
+                                    },
                                 }
                             ],
                         }
@@ -1498,6 +1588,9 @@ def _mp_uvicorn_worker_entry(
             MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS=4.0,
             MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS=5.0,
             MONITORING_CONFIDENCE_THRESHOLD=0.5,
+            MONITORING_STALE_TIMESTAMP_MAX_AGE_SECONDS=600.0,
+            MONITORING_BOUNDED_LATENESS_SECONDS=300.0,
+            MONITORING_FUTURE_TIMESTAMP_TOLERANCE_SECONDS=60.0,
             LOG_LEVEL="ERROR",
         )
         engine = create_async_engine(
@@ -1618,6 +1711,12 @@ async def test_critical_fixes_temporal_edge_cases_and_partial_batches(
                         "confidence": 0.92,
                         "captured_at": (base_ts + timedelta(seconds=2.0)).isoformat(),
                         "observation_id": "part-dup-1",
+                        "signal_metadata": {
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "NO_FACE",
+                        },
                     }
                 ]
             },
@@ -1636,12 +1735,24 @@ async def test_critical_fixes_temporal_edge_cases_and_partial_batches(
                         "confidence": 0.92,
                         "captured_at": (base_ts + timedelta(seconds=2.0)).isoformat(),
                         "observation_id": "part-dup-1",
+                        "signal_metadata": {
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "NO_FACE",
+                        },
                     },
                     {
                         "signal_type": SignalType.FACE_ABSENT.value,
                         "confidence": 0.92,
                         "captured_at": (base_ts + timedelta(seconds=4.5)).isoformat(),
                         "observation_id": "part-new-2",
+                        "signal_metadata": {
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "NO_FACE",
+                        },
                     },
                 ]
             },
@@ -1662,6 +1773,12 @@ async def test_critical_fixes_temporal_edge_cases_and_partial_batches(
                         "confidence": 0.92,
                         "captured_at": (base_ts + timedelta(seconds=6.5)).isoformat(),
                         "observation_id": "long-obs-3",
+                        "signal_metadata": {
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "NO_FACE",
+                        },
                     }
                 ]
             },
@@ -1679,6 +1796,12 @@ async def test_critical_fixes_temporal_edge_cases_and_partial_batches(
                         "confidence": 0.92,
                         "captured_at": base_ts.isoformat(),
                         "observation_id": "late-before-start-0",
+                        "signal_metadata": {
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "NO_FACE",
+                        },
                     }
                 ]
             },
@@ -1702,6 +1825,12 @@ async def test_critical_fixes_temporal_edge_cases_and_partial_batches(
                                 base_ts + timedelta(seconds=step_idx * 2.0)
                             ).isoformat(),
                             "observation_id": f"long-obs-{step_idx}",
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "NO_FACE",
+                            },
                         }
                         for step_idx in range(batch_start, batch_end)
                     ]
@@ -1720,6 +1849,12 @@ async def test_critical_fixes_temporal_edge_cases_and_partial_batches(
                         "confidence": 0.95,
                         "captured_at": (base_ts + timedelta(seconds=50.0)).isoformat(),
                         "observation_id": "s2-present-1",
+                        "signal_metadata": {
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "FACE_PRESENT",
+                        },
                     }
                 ]
             },
@@ -1746,6 +1881,16 @@ async def test_critical_fixes_temporal_edge_cases_and_partial_batches(
                                 base_ts + timedelta(seconds=offset_s)
                             ).isoformat(),
                             "observation_id": oid,
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": (
+                                    "FACE_PRESENT"
+                                    if sig_t == SignalType.FACE_PRESENT.value
+                                    else "NO_FACE"
+                                ),
+                            },
                         }
                     ]
                 },
@@ -1782,6 +1927,12 @@ async def test_critical_fixes_temporal_edge_cases_and_partial_batches(
                                     base_ts + timedelta(seconds=110.0)
                                 ).isoformat(),
                                 "observation_id": "ws-post-rollback-ok",
+                                "signal_metadata": {
+                                    "camera_device_state": "CAMERA_ACTIVE",
+                                    "image_quality_state": "USABLE",
+                                    "lens_occlusion_state": "NONE",
+                                    "face_detection_state": "FACE_PRESENT",
+                                },
                             }
                         ]
                     }
@@ -1809,8 +1960,9 @@ async def test_critical_fixes_temporal_edge_cases_and_partial_batches(
             s
             for s in s1_signals
             if s.signal_type == SignalType.ANOMALY_SUSTAINED_ABSENCE.value
+            and (s.signal_metadata or {}).get("window_tier", "short") == "short"
         ]
-        # Strictly 2 events total: 1 for long 98s / >40-obs Episode 1 + 1 for Episode 2
+        # Strictly 2 short events total: 1 for long 98s Episode 1 + 1 for Episode 2
         assert len(abs_anomalies) == 2
 
         s2_signals = (
@@ -1842,6 +1994,9 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
         SECRET_KEY="test-phase9-secret-key-min-32-characters-long",
         JWT_SECRET_KEY="test-phase9-jwt-key-min-32-characters-long",
         DATABASE_URL=db_url,
+        MONITORING_STALE_TIMESTAMP_MAX_AGE_SECONDS=600.0,
+        MONITORING_BOUNDED_LATENESS_SECONDS=300.0,
+        MONITORING_FUTURE_TIMESTAMP_TOLERANCE_SECONDS=60.0,
     )
     engine = create_async_engine(
         db_url, connect_args={"check_same_thread": False, "timeout": 30}
@@ -1949,6 +2104,12 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
                             "confidence": 0.93,
                             "captured_at": base_ts.isoformat(),
                             "observation_id": "mp-abs-0",
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "NO_FACE",
+                            },
                         }
                     ]
                 }
@@ -1972,6 +2133,12 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
                                     base_ts + timedelta(seconds=2.0)
                                 ).isoformat(),
                                 "observation_id": "mp-abs-1",
+                                "signal_metadata": {
+                                    "camera_device_state": "CAMERA_ACTIVE",
+                                    "image_quality_state": "USABLE",
+                                    "lens_occlusion_state": "NONE",
+                                    "face_detection_state": "NO_FACE",
+                                },
                             }
                         ]
                     }
@@ -1989,6 +2156,12 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
                                 base_ts + timedelta(seconds=4.5)
                             ).isoformat(),
                             "observation_id": "mp-abs-2-w1",
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "NO_FACE",
+                            },
                         }
                     ]
                 }
@@ -2003,6 +2176,12 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
                                 base_ts + timedelta(seconds=4.6)
                             ).isoformat(),
                             "observation_id": "mp-abs-2-w2",
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "NO_FACE",
+                            },
                         }
                     ]
                 }
@@ -2028,6 +2207,12 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
                                     base_ts + timedelta(seconds=4.5)
                                 ).isoformat(),
                                 "observation_id": "mp-abs-2-w1",
+                                "signal_metadata": {
+                                    "camera_device_state": "CAMERA_ACTIVE",
+                                    "image_quality_state": "USABLE",
+                                    "lens_occlusion_state": "NONE",
+                                    "face_detection_state": "NO_FACE",
+                                },
                             }
                         ]
                     }
@@ -2047,6 +2232,12 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
                                     base_ts + timedelta(seconds=6.5)
                                 ).isoformat(),
                                 "observation_id": "mp-abs-3-cont",
+                                "signal_metadata": {
+                                    "camera_device_state": "CAMERA_ACTIVE",
+                                    "image_quality_state": "USABLE",
+                                    "lens_occlusion_state": "NONE",
+                                    "face_detection_state": "NO_FACE",
+                                },
                             }
                         ]
                     }
@@ -2120,6 +2311,9 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
         MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS=4.0,
         MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS=5.0,
         MONITORING_CONFIDENCE_THRESHOLD=0.5,
+        MONITORING_STALE_TIMESTAMP_MAX_AGE_SECONDS=600.0,
+        MONITORING_BOUNDED_LATENESS_SECONDS=300.0,
+        MONITORING_FUTURE_TIMESTAMP_TOLERANCE_SECONDS=60.0,
     )
     engine = create_async_engine(
         db_url, connect_args={"check_same_thread": False, "timeout": 30}
@@ -2234,6 +2428,12 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
                                 base_ts + timedelta(seconds=off)
                             ).isoformat(),
                             "observation_id": f"ep1-w1-{idx}",
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "NO_FACE",
+                            },
                         }
                         for idx, off in enumerate([2.0, 4.5, 6.5])
                     ]
@@ -2249,8 +2449,14 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
                                 base_ts + timedelta(seconds=off)
                             ).isoformat(),
                             "observation_id": f"ep1-w2-{idx}",
+                            "signal_metadata": {
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "NO_FACE",
+                            },
                         }
-                        for idx, off in enumerate([0.0, 5.0])
+                        for idx, off in enumerate([0.0, 2.5, 5.0])
                     ]
                 }
             )
@@ -2259,8 +2465,8 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
             ack2 = json.loads(await ws2.recv())
             assert ack1["status"] == "acknowledged"
             assert ack2["status"] == "acknowledged"
-            # 5 raw observations + strictly 1 derived anomaly event across workers
-            assert ack1["ingested_count"] + ack2["ingested_count"] == 6
+            # 6 raw observations + strictly 1 derived anomaly event across workers
+            assert ack1["ingested_count"] + ack2["ingested_count"] == 7
 
             # 2. Recovery boundary at exact timestamp t=6.5s closes Episode 1
             await ws1.send(
@@ -2274,6 +2480,12 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
                                     base_ts + timedelta(seconds=6.5)
                                 ).isoformat(),
                                 "observation_id": "ep1-recovery-exact-65",
+                                "signal_metadata": {
+                                    "camera_device_state": "CAMERA_ACTIVE",
+                                    "image_quality_state": "USABLE",
+                                    "lens_occlusion_state": "NONE",
+                                    "face_detection_state": "FACE_PRESENT",
+                                },
                             }
                         ]
                     }
@@ -2300,6 +2512,12 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
                                 captured_at=base_ts + timedelta(seconds=off),
                                 client_event_id=f"{prefix}-{i}",
                                 observation_id=f"{prefix}-{i}",
+                                signal_metadata={
+                                    "camera_device_state": "CAMERA_ACTIVE",
+                                    "image_quality_state": "USABLE",
+                                    "lens_occlusion_state": "NONE",
+                                    "face_detection_state": "NO_FACE",
+                                },
                             )
                             for i, off in enumerate(offsets)
                         ]
@@ -2308,13 +2526,13 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
                 return len(saved)
 
         tx_counts = await asyncio.gather(
-            _run_tx([102.0, 106.5], "ep2-tx1"),
-            _run_tx([100.0, 107.0], "ep2-tx2"),
+            _run_tx([102.0, 105.0], "ep2-tx1"),
+            _run_tx([100.0, 103.5], "ep2-tx2"),
         )
         assert sum(tx_counts) == 5  # 4 raw observations + strictly 1 Ep2 derived event
 
         # 4. Simulate real Worker Restart: terminate proc1, spawn brand-new proc3,
-        #    reconnect WS mid-Episode 2, send late packet (t=99s) & cont (t=109s)
+        #    reconnect WS mid-Episode 2, send late packet (t=99s) & cont (t=107s)
         s1.set()
         proc1.join(timeout=10)
         if proc1.is_alive():
@@ -2341,14 +2559,26 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
                                     base_ts + timedelta(seconds=99.0)
                                 ).isoformat(),
                                 "observation_id": "ep2-late-99",
+                                "signal_metadata": {
+                                    "camera_device_state": "CAMERA_ACTIVE",
+                                    "image_quality_state": "USABLE",
+                                    "lens_occlusion_state": "NONE",
+                                    "face_detection_state": "NO_FACE",
+                                },
                             },
                             {
                                 "signal_type": SignalType.FACE_ABSENT.value,
                                 "confidence": 0.91,
                                 "captured_at": (
-                                    base_ts + timedelta(seconds=109.0)
+                                    base_ts + timedelta(seconds=107.0)
                                 ).isoformat(),
                                 "observation_id": "ep2-cont-109",
+                                "signal_metadata": {
+                                    "camera_device_state": "CAMERA_ACTIVE",
+                                    "image_quality_state": "USABLE",
+                                    "lens_occlusion_state": "NONE",
+                                    "face_detection_state": "NO_FACE",
+                                },
                             },
                         ]
                     }
@@ -2375,6 +2605,7 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
                 "ep1-w1-2",
                 "ep1-w2-0",
                 "ep1-w2-1",
+                "ep1-w2-2",
                 "ep1-recovery-exact-65",
                 "ep2-tx1-0",
                 "ep2-tx1-1",
@@ -2455,15 +2686,40 @@ async def test_realtime_auto_anomaly_analysis_and_teacher_alert_no_manual_click(
                     ObservationSignalCreate(
                         signal_type=SignalType.FACE_PRESENT.value,
                         confidence=0.95,
-                        timestamp=now - timedelta(seconds=2),
+                        timestamp=now - timedelta(seconds=4),
                         client_event_id="rt-auto-1",
+                        signal_metadata={
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "FACE_PRESENT",
+                        },
+                    ),
+                    ObservationSignalCreate(
+                        signal_type=SignalType.MULTIPLE_FACES_DETECTED.value,
+                        signal_value="face_count_2",
+                        confidence=0.92,
+                        timestamp=now - timedelta(seconds=2),
+                        client_event_id="rt-auto-2",
+                        signal_metadata={
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "MULTIPLE_FACES",
+                        },
                     ),
                     ObservationSignalCreate(
                         signal_type=SignalType.MULTIPLE_FACES_DETECTED.value,
                         signal_value="face_count_2",
                         confidence=0.92,
                         timestamp=now,
-                        client_event_id="rt-auto-2",
+                        client_event_id="rt-auto-3",
+                        signal_metadata={
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "MULTIPLE_FACES",
+                        },
                     ),
                 ]
             ),
@@ -2480,7 +2736,7 @@ async def test_realtime_auto_anomaly_analysis_and_teacher_alert_no_manual_click(
             is_privileged=False,
         )
         assert analyses_resp.aggregate is not None
-        assert analyses_resp.aggregate.multiple_face_occurrences == 1
+        assert analyses_resp.aggregate.multiple_face_occurrences == 2
         assert len(analyses_resp.analyses) == 1
         assert analyses_resp.analyses[0].status == GeminiAnalysisStatus.COMPLETED.value
         assert "Phát hiện tự động thời gian thực" in (
@@ -2497,6 +2753,6 @@ async def test_realtime_auto_anomaly_analysis_and_teacher_alert_no_manual_click(
         )
         assert alert is not None
         assert "phát hiện nhiều người trong khung hình" in alert.title
-        assert "Phát hiện tự động thời gian thực" in alert.message
+        assert "nhiều hơn một khuôn mặt" in alert.message
         assert (alert.signal_data or {}).get("session_id") == session_id_str
-        assert (alert.signal_data or {}).get("analysis_summary") is not None
+        assert (alert.signal_data or {}).get("evidence_summary") is not None

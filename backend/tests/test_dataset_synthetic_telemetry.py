@@ -98,6 +98,8 @@ async def synthetic_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         MONITORING_PROLONGED_EYE_CLOSURE_THRESHOLD_SECONDS=3.0,
         MONITORING_CONFIDENCE_THRESHOLD=0.5,
         MONITORING_MAX_SIGNALS_PER_BATCH=100,
+        MONITORING_STALE_TIMESTAMP_MAX_AGE_SECONDS=240.0,
+        MONITORING_FUTURE_TIMESTAMP_TOLERANCE_SECONDS=60.0,
     )
 
     engine = create_async_engine(

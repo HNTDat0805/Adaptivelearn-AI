@@ -18,7 +18,11 @@ import type {
   MediaPipeRuntimeStatus,
   MonitoringLifecycleStatus,
 } from "@/hooks/useCameraMonitoring"
-import type { HeadDirection } from "@/lib/monitoring/mediapipeEngine"
+import type {
+  HeadDirection,
+  ImageQualityStateAxis,
+  LensOcclusionStateAxis,
+} from "@/lib/monitoring/mediapipeEngine"
 
 interface CameraMonitoringBadgeProps {
   cameraState: CameraMonitoringState
@@ -27,6 +31,9 @@ interface CameraMonitoringBadgeProps {
   signalsCount: number
   lastAnomaly?: string | null
   errorMessage?: string | null
+  configError?: string | null
+  imageQualityState?: ImageQualityStateAxis
+  lensOcclusionState?: LensOcclusionStateAxis
   sessionStatus?: MonitoringLifecycleStatus
   isPaused?: boolean
   mediaPipeStatus?: MediaPipeRuntimeStatus
@@ -63,6 +70,9 @@ export function CameraMonitoringBadge({
   signalsCount,
   lastAnomaly,
   errorMessage,
+  configError,
+  imageQualityState,
+  lensOcclusionState,
   sessionStatus = "ACTIVE",
   isPaused = false,
   mediaPipeStatus = "idle",
@@ -187,6 +197,24 @@ export function CameraMonitoringBadge({
             Quan sát bài thi
           </span>
           {getStatusBadge()}
+          {imageQualityState === "LOW_VISIBILITY" && (
+            <Badge
+              variant="outline"
+              className="text-[11px] border-transparent bg-warning-soft text-warning"
+            >
+              Ánh sáng yếu / tương phản thấp
+            </Badge>
+          )}
+          {imageQualityState === "CAMERA_IMAGE_UNUSABLE" && (
+            <Badge
+              variant="outline"
+              className="text-[11px] border-transparent bg-danger-soft text-danger"
+            >
+              {lensOcclusionState === "SUSPECTED_LENS_OCCLUSION"
+                ? "Nghi ngờ che ống kính (heuristic)"
+                : "Hình ảnh camera chưa dùng được"}
+            </Badge>
+          )}
           {offlineQueueSize > 0 && (
             <Badge
               variant="outline"
@@ -270,9 +298,10 @@ export function CameraMonitoringBadge({
         </div>
       </div>
 
-      {(errorMessage || modelInitError) && (
+      {(errorMessage || modelInitError || configError) && (
         <div className="text-xs text-danger space-y-0.5">
-          {errorMessage && <p>Camera: {errorMessage}</p>}
+          {configError && <p>Cấu hình: {configError}</p>}
+          {errorMessage && !configError && <p>Camera: {errorMessage}</p>}
           {modelInitError && <p>CV cục bộ: {modelInitError}</p>}
         </div>
       )}

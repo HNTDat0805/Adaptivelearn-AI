@@ -6,8 +6,10 @@ Gemini temporal analysis, configuration resolution, retention purge, and audit l
 """
 
 import asyncio
+import hashlib
 import logging
 import uuid
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -78,6 +80,11 @@ from backend.app.services.monitoring.detectors import (
     CameraStateDetector,
     FacePresenceDetector,
     GazeAttentionDetector,
+    compute_finalization_watermark,
+    compute_max_step_target,
+    evaluate_signal_eligibility,
+    find_finalizable_anomalies,
+    is_recovery_confirmed,
 )
 from backend.app.services.monitoring.gemini_client import (
     GeminiMonitoringAnalyzer,
@@ -135,6 +142,35 @@ def _parse_optional_iso_utc(raw: Any) -> datetime | None:
 def _parse_iso_utc(raw: Any, fallback: datetime) -> datetime:
     parsed = _parse_optional_iso_utc(raw)
     return parsed if parsed is not None else _as_utc(fallback)
+
+
+def _parse_optional_uuid(raw: Any) -> uuid.UUID | None:
+    if isinstance(raw, uuid.UUID):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return uuid.UUID(raw.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _build_config_snapshot(
+    cfg: MonitoringConfigurationResponse,
+    captured_at: datetime,
+) -> dict[str, Any]:
+    return {
+        "captured_at": _as_utc(captured_at).isoformat(),
+        "scope_type": cfg.scope_type,
+        "class_id": str(cfg.class_id) if cfg.class_id else None,
+        "mediapipe_enabled": cfg.mediapipe_enabled,
+        "processing_fps": cfg.processing_fps,
+        "face_absence_threshold_seconds": cfg.face_absence_threshold_seconds,
+        "off_screen_gaze_threshold_seconds": cfg.off_screen_gaze_threshold_seconds,
+        "head_yaw_threshold_degrees": cfg.head_yaw_threshold_degrees,
+        "head_pitch_threshold_degrees": cfg.head_pitch_threshold_degrees,
+        "confidence_threshold": cfg.confidence_threshold,
+    }
 
 
 class MonitoringService:
@@ -227,6 +263,16 @@ class MonitoringService:
 
         now = datetime.now(UTC)
         retention_days = self._settings.MONITORING_RETENTION_DAYS
+        from backend.app.models.assessment import Assessment
+
+        attempt_class_id = await self._session.scalar(
+            select(Assessment.class_id).where(Assessment.id == attempt.assessment_id)
+        )
+        eff_cfg = await self.get_effective_config(class_id=attempt_class_id)
+        session_client_meta = {
+            **(client_metadata or {}),
+            "config_snapshot": _build_config_snapshot(eff_cfg, now),
+        }
         mon_session = MonitoringSession(
             attempt_id=attempt_id,
             classroom_session_id=None,
@@ -235,7 +281,7 @@ class MonitoringService:
             camera_state=camera_state,
             started_at=now,
             retention_expires_at=now + timedelta(days=retention_days),
-            client_metadata=client_metadata,
+            client_metadata=session_client_meta,
         )
         created_session = await self._repo.create_session(mon_session)
 
@@ -336,6 +382,7 @@ class MonitoringService:
 
         now = datetime.now(UTC)
         retention_days = self._settings.MONITORING_RETENTION_DAYS
+        eff_cfg = await self.get_effective_config(class_id=cs.class_id)
         mon_session = MonitoringSession(
             attempt_id=None,
             classroom_session_id=classroom_session_id,
@@ -348,6 +395,7 @@ class MonitoringService:
                 **(client_metadata or {}),
                 "context_type": "ONLINE_CLASSROOM",
                 "classroom_session_id": str(classroom_session_id),
+                "config_snapshot": _build_config_snapshot(eff_cfg, now),
             },
         )
         created_session = await self._repo.create_session(mon_session)
@@ -552,8 +600,23 @@ class MonitoringService:
 
         updated = await self._repo.update_session(mon_session)
 
-        # Persist final aggregate snapshot gracefully
+        # Finalize any OPEN temporal anomalies and persist final aggregate gracefully
         try:
+            existing_anomalies = await self._repo.get_session_temporal_anomalies(
+                session_id
+            )
+            fin_updates = find_finalizable_anomalies(
+                existing_anomalies,
+                finalization_watermark=now,
+                session_stopped=True,
+            )
+            if fin_updates:
+                await self._repo.persist_ingestion_atomic(
+                    session_id=session_id,
+                    signals=[],
+                    update_signal_metadata=fin_updates,
+                    commit=True,
+                )
             signals = await self._repo.list_all_signals_by_session_ordered(session_id)
             agg = self._event_aggregator.build_aggregate(updated, signals)
             await self._repo.save_aggregate(agg)
@@ -821,32 +884,34 @@ class MonitoringService:
         if not rate_limit_checked:
             await self._enforce_ingest_rate_limit(session_id)
 
-        mon_session = preloaded_session or await self._repo.acquire_session_for_ingest(
-            session_id
-        )
-        if not mon_session:
-            raise NotFoundError(message=f"Monitoring session {session_id} not found.")
-
-        if mon_session.student_id != student_id:
-            raise ForbiddenError(
-                message="No permission to transmit telemetry for this session."
-            )
-
-        if mon_session.status != MonitoringSessionStatus.ACTIVE.value:
-            # Graceful degradation: safely ignore signals for paused/stopped sessions
-            logger.warning(
-                "telemetry_ignored_inactive_session",
-                extra={
-                    "session_id": str(session_id),
-                    "status": mon_session.status,
-                },
-            )
-            return []
-
-        now_utc = datetime.now(UTC)
         session_lock = _get_session_ingest_lock(session_id)
-
         async with session_lock:
+            mon_session = (
+                preloaded_session
+                or await self._repo.acquire_session_for_ingest(session_id)
+            )
+            if not mon_session:
+                raise NotFoundError(
+                    message=f"Monitoring session {session_id} not found."
+                )
+
+            if mon_session.student_id != student_id:
+                raise ForbiddenError(
+                    message="No permission to transmit telemetry for this session."
+                )
+
+            if mon_session.status != MonitoringSessionStatus.ACTIVE.value:
+                # Graceful degradation: ignore signals for paused/stopped sessions
+                logger.warning(
+                    "telemetry_ignored_inactive_session",
+                    extra={
+                        "session_id": str(session_id),
+                        "status": mon_session.status,
+                    },
+                )
+                return []
+
+            now_utc = datetime.now(UTC)
             cached_seen = _SESSION_SEEN_EVENT_IDS.get(session_id)
             if cached_seen is None:
                 if len(_SESSION_SEEN_EVENT_IDS) > 2048:
@@ -856,6 +921,7 @@ class MonitoringService:
 
             seen_in_batch: set[str] = set()
             deduped_signals: list[ObservationSignalCreate] = []
+            anon_tuple_counts: Counter[tuple[str, str, str]] = Counter()
 
             for raw_signal in batch.signals:
                 self._validate_signal_packet(
@@ -866,13 +932,24 @@ class MonitoringService:
                     batch_model_version=batch.model_version,
                     batch_client_processing_version=batch.client_processing_version,
                 )
-                if raw_signal.client_event_id:
-                    if (
-                        raw_signal.client_event_id in cached_seen
-                        or raw_signal.client_event_id in seen_in_batch
-                    ):
-                        continue
-                    seen_in_batch.add(raw_signal.client_event_id)
+                if not raw_signal.client_event_id:
+                    sig_ts_iso = _as_utc(raw_signal.timestamp).isoformat()
+                    tkey = (
+                        raw_signal.signal_type,
+                        str(raw_signal.signal_value or ""),
+                        sig_ts_iso,
+                    )
+                    occ_i = anon_tuple_counts[tkey]
+                    anon_tuple_counts[tkey] += 1
+                    raw_str = f"{session_id}|{tkey[0]}|{tkey[1]}|{tkey[2]}|{occ_i}"
+                    digest = hashlib.sha256(raw_str.encode("utf-8")).hexdigest()[:36]
+                    raw_signal.client_event_id = f"auto-{digest}"
+                if (
+                    raw_signal.client_event_id in cached_seen
+                    or raw_signal.client_event_id in seen_in_batch
+                ):
+                    continue
+                seen_in_batch.add(raw_signal.client_event_id)
                 deduped_signals.append(raw_signal)
 
             if not deduped_signals:
@@ -899,7 +976,6 @@ class MonitoringService:
                         processed_signals.append(sig)
 
                 except Exception as e:
-                    # Graceful degradation: detector failure never drops entire batch
                     logger.error(
                         "detector_signal_processing_error",
                         extra={
@@ -910,10 +986,7 @@ class MonitoringService:
                     )
                     processed_signals.append(raw_signal)
 
-            # 1b. Enforce camera-disabled lifecycle boundary: while camera is
-            # explicitly disabled, drop stale optical CV frames (face/head/gaze)
-            # until camera streaming resumes so CAMERA_DISABLED never fabricates
-            # fake FACE_ABSENT or ATTENTION_DROP signals.
+            # 1b. Enforce camera-disabled lifecycle boundary
             optical_frame_types = (
                 self._face_detector.SUPPORTED_SIGNALS
                 | self._gaze_detector.SUPPORTED_SIGNALS
@@ -961,290 +1034,407 @@ class MonitoringService:
             if not processed_signals:
                 return []
 
-            # 2. Run Cross-Batch Temporal Anomaly & Event Aggregation
-            try:
-                needs_absence = any(
-                    self._anomaly_aggregator.is_absence_target(s)
-                    for s in processed_signals
-                )
-                needs_off_screen = any(
-                    self._anomaly_aggregator.is_off_screen_target(s)
-                    for s in processed_signals
-                )
-                needs_eye_closure = any(
-                    self._anomaly_aggregator.is_eye_closure_target(s)
-                    for s in processed_signals
-                )
-                needs_temporal_history = (
-                    needs_absence or needs_off_screen or needs_eye_closure
-                )
-                needs_instant_eval = any(
-                    s.signal_type in self._anomaly_aggregator.MULTI_FACE_SIGNALS
-                    or s.signal_type in self._anomaly_aggregator.CAMERA_LOSS_SIGNALS
-                    or s.signal_type in self._anomaly_aggregator.CAMERA_DISABLED_SIGNALS
-                    or s.signal_type
-                    in self._anomaly_aggregator.CAMERA_INTERRUPTED_SIGNALS
-                    or s.signal_type == SignalType.CAMERA_STATE_CHANGED.value
-                    for s in processed_signals
-                )
-
-                # For non-anomaly fast-path frames, ON CONFLICT DO NOTHING
-                # atomically deduplicates DB retries in the INSERT statement itself
-                # without an extra SELECT round-trip. When anomaly aggregation runs,
-                # pre-filter DB-persisted retries so they never re-trigger events.
-                if needs_temporal_history or needs_instant_eval:
-                    unchecked_ids = [
-                        s.client_event_id
-                        for s in processed_signals
-                        if s.client_event_id and s.client_event_id not in cached_seen
-                    ]
-                    if unchecked_ids:
-                        db_seen = await self._repo.get_existing_client_event_ids(
-                            session_id, unchecked_ids
-                        )
-                        if db_seen:
-                            cached_seen.update(db_seen)
-                            processed_signals = [
-                                s
-                                for s in processed_signals
-                                if not s.client_event_id
-                                or s.client_event_id not in db_seen
-                            ]
-                            if not processed_signals:
-                                return []
-                            needs_absence = any(
-                                self._anomaly_aggregator.is_absence_target(s)
-                                for s in processed_signals
-                            )
-                            needs_off_screen = any(
-                                self._anomaly_aggregator.is_off_screen_target(s)
-                                for s in processed_signals
-                            )
-                            needs_eye_closure = any(
-                                self._anomaly_aggregator.is_eye_closure_target(s)
-                                for s in processed_signals
-                            )
-                            needs_temporal_history = (
-                                needs_absence or needs_off_screen or needs_eye_closure
-                            )
-                            needs_instant_eval = any(
-                                s.signal_type
-                                in self._anomaly_aggregator.MULTI_FACE_SIGNALS
-                                or s.signal_type
-                                in self._anomaly_aggregator.CAMERA_LOSS_SIGNALS
-                                or s.signal_type
-                                in self._anomaly_aggregator.CAMERA_DISABLED_SIGNALS
-                                or s.signal_type
-                                in self._anomaly_aggregator.CAMERA_INTERRUPTED_SIGNALS
-                                or s.signal_type
-                                == SignalType.CAMERA_STATE_CHANGED.value
-                                for s in processed_signals
-                            )
-
-                if needs_temporal_history or needs_instant_eval:
-                    history_signals: list[ObservationSignalCreate] = []
-                    existing_temporal_anomalies: list[ObservationSignal] = []
-
-                    if needs_temporal_history:
-                        max_step = max(
-                            float(self._settings.MONITORING_TELEMETRY_THROTTLE_SECONDS)
-                            * 6.0,
-                            12.0,
-                        )
-                        earliest_ts = min(
-                            _as_utc(s.timestamp) for s in processed_signals
-                        )
-                        latest_ts = max(_as_utc(s.timestamp) for s in processed_signals)
-                        existing_temporal_anomalies = (
-                            await self._repo.get_session_temporal_anomalies(session_id)
-                        )
-
-                        def _is_break_row(row: ObservationSignal) -> bool:
-                            sig_view = ObservationSignalCreate(
-                                signal_type=row.signal_type,
-                                signal_value=row.signal_value,
-                                confidence=row.confidence,
-                                timestamp=_as_utc(row.timestamp),
-                                signal_metadata=row.signal_metadata,
-                            )
-                            checks: list[bool] = []
-                            if needs_absence:
-                                checks.append(
-                                    self._anomaly_aggregator.is_absence_break(sig_view)
-                                )
-                            if needs_off_screen:
-                                checks.append(
-                                    self._anomaly_aggregator.is_off_screen_break(
-                                        sig_view
-                                    )
-                                )
-                            if needs_eye_closure:
-                                checks.append(
-                                    self._anomaly_aggregator.is_eye_closure_break(
-                                        sig_view
-                                    )
-                                )
-                            return all(checks) if checks else True
-
-                        history_rows = (
-                            await self._repo.get_temporal_raw_signals_context(
-                                session_id,
-                                batch_min_ts=earliest_ts,
-                                batch_max_ts=latest_ts,
-                                max_step_seconds=max_step,
-                                is_break_signal_fn=_is_break_row,
-                            )
-                        )
-                        default_schema = (
-                            self._settings.MONITORING_DEFAULT_SCHEMA_VERSION
-                        )
-                        default_model = self._settings.MONITORING_DEFAULT_MODEL_VERSION
-                        default_proc = (
-                            self._settings.MONITORING_DEFAULT_CLIENT_PROCESSING_VERSION
-                        )
-                        for h_row in history_rows:
-                            h_meta = dict(h_row.signal_metadata or {})
-                            if h_meta.get("initial_state"):
-                                continue
-                            h_meta["db_signal_id"] = str(h_row.id)
-                            history_signals.append(
-                                ObservationSignalCreate(
-                                    signal_type=h_row.signal_type,
-                                    signal_value=h_row.signal_value,
-                                    confidence=h_row.confidence,
-                                    timestamp=_as_utc(h_row.timestamp),
-                                    captured_at=_as_utc(h_row.timestamp),
-                                    source=h_row.source,
-                                    client_event_id=h_row.client_event_id,
-                                    observation_id=h_row.client_event_id
-                                    or str(h_row.id),
-                                    schema_version=str(
-                                        h_meta.get("schema_version") or default_schema
-                                    ),
-                                    model_version=str(
-                                        h_meta.get("model_version") or default_model
-                                    ),
-                                    client_processing_version=str(
-                                        h_meta.get("client_processing_version")
-                                        or default_proc
-                                    ),
-                                    signal_metadata=h_meta,
-                                )
-                            )
-
-                    combined_window = history_signals + processed_signals
-                    candidate_anomalies = self._anomaly_aggregator.evaluate_batch(
-                        combined_window,
-                        new_batch_only_signals=processed_signals,
-                        existing_temporal_anomalies=existing_temporal_anomalies,
-                    )
-                    if candidate_anomalies:
-                        known_temporal_ids = {
-                            str(a.client_event_id)
-                            for a in existing_temporal_anomalies
-                            if a.client_event_id
-                        }
-                        non_temporal_ids = [
-                            a.client_event_id
-                            for a in candidate_anomalies
-                            if a.client_event_id
-                            and a.client_event_id not in known_temporal_ids
-                            and a.signal_type
-                            not in (
-                                SignalType.ANOMALY_SUSTAINED_ABSENCE.value,
-                                SignalType.ANOMALY_REPEATED_STATE.value,
-                                SignalType.PROLONGED_EYE_CLOSURE.value,
-                            )
-                        ]
-                        existing_anomaly_ids = (
-                            await self._repo.get_existing_client_event_ids(
-                                session_id, non_temporal_ids
-                            )
-                            if non_temporal_ids
-                            else set()
-                        )
-                        existing_anomaly_ids.update(known_temporal_ids)
-                        seen_anomalies: set[str] = set()
-                        for anom in candidate_anomalies:
-                            if anom.client_event_id:
-                                if (
-                                    anom.client_event_id in existing_anomaly_ids
-                                    or anom.client_event_id in cached_seen
-                                    or anom.client_event_id in seen_in_batch
-                                    or anom.client_event_id in seen_anomalies
-                                ):
-                                    continue
-                                seen_anomalies.add(anom.client_event_id)
-                            processed_signals.append(anom)
-            except Exception as e:
-                logger.error(
-                    "anomaly_aggregator_error",
-                    extra={"session_id": str(session_id), "error": str(e)},
-                )
-
-            # 3. Convert to Database Entities
-            db_signals: list[ObservationSignal] = []
-            pending_event_ids: list[str] = []
-            latest_camera_state: str | None = None
-
-            for sig in processed_signals:
-                if sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value:
-                    if sig.signal_value:
-                        latest_camera_state = sig.signal_value
-                elif sig.signal_type == SignalType.CAMERA_DISABLED.value:
-                    latest_camera_state = CameraState.CAMERA_DISABLED.value
-                elif sig.signal_type == SignalType.CAMERA_STREAM_INTERRUPTED.value:
-                    latest_camera_state = CameraState.CAMERA_STREAM_INTERRUPTED.value
-                elif sig.signal_type == SignalType.CAMERA_UNAVAILABLE.value:
-                    latest_camera_state = (
-                        sig.signal_value or CameraState.CAMERA_UNAVAILABLE.value
-                    )
-                elif sig.signal_type in (
-                    SignalType.FACE_PRESENT.value,
-                    SignalType.MULTIPLE_FACES.value,
-                    SignalType.MULTIPLE_FACES_DETECTED.value,
-                ) and (
-                    (latest_camera_state or mon_session.camera_state)
-                    in {
-                        CameraState.CAMERA_UNAVAILABLE.value,
-                        CameraState.CAMERA_STREAM_INTERRUPTED.value,
-                        CameraState.CAMERA_STREAM_STOPPED.value,
-                    }
-                ):
-                    latest_camera_state = CameraState.CAMERA_STREAM_STARTED.value
-
-                if sig.client_event_id:
-                    pending_event_ids.append(sig.client_event_id)
-
-                db_sig = ObservationSignal(
-                    id=uuid.uuid4(),
-                    session_id=mon_session.id,
-                    attempt_id=mon_session.attempt_id,
-                    student_id=mon_session.student_id,
-                    signal_type=sig.signal_type,
-                    signal_value=sig.signal_value,
-                    confidence=sig.confidence,
-                    timestamp=_as_utc(sig.timestamp),
-                    source=sig.source,
-                    client_event_id=sig.client_event_id,
-                    signal_metadata=sig.signal_metadata,
-                )
-                db_signals.append(db_sig)
-
-            target_camera_state = (
-                latest_camera_state
-                if latest_camera_state
-                and latest_camera_state != mon_session.camera_state
-                else None
+            # 1c. Resolve class context, effective config provenance, and watermark
+            alert_ctx = await self._resolve_alert_context(mon_session)
+            target_class_ids: list[uuid.UUID] = alert_ctx["class_ids"]
+            primary_class_id = target_class_ids[0] if target_class_ids else None
+            (
+                cfg,
+                config_effective_at,
+                _,
+            ) = await self.get_effective_config_with_provenance(
+                class_id=primary_class_id
             )
+            session_meta = dict(mon_session.client_metadata or {})
+            raw_snap = session_meta.get("config_snapshot")
+            has_pre_change_snapshot = False
+            pre_change_cfg_dict: dict[str, Any] | None = None
+            if config_effective_at is not None and isinstance(raw_snap, dict):
+                snap_at = _parse_optional_iso_utc(raw_snap.get("captured_at"))
+                if snap_at is not None and snap_at < config_effective_at:
+                    has_pre_change_snapshot = True
+                    pre_change_cfg_dict = raw_snap
 
-            # 4. Atomic cross-worker persist (signals + derived events + camera_state)
+            prev_watermark = _parse_optional_iso_utc(
+                session_meta.get("finalization_watermark_iso")
+            )
+            for cand_sig in processed_signals:
+                evaluate_signal_eligibility(
+                    cand_sig,
+                    settings=self._settings,
+                    received_at=now_utc,
+                    config_effective_at=config_effective_at,
+                    has_pre_change_snapshot=has_pre_change_snapshot,
+                    finalization_watermark=prev_watermark,
+                )
+
+            coalescing_keys: list[tuple[uuid.UUID, uuid.UUID, str]] = [
+                (cid, mon_session.student_id, cat)
+                for cid in target_class_ids
+                for cat in (
+                    "absence",
+                    "camera_off",
+                    "camera_unavailable",
+                    "distracted",
+                    "eye_closure",
+                    "head_down",
+                    "multi_face",
+                    "stream_interrupted",
+                    "tab_switch",
+                )
+            ]
+
+            ws_classroom_events: list[tuple[uuid.UUID, uuid.UUID, dict[str, Any]]] = []
+            ws_teacher_events: list[tuple[uuid.UUID, dict[str, Any]]] = []
+            saved_signals: list[ObservationSignal] = []
+            selected_specs: list[
+                tuple[ObservationSignal, tuple[str, str, str, str]]
+            ] = []
+            pending_event_ids: list[str] = []
+
+            # Single Atomic DB Transaction:
+            # Locks -> DB dedup -> History/Temporal Eval -> Signals/Watermark/Finalize
+            # -> Alert Coalesce/Recovery -> COMMIT
             try:
+                await self._repo.acquire_ingestion_locks(
+                    session_id=mon_session.id,
+                    coalescing_keys=coalescing_keys,
+                )
+
+                unchecked_ids = [
+                    s.client_event_id
+                    for s in processed_signals
+                    if s.client_event_id and s.client_event_id not in cached_seen
+                ]
+                if unchecked_ids:
+                    db_seen = await self._repo.get_existing_client_event_ids(
+                        session_id, unchecked_ids
+                    )
+                    if db_seen:
+                        cached_seen.update(db_seen)
+                        processed_signals = [
+                            s
+                            for s in processed_signals
+                            if not s.client_event_id or s.client_event_id not in db_seen
+                        ]
+                        if not processed_signals:
+                            if self._session.in_transaction():
+                                await self._session.rollback()
+                            return []
+
+                new_watermark = compute_finalization_watermark(
+                    prev_watermark, processed_signals, self._settings
+                )
+
+                history_signals: list[ObservationSignalCreate] = []
+                existing_temporal_anomalies = (
+                    await self._repo.get_session_temporal_anomalies(session_id)
+                )
+                has_persistence_candidates = any(
+                    (s.signal_metadata or {}).get("persistence_eligible") is True
+                    for s in processed_signals
+                )
+
+                if has_persistence_candidates:
+                    max_step = compute_max_step_target(self._settings)
+                    min_lookback = max(
+                        float(self._settings.MONITORING_MEDIUM_WINDOW_SECONDS) + 15.0,
+                        75.0,
+                    )
+                    earliest_ts = min(_as_utc(s.timestamp) for s in processed_signals)
+                    latest_ts = max(_as_utc(s.timestamp) for s in processed_signals)
+                    history_rows = await self._repo.get_temporal_raw_signals_context(
+                        session_id,
+                        batch_min_ts=earliest_ts,
+                        batch_max_ts=latest_ts,
+                        max_step_seconds=max_step,
+                        min_lookback_seconds=min_lookback,
+                    )
+                    default_schema = self._settings.MONITORING_DEFAULT_SCHEMA_VERSION
+                    default_model = self._settings.MONITORING_DEFAULT_MODEL_VERSION
+                    default_proc = (
+                        self._settings.MONITORING_DEFAULT_CLIENT_PROCESSING_VERSION
+                    )
+                    for h_row in history_rows:
+                        h_meta = dict(h_row.signal_metadata or {})
+                        if h_meta.get("initial_state"):
+                            continue
+                        h_meta["db_signal_id"] = str(h_row.id)
+                        history_signals.append(
+                            ObservationSignalCreate(
+                                signal_type=h_row.signal_type,
+                                signal_value=h_row.signal_value,
+                                confidence=h_row.confidence,
+                                timestamp=_as_utc(h_row.timestamp),
+                                captured_at=_as_utc(h_row.timestamp),
+                                source=h_row.source,
+                                client_event_id=h_row.client_event_id,
+                                observation_id=h_row.client_event_id or str(h_row.id),
+                                schema_version=str(
+                                    h_meta.get("schema_version") or default_schema
+                                ),
+                                model_version=str(
+                                    h_meta.get("model_version") or default_model
+                                ),
+                                client_processing_version=str(
+                                    h_meta.get("client_processing_version")
+                                    or default_proc
+                                ),
+                                signal_metadata=h_meta,
+                            )
+                        )
+
+                combined_window = history_signals + processed_signals
+                # Partition by config_effective_at for pre-change vs post-change cfg
+                candidate_anomalies: list[ObservationSignalCreate] = []
+                open_updates_map: dict[uuid.UUID, dict[str, Any]] = {}
+
+                try:
+                    if (
+                        config_effective_at is not None
+                        and has_pre_change_snapshot
+                        and pre_change_cfg_dict is not None
+                    ):
+                        pre_combined = [
+                            s
+                            for s in combined_window
+                            if _as_utc(s.timestamp) < config_effective_at
+                        ]
+                        pre_batch = [
+                            s
+                            for s in processed_signals
+                            if _as_utc(s.timestamp) < config_effective_at
+                        ]
+                        post_combined = [
+                            s
+                            for s in combined_window
+                            if _as_utc(s.timestamp) >= config_effective_at
+                        ]
+                        post_batch = [
+                            s
+                            for s in processed_signals
+                            if _as_utc(s.timestamp) >= config_effective_at
+                        ]
+                        if pre_batch:
+                            candidate_anomalies.extend(
+                                self._anomaly_aggregator.evaluate_batch(
+                                    pre_combined,
+                                    face_absence_threshold=float(
+                                        pre_change_cfg_dict.get(
+                                            "face_absence_threshold_seconds",
+                                            cfg.face_absence_threshold_seconds,
+                                        )
+                                    ),
+                                    off_screen_threshold=float(
+                                        pre_change_cfg_dict.get(
+                                            "off_screen_gaze_threshold_seconds",
+                                            cfg.off_screen_gaze_threshold_seconds,
+                                        )
+                                    ),
+                                    new_batch_only_signals=pre_batch,
+                                    existing_temporal_anomalies=(
+                                        existing_temporal_anomalies
+                                    ),
+                                    session_id=mon_session.id,
+                                    finalization_watermark=new_watermark,
+                                )
+                            )
+                            for (
+                                uid,
+                                umeta,
+                            ) in self._anomaly_aggregator.last_open_episode_updates:
+                                open_updates_map[uid] = umeta
+                        if post_batch:
+                            candidate_anomalies.extend(
+                                self._anomaly_aggregator.evaluate_batch(
+                                    post_combined,
+                                    face_absence_threshold=(
+                                        cfg.face_absence_threshold_seconds
+                                    ),
+                                    off_screen_threshold=(
+                                        cfg.off_screen_gaze_threshold_seconds
+                                    ),
+                                    new_batch_only_signals=post_batch,
+                                    existing_temporal_anomalies=(
+                                        existing_temporal_anomalies
+                                    ),
+                                    session_id=mon_session.id,
+                                    finalization_watermark=new_watermark,
+                                )
+                            )
+                            for (
+                                uid,
+                                umeta,
+                            ) in self._anomaly_aggregator.last_open_episode_updates:
+                                open_updates_map[uid] = umeta
+                    else:
+                        candidate_anomalies = self._anomaly_aggregator.evaluate_batch(
+                            combined_window,
+                            face_absence_threshold=cfg.face_absence_threshold_seconds,
+                            off_screen_threshold=cfg.off_screen_gaze_threshold_seconds,
+                            new_batch_only_signals=processed_signals,
+                            existing_temporal_anomalies=existing_temporal_anomalies,
+                            session_id=mon_session.id,
+                            finalization_watermark=new_watermark,
+                        )
+                        for (
+                            uid,
+                            umeta,
+                        ) in self._anomaly_aggregator.last_open_episode_updates:
+                            open_updates_map[uid] = umeta
+                except Exception as exc:
+                    logger.error(
+                        "anomaly_aggregator_error",
+                        extra={"session_id": str(session_id), "error": str(exc)},
+                    )
+                    candidate_anomalies = []
+                    open_updates_map = {}
+
+                fin_updates = find_finalizable_anomalies(
+                    existing_temporal_anomalies,
+                    finalization_watermark=new_watermark,
+                    session_stopped=False,
+                )
+                for uid, fmeta in fin_updates:
+                    if uid in open_updates_map:
+                        merged = dict(open_updates_map[uid])
+                        merged.update(fmeta)
+                        open_updates_map[uid] = merged
+                    else:
+                        open_updates_map[uid] = fmeta
+
+                if candidate_anomalies:
+                    known_temporal_ids = {
+                        str(a.client_event_id)
+                        for a in existing_temporal_anomalies
+                        if a.client_event_id
+                    }
+                    non_temporal_ids = [
+                        a.client_event_id
+                        for a in candidate_anomalies
+                        if a.client_event_id
+                        and a.client_event_id not in known_temporal_ids
+                        and a.signal_type
+                        not in (
+                            SignalType.ANOMALY_SUSTAINED_ABSENCE.value,
+                            SignalType.ANOMALY_REPEATED_STATE.value,
+                            SignalType.PROLONGED_EYE_CLOSURE.value,
+                            SignalType.ANOMALY_MULTIPLE_PERSONS.value,
+                        )
+                    ]
+                    existing_anomaly_ids = (
+                        await self._repo.get_existing_client_event_ids(
+                            session_id, non_temporal_ids
+                        )
+                        if non_temporal_ids
+                        else set()
+                    )
+                    existing_anomaly_ids.update(known_temporal_ids)
+                    seen_anomalies: set[str] = set()
+                    for anom in candidate_anomalies:
+                        if anom.client_event_id:
+                            if (
+                                anom.client_event_id in existing_anomaly_ids
+                                or anom.client_event_id in cached_seen
+                                or anom.client_event_id in seen_in_batch
+                                or anom.client_event_id in seen_anomalies
+                            ):
+                                continue
+                            seen_anomalies.add(anom.client_event_id)
+                        processed_signals.append(anom)
+
+                # Build DB rows
+                db_signals: list[ObservationSignal] = []
+                latest_camera_state: str | None = None
+                for sig in processed_signals:
+                    if sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value:
+                        if sig.signal_value:
+                            latest_camera_state = sig.signal_value
+                    elif sig.signal_type == SignalType.CAMERA_DISABLED.value:
+                        latest_camera_state = CameraState.CAMERA_DISABLED.value
+                    elif sig.signal_type == SignalType.CAMERA_STREAM_INTERRUPTED.value:
+                        latest_camera_state = (
+                            CameraState.CAMERA_STREAM_INTERRUPTED.value
+                        )
+                    elif sig.signal_type == SignalType.CAMERA_UNAVAILABLE.value:
+                        latest_camera_state = (
+                            sig.signal_value or CameraState.CAMERA_UNAVAILABLE.value
+                        )
+                    elif sig.signal_type in (
+                        SignalType.FACE_PRESENT.value,
+                        SignalType.MULTIPLE_FACES.value,
+                        SignalType.MULTIPLE_FACES_DETECTED.value,
+                    ) and (
+                        (latest_camera_state or mon_session.camera_state)
+                        in {
+                            CameraState.CAMERA_UNAVAILABLE.value,
+                            CameraState.CAMERA_STREAM_INTERRUPTED.value,
+                            CameraState.CAMERA_STREAM_STOPPED.value,
+                        }
+                    ):
+                        latest_camera_state = CameraState.CAMERA_STREAM_STARTED.value
+
+                    if sig.client_event_id:
+                        pending_event_ids.append(sig.client_event_id)
+
+                    db_signals.append(
+                        ObservationSignal(
+                            id=uuid.uuid4(),
+                            session_id=mon_session.id,
+                            attempt_id=mon_session.attempt_id,
+                            student_id=mon_session.student_id,
+                            signal_type=sig.signal_type,
+                            signal_value=sig.signal_value,
+                            confidence=sig.confidence,
+                            timestamp=_as_utc(sig.timestamp),
+                            source=sig.source,
+                            client_event_id=sig.client_event_id,
+                            signal_metadata=sig.signal_metadata,
+                        )
+                    )
+
+                target_camera_state = (
+                    latest_camera_state
+                    if latest_camera_state
+                    and latest_camera_state != mon_session.camera_state
+                    else None
+                )
+                updated_client_meta: dict[str, Any] | None = None
+                if new_watermark is not None and (
+                    prev_watermark is None or new_watermark > prev_watermark
+                ):
+                    updated_client_meta = dict(session_meta)
+                    updated_client_meta["finalization_watermark_iso"] = (
+                        new_watermark.isoformat()
+                    )
+
                 saved_signals = await self._repo.persist_ingestion_atomic(
                     session_id=mon_session.id,
                     signals=db_signals,
                     new_camera_state=target_camera_state,
+                    new_client_metadata=updated_client_meta,
+                    update_signal_metadata=list(open_updates_map.items()),
+                    commit=False,
                 )
+                if target_camera_state is not None:
+                    mon_session.camera_state = target_camera_state
+                if updated_client_meta is not None:
+                    mon_session.client_metadata = updated_client_meta
+
+                if saved_signals:
+                    selected_specs = self._select_realtime_anomaly_specs(saved_signals)
+                    (
+                        ws_classroom_events,
+                        ws_teacher_events,
+                    ) = await self._execute_in_tx_alerts_and_recovery(
+                        mon_session=mon_session,
+                        saved_signals=saved_signals,
+                        history_signals=history_signals,
+                        selected_specs=selected_specs,
+                        alert_ctx=alert_ctx,
+                    )
+
+                await self._session.commit()
                 for eid in pending_event_ids:
                     cached_seen.add(eid)
             except IntegrityError:
@@ -1257,17 +1447,40 @@ class MonitoringService:
                 _SESSION_SEEN_EVENT_IDS.pop(session_id, None)
                 raise
 
-            if saved_signals:
-                if mon_session.classroom_session_id is not None:
-                    await self._dispatch_classroom_attention_notices(
-                        mon_session=mon_session,
-                        saved_signals=saved_signals,
+            # Post-commit WebSocket delivery (non-fatal)
+            for room_id, uid, payload_msg in ws_classroom_events:
+                try:
+                    await classroom_realtime_manager.send_to_user(
+                        room_id, uid, payload_msg
                     )
-                elif mon_session.attempt_id is not None:
-                    await self._dispatch_attempt_attention_notices(
-                        mon_session=mon_session,
-                        saved_signals=saved_signals,
+                except Exception as exc:
+                    logger.warning(
+                        "post_commit_ws_classroom_push_failed session_id=%s error=%s",
+                        mon_session.id,
+                        exc,
                     )
+            for cid, payload_msg in ws_teacher_events:
+                try:
+                    await teacher_realtime_manager.broadcast_to_class(cid, payload_msg)
+                except Exception as exc:
+                    logger.warning(
+                        "post_commit_ws_teacher_push_failed session_id=%s error=%s",
+                        mon_session.id,
+                        exc,
+                    )
+
+            # Post-commit aggregate snapshot + optional Gemini summary
+            if saved_signals and selected_specs:
+                primary_sig = selected_specs[0][0]
+                for sel_sig, _ in selected_specs:
+                    if sel_sig.signal_type in self._SYNTHESIZED_ANOMALY_TYPES:
+                        primary_sig = sel_sig
+                        break
+                await self._run_realtime_anomaly_analysis(
+                    mon_session=mon_session,
+                    class_id=primary_class_id,
+                    trigger_signal=primary_sig,
+                )
 
             return saved_signals
 
@@ -1309,20 +1522,154 @@ class MonitoringService:
         }
     )
 
+    async def _resolve_alert_context(
+        self, mon_session: MonitoringSession
+    ) -> dict[str, Any]:
+        """Resolve class IDs, student display name, classroom or assessment context."""
+        from backend.app.models.assessment import Assessment
+        from backend.app.models.auth import User
+        from backend.app.models.course import Class
+
+        target_class_ids: list[uuid.UUID] = []
+        cs = None
+        assessment = None
+        student = None
+
+        if mon_session.classroom_session_id is not None:
+            cs, student = await self._repo.get_classroom_context_for_ingest(
+                mon_session.classroom_session_id,
+                mon_session.student_id,
+            )
+            if (
+                cs is not None
+                and cs.status == ClassroomSessionStatus.LIVE.value
+                and cs.host_id != mon_session.student_id
+            ):
+                target_class_ids.append(cs.class_id)
+        elif mon_session.attempt_id is not None:
+            attempt_stmt = (
+                select(AssessmentAttempt, Assessment, User)
+                .join(
+                    Assessment,
+                    AssessmentAttempt.assessment_id == Assessment.id,
+                )
+                .join(User, AssessmentAttempt.student_id == User.id)
+                .where(AssessmentAttempt.id == mon_session.attempt_id)
+            )
+            row = (await self._session.execute(attempt_stmt)).first()
+            if row is not None:
+                _attempt, assessment, student = row[0], row[1], row[2]
+                if assessment.class_id is not None:
+                    target_class_ids.append(assessment.class_id)
+                else:
+                    enrolled_stmt = (
+                        select(Enrollment.class_id)
+                        .join(Class, Enrollment.class_id == Class.id)
+                        .where(
+                            Enrollment.student_id == mon_session.student_id,
+                            Enrollment.status == EnrollmentStatus.ACTIVE.value,
+                            Class.course_id == assessment.course_id,
+                        )
+                    )
+                    target_class_ids = list(
+                        (await self._session.scalars(enrolled_stmt)).all()
+                    )
+
+        student_name = (
+            (student.full_name or student.email) if student is not None else "Học viên"
+        )
+        return {
+            "class_ids": target_class_ids,
+            "classroom_session": cs,
+            "assessment": assessment,
+            "student": student,
+            "student_name": student_name,
+        }
+
+    @staticmethod
+    def _build_classroom_attention_notice(
+        alert: TeacherAlert,
+        *,
+        classroom_session_id: uuid.UUID,
+        student_name: str,
+        occurred_at: datetime | None = None,
+        recovered: bool | None = None,
+        recovered_at: datetime | None = None,
+    ) -> ClassroomAttentionNoticeResponse:
+        """Build ClassroomAttentionNoticeResponse with full explainability fields."""
+        meta = alert.signal_data if isinstance(alert.signal_data, dict) else {}
+        occ_ts = (
+            occurred_at
+            if occurred_at is not None
+            else _parse_iso_utc(meta.get("last_detected_at"), alert.created_at)
+        )
+        is_recovered = bool(meta.get("recovered")) if recovered is None else recovered
+        rec_ts = (
+            recovered_at
+            if recovered_at is not None
+            else _parse_optional_iso_utc(meta.get("recovered_at"))
+        )
+        raw_dur = meta.get("duration_seconds")
+        duration_seconds = float(raw_dur) if isinstance(raw_dur, int | float) else None
+        raw_count = meta.get("occurrence_count")
+        occurrence_count = int(raw_count) if isinstance(raw_count, int | float) else 1
+        win_start = _parse_optional_iso_utc(
+            meta.get("window_start") or meta.get("episode_started_at")
+        )
+        win_end = (
+            _parse_optional_iso_utc(
+                meta.get("window_end") or meta.get("last_detected_at")
+            )
+            or occ_ts
+        )
+        raw_src = meta.get("source_observation_ids")
+        src_ids = (
+            [str(item) for item in raw_src[:25]]
+            if isinstance(raw_src, list) and raw_src
+            else []
+        )
+        evidence_summary = (
+            str(meta["evidence_summary"])
+            if isinstance(meta.get("evidence_summary"), str)
+            and meta["evidence_summary"].strip()
+            else None
+        )
+        return ClassroomAttentionNoticeResponse(
+            alert_id=alert.id,
+            classroom_session_id=classroom_session_id,
+            student_id=alert.student_id,
+            student_name=student_name,
+            alert_type=alert.alert_type,
+            signal_type=str(meta.get("signal_type") or alert.alert_type),
+            severity=alert.severity,
+            status=alert.status,
+            title=alert.title,
+            message=alert.message,
+            occurred_at=occ_ts,
+            recovered=is_recovered,
+            recovered_at=rec_ts,
+            monitoring_session_id=_parse_optional_uuid(
+                meta.get("monitoring_session_id") or meta.get("session_id")
+            ),
+            duration_seconds=duration_seconds,
+            occurrence_count=occurrence_count,
+            window_start=win_start,
+            window_end=win_end,
+            evidence_summary=evidence_summary,
+            source_observation_ids=src_ids,
+        )
+
     def _select_realtime_anomaly_specs(
         self,
         saved_signals: list[ObservationSignal],
     ) -> list[tuple[ObservationSignal, tuple[str, str, str, str]]]:
-        """Collect at most one representative alert spec per distinct category.
-
-        Prevents different alert types in the same batch (e.g., multi_face + head_away
-        or camera_off + tab_switch) from silently dropping or overwriting each other.
-        """
+        """Collect at most one representative neutral alert spec per category."""
         multi_face_spec = (
             "multi_face",
             AlertSeverity.HIGH.value,
             "{name}: phát hiện nhiều người trong khung hình",
-            "AI phát hiện nhiều hơn một khuôn mặt ở khung hình của {name}.",
+            "Hệ thống ghi nhận nhiều hơn một khuôn mặt trong khung hình của {name} "
+            "(chỉ mang tính tham khảo quan sát).",
         )
         camera_off_spec = (
             "camera_off",
@@ -1336,7 +1683,7 @@ class MonitoringService:
             "{name}: không thể truy cập camera",
             (
                 "Thiết bị camera của {name} không khả dụng, "
-                "bị từ chối quyền hoặc bị che khuất."
+                "bị từ chối quyền hoặc có dấu hiệu nghi ngờ che ống kính."
             ),
         )
         stream_interrupted_spec = (
@@ -1348,19 +1695,35 @@ class MonitoringService:
         absence_spec = (
             "absence",
             AlertSeverity.MEDIUM.value,
-            "{name}: mất tập trung (rời khung hình)",
-            "AI ghi nhận {name} rời khung hình camera liên tục.",
+            "{name}: không phát hiện khuôn mặt liên tục",
+            "Hệ thống không phát hiện khuôn mặt của {name} trong khung hình liên tục "
+            "(chỉ mang tính tham khảo quan sát).",
         )
         attention_spec = (
             "distracted",
             AlertSeverity.MEDIUM.value,
-            "{name}: mất tập trung",
-            "AI phát hiện {name} có dấu hiệu mất tập trung hoặc nhìn ra ngoài.",
+            "{name}: tín hiệu quay đầu / nhìn ra ngoài màn hình",
+            "Hệ thống ghi nhận tín hiệu hướng đầu hoặc hướng nhìn ước lượng ra ngoài "
+            "vùng màn hình đối với {name} (chỉ mang tính tham khảo quan sát).",
+        )
+        head_down_spec = (
+            "head_down",
+            AlertSeverity.MEDIUM.value,
+            "{name}: tín hiệu cúi đầu xuống kéo dài",
+            "Hệ thống ghi nhận tín hiệu cúi đầu xuống kéo dài của {name} "
+            "(có thể đang ghi chép; chỉ mang tính tham khảo quan sát).",
+        )
+        eye_closure_spec = (
+            "eye_closure",
+            AlertSeverity.MEDIUM.value,
+            "{name}: tín hiệu nhắm mắt kéo dài",
+            "Hệ thống ghi nhận tín hiệu nhắm mắt kéo dài của {name} "
+            "(2 FPS không đo chớp mắt hay PERCLOS; chỉ mang tính tham khảo quan sát).",
         )
         tab_switch_spec = (
             "tab_switch",
             AlertSeverity.MEDIUM.value,
-            "{name}: làm việc riêng",
+            "{name}: chuyển cửa sổ / tab trình duyệt",
             "{name} vừa rời cửa sổ buổi học hoặc chuyển sang tab khác.",
         )
 
@@ -1378,7 +1741,7 @@ class MonitoringService:
             SignalType.PROLONGED_ABSENCE_SIGNAL.value: absence_spec,
             SignalType.ANOMALY_REPEATED_STATE.value: attention_spec,
             SignalType.POSSIBLE_ATTENTION_DROP.value: attention_spec,
-            SignalType.PROLONGED_EYE_CLOSURE.value: attention_spec,
+            SignalType.PROLONGED_EYE_CLOSURE.value: eye_closure_spec,
             SignalType.TAB_SWITCH.value: tab_switch_spec,
             SignalType.WINDOW_BLUR.value: tab_switch_spec,
         }
@@ -1386,6 +1749,7 @@ class MonitoringService:
         ordered = sorted(saved_signals, key=lambda s: _as_utc(s.timestamp))
         by_category: dict[str, tuple[ObservationSignal, tuple[str, str, str, str]]] = {}
         for sig in ordered:
+            meta = sig.signal_metadata or {}
             spec: tuple[str, str, str, str] | None = None
             if sig.signal_type == SignalType.CAMERA_STATE_CHANGED.value:
                 val = (sig.signal_value or "").strip().lower()
@@ -1395,13 +1759,17 @@ class MonitoringService:
                     spec = camera_unavailable_spec
                 elif val in self._CAMERA_INTERRUPTED_SIGNAL_VALUES:
                     spec = stream_interrupted_spec
+            elif (
+                sig.signal_type == SignalType.ANOMALY_REPEATED_STATE.value
+                and meta.get("sub_category") == "head_down"
+            ):
+                spec = head_down_spec
             else:
                 spec = alert_specs.get(sig.signal_type)
             if spec is None:
                 continue
             cat = spec[0]
             prev_entry = by_category.get(cat)
-            # Prefer synthesized ANOMALY_* over raw signal within same category
             if prev_entry is None or (
                 sig.signal_type in self._SYNTHESIZED_ANOMALY_TYPES
                 and prev_entry[0].signal_type not in self._SYNTHESIZED_ANOMALY_TYPES
@@ -1427,7 +1795,10 @@ class MonitoringService:
 
     def _can_auto_invoke_gemini_realtime(self) -> bool:
         """Return True if automatic real-time Gemini calls can execute safely."""
-        if not self._settings.MONITORING_AUTO_ANALYZE_ON_ANOMALY:
+        if (
+            not self._settings.MONITORING_AUTO_ANALYZE_ON_ANOMALY
+            or not self._settings.is_gemini_monitoring_enabled
+        ):
             return False
         transport = getattr(self._gemini_analyzer, "_transport", None)
         api_key = (self._settings.gemini_api_key_unmasked or "").strip()
@@ -1530,62 +1901,62 @@ class MonitoringService:
             )
         return saved_agg, analysis_summary
 
+    @staticmethod
+    def _to_signal_create_view(
+        sig: ObservationSignal | ObservationSignalCreate,
+    ) -> ObservationSignalCreate:
+        if isinstance(sig, ObservationSignalCreate):
+            return sig
+        return ObservationSignalCreate(
+            signal_type=sig.signal_type,
+            signal_value=sig.signal_value,
+            confidence=sig.confidence,
+            timestamp=_as_utc(sig.timestamp),
+            source=sig.source,
+            client_event_id=sig.client_event_id,
+            signal_metadata=sig.signal_metadata,
+        )
+
     async def _apply_recovery_transitions(
         self,
         *,
         mon_session: MonitoringSession,
         saved_signals: list[ObservationSignal],
         class_ids: list[uuid.UUID],
+        history_signals: list[ObservationSignalCreate] | None = None,
         classroom_session_id: uuid.UUID | None = None,
         classroom_host_id: uuid.UUID | None = None,
-    ) -> None:
-        """Process recovery signals (camera restored, face returned, focus returned)."""
+        commit: bool = True,
+    ) -> tuple[
+        list[tuple[uuid.UUID, uuid.UUID, dict[str, Any]]],
+        list[tuple[uuid.UUID, dict[str, Any]]],
+    ]:
+        """Process hardware recovery & hysteresis-confirmed optical recovery."""
+        ws_classroom_events: list[tuple[uuid.UUID, uuid.UUID, dict[str, Any]]] = []
+        ws_teacher_events: list[tuple[uuid.UUID, dict[str, Any]]] = []
         if not class_ids or not saved_signals:
-            return
+            return ws_classroom_events, ws_teacher_events
 
         camera_restored_sig: ObservationSignal | None = None
-        face_recovered_sig: ObservationSignal | None = None
-        gaze_recovered_sig: ObservationSignal | None = None
         focus_recovered_sig: ObservationSignal | None = None
-
         for sig in sorted(saved_signals, key=lambda s: _as_utc(s.timestamp)):
             s_type = sig.signal_type
             s_val = (sig.signal_value or "").strip().lower()
+            s_meta = sig.signal_metadata or {}
             if s_type == SignalType.CAMERA_STATE_CHANGED.value and s_val in {
                 CameraState.CAMERA_STREAM_STARTED.value,
                 CameraState.CAMERA_AVAILABLE.value,
             }:
                 camera_restored_sig = sig
             elif s_type == SignalType.FACE_PRESENT.value:
-                s_meta = sig.signal_metadata or {}
-                if s_meta.get("face_stable") is not False:
-                    face_recovered_sig = sig
-                    if mon_session.camera_state != CameraState.CAMERA_DISABLED.value:
-                        camera_restored_sig = camera_restored_sig or sig
-            elif s_type == SignalType.HEAD_FORWARD.value or (
-                s_type == SignalType.HEAD_DIRECTION_CHANGED.value and s_val == "forward"
-            ):
-                gaze_recovered_sig = sig
-            elif s_type in {
-                SignalType.GAZE_FORWARD.value,
-                SignalType.GAZE_TOWARD_SCREEN.value,
-            }:
-                s_meta = sig.signal_metadata or {}
-                head_dir = str(s_meta.get("head_direction") or "").strip().lower()
-                if head_dir not in {"left", "right", "up", "down"}:
-                    gaze_recovered_sig = sig
+                if (
+                    s_meta.get("face_stable") is not False
+                    and s_meta.get("persistence_eligible") is not False
+                    and mon_session.camera_state != CameraState.CAMERA_DISABLED.value
+                ):
+                    camera_restored_sig = camera_restored_sig or sig
             elif s_type == SignalType.WINDOW_FOCUS.value:
                 focus_recovered_sig = sig
-
-        if not any(
-            (
-                camera_restored_sig,
-                face_recovered_sig,
-                gaze_recovered_sig,
-                focus_recovered_sig,
-            )
-        ):
-            return
 
         open_alerts_stmt = select(TeacherAlert).where(
             TeacherAlert.class_id.in_(class_ids),
@@ -1597,12 +1968,47 @@ class MonitoringService:
         )
         open_alerts = list((await self._session.scalars(open_alerts_stmt)).all())
         if not open_alerts:
-            return
+            return ws_classroom_events, ws_teacher_events
+
+        combined_views = [
+            self._to_signal_create_view(s)
+            for s in ([*(history_signals or [])] + list(saved_signals))
+        ]
+        # Ensure eligibility evaluated on any raw view without explicit metadata flags
+        recv_now = datetime.now(UTC)
+        for view in combined_views:
+            if "persistence_eligible" not in (view.signal_metadata or {}):
+                evaluate_signal_eligibility(
+                    view, settings=self._settings, received_at=recv_now
+                )
 
         now_utc = datetime.now(UTC)
         changed_alerts: list[TeacherAlert] = []
         resolved_camera_alerts: list[TeacherAlert] = []
         recovered_non_camera_alerts: list[TeacherAlert] = []
+
+        optical_predicates = {
+            "multi_face": (
+                self._anomaly_aggregator.is_healthy_multi_face_recovery,
+                SignalType.FACE_PRESENT.value,
+            ),
+            "absence": (
+                self._anomaly_aggregator.is_healthy_absence_recovery,
+                SignalType.FACE_PRESENT.value,
+            ),
+            "distracted": (
+                self._anomaly_aggregator.is_healthy_head_away_recovery,
+                SignalType.HEAD_FORWARD.value,
+            ),
+            "head_down": (
+                self._anomaly_aggregator.is_healthy_head_down_recovery,
+                SignalType.HEAD_FORWARD.value,
+            ),
+            "eye_closure": (
+                self._anomaly_aggregator.is_healthy_eye_recovery,
+                SignalType.FACE_PRESENT.value,
+            ),
+        }
 
         for alert in open_alerts:
             meta = dict(alert.signal_data or {})
@@ -1632,48 +2038,28 @@ class MonitoringService:
                 alert.updated_at = now_utc
                 changed_alerts.append(alert)
                 resolved_camera_alerts.append(alert)
-            elif (
-                cat == "multi_face"
-                and face_recovered_sig is not None
-                and _as_utc(face_recovered_sig.timestamp) >= _as_utc(alert.created_at)
-                and not meta.get("recovered")
-            ):
-                rec_ts = _as_utc(face_recovered_sig.timestamp)
-                meta["recovered"] = True
-                meta["recovered_at"] = rec_ts.isoformat()
-                meta["recovery_signal_type"] = face_recovered_sig.signal_type
-                alert.signal_data = meta
-                alert.updated_at = now_utc
-                changed_alerts.append(alert)
-                recovered_non_camera_alerts.append(alert)
-            elif (
-                cat == "absence"
-                and face_recovered_sig is not None
-                and _as_utc(face_recovered_sig.timestamp) >= _as_utc(alert.created_at)
-                and not meta.get("recovered")
-            ):
-                rec_ts = _as_utc(face_recovered_sig.timestamp)
-                meta["recovered"] = True
-                meta["recovered_at"] = rec_ts.isoformat()
-                meta["recovery_signal_type"] = face_recovered_sig.signal_type
-                alert.signal_data = meta
-                alert.updated_at = now_utc
-                changed_alerts.append(alert)
-                recovered_non_camera_alerts.append(alert)
-            elif (
-                cat == "distracted"
-                and gaze_recovered_sig is not None
-                and _as_utc(gaze_recovered_sig.timestamp) >= _as_utc(alert.created_at)
-                and not meta.get("recovered")
-            ):
-                rec_ts = _as_utc(gaze_recovered_sig.timestamp)
-                meta["recovered"] = True
-                meta["recovered_at"] = rec_ts.isoformat()
-                meta["recovery_signal_type"] = gaze_recovered_sig.signal_type
-                alert.signal_data = meta
-                alert.updated_at = now_utc
-                changed_alerts.append(alert)
-                recovered_non_camera_alerts.append(alert)
+            elif cat in optical_predicates and not meta.get("recovered"):
+                pred_fn, default_sig_type = optical_predicates[str(cat)]
+                anchor_ts = _parse_iso_utc(
+                    meta.get("last_detected_at"), alert.created_at
+                )
+                confirmed, rec_info = is_recovery_confirmed(
+                    last_anomaly_ts=anchor_ts,
+                    candidate_signals=combined_views,
+                    channel_predicate=pred_fn,
+                    settings=self._settings,
+                )
+                if confirmed:
+                    meta["recovered"] = True
+                    meta["recovered_at"] = rec_info.get(
+                        "confirmed_at", now_utc.isoformat()
+                    )
+                    meta["recovery_signal_type"] = default_sig_type
+                    meta["recovery_details"] = rec_info
+                    alert.signal_data = meta
+                    alert.updated_at = now_utc
+                    changed_alerts.append(alert)
+                    recovered_non_camera_alerts.append(alert)
             elif (
                 cat == "tab_switch"
                 and focus_recovered_sig is not None
@@ -1690,30 +2076,65 @@ class MonitoringService:
                 recovered_non_camera_alerts.append(alert)
 
         if changed_alerts:
-            await self._session.commit()
+            if commit:
+                await self._session.commit()
+            else:
+                await self._session.flush()
+
             for alert in resolved_camera_alerts:
                 meta = alert.signal_data or {}
                 student_name = str(meta.get("student_name") or "Học viên")
                 if classroom_session_id is not None and classroom_host_id is not None:
-                    notice = ClassroomAttentionNoticeResponse(
-                        alert_id=alert.id,
+                    notice = self._build_classroom_attention_notice(
+                        alert,
                         classroom_session_id=classroom_session_id,
-                        student_id=alert.student_id,
                         student_name=student_name,
-                        alert_type=alert.alert_type,
-                        signal_type=str(meta.get("signal_type") or alert.alert_type),
-                        severity=alert.severity,
-                        status=alert.status,
-                        title=alert.title,
-                        message=alert.message,
-                        occurred_at=_parse_iso_utc(
-                            meta.get("last_detected_at"), alert.created_at
-                        ),
                         recovered=True,
                         recovered_at=_parse_optional_iso_utc(meta.get("recovered_at"))
                         or now_utc,
                     )
-                    await classroom_realtime_manager.send_to_user(
+                    ws_classroom_events.append(
+                        (
+                            classroom_session_id,
+                            classroom_host_id,
+                            {
+                                "event": "classroom_attention_notice",
+                                "session_id": str(classroom_session_id),
+                                "notice": notice.model_dump(mode="json"),
+                            },
+                        )
+                    )
+                ws_teacher_events.append(
+                    (
+                        alert.class_id,
+                        {
+                            "event": "alert_resolved",
+                            "class_id": str(alert.class_id),
+                            "alert": {
+                                "id": str(alert.id),
+                                "class_id": str(alert.class_id),
+                                "student_id": str(alert.student_id),
+                                "status": alert.status,
+                                "signal_data": alert.signal_data,
+                            },
+                        },
+                    )
+                )
+            for alert in recovered_non_camera_alerts:
+                if classroom_session_id is None or classroom_host_id is None:
+                    continue
+                meta = alert.signal_data or {}
+                student_name = str(meta.get("student_name") or "Học viên")
+                notice = self._build_classroom_attention_notice(
+                    alert,
+                    classroom_session_id=classroom_session_id,
+                    student_name=student_name,
+                    recovered=True,
+                    recovered_at=_parse_optional_iso_utc(meta.get("recovered_at"))
+                    or now_utc,
+                )
+                ws_classroom_events.append(
+                    (
                         classroom_session_id,
                         classroom_host_id,
                         {
@@ -1722,52 +2143,172 @@ class MonitoringService:
                             "notice": notice.model_dump(mode="json"),
                         },
                     )
-                await teacher_realtime_manager.broadcast_to_class(
-                    alert.class_id,
-                    {
-                        "event": "alert_resolved",
-                        "class_id": str(alert.class_id),
-                        "alert": {
-                            "id": str(alert.id),
-                            "class_id": str(alert.class_id),
-                            "student_id": str(alert.student_id),
-                            "status": alert.status,
-                            "signal_data": alert.signal_data,
+                )
+
+            if commit:
+                for room_id, uid, payload_msg in ws_classroom_events:
+                    await classroom_realtime_manager.send_to_user(
+                        room_id, uid, payload_msg
+                    )
+                for cid, payload_msg in ws_teacher_events:
+                    await teacher_realtime_manager.broadcast_to_class(cid, payload_msg)
+
+        return ws_classroom_events, ws_teacher_events
+
+    async def _execute_in_tx_alerts_and_recovery(
+        self,
+        *,
+        mon_session: MonitoringSession,
+        saved_signals: list[ObservationSignal],
+        history_signals: list[ObservationSignalCreate],
+        selected_specs: list[tuple[ObservationSignal, tuple[str, str, str, str]]],
+        alert_ctx: dict[str, Any],
+    ) -> tuple[
+        list[tuple[uuid.UUID, uuid.UUID, dict[str, Any]]],
+        list[tuple[uuid.UUID, dict[str, Any]]],
+    ]:
+        """Run recovery updates and idempotent alert creation/coalescing in TX."""
+        from backend.app.repositories.teacher_repository import TeacherRepository
+
+        ws_classroom_events: list[tuple[uuid.UUID, uuid.UUID, dict[str, Any]]] = []
+        ws_teacher_events: list[tuple[uuid.UUID, dict[str, Any]]] = []
+        target_class_ids: list[uuid.UUID] = alert_ctx["class_ids"]
+        if not target_class_ids:
+            return ws_classroom_events, ws_teacher_events
+
+        cs = alert_ctx["classroom_session"]
+        assessment = alert_ctx["assessment"]
+        student_name: str = alert_ctx["student_name"]
+        host_id = cs.host_id if cs is not None else None
+
+        rec_cls_evts, rec_t_evts = await self._apply_recovery_transitions(
+            mon_session=mon_session,
+            saved_signals=saved_signals,
+            history_signals=history_signals,
+            class_ids=target_class_ids,
+            classroom_session_id=mon_session.classroom_session_id,
+            classroom_host_id=host_id,
+            commit=False,
+        )
+        ws_classroom_events.extend(rec_cls_evts)
+        ws_teacher_events.extend(rec_t_evts)
+
+        if not selected_specs:
+            return ws_classroom_events, ws_teacher_events
+
+        teacher_repo = TeacherRepository(self._session, settings=self._settings)
+        for chosen_sig, chosen_spec in selected_specs:
+            category, severity, title_tpl, msg_tpl = chosen_spec
+            formatted_title = title_tpl.format(name=student_name)
+            base_msg = msg_tpl.format(name=student_name)
+            formatted_message = (
+                f"[{assessment.title}] {base_msg}"
+                if assessment is not None
+                else base_msg
+            )
+            sig_meta = chosen_sig.signal_metadata or {}
+            event_time = _as_utc(chosen_sig.timestamp)
+            anomaly_event_id = str(chosen_sig.client_event_id or chosen_sig.id)
+
+            signal_payload: dict[str, Any] = {
+                "session_id": str(mon_session.id),
+                "monitoring_session_id": str(mon_session.id),
+                "signal_type": chosen_sig.signal_type,
+                "notice_category": category,
+                "student_name": student_name,
+                "confidence": float(chosen_sig.confidence),
+                "camera_state": mon_session.camera_state,
+                "last_detected_at": event_time.isoformat(),
+                "window_end": event_time.isoformat(),
+                "threshold_status": sig_meta.get(
+                    "threshold_status", "experimental_configurable"
+                ),
+            }
+            if mon_session.classroom_session_id is not None:
+                signal_payload["classroom_session_id"] = str(
+                    mon_session.classroom_session_id
+                )
+            if mon_session.attempt_id is not None and assessment is not None:
+                signal_payload["attempt_id"] = str(mon_session.attempt_id)
+                signal_payload["assessment_id"] = str(assessment.id)
+                signal_payload["assessment_title"] = assessment.title
+            if chosen_sig.signal_value is not None:
+                signal_payload["signal_value"] = chosen_sig.signal_value
+            if isinstance(sig_meta.get("duration_seconds"), int | float):
+                signal_payload["duration_seconds"] = float(sig_meta["duration_seconds"])
+            if isinstance(sig_meta.get("episode_started_at"), str):
+                signal_payload["window_start"] = sig_meta["episode_started_at"]
+            if isinstance(sig_meta.get("evidence_summary"), str):
+                signal_payload["evidence_summary"] = sig_meta["evidence_summary"]
+            if isinstance(sig_meta.get("source_observation_ids"), list):
+                signal_payload["source_observation_ids"] = list(
+                    sig_meta["source_observation_ids"]
+                )
+            elif chosen_sig.client_event_id:
+                signal_payload["source_observation_ids"] = [chosen_sig.client_event_id]
+
+            for cid in target_class_ids:
+                alert_obj, _is_new = await teacher_repo.create_or_coalesce_alert(
+                    class_id=cid,
+                    student_id=mon_session.student_id,
+                    alert_type=AlertType.MONITORING_ANOMALY.value,
+                    title=formatted_title,
+                    message=formatted_message,
+                    severity=severity,
+                    signal_data=signal_payload,
+                    anomaly_event_id=anomaly_event_id,
+                    commit=False,
+                )
+                if (
+                    mon_session.classroom_session_id is not None
+                    and cs is not None
+                    and cs.host_id is not None
+                ):
+                    notice = self._build_classroom_attention_notice(
+                        alert_obj,
+                        classroom_session_id=cs.id,
+                        student_name=student_name,
+                        occurred_at=event_time,
+                        recovered=False,
+                        recovered_at=None,
+                    )
+                    ws_classroom_events.append(
+                        (
+                            cs.id,
+                            cs.host_id,
+                            {
+                                "event": "classroom_attention_notice",
+                                "session_id": str(cs.id),
+                                "notice": notice.model_dump(mode="json"),
+                            },
+                        )
+                    )
+                ws_teacher_events.append(
+                    (
+                        cid,
+                        {
+                            "event": "monitoring_alert",
+                            "class_id": str(cid),
+                            "session_id": str(mon_session.id),
+                            "alert": {
+                                "id": str(alert_obj.id),
+                                "class_id": str(cid),
+                                "student_id": str(mon_session.student_id),
+                                "student_name": student_name,
+                                "alert_type": alert_obj.alert_type,
+                                "severity": alert_obj.severity,
+                                "status": alert_obj.status,
+                                "title": alert_obj.title,
+                                "message": alert_obj.message,
+                                "signal_data": alert_obj.signal_data,
+                                "created_at": _as_utc(alert_obj.created_at).isoformat(),
+                                "updated_at": event_time.isoformat(),
+                            },
                         },
-                    },
+                    )
                 )
-            for alert in recovered_non_camera_alerts:
-                if classroom_session_id is None or classroom_host_id is None:
-                    continue
-                meta = alert.signal_data or {}
-                student_name = str(meta.get("student_name") or "Học viên")
-                notice = ClassroomAttentionNoticeResponse(
-                    alert_id=alert.id,
-                    classroom_session_id=classroom_session_id,
-                    student_id=alert.student_id,
-                    student_name=student_name,
-                    alert_type=alert.alert_type,
-                    signal_type=str(meta.get("signal_type") or alert.alert_type),
-                    severity=alert.severity,
-                    status=alert.status,
-                    title=alert.title,
-                    message=alert.message,
-                    occurred_at=_parse_iso_utc(
-                        meta.get("last_detected_at"), alert.created_at
-                    ),
-                    recovered=True,
-                    recovered_at=_parse_optional_iso_utc(meta.get("recovered_at"))
-                    or now_utc,
-                )
-                await classroom_realtime_manager.send_to_user(
-                    classroom_session_id,
-                    classroom_host_id,
-                    {
-                        "event": "classroom_attention_notice",
-                        "session_id": str(classroom_session_id),
-                        "notice": notice.model_dump(mode="json"),
-                    },
-                )
+
+        return ws_classroom_events, ws_teacher_events
 
     async def record_classroom_camera_state_change(
         self,
@@ -2007,17 +2548,10 @@ class MonitoringService:
                 )
             )
             if should_notify:
-                notice = ClassroomAttentionNoticeResponse(
-                    alert_id=alert_obj.id,
+                notice = self._build_classroom_attention_notice(
+                    alert_obj,
                     classroom_session_id=cs.id,
-                    student_id=student_id,
                     student_name=student_name,
-                    alert_type=alert_obj.alert_type,
-                    signal_type=signal_type,
-                    severity=alert_obj.severity,
-                    status=alert_obj.status,
-                    title=alert_obj.title,
-                    message=alert_obj.message,
                     occurred_at=event_time,
                     recovered=False,
                     recovered_at=None,
@@ -2800,7 +3334,15 @@ class MonitoringService:
         )
         if persist:
             agg = await self._repo.save_aggregate(agg)
-        return MonitoringAggregateResponse.model_validate(agg)
+        interval_acc, long_trends = self._event_aggregator.compute_window_diagnostics(
+            mon_session, signals
+        )
+        return MonitoringAggregateResponse.model_validate(agg).model_copy(
+            update={
+                "interval_accounting": interval_acc,
+                "long_window_trends": long_trends,
+            }
+        )
 
     async def analyze_session_with_gemini(
         self,
@@ -2941,22 +3483,33 @@ class MonitoringService:
             not analyses
             and agg is not None
             and agg.observation_status == "OBSERVATION_REQUIRES_ATTENTION"
-            and self._can_auto_invoke_gemini_realtime()
         ):
-            try:
-                await self.analyze_session_with_gemini(
-                    session_id=session_id,
-                    actor_user_id=user_id,
-                    is_privileged=is_privileged,
-                    force=False,
+            cfg = await self.get_effective_config(
+                class_id=(
+                    mon_session.attempt.assessment.class_id
+                    if mon_session.attempt and mon_session.attempt.assessment
+                    else (
+                        mon_session.classroom_session.class_id
+                        if mon_session.classroom_session is not None
+                        else None
+                    )
                 )
-                analyses = await self._repo.list_gemini_analyses(session_id)
-            except Exception as exc:
-                logger.warning(
-                    "auto_analyze_on_list_analyses_failed session_id=%s error=%s",
-                    session_id,
-                    exc,
-                )
+            )
+            if cfg.gemini_analysis_enabled and self._can_auto_invoke_gemini_realtime():
+                try:
+                    await self.analyze_session_with_gemini(
+                        session_id=session_id,
+                        actor_user_id=user_id,
+                        is_privileged=is_privileged,
+                        force=False,
+                    )
+                    analyses = await self._repo.list_gemini_analyses(session_id)
+                except Exception as exc:
+                    logger.warning(
+                        "auto_analyze_on_list_analyses_failed session_id=%s error=%s",
+                        session_id,
+                        exc,
+                    )
 
         return MonitoringSessionAnalysesResponse(
             session_id=session_id,
@@ -2991,15 +3544,27 @@ class MonitoringService:
             ),
         )
 
-    async def get_effective_config(
+    async def get_effective_config_with_provenance(
         self,
         class_id: uuid.UUID | None = None,
-    ) -> MonitoringConfigurationResponse:
-        """Resolve effective monitoring thresholds from DB overrides or Settings."""
+    ) -> tuple[MonitoringConfigurationResponse, datetime | None, dict[str, str]]:
+        """Resolve effective monitoring thresholds, effective timestamp, and provenance.
+
+        Class overrides keep their own `config_effective_at` unaffected by GLOBAL edits.
+        """
         versions = self.get_supported_versions()
-        db_cfg = await self._repo.get_configuration(class_id=class_id)
+        class_cfg, global_cfg = await self._repo.get_configuration_layers(
+            class_id=class_id
+        )
+        db_cfg = class_cfg if class_cfg is not None else global_cfg
+        layer = (
+            "CLASS"
+            if class_cfg is not None
+            else ("GLOBAL" if global_cfg is not None else "SETTINGS_DEFAULT")
+        )
         if db_cfg is not None:
-            return MonitoringConfigurationResponse(
+            effective_at = _as_utc(db_cfg.updated_at or db_cfg.created_at)
+            resp = MonitoringConfigurationResponse(
                 scope_type=db_cfg.scope_type,
                 class_id=db_cfg.class_id,
                 mediapipe_enabled=db_cfg.mediapipe_enabled,
@@ -3017,8 +3582,10 @@ class MonitoringService:
                 retention_days=db_cfg.retention_days,
                 **versions.model_dump(),
             )
+            prov = dict.fromkeys(_build_config_snapshot(resp, effective_at), layer)
+            return resp, effective_at, prov
 
-        return MonitoringConfigurationResponse(
+        resp = MonitoringConfigurationResponse(
             scope_type="GLOBAL",
             class_id=None,
             mediapipe_enabled=self._settings.MONITORING_MEDIAPIPE_ENABLED,
@@ -3035,6 +3602,18 @@ class MonitoringService:
             retention_days=self._settings.MONITORING_RETENTION_DAYS,
             **versions.model_dump(),
         )
+        prov = dict.fromkeys(
+            _build_config_snapshot(resp, datetime.now(UTC)), "SETTINGS_DEFAULT"
+        )
+        return resp, None, prov
+
+    async def get_effective_config(
+        self,
+        class_id: uuid.UUID | None = None,
+    ) -> MonitoringConfigurationResponse:
+        """Resolve effective monitoring thresholds from DB overrides or Settings."""
+        cfg, _, _ = await self.get_effective_config_with_provenance(class_id=class_id)
+        return cfg
 
     async def update_config(
         self,
@@ -3044,6 +3623,7 @@ class MonitoringService:
         """Persist updated GLOBAL or CLASS monitoring thresholds (ADMIN only)."""
         scope = "CLASS" if payload.class_id is not None else "GLOBAL"
         current = await self.get_effective_config(class_id=payload.class_id)
+        before_snapshot = current.model_dump(mode="json")
         values = {
             "mediapipe_enabled": (
                 payload.mediapipe_enabled
@@ -3083,7 +3663,7 @@ class MonitoringService:
             "gemini_analysis_enabled": (
                 payload.gemini_analysis_enabled
                 if payload.gemini_analysis_enabled is not None
-                else self._settings.is_gemini_monitoring_enabled
+                else current.gemini_analysis_enabled
             ),
             "gemini_analysis_interval_seconds": (
                 payload.gemini_analysis_interval_seconds
@@ -3111,6 +3691,11 @@ class MonitoringService:
             metadata={
                 "scope": scope,
                 "class_id": str(payload.class_id) if payload.class_id else None,
+                "effective_at": _as_utc(
+                    updated.updated_at or updated.created_at
+                ).isoformat(),
+                "old_values": before_snapshot,
+                "new_values": values,
             },
         )
         return MonitoringConfigurationResponse.model_validate(updated)
@@ -3186,22 +3771,10 @@ class MonitoringService:
                     )
                 )
                 notices.append(
-                    ClassroomAttentionNoticeResponse(
-                        alert_id=alert.id,
+                    self._build_classroom_attention_notice(
+                        alert,
                         classroom_session_id=classroom_session_id,
-                        student_id=alert.student_id,
                         student_name=student_name,
-                        alert_type=alert.alert_type,
-                        signal_type=str(meta.get("signal_type") or alert.alert_type),
-                        severity=alert.severity,
-                        status=alert.status,
-                        title=alert.title,
-                        message=alert.message,
-                        occurred_at=_parse_iso_utc(
-                            meta.get("last_detected_at"), alert.created_at
-                        ),
-                        recovered=bool(meta.get("recovered")),
-                        recovered_at=_parse_optional_iso_utc(meta.get("recovered_at")),
                     )
                 )
 

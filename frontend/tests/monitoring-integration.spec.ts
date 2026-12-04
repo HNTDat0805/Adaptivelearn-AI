@@ -570,4 +570,27 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
     expect(panelText.toLowerCase()).not.toContain("student is cheating")
     expect(panelText.toLowerCase()).not.toContain("student is dishonest")
   })
+
+  test("fails closed when /api/v1/monitoring/config returns HTTP 500 without running unverified CV", async ({
+    page,
+  }) => {
+    await page.route("**/api/v1/monitoring/config**", async (route) => {
+      await route.fulfill({
+        status: 500,
+        json: { detail: "Monitoring config unavailable" },
+      })
+    })
+    let sessionCreateCalled = false
+    await page.route("**/api/v1/monitoring/sessions", async (route) => {
+      sessionCreateCalled = true
+      await route.fulfill({ status: 500, json: {} })
+    })
+
+    await page.goto(`/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`)
+    await page.getByRole("button", { name: /Bật camera/i }).click()
+    await expect(
+      page.getByText(/Không thể tải cấu hình giám sát/i),
+    ).toBeVisible()
+    expect(sessionCreateCalled).toBe(false)
+  })
 })

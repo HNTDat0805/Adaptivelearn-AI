@@ -453,7 +453,25 @@ async def test_bug02_distinct_categories_never_overwrite_and_same_deduplicates(
             },
         )
         mon_id = join_res.json()["caller_monitoring_session_id"]
-        now = datetime.now(UTC) - timedelta(seconds=40)
+        now = datetime.now(UTC) - timedelta(seconds=28)
+        abs_meta = {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "NO_FACE",
+        }
+        present_meta = {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "FACE_PRESENT",
+        }
+        mf_meta = {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "MULTIPLE_FACES",
+        }
 
         # 1. Tab switch (#5: does NOT set camera_disabled)
         await client.post(
@@ -471,7 +489,7 @@ async def test_bug02_distinct_categories_never_overwrite_and_same_deduplicates(
             },
         )
 
-        # 2. Sustained Face Absence (12s >= 10s threshold)
+        # 2. Sustained Face Absence (10.5s >= 10s threshold with 3.5s step cap)
         await client.post(
             f"/api/v1/monitoring/sessions/{mon_id}/signals",
             headers=s_hdr,
@@ -481,22 +499,31 @@ async def test_bug02_distinct_categories_never_overwrite_and_same_deduplicates(
                         "signal_type": "FACE_ABSENT",
                         "confidence": 0.9,
                         "timestamp": (now + timedelta(seconds=1)).isoformat(),
+                        "signal_metadata": abs_meta,
                     },
                     {
                         "signal_type": "FACE_ABSENT",
                         "confidence": 0.9,
-                        "timestamp": (now + timedelta(seconds=7)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=4.5)).isoformat(),
+                        "signal_metadata": abs_meta,
                     },
                     {
                         "signal_type": "FACE_ABSENT",
                         "confidence": 0.9,
-                        "timestamp": (now + timedelta(seconds=13)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=8)).isoformat(),
+                        "signal_metadata": abs_meta,
+                    },
+                    {
+                        "signal_type": "FACE_ABSENT",
+                        "confidence": 0.9,
+                        "timestamp": (now + timedelta(seconds=11.5)).isoformat(),
+                        "signal_metadata": abs_meta,
                     },
                 ]
             },
         )
 
-        # 3. Sustained Head Away (16s >= 15s) + Multiple Faces in same batch
+        # 3. Sustained Head Away (17.5s >= 15s) + Spaced Multiple Faces in same batch
         await client.post(
             f"/api/v1/monitoring/sessions/{mon_id}/signals",
             headers=s_hdr,
@@ -505,31 +532,64 @@ async def test_bug02_distinct_categories_never_overwrite_and_same_deduplicates(
                     {
                         "signal_type": "FACE_PRESENT",
                         "confidence": 0.92,
-                        "timestamp": (now + timedelta(seconds=14)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=12)).isoformat(),
+                        "signal_metadata": present_meta,
                     },
                     {
                         "signal_type": "HEAD_AWAY",
                         "signal_value": "left",
                         "confidence": 0.9,
-                        "timestamp": (now + timedelta(seconds=15)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=12.5)).isoformat(),
+                        "signal_metadata": present_meta,
+                    },
+                    {
+                        "signal_type": "HEAD_AWAY",
+                        "signal_value": "left",
+                        "confidence": 0.9,
+                        "timestamp": (now + timedelta(seconds=16)).isoformat(),
+                        "signal_metadata": present_meta,
+                    },
+                    {
+                        "signal_type": "HEAD_AWAY",
+                        "signal_value": "left",
+                        "confidence": 0.9,
+                        "timestamp": (now + timedelta(seconds=19.5)).isoformat(),
+                        "signal_metadata": present_meta,
                     },
                     {
                         "signal_type": "HEAD_AWAY",
                         "signal_value": "left",
                         "confidence": 0.9,
                         "timestamp": (now + timedelta(seconds=23)).isoformat(),
+                        "signal_metadata": present_meta,
                     },
                     {
                         "signal_type": "HEAD_AWAY",
                         "signal_value": "left",
                         "confidence": 0.9,
-                        "timestamp": (now + timedelta(seconds=31)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=26.5)).isoformat(),
+                        "signal_metadata": present_meta,
+                    },
+                    {
+                        "signal_type": "HEAD_AWAY",
+                        "signal_value": "left",
+                        "confidence": 0.9,
+                        "timestamp": (now + timedelta(seconds=30)).isoformat(),
+                        "signal_metadata": present_meta,
                     },
                     {
                         "signal_type": "MULTIPLE_FACES_DETECTED",
                         "signal_value": "face_count_2",
                         "confidence": 0.91,
-                        "timestamp": (now + timedelta(seconds=32)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=30.2)).isoformat(),
+                        "signal_metadata": mf_meta,
+                    },
+                    {
+                        "signal_type": "MULTIPLE_FACES_DETECTED",
+                        "signal_value": "face_count_2",
+                        "confidence": 0.91,
+                        "timestamp": (now + timedelta(seconds=31.8)).isoformat(),
+                        "signal_metadata": mf_meta,
                     },
                 ]
             },
@@ -544,18 +604,18 @@ async def test_bug02_distinct_categories_never_overwrite_and_same_deduplicates(
                     {
                         "signal_type": "CAMERA_STREAM_INTERRUPTED",
                         "confidence": 1.0,
-                        "timestamp": (now + timedelta(seconds=33)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=31.9)).isoformat(),
                     },
                     {
                         "signal_type": "CAMERA_UNAVAILABLE",
                         "signal_value": "camera_unavailable",
                         "confidence": 1.0,
-                        "timestamp": (now + timedelta(seconds=34)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=32.0)).isoformat(),
                     },
                     {
                         "signal_type": "CAMERA_DISABLED",
                         "confidence": 1.0,
-                        "timestamp": (now + timedelta(seconds=35)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=32.1)).isoformat(),
                     },
                 ]
             },
@@ -583,7 +643,10 @@ async def test_bug02_distinct_categories_never_overwrite_and_same_deduplicates(
             "camera_off",
         }
         assert by_cat["camera_off"]["title"] == "First User 2: tắt cam"
-        assert by_cat["tab_switch"]["title"] == "First User 2: làm việc riêng"
+        assert (
+            by_cat["tab_switch"]["title"]
+            == "First User 2: chuyển cửa sổ / tab trình duyệt"
+        )
 
         # Acknowledge tab_switch alert, then send another TAB_SWITCH (MEDIUM)
         tab_alert_id = by_cat["tab_switch"]["id"]
@@ -638,7 +701,25 @@ def test_bug03_eye_closure_face_counts_and_camera_anomaly_distinctions() -> None
         MONITORING_CONFIDENCE_THRESHOLD=0.5,
     )
     agg = AnomalyAggregator(settings)
-    t0 = datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
+    t0 = datetime.now(UTC) - timedelta(seconds=12)
+    abs_meta = {
+        "camera_device_state": "CAMERA_ACTIVE",
+        "image_quality_state": "USABLE",
+        "lens_occlusion_state": "NONE",
+        "face_detection_state": "NO_FACE",
+    }
+    present_meta = {
+        "camera_device_state": "CAMERA_ACTIVE",
+        "image_quality_state": "USABLE",
+        "lens_occlusion_state": "NONE",
+        "face_detection_state": "FACE_PRESENT",
+    }
+    mf_meta = {
+        "camera_device_state": "CAMERA_ACTIVE",
+        "image_quality_state": "USABLE",
+        "lens_occlusion_state": "NONE",
+        "face_detection_state": "MULTIPLE_FACES",
+    }
 
     # #9: Single face never emits MULTIPLE_PERSONS
     single_anoms = agg.evaluate_batch(
@@ -647,12 +728,13 @@ def test_bug03_eye_closure_face_counts_and_camera_anomaly_distinctions() -> None
                 signal_type=SignalType.FACE_PRESENT.value,
                 confidence=0.95,
                 timestamp=t0,
+                signal_metadata=present_meta,
             )
         ]
     )
     assert single_anoms == []
 
-    # #10: Two faces emit ANOMALY_MULTIPLE_PERSONS
+    # #10: Spaced multiple faces (2 obs, 2.0s) emit ANOMALY_MULTIPLE_PERSONS
     multi_anoms = agg.evaluate_batch(
         [
             ObservationSignalCreate(
@@ -660,7 +742,15 @@ def test_bug03_eye_closure_face_counts_and_camera_anomaly_distinctions() -> None
                 signal_value="face_count_2",
                 confidence=0.92,
                 timestamp=t0,
-            )
+                signal_metadata=mf_meta,
+            ),
+            ObservationSignalCreate(
+                signal_type=SignalType.MULTIPLE_FACES_DETECTED.value,
+                signal_value="face_count_2",
+                confidence=0.92,
+                timestamp=t0 + timedelta(seconds=2.0),
+                signal_metadata=mf_meta,
+            ),
         ]
     )
     assert [a.signal_type for a in multi_anoms] == [
@@ -674,16 +764,19 @@ def test_bug03_eye_closure_face_counts_and_camera_anomaly_distinctions() -> None
                 signal_type=SignalType.EYES_CLOSED.value,
                 confidence=0.9,
                 timestamp=t0,
+                signal_metadata=present_meta,
             ),
             ObservationSignalCreate(
                 signal_type=SignalType.EYES_CLOSED.value,
                 confidence=0.9,
                 timestamp=t0 + timedelta(seconds=1.5),
+                signal_metadata=present_meta,
             ),
             ObservationSignalCreate(
                 signal_type=SignalType.GAZE_FORWARD.value,
                 confidence=0.9,
                 timestamp=t0 + timedelta(seconds=2.0),
+                signal_metadata=present_meta,
             ),
         ]
     )
@@ -696,16 +789,19 @@ def test_bug03_eye_closure_face_counts_and_camera_anomaly_distinctions() -> None
                 signal_type=SignalType.EYES_CLOSED.value,
                 confidence=0.9,
                 timestamp=t0,
+                signal_metadata=present_meta,
             ),
             ObservationSignalCreate(
                 signal_type=SignalType.EYES_CLOSED.value,
                 confidence=0.9,
                 timestamp=t0 + timedelta(seconds=2.0),
+                signal_metadata=present_meta,
             ),
             ObservationSignalCreate(
                 signal_type=SignalType.EYES_CLOSED.value,
                 confidence=0.9,
                 timestamp=t0 + timedelta(seconds=3.5),
+                signal_metadata=present_meta,
             ),
         ]
     )
@@ -719,11 +815,13 @@ def test_bug03_eye_closure_face_counts_and_camera_anomaly_distinctions() -> None
                     signal_type=SignalType.FACE_ABSENT.value,
                     confidence=0.9,
                     timestamp=t0,
+                    signal_metadata=abs_meta,
                 ),
                 ObservationSignalCreate(
                     signal_type=SignalType.FACE_ABSENT.value,
                     confidence=0.9,
                     timestamp=t0 + timedelta(seconds=6),
+                    signal_metadata=abs_meta,
                 ),
             ]
         )
@@ -737,12 +835,14 @@ def test_bug03_eye_closure_face_counts_and_camera_anomaly_distinctions() -> None
                     signal_value="right",
                     confidence=0.9,
                     timestamp=t0,
+                    signal_metadata=present_meta,
                 ),
                 ObservationSignalCreate(
                     signal_type=SignalType.HEAD_AWAY.value,
                     signal_value="right",
                     confidence=0.9,
                     timestamp=t0 + timedelta(seconds=9),
+                    signal_metadata=present_meta,
                 ),
             ]
         )
@@ -925,7 +1025,21 @@ async def test_multi_face_recovery_and_preserved_occurred_at(
 
         now = datetime.now(UTC)
         detect_ts = (now - timedelta(seconds=10)).replace(microsecond=0)
-        recover_ts = (now + timedelta(seconds=2)).replace(microsecond=0)
+        detect_ts_2 = detect_ts + timedelta(seconds=2)
+        recover_ts = (now + timedelta(seconds=1)).replace(microsecond=0)
+        recover_ts_2 = recover_ts + timedelta(seconds=2)
+        mf_meta = {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "MULTIPLE_FACES",
+        }
+        fp_meta = {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "FACE_PRESENT",
+        }
 
         ingest_multi = await client.post(
             f"/api/v1/monitoring/sessions/{mon_id}/signals",
@@ -939,7 +1053,17 @@ async def test_multi_face_recovery_and_preserved_occurred_at(
                         "timestamp": detect_ts.isoformat(),
                         "source": "mediapipe_face_landmarker",
                         "client_event_id": "evt-mf-rec-1",
-                    }
+                        "signal_metadata": mf_meta,
+                    },
+                    {
+                        "signal_type": "MULTIPLE_FACES_DETECTED",
+                        "signal_value": "face_count_2",
+                        "confidence": 0.91,
+                        "timestamp": detect_ts_2.isoformat(),
+                        "source": "mediapipe_face_landmarker",
+                        "client_event_id": "evt-mf-rec-1b",
+                        "signal_metadata": mf_meta,
+                    },
                 ]
             },
         )
@@ -956,9 +1080,9 @@ async def test_multi_face_recovery_and_preserved_occurred_at(
         alert_id = notice_1["alert_id"]
         assert notice_1["recovered"] is False
         assert notice_1["recovered_at"] is None
-        assert datetime.fromisoformat(notice_1["occurred_at"]) == detect_ts
+        assert datetime.fromisoformat(notice_1["occurred_at"]) == detect_ts_2
 
-        # Student returns to single face -> multi_face alert marks recovered=True
+        # Student returns to single face (spaced recovery >= 1.5s, 2 samples)
         ingest_recover = await client.post(
             f"/api/v1/monitoring/sessions/{mon_id}/signals",
             headers=s_hdr,
@@ -971,7 +1095,17 @@ async def test_multi_face_recovery_and_preserved_occurred_at(
                         "timestamp": recover_ts.isoformat(),
                         "source": "mediapipe_face_landmarker",
                         "client_event_id": "evt-mf-rec-2",
-                    }
+                        "signal_metadata": fp_meta,
+                    },
+                    {
+                        "signal_type": "FACE_PRESENT",
+                        "signal_value": "face_detected",
+                        "confidence": 0.95,
+                        "timestamp": recover_ts_2.isoformat(),
+                        "source": "mediapipe_face_landmarker",
+                        "client_event_id": "evt-mf-rec-3",
+                        "signal_metadata": fp_meta,
+                    },
                 ]
             },
         )
@@ -988,7 +1122,7 @@ async def test_multi_face_recovery_and_preserved_occurred_at(
         assert notice_2["alert_id"] == alert_id
         assert notice_2["recovered"] is True
         assert notice_2["recovered_at"] is not None
-        assert datetime.fromisoformat(notice_2["occurred_at"]) == detect_ts
+        assert datetime.fromisoformat(notice_2["occurred_at"]) == detect_ts_2
 
         # Teacher acknowledges alert -> occurred_at still preserved
         ack_res = await client.post(
@@ -1006,7 +1140,7 @@ async def test_multi_face_recovery_and_preserved_occurred_at(
         notice_3 = detail_3.json()["attention_notices"][0]
         assert notice_3["status"] == AlertStatus.ACKNOWLEDGED.value
         assert notice_3["recovered"] is True
-        assert datetime.fromisoformat(notice_3["occurred_at"]) == detect_ts
+        assert datetime.fromisoformat(notice_3["occurred_at"]) == detect_ts_2
 
         async with session_factory() as db:
             row = await db.scalar(
@@ -1028,7 +1162,13 @@ def test_gaze_forward_while_head_turned_does_not_break_head_away_chain() -> None
         MONITORING_CONFIDENCE_THRESHOLD=0.5,
     )
     agg = AnomalyAggregator(settings)
-    t0 = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
+    t0 = datetime.now(UTC) - timedelta(seconds=10)
+    away_meta = {
+        "camera_device_state": "CAMERA_ACTIVE",
+        "image_quality_state": "USABLE",
+        "lens_occlusion_state": "NONE",
+        "face_detection_state": "FACE_PRESENT",
+    }
 
     anoms = agg.evaluate_batch(
         [
@@ -1037,19 +1177,21 @@ def test_gaze_forward_while_head_turned_does_not_break_head_away_chain() -> None
                 signal_value="left",
                 confidence=0.9,
                 timestamp=t0,
+                signal_metadata=away_meta,
             ),
             ObservationSignalCreate(
                 signal_type=SignalType.GAZE_FORWARD.value,
                 signal_value="gaze_returned_on_screen",
                 confidence=0.9,
                 timestamp=t0 + timedelta(seconds=3),
-                signal_metadata={"head_direction": "left"},
+                signal_metadata={**away_meta, "head_direction": "left"},
             ),
             ObservationSignalCreate(
                 signal_type=SignalType.HEAD_AWAY.value,
                 signal_value="left",
                 confidence=0.9,
                 timestamp=t0 + timedelta(seconds=6.5),
+                signal_metadata=away_meta,
             ),
         ]
     )
@@ -1063,19 +1205,21 @@ def test_gaze_forward_while_head_turned_does_not_break_head_away_chain() -> None
                 signal_value="left",
                 confidence=0.9,
                 timestamp=t0,
+                signal_metadata=away_meta,
             ),
             ObservationSignalCreate(
                 signal_type=SignalType.GAZE_FORWARD.value,
                 signal_value="gaze_returned_on_screen",
                 confidence=0.9,
                 timestamp=t0 + timedelta(seconds=3),
-                signal_metadata={"head_direction": "forward"},
+                signal_metadata={**away_meta, "head_direction": "forward"},
             ),
             ObservationSignalCreate(
                 signal_type=SignalType.HEAD_AWAY.value,
                 signal_value="left",
                 confidence=0.9,
                 timestamp=t0 + timedelta(seconds=6.5),
+                signal_metadata=away_meta,
             ),
         ]
     )
@@ -1123,8 +1267,20 @@ async def test_unstable_face_present_does_not_mark_classroom_absence_recovered(
         mon_id = join_res.json()["caller_monitoring_session_id"]
 
         now = datetime.now(UTC)
-        t_start = (now - timedelta(seconds=15)).replace(microsecond=0)
-        # Trigger sustained absence (>= 10s in test env)
+        t_start = (now - timedelta(seconds=14)).replace(microsecond=0)
+        no_face_meta = {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "NO_FACE",
+        }
+        fp_base_meta = {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "FACE_PRESENT",
+        }
+        # Trigger sustained absence (>= 10s in test env with 3.5s step cap)
         abs_res = await client.post(
             f"/api/v1/monitoring/sessions/{mon_id}/signals",
             headers=s_hdr,
@@ -1135,12 +1291,28 @@ async def test_unstable_face_present_does_not_mark_classroom_absence_recovered(
                         "confidence": 0.9,
                         "timestamp": t_start.isoformat(),
                         "client_event_id": "evt-abs-1",
+                        "signal_metadata": no_face_meta,
                     },
                     {
                         "signal_type": "NO_FACE_DETECTED",
                         "confidence": 0.9,
-                        "timestamp": (t_start + timedelta(seconds=11)).isoformat(),
+                        "timestamp": (t_start + timedelta(seconds=3.5)).isoformat(),
                         "client_event_id": "evt-abs-2",
+                        "signal_metadata": no_face_meta,
+                    },
+                    {
+                        "signal_type": "NO_FACE_DETECTED",
+                        "confidence": 0.9,
+                        "timestamp": (t_start + timedelta(seconds=7.0)).isoformat(),
+                        "client_event_id": "evt-abs-3",
+                        "signal_metadata": no_face_meta,
+                    },
+                    {
+                        "signal_type": "NO_FACE_DETECTED",
+                        "confidence": 0.9,
+                        "timestamp": (t_start + timedelta(seconds=10.5)).isoformat(),
+                        "client_event_id": "evt-abs-4",
+                        "signal_metadata": no_face_meta,
                     },
                 ]
             },
@@ -1159,7 +1331,7 @@ async def test_unstable_face_present_does_not_mark_classroom_absence_recovered(
                         "confidence": 0.9,
                         "timestamp": (now + timedelta(seconds=1)).isoformat(),
                         "client_event_id": "evt-abs-fp-unstable",
-                        "signal_metadata": {"face_stable": False},
+                        "signal_metadata": {**fp_base_meta, "face_stable": False},
                     }
                 ]
             },
@@ -1175,7 +1347,7 @@ async def test_unstable_face_present_does_not_mark_classroom_absence_recovered(
         assert len(notices_1) == 1
         assert notices_1[0]["recovered"] is False
 
-        # Send stable FACE_PRESENT -> marks recovered=True
+        # Send 2 spaced stable FACE_PRESENT (>= 1.5s span) -> marks recovered=True
         stable_res = await client.post(
             f"/api/v1/monitoring/sessions/{mon_id}/signals",
             headers=s_hdr,
@@ -1185,10 +1357,18 @@ async def test_unstable_face_present_does_not_mark_classroom_absence_recovered(
                         "signal_type": "FACE_PRESENT",
                         "signal_value": "face_detected",
                         "confidence": 0.95,
-                        "timestamp": (now + timedelta(seconds=3)).isoformat(),
+                        "timestamp": (now + timedelta(seconds=2)).isoformat(),
                         "client_event_id": "evt-abs-fp-stable",
-                        "signal_metadata": {"face_stable": True},
-                    }
+                        "signal_metadata": {**fp_base_meta, "face_stable": True},
+                    },
+                    {
+                        "signal_type": "FACE_PRESENT",
+                        "signal_value": "face_detected",
+                        "confidence": 0.95,
+                        "timestamp": (now + timedelta(seconds=4)).isoformat(),
+                        "client_event_id": "evt-abs-fp-stable-2",
+                        "signal_metadata": {**fp_base_meta, "face_stable": True},
+                    },
                 ]
             },
         )

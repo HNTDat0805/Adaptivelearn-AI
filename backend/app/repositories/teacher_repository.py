@@ -1367,9 +1367,13 @@ class TeacherRepository:
         severity: str = AlertSeverity.MEDIUM.value,
         signal_data: dict[str, Any] | None = None,
         dedup_window_minutes: int | None = None,
+        anomaly_event_id: str | None = None,
+        commit: bool = True,
     ) -> tuple[TeacherAlert, bool]:
         """Create new alert or coalesce with active/acknowledged alert in window.
 
+        Tracks `processed_anomaly_ids` and `occurrence_count` idempotently so
+        replaying or concurrently retrying the same anomaly is a safe no-op.
         Returns (TeacherAlert, is_new: bool).
         """
         window = (
@@ -1379,10 +1383,6 @@ class TeacherRepository:
         )
         cutoff = datetime.now(UTC) - timedelta(minutes=window)
 
-        # Check for existing ACTIVE or ACKNOWLEDGED alert of same type, category,
-        # and session scope within the deduplication window so distinct alert
-        # categories (e.g. camera_off vs tab_switch vs absence vs multi_face)
-        # NEVER overwrite one another.
         dedup_stmt = (
             select(TeacherAlert)
             .where(
@@ -1398,11 +1398,16 @@ class TeacherRepository:
         )
         candidates = list((await self._session.scalars(dedup_stmt)).all())
 
-        inc_meta = signal_data if isinstance(signal_data, dict) else {}
+        inc_meta = dict(signal_data) if isinstance(signal_data, dict) else {}
         inc_category = inc_meta.get("notice_category")
         inc_classroom_id = inc_meta.get("classroom_session_id")
         inc_mon_session_id = inc_meta.get("monitoring_session_id") or inc_meta.get(
             "session_id"
+        )
+        eff_anomaly_id = anomaly_event_id or (
+            str(inc_meta.get("client_event_id"))
+            if inc_meta.get("client_event_id")
+            else None
         )
 
         existing: TeacherAlert | None = None
@@ -1429,23 +1434,44 @@ class TeacherRepository:
             break
 
         if existing:
-            # Coalesce same-category alert without duplicate row
+            existing_meta = dict(
+                existing.signal_data if isinstance(existing.signal_data, dict) else {}
+            )
+            processed_ids = list(existing_meta.get("processed_anomaly_ids") or [])
+            # Idempotent retry / duplicate guard on same anomaly_event_id
+            if eff_anomaly_id and eff_anomaly_id in processed_ids:
+                return existing, False
+
             existing.updated_at = datetime.now(UTC)
             existing.title = title
             existing.message = message
-            if signal_data:
-                merged_data = dict(
-                    existing.signal_data
-                    if isinstance(existing.signal_data, dict)
-                    else {}
-                )
-                merged_data.update(signal_data)
-                if "recovered" not in signal_data:
-                    merged_data.pop("recovered", None)
-                    merged_data.pop("recovered_at", None)
-                    merged_data.pop("recovery_signal_type", None)
-                existing.signal_data = merged_data
-            # Upgrade severity if incoming is higher priority
+
+            merged_data = dict(existing_meta)
+            inc_src = list(inc_meta.pop("source_observation_ids", []) or [])
+            inc_meta.pop("processed_anomaly_ids", None)
+            inc_meta.pop("occurrence_count", None)
+            merged_data.update(inc_meta)
+
+            existing_src = list(existing_meta.get("source_observation_ids") or [])
+            merged_data["source_observation_ids"] = list(
+                dict.fromkeys(existing_src + [str(x) for x in inc_src if x])
+            )[-200:]
+
+            prev_count = int(existing_meta.get("occurrence_count") or 1)
+            merged_data["occurrence_count"] = prev_count + 1
+            if eff_anomaly_id:
+                processed_ids.append(eff_anomaly_id)
+            merged_data["processed_anomaly_ids"] = list(dict.fromkeys(processed_ids))[
+                -500:
+            ]
+
+            if "recovered" not in inc_meta:
+                merged_data.pop("recovered", None)
+                merged_data.pop("recovered_at", None)
+                merged_data.pop("recovery_signal_type", None)
+                merged_data.pop("recovery_details", None)
+            existing.signal_data = merged_data
+
             severity_order = {
                 AlertSeverity.LOW.value: 1,
                 AlertSeverity.MEDIUM.value: 2,
@@ -1456,16 +1482,27 @@ class TeacherRepository:
                 existing.severity, 2
             ):
                 existing.severity = severity
-                # If an acknowledged alert receives an escalated severity signal,
-                # re-activate it back to ACTIVE
                 if existing.status == AlertStatus.ACKNOWLEDGED.value:
                     existing.status = AlertStatus.ACTIVE.value
 
-            await self._session.commit()
-            await self._session.refresh(existing)
+            if commit:
+                await self._session.commit()
+                await self._session.refresh(existing)
+            else:
+                await self._session.flush()
             return existing, False
 
-        # Create fresh alert
+        fresh_data = dict(inc_meta)
+        fresh_src = list(fresh_data.get("source_observation_ids") or [])
+        fresh_data["source_observation_ids"] = list(
+            dict.fromkeys([str(x) for x in fresh_src if x])
+        )[-200:]
+        fresh_data["occurrence_count"] = int(fresh_data.get("occurrence_count") or 1)
+        fresh_ids = list(fresh_data.get("processed_anomaly_ids") or [])
+        if eff_anomaly_id and eff_anomaly_id not in fresh_ids:
+            fresh_ids.append(eff_anomaly_id)
+        fresh_data["processed_anomaly_ids"] = fresh_ids[-500:]
+
         new_alert = TeacherAlert(
             class_id=class_id,
             student_id=student_id,
@@ -1474,12 +1511,15 @@ class TeacherRepository:
             status=AlertStatus.ACTIVE.value,
             title=title,
             message=message,
-            signal_data=signal_data,
+            signal_data=fresh_data,
         )
 
         self._session.add(new_alert)
-        await self._session.commit()
-        await self._session.refresh(new_alert)
+        if commit:
+            await self._session.commit()
+            await self._session.refresh(new_alert)
+        else:
+            await self._session.flush()
         return new_alert, True
 
     async def acknowledge_alert(

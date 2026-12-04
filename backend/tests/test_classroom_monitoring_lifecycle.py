@@ -360,8 +360,14 @@ def test_classroom_threshold_exceedance_pushes_coalesced_notice_to_host(
             connected_evt = host_ws.receive_json()
             assert connected_evt["event"] == "connected"
 
-            # Student sends MULTIPLE_FACES_DETECTED -> triggers notice
+            # Student sends sustained MULTIPLE_FACES_DETECTED -> triggers notice
             now = datetime.now(UTC)
+            mf_axes = {
+                "camera_device_state": "CAMERA_ACTIVE",
+                "image_quality_state": "USABLE",
+                "lens_occlusion_state": "NONE",
+                "face_detection_state": "MULTIPLE_FACES",
+            }
             ingest_res = client.post(
                 f"/api/v1/monitoring/sessions/{mon_id}/signals",
                 headers=student_hdr,
@@ -371,10 +377,20 @@ def test_classroom_threshold_exceedance_pushes_coalesced_notice_to_host(
                             "signal_type": "MULTIPLE_FACES_DETECTED",
                             "signal_value": "2_faces",
                             "confidence": 0.94,
+                            "timestamp": (now - timedelta(seconds=3)).isoformat(),
+                            "source": "mediapipe_face_landmarker",
+                            "client_event_id": "evt-multi-1a",
+                            "signal_metadata": mf_axes,
+                        },
+                        {
+                            "signal_type": "MULTIPLE_FACES_DETECTED",
+                            "signal_value": "2_faces",
+                            "confidence": 0.93,
                             "timestamp": (now - timedelta(seconds=1)).isoformat(),
                             "source": "mediapipe_face_landmarker",
                             "client_event_id": "evt-multi-1",
-                        }
+                            "signal_metadata": mf_axes,
+                        },
                     ]
                 },
             )
@@ -391,7 +407,7 @@ def test_classroom_threshold_exceedance_pushes_coalesced_notice_to_host(
             )
             assert "nhiều hơn một khuôn mặt" in notice["message"].lower()
 
-            # Second signal within window coalesces without duplicate rows
+            # Follow-up signal within window coalesces without duplicate rows
             ingest_res_2 = client.post(
                 f"/api/v1/monitoring/sessions/{mon_id}/signals",
                 headers=student_hdr,
@@ -404,6 +420,7 @@ def test_classroom_threshold_exceedance_pushes_coalesced_notice_to_host(
                             "timestamp": now.isoformat(),
                             "source": "mediapipe_face_landmarker",
                             "client_event_id": "evt-multi-2",
+                            "signal_metadata": mf_axes,
                         }
                     ]
                 },

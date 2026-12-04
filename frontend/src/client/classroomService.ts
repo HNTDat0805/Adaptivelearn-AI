@@ -88,6 +88,13 @@ export interface ClassroomAttentionNoticeItem {
   occurred_at: string
   recovered?: boolean
   recovered_at?: string | null
+  monitoring_session_id?: string | null
+  duration_seconds?: number | null
+  occurrence_count?: number | null
+  window_start?: string | null
+  window_end?: string | null
+  evidence_summary?: string | null
+  source_observation_ids?: string[]
 }
 
 export interface ClassroomMonitoringSummary {

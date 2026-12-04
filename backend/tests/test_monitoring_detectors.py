@@ -179,6 +179,15 @@ def test_browser_focus_detector(mock_settings: Settings) -> None:
 # ==============================================================================
 
 
+def _usable_axes(face_state: str = "NO_FACE") -> dict[str, str]:
+    return {
+        "camera_device_state": "CAMERA_ACTIVE",
+        "image_quality_state": "USABLE",
+        "lens_occlusion_state": "NONE",
+        "face_detection_state": face_state,
+    }
+
+
 def test_anomaly_aggregator_sustained_absence(mock_settings: Settings) -> None:
     aggregator = AnomalyAggregator(mock_settings)
     now = datetime.now(UTC)
@@ -189,16 +198,19 @@ def test_anomaly_aggregator_sustained_absence(mock_settings: Settings) -> None:
             signal_type=SignalType.FACE_ABSENT.value,
             confidence=0.9,
             timestamp=now - timedelta(seconds=6),
+            signal_metadata=_usable_axes("NO_FACE"),
         ),
         ObservationSignalCreate(
             signal_type=SignalType.FACE_ABSENT.value,
             confidence=0.9,
             timestamp=now - timedelta(seconds=3),
+            signal_metadata=_usable_axes("NO_FACE"),
         ),
         ObservationSignalCreate(
             signal_type=SignalType.FACE_ABSENT.value,
             confidence=0.9,
             timestamp=now,
+            signal_metadata=_usable_axes("NO_FACE"),
         ),
     ]
 
@@ -212,12 +224,31 @@ def test_anomaly_aggregator_multiple_faces(mock_settings: Settings) -> None:
     aggregator = AnomalyAggregator(mock_settings)
     now = datetime.now(UTC)
 
+    # Single MULTIPLE_FACES observation alone must NOT synthesize an anomaly
+    single_sig = [
+        ObservationSignalCreate(
+            signal_type=SignalType.MULTIPLE_FACES.value,
+            confidence=0.85,
+            timestamp=now - timedelta(seconds=2),
+            signal_metadata=_usable_axes("MULTIPLE_FACES"),
+        )
+    ]
+    assert aggregator.evaluate_batch(single_sig) == []
+
+    # 2 spaced observations (>= 1.5s apart) synthesize ANOMALY_MULTIPLE_PERSONS
     signals = [
         ObservationSignalCreate(
             signal_type=SignalType.MULTIPLE_FACES.value,
             confidence=0.85,
+            timestamp=now - timedelta(seconds=2),
+            signal_metadata=_usable_axes("MULTIPLE_FACES"),
+        ),
+        ObservationSignalCreate(
+            signal_type=SignalType.MULTIPLE_FACES.value,
+            confidence=0.85,
             timestamp=now,
-        )
+            signal_metadata=_usable_axes("MULTIPLE_FACES"),
+        ),
     ]
 
     anomalies = aggregator.evaluate_batch(signals)

@@ -159,6 +159,13 @@ class ClassroomAttentionNoticeResponse(BaseModel):
     occurred_at: datetime
     recovered: bool = False
     recovered_at: datetime | None = None
+    monitoring_session_id: uuid.UUID | None = None
+    duration_seconds: float | None = None
+    occurrence_count: int | None = None
+    window_start: datetime | None = None
+    window_end: datetime | None = None
+    evidence_summary: str | None = None
+    source_observation_ids: list[str] = Field(default_factory=list)
 
 
 class ClassroomMonitoringSummaryResponse(BaseModel):
@@ -171,8 +178,8 @@ class ClassroomMonitoringSummaryResponse(BaseModel):
     attention_notices_count: int = 0
     observation_status_breakdown: dict[str, int] = Field(default_factory=dict)
     disclaimer: str = (
-        "Tín hiệu quan sát AI chạy nền chỉ mang tính hỗ trợ nhận biết "
-        "mức độ tập trung, không phải kết luận vi phạm hay đánh giá điểm số."
+        "Tín hiệu quan sát qua camera chỉ hỗ trợ giảng viên xem xét, không đo "
+        "trực tiếp mức độ chú ý và không phải kết luận vi phạm hay đánh giá điểm số."
     )
 
 

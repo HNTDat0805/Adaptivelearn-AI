@@ -532,7 +532,14 @@ class SyntheticTelemetryGenerator:
                         source="mediapipe_face_landmarker",
                         client_event_id=evt_id,
                         observation_id=evt_id,
-                        signal_metadata={**base_meta, "face_count": 0},
+                        signal_metadata={
+                            **base_meta,
+                            "face_count": 0,
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "NO_FACE",
+                        },
                     )
                 )
                 prev_presence = "ABSENT"
@@ -554,7 +561,14 @@ class SyntheticTelemetryGenerator:
                         source="mediapipe_face_landmarker",
                         client_event_id=evt_id,
                         observation_id=evt_id,
-                        signal_metadata={**base_meta, "face_count": row.no_of_face},
+                        signal_metadata={
+                            **base_meta,
+                            "face_count": row.no_of_face,
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "MULTIPLE_FACES",
+                        },
                     )
                 )
                 prev_presence = "MULTIPLE"
@@ -582,6 +596,10 @@ class SyntheticTelemetryGenerator:
                             **base_meta,
                             "face_count": 1,
                             "head_direction": row.pose or "unknown",
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "FACE_PRESENT",
                         },
                     )
                 )
@@ -615,6 +633,10 @@ class SyntheticTelemetryGenerator:
                             **base_meta,
                             "previous_direction": prev_pose,
                             "head_direction": row.pose,
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "FACE_PRESENT",
                         },
                     )
                 )
@@ -635,7 +657,14 @@ class SyntheticTelemetryGenerator:
                             source="mediapipe_face_landmarker",
                             client_event_id=fwd_id,
                             observation_id=fwd_id,
-                            signal_metadata={**base_meta, "head_direction": "forward"},
+                            signal_metadata={
+                                **base_meta,
+                                "head_direction": "forward",
+                                "camera_device_state": "CAMERA_ACTIVE",
+                                "image_quality_state": "USABLE",
+                                "lens_occlusion_state": "NONE",
+                                "face_detection_state": "FACE_PRESENT",
+                            },
                         )
                     )
             elif row.pose == "down":
@@ -653,7 +682,14 @@ class SyntheticTelemetryGenerator:
                         source="mediapipe_face_landmarker",
                         client_event_id=down_id,
                         observation_id=down_id,
-                        signal_metadata={**base_meta, "head_direction": "down"},
+                        signal_metadata={
+                            **base_meta,
+                            "head_direction": "down",
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "FACE_PRESENT",
+                        },
                     )
                 )
             elif row.pose in {"left", "right", "up"}:
@@ -671,7 +707,14 @@ class SyntheticTelemetryGenerator:
                         source="mediapipe_face_landmarker",
                         client_event_id=away_id,
                         observation_id=away_id,
-                        signal_metadata={**base_meta, "head_direction": row.pose},
+                        signal_metadata={
+                            **base_meta,
+                            "head_direction": row.pose,
+                            "camera_device_state": "CAMERA_ACTIVE",
+                            "image_quality_state": "USABLE",
+                            "lens_occlusion_state": "NONE",
+                            "face_detection_state": "FACE_PRESENT",
+                        },
                     )
                 )
 
@@ -1351,7 +1394,7 @@ class SyntheticTelemetryGenerator:
         )
         mix_multi = self.sample_rows(
             lambda r: r.no_of_face >= 2 and r.normalized_confidence >= conf_min,
-            2,
+            4,
             scenario_salt="SC09_MULTI",
         )
         sc09_signals: list[ObservationSignalCreate] = [

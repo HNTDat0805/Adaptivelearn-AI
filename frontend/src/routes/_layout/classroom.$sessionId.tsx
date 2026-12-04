@@ -139,6 +139,8 @@ function ClassroomRoomPage() {
     ClassroomAttentionNoticeItem[]
   >([])
   const [noticesPanelOpen, setNoticesPanelOpen] = useState(false)
+  const [selectedNotice, setSelectedNotice] =
+    useState<ClassroomAttentionNoticeItem | null>(null)
   const [studentAiConsent, setStudentAiConsent] = useState(true)
   const lobbyEnteredRef = useRef(false)
   const seenNoticeIdsRef = useRef<Set<string>>(new Set())
@@ -1007,8 +1009,33 @@ function ClassroomRoomPage() {
                       {notice.title}
                     </p>
                     <p className="text-muted-foreground">{notice.message}</p>
+                    {(notice.duration_seconds != null ||
+                      (notice.occurrence_count != null &&
+                        notice.occurrence_count > 1)) && (
+                      <div className="flex flex-wrap gap-2 pt-0.5 text-[11px] text-muted-foreground font-mono">
+                        {notice.duration_seconds != null && (
+                          <span>Thời lượng: {notice.duration_seconds}s</span>
+                        )}
+                        {notice.occurrence_count != null &&
+                          notice.occurrence_count > 1 && (
+                            <span>Lặp lại: {notice.occurrence_count} lần</span>
+                          )}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {(notice.evidence_summary ||
+                      (notice.source_observation_ids?.length ?? 0) > 0) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() => setSelectedNotice(notice)}
+                      >
+                        Chi tiết
+                      </Button>
+                    )}
                     {notice.status === "ACTIVE" && (
                       <Button
                         type="button"
@@ -1056,9 +1083,23 @@ function ClassroomRoomPage() {
               aria-hidden="true"
             />
             <span>
-              Hệ thống đang theo dõi mức độ chú ý qua camera ở chế độ nền (chỉ
-              lưu tín hiệu quan sát, không lưu video).
+              Hệ thống đang ghi nhận tín hiệu quan sát qua camera ở chế độ nền
+              (không đo trực tiếp mức độ chú ý, chỉ lưu tín hiệu tham khảo,
+              không lưu video).
             </span>
+            {studentMonitoring.imageQualityState === "LOW_VISIBILITY" && (
+              <Badge
+                variant="outline"
+                className="text-[11px] bg-warning/15 text-warning border-warning/30 shrink-0"
+              >
+                Ánh sáng yếu
+              </Badge>
+            )}
+            {studentMonitoring.configError && (
+              <Badge variant="destructive" className="text-[11px] shrink-0">
+                Lỗi tải cấu hình
+              </Badge>
+            )}
             <Badge
               variant="outline"
               data-testid="student-cv-status-badge"
@@ -1526,6 +1567,79 @@ function ClassroomRoomPage() {
               onClick={() => endMutation.mutate()}
             >
               {endMutation.isPending ? "Đang kết thúc..." : "Xác nhận kết thúc"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Notice Explainability Detail Dialog (Host Only) */}
+      <Dialog
+        open={Boolean(selectedNotice)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedNotice(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {selectedNotice?.title || "Chi tiết tín hiệu quan sát"}
+            </DialogTitle>
+            <DialogDescription>
+              Tín hiệu chỉ mang tính tham khảo quan sát, hệ thống không đo trực
+              tiếp mức độ chú ý và không tự động kết luận vi phạm.
+            </DialogDescription>
+          </DialogHeader>
+          {selectedNotice && (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-lg border bg-muted/30 p-3 space-y-1.5">
+                <p className="font-medium text-foreground">
+                  {selectedNotice.message}
+                </p>
+                {selectedNotice.evidence_summary && (
+                  <p className="text-muted-foreground">
+                    Bằng chứng: {selectedNotice.evidence_summary}
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-muted-foreground">
+                <div>
+                  Thời lượng:{" "}
+                  <span className="font-mono text-foreground">
+                    {selectedNotice.duration_seconds != null
+                      ? `${selectedNotice.duration_seconds}s`
+                      : "Không xác định"}
+                  </span>
+                </div>
+                <div>
+                  Số lần ghi nhận:{" "}
+                  <span className="font-mono text-foreground">
+                    {selectedNotice.occurrence_count ?? 1}
+                  </span>
+                </div>
+                {selectedNotice.window_start && (
+                  <div className="col-span-2 font-mono text-[11px]">
+                    Khoảng: {selectedNotice.window_start} →{" "}
+                    {selectedNotice.window_end || selectedNotice.occurred_at}
+                  </div>
+                )}
+              </div>
+              {selectedNotice.source_observation_ids &&
+                selectedNotice.source_observation_ids.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="font-medium text-foreground">
+                      Mã quan sát nguồn (
+                      {selectedNotice.source_observation_ids.length})
+                    </div>
+                    <div className="max-h-24 overflow-y-auto rounded border p-2 font-mono text-[11px] text-muted-foreground break-all">
+                      {selectedNotice.source_observation_ids.join(", ")}
+                    </div>
+                  </div>
+                )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedNotice(null)}>
+              Đóng
             </Button>
           </DialogFooter>
         </DialogContent>

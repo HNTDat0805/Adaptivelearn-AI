@@ -1125,7 +1125,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
                   signal_type: "TAB_SWITCH",
                   severity: "MEDIUM",
                   status: "ACTIVE",
-                  title: "First User 2: làm việc riêng",
+                  title: "First User 2: chuyển cửa sổ / tab trình duyệt",
                   message: "First User 2 vừa rời cửa sổ buổi học.",
                   occurred_at: new Date().toISOString(),
                 },
@@ -1141,14 +1141,18 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
 
     await page.getByTestId("host-attention-notices-trigger").click()
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
-    await expect(page.getByText("First User 2: làm việc riêng")).toBeVisible()
+    await expect(
+      page.getByText("First User 2: chuyển cửa sổ / tab trình duyệt"),
+    ).toBeVisible()
 
     await page
       .getByTestId("host-attention-notices-panel")
       .getByRole("button", { name: "Đóng", exact: true })
       .click()
 
-    await expect(page.getByText("First User 2: làm việc riêng")).toHaveCount(0)
+    await expect(
+      page.getByText("First User 2: chuyển cửa sổ / tab trình duyệt"),
+    ).toHaveCount(0)
     await expect(page.getByText("Không thể đóng thông báo.")).toHaveCount(0)
   })
 })

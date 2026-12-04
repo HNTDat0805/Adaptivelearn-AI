@@ -716,7 +716,7 @@ def test_non_creator_admin_is_participant_and_triggers_host_notices(
             assert cam_notice["student_id"] == str(admin_user.id)
             assert cam_notice["title"] == "Quản trị viên Tham Gia: tắt cam"
 
-            # Tab switch -> immediately notifies host ("làm việc riêng")
+            # Tab switch -> immediately notifies host with neutral copy
             tab_resp = client.post(
                 f"/api/v1/monitoring/sessions/{mon_id}/signals",
                 json={
@@ -733,9 +733,12 @@ def test_non_creator_admin_is_participant_and_triggers_host_notices(
             )
             assert tab_resp.status_code == 200
             tab_notice = _next_notice_on_host()
-            assert tab_notice["title"] == "Quản trị viên Tham Gia: làm việc riêng"
+            assert (
+                tab_notice["title"]
+                == "Quản trị viên Tham Gia: chuyển cửa sổ / tab trình duyệt"
+            )
 
-            # Attention drop -> immediately notifies host ("mất tập trung")
+            # Attention drop -> notifies host with neutral observational copy
             attn_resp = client.post(
                 f"/api/v1/monitoring/sessions/{mon_id}/signals",
                 json={
@@ -752,4 +755,7 @@ def test_non_creator_admin_is_participant_and_triggers_host_notices(
             )
             assert attn_resp.status_code == 200
             attn_notice = _next_notice_on_host()
-            assert attn_notice["title"] == "Quản trị viên Tham Gia: mất tập trung"
+            assert (
+                attn_notice["title"]
+                == "Quản trị viên Tham Gia: tín hiệu quay đầu / nhìn ra ngoài màn hình"
+            )

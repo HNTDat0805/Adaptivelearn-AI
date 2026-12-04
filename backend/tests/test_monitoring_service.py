@@ -2,7 +2,7 @@
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -293,20 +293,44 @@ async def test_signal_ingestion_and_anomaly_detection(
         )
 
         now = datetime.now(UTC)
-        # Send a batch with multiple faces
+        # Send a batch with multiple spaced face detections (server persistence)
         batch = ObservationSignalBatchCreate(
             signals=[
                 ObservationSignalCreate(
                     signal_type=SignalType.FACE_PRESENT.value,
                     signal_value="face_1",
                     confidence=0.95,
-                    timestamp=now,
+                    timestamp=now - timedelta(seconds=4),
+                    signal_metadata={
+                        "camera_device_state": "CAMERA_ACTIVE",
+                        "image_quality_state": "USABLE",
+                        "lens_occlusion_state": "NONE",
+                        "face_detection_state": "FACE_PRESENT",
+                    },
                 ),
                 ObservationSignalCreate(
                     signal_type=SignalType.MULTIPLE_FACES.value,
                     signal_value="face_count_2",
                     confidence=0.88,
+                    timestamp=now - timedelta(seconds=2),
+                    signal_metadata={
+                        "camera_device_state": "CAMERA_ACTIVE",
+                        "image_quality_state": "USABLE",
+                        "lens_occlusion_state": "NONE",
+                        "face_detection_state": "MULTIPLE_FACES",
+                    },
+                ),
+                ObservationSignalCreate(
+                    signal_type=SignalType.MULTIPLE_FACES.value,
+                    signal_value="face_count_2",
+                    confidence=0.89,
                     timestamp=now,
+                    signal_metadata={
+                        "camera_device_state": "CAMERA_ACTIVE",
+                        "image_quality_state": "USABLE",
+                        "lens_occlusion_state": "NONE",
+                        "face_detection_state": "MULTIPLE_FACES",
+                    },
                 ),
                 ObservationSignalCreate(
                     signal_type=SignalType.CAMERA_STATE_CHANGED.value,
@@ -323,8 +347,8 @@ async def test_signal_ingestion_and_anomaly_detection(
             batch=batch,
         )
 
-        # Batch should contain 3 incoming + 1 anomaly (ANOMALY_MULTIPLE_PERSONS)
-        assert len(saved) == 4
+        # Batch should contain 4 incoming + 1 anomaly (ANOMALY_MULTIPLE_PERSONS)
+        assert len(saved) == 5
         types = [s.signal_type for s in saved]
         assert SignalType.FACE_PRESENT.value in types
         assert SignalType.MULTIPLE_FACES.value in types

@@ -4,6 +4,7 @@ import {
   mergeServerMonitoringConfig,
 } from "../src/lib/monitoring/config"
 import {
+  classifyFrameVisualQuality,
   classifyHeadDirection,
   createInitialEvaluationState,
   detectClientCapabilities,
@@ -566,7 +567,8 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
       ],
     }
     let state = createInitialEvaluationState()
-    const offFrame = evaluateFaceFrame(
+    // 1st off-screen frame starts timing; 2-frame hysteresis suppresses transient single-frame flicker
+    const offFrame1 = evaluateFaceFrame(
       {
         faceLandmarks: [noIrisFace],
         faceBlendshapes: [extremeBlendshapes],
@@ -575,11 +577,26 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
       10000,
       cfg,
     )
-    state = offFrame.nextState
-    expect(offFrame.events.map((e) => e.signal_type)).toContain(
+    state = offFrame1.nextState
+    expect(offFrame1.events.map((e) => e.signal_type)).not.toContain(
       "POSSIBLE_OFF_SCREEN_GAZE",
     )
-    const backFrame = evaluateFaceFrame(
+    const offFrame2 = evaluateFaceFrame(
+      {
+        faceLandmarks: [noIrisFace],
+        faceBlendshapes: [extremeBlendshapes],
+      },
+      state,
+      10500,
+      cfg,
+    )
+    state = offFrame2.nextState
+    expect(offFrame2.events.map((e) => e.signal_type)).toContain(
+      "POSSIBLE_OFF_SCREEN_GAZE",
+    )
+
+    // Recovery requires 2 consecutive forward gaze frames
+    const backFrame1 = evaluateFaceFrame(
       {
         faceLandmarks: [noIrisFace],
         faceBlendshapes: [forwardBlendshapes],
@@ -588,7 +605,22 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
       11000,
       cfg,
     )
-    expect(backFrame.events.map((e) => e.signal_type)).toContain("GAZE_FORWARD")
+    state = backFrame1.nextState
+    expect(backFrame1.events.map((e) => e.signal_type)).not.toContain(
+      "GAZE_FORWARD",
+    )
+    const backFrame2 = evaluateFaceFrame(
+      {
+        faceLandmarks: [noIrisFace],
+        faceBlendshapes: [forwardBlendshapes],
+      },
+      state,
+      11500,
+      cfg,
+    )
+    expect(backFrame2.events.map((e) => e.signal_type)).toContain(
+      "GAZE_FORWARD",
+    )
   })
 
   test("computes high confidence for real FaceLandmarker WASM landmarks with visibility=0 and flags clipped faces", () => {
@@ -959,5 +991,278 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
     } finally {
       globalThis.fetch = origFetch
     }
+  })
+
+  test("H1 test-first: rotation matrix Rx/Ry/Rz, translation, degenerate matrix, and roll sign alignment", () => {
+    const buildColumnMajorMatrix = (
+      yawDeg: number,
+      pitchDeg: number,
+      rollDeg: number,
+      tx = 0,
+      ty = 0,
+      tz = 0,
+    ): number[] => {
+      const toRad = Math.PI / 180
+      const y = yawDeg * toRad
+      const p = pitchDeg * toRad
+      const r = rollDeg * toRad
+      const cy = Math.cos(y)
+      const sy = Math.sin(y)
+      const cp = Math.cos(p)
+      const sp = Math.sin(p)
+      const cr = Math.cos(r)
+      const sr = Math.sin(r)
+      // R = Rz(r) * Ry(y) * Rx(p)
+      const r00 = cr * cy
+      const r01 = cr * sy * sp - sr * cp
+      const r02 = cr * sy * cp + sr * sp
+      const r10 = sr * cy
+      const r11 = sr * sy * sp + cr * cp
+      const r12 = sr * sy * cp - cr * sp
+      const r20 = -sy
+      const r21 = cy * sp
+      const r22 = cy * cp
+      return [
+        r00,
+        r10,
+        r20,
+        0,
+        r01,
+        r11,
+        r21,
+        0,
+        r02,
+        r12,
+        r22,
+        0,
+        tx,
+        ty,
+        tz,
+        1,
+      ]
+    }
+
+    const cfg = getDefaultMediaPipeConfig()
+
+    // 1. Pitch +28 deg (down) & -28 deg (up), unaffected by translation
+    const downPose = extractHeadPoseFromMatrix(
+      buildColumnMajorMatrix(0, 28, 0, 12.5, -4.2, -55),
+    )
+    expect(downPose).not.toBeNull()
+    expect(downPose?.pitchDegrees).toBeCloseTo(28, 1)
+    expect(classifyHeadDirection(downPose, cfg)).toBe("down")
+
+    const upPose = extractHeadPoseFromMatrix(
+      buildColumnMajorMatrix(0, -28, 0, -3.1, 8.0, -40),
+    )
+    expect(upPose?.pitchDegrees).toBeCloseTo(-28, 1)
+    expect(classifyHeadDirection(upPose, cfg)).toBe("up")
+
+    // 2. Yaw +32 deg (right) & -32 deg (left)
+    const rightPose = extractHeadPoseFromMatrix(
+      buildColumnMajorMatrix(32, 0, 0),
+    )
+    expect(rightPose?.yawDegrees).toBeCloseTo(32, 1)
+    expect(classifyHeadDirection(rightPose, cfg)).toBe("right")
+
+    const leftPose = extractHeadPoseFromMatrix(
+      buildColumnMajorMatrix(-32, 0, 0),
+    )
+    expect(leftPose?.yawDegrees).toBeCloseTo(-32, 1)
+    expect(classifyHeadDirection(leftPose, cfg)).toBe("left")
+
+    // 3. Roll sign alignment: Rz(+20deg) rotates rightEye higher (-Y in image coords)
+    const rollMatrixPose = extractHeadPoseFromMatrix(
+      buildColumnMajorMatrix(0, 0, 20),
+    )
+    expect(rollMatrixPose?.rollDegrees).toBeCloseTo(20, 1)
+
+    const lm = buildSyntheticFaceLandmarks()
+    const ang = (20 * Math.PI) / 180
+    // In screen image coords (+X right, +Y down), CCW +20 deg shifts right (+x) upward (-y)
+    const rotScreen = (px: number, py: number) => {
+      const dx = px - 0.5
+      const dy = py - 0.5
+      return {
+        x: 0.5 + dx * Math.cos(ang) + dy * Math.sin(ang),
+        y: 0.5 - dx * Math.sin(ang) + dy * Math.cos(ang),
+      }
+    }
+    const le = rotScreen(0.4, 0.45)
+    const re = rotScreen(0.6, 0.45)
+    const tp = rotScreen(0.5, 0.3)
+    const ch = rotScreen(0.5, 0.7)
+    const ns = rotScreen(0.5, 0.5)
+    lm[33] = { ...lm[33], ...le }
+    lm[263] = { ...lm[263], ...re }
+    lm[10] = { ...lm[10], ...tp }
+    lm[152] = { ...lm[152], ...ch }
+    lm[1] = { ...lm[1], ...ns }
+    const rollLandmarkPose = extractHeadPoseFromLandmarks(lm)
+    expect(rollLandmarkPose).not.toBeNull()
+    expect(Math.sign(rollLandmarkPose?.rollDegrees ?? 0)).toBe(
+      Math.sign(rollMatrixPose?.rollDegrees ?? 0),
+    )
+    expect(rollLandmarkPose?.rollDegrees ?? 0).toBeCloseTo(20, 0)
+
+    // 4. Degenerate / reflection / NaN / short matrices must return null
+    expect(
+      extractHeadPoseFromMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]),
+    ).toBeNull()
+    const reflectMatrix = buildColumnMajorMatrix(0, 0, 0)
+    reflectMatrix[0] = -1 // det = -1 reflection
+    expect(extractHeadPoseFromMatrix(reflectMatrix)).toBeNull()
+    const nonOrtho = buildColumnMajorMatrix(0, 0, 0)
+    nonOrtho[4] = 2.5
+    expect(extractHeadPoseFromMatrix(nonOrtho)).toBeNull()
+    const nanMat = buildColumnMajorMatrix(0, 0, 0)
+    nanMat[6] = Number.NaN
+    expect(extractHeadPoseFromMatrix(nanMat)).toBeNull()
+  })
+
+  test("evaluates 6-point Euclidean EAR fallback when blendshapes absent (2 FPS non-PERCLOS disclaimer)", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const lmOpen = buildSyntheticFaceLandmarks()
+    // Left eye open: [33..133] width=0.06, [160,144] & [158,153] vertical=0.025 -> EAR ~0.41
+    lmOpen[33] = { x: 0.4, y: 0.45, z: 0 }
+    lmOpen[133] = { x: 0.46, y: 0.45, z: 0 }
+    lmOpen[160] = { x: 0.42, y: 0.4375, z: 0 }
+    lmOpen[144] = { x: 0.42, y: 0.4625, z: 0 }
+    lmOpen[158] = { x: 0.44, y: 0.4375, z: 0 }
+    lmOpen[153] = { x: 0.44, y: 0.4625, z: 0 }
+    // Right eye open
+    lmOpen[362] = { x: 0.54, y: 0.45, z: 0 }
+    lmOpen[263] = { x: 0.6, y: 0.45, z: 0 }
+    lmOpen[385] = { x: 0.56, y: 0.4375, z: 0 }
+    lmOpen[380] = { x: 0.56, y: 0.4625, z: 0 }
+    lmOpen[387] = { x: 0.58, y: 0.4375, z: 0 }
+    lmOpen[373] = { x: 0.58, y: 0.4625, z: 0 }
+
+    const openEst = evaluateEyeState(lmOpen, undefined, cfg)
+    expect(openEst.available).toBe(true)
+    expect(openEst.eyesClosed).toBe(false)
+    expect(openEst.confidenceBasis).toBe("landmark_geometry_proxy")
+    expect(openEst.earValue ?? 0).toBeGreaterThan(0.2)
+
+    const lmClosed = lmOpen.map((p) => ({ ...p }))
+    lmClosed[160] = { x: 0.42, y: 0.449, z: 0 }
+    lmClosed[144] = { x: 0.42, y: 0.451, z: 0 }
+    lmClosed[158] = { x: 0.44, y: 0.449, z: 0 }
+    lmClosed[153] = { x: 0.44, y: 0.451, z: 0 }
+    lmClosed[385] = { x: 0.56, y: 0.449, z: 0 }
+    lmClosed[380] = { x: 0.56, y: 0.451, z: 0 }
+    lmClosed[387] = { x: 0.58, y: 0.449, z: 0 }
+    lmClosed[373] = { x: 0.58, y: 0.451, z: 0 }
+
+    const closedEst = evaluateEyeState(lmClosed, undefined, cfg)
+    expect(closedEst.available).toBe(true)
+    expect(closedEst.eyesClosed).toBe(true)
+    expect(closedEst.earValue ?? 1).toBeLessThanOrEqual(0.14)
+    expect(closedEst.confidenceBasis).toBe("landmark_geometry_proxy")
+  })
+
+  test("classifyFrameVisualQuality prioritizes 5 levels and requires baseline before SUSPECTED_LENS_OCCLUSION", () => {
+    const cfg = getDefaultMediaPipeConfig()
+
+    // 1. Inactive camera device -> NOT_EVALUATED
+    const inactive = classifyFrameVisualQuality(
+      {
+        cameraDeviceState: "CAMERA_UNAVAILABLE",
+        lumaMean: 120,
+        lumaStd: 35,
+        edgeEnergy: 18,
+      },
+      cfg,
+    )
+    expect(inactive.image_quality_state).toBe("NOT_EVALUATED")
+    expect(inactive.lens_occlusion_state).toBe("NOT_EVALUATED")
+
+    // 2. Dark flat frame from frame 0 (baselineFramesCount = 0) -> CAMERA_IMAGE_UNUSABLE + NONE (NOT occlusion!)
+    const darkFromStart = classifyFrameVisualQuality(
+      {
+        cameraDeviceState: "CAMERA_ACTIVE",
+        lumaMean: 5,
+        lumaStd: 1.5,
+        edgeEnergy: 0.4,
+        baselineFramesCount: 0,
+        baselineEdgeEnergy: null,
+      },
+      cfg,
+    )
+    expect(darkFromStart.image_quality_state).toBe("CAMERA_IMAGE_UNUSABLE")
+    expect(darkFromStart.lens_occlusion_state).toBe("NONE")
+    expect(darkFromStart.is_heuristic_only).toBe(false)
+
+    // 3. Sudden >=80% edge drop after >=6 baseline usable frames -> SUSPECTED_LENS_OCCLUSION (heuristic only)
+    const occluded = classifyFrameVisualQuality(
+      {
+        cameraDeviceState: "CAMERA_ACTIVE",
+        lumaMean: 6,
+        lumaStd: 2.0,
+        edgeEnergy: 1.0,
+        baselineFramesCount: 6,
+        baselineEdgeEnergy: 20.0,
+      },
+      cfg,
+    )
+    expect(occluded.image_quality_state).toBe("CAMERA_IMAGE_UNUSABLE")
+    expect(occluded.lens_occlusion_state).toBe("SUSPECTED_LENS_OCCLUSION")
+    expect(occluded.is_heuristic_only).toBe(true)
+
+    // 4. Low light / low contrast without flat failure -> LOW_VISIBILITY
+    const lowVis = classifyFrameVisualQuality(
+      {
+        cameraDeviceState: "CAMERA_ACTIVE",
+        lumaMean: 32,
+        lumaStd: 18,
+        edgeEnergy: 10,
+      },
+      cfg,
+    )
+    expect(lowVis.image_quality_state).toBe("LOW_VISIBILITY")
+    expect(lowVis.lens_occlusion_state).toBe("NONE")
+
+    // 5. Healthy bright crisp frame -> USABLE
+    const usable = classifyFrameVisualQuality(
+      {
+        cameraDeviceState: "CAMERA_ACTIVE",
+        lumaMean: 120,
+        lumaStd: 38,
+        edgeEnergy: 18,
+      },
+      cfg,
+    )
+    expect(usable.image_quality_state).toBe("USABLE")
+  })
+
+  test("LOW_VISIBILITY suppresses optical learner target events and emits LOW_VISIBILITY state only", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    const state = createInitialEvaluationState()
+    const lowVisResult = classifyFrameVisualQuality(
+      {
+        cameraDeviceState: "CAMERA_ACTIVE",
+        lumaMean: 30,
+        lumaStd: 16,
+        edgeEnergy: 8,
+      },
+      cfg,
+    )
+    const evalOut = evaluateFaceFrame(
+      { faceLandmarks: [] },
+      state,
+      15000,
+      cfg,
+      lowVisResult,
+    )
+    const types = evalOut.events.map((e) => e.signal_type)
+    expect(types).toContain("LOW_VISIBILITY")
+    expect(types).not.toContain("NO_FACE_DETECTED")
+    expect(types).not.toContain("CAMERA_OCCLUDED")
+    expect(evalOut.events[0]?.signal_metadata?.image_quality_state).toBe(
+      "LOW_VISIBILITY",
+    )
+    expect(evalOut.events[0]?.signal_metadata?.face_detection_state).toBe(
+      "NO_FACE",
+    )
   })
 })

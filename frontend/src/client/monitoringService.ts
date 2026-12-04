@@ -9,7 +9,7 @@ import type { ServerMonitoringConfigDTO } from "@/lib/monitoring/config"
 export interface ObservationSignalDTO {
   id: string
   session_id: string
-  attempt_id: string
+  attempt_id: string | null
   student_id: string
   signal_type: string
   signal_value: string | null
@@ -22,7 +22,8 @@ export interface ObservationSignalDTO {
 
 export interface MonitoringSessionDetailDTO {
   id: string
-  attempt_id: string
+  attempt_id: string | null
+  classroom_session_id?: string | null
   student_id: string
   status: string
   camera_state: string
@@ -44,10 +45,35 @@ export interface TimelineSegmentDTO {
   events_count: number
 }
 
+export interface IntervalAccountingDTO {
+  active_observed_seconds: number
+  face_presence_seconds: number
+  no_face_seconds: number
+  off_screen_gaze_seconds: number
+  head_down_seconds: number
+  eye_closure_seconds: number
+  low_visibility_seconds: number
+  camera_inactive_seconds: number
+  missing_gap_seconds: number
+  credit_cap_trimmed_seconds: number
+  excluded_signal_count: number
+}
+
+export interface LongWindowTrendsDTO {
+  window_seconds: number
+  window_start: string
+  window_end: string
+  alerts_generated: number
+  observed_seconds: number
+  channel_seconds: Record<string, number>
+  channel_ratios: Record<string, number>
+  disclaimer: string
+}
+
 export interface MonitoringAggregateDTO {
   id: string
   session_id: string
-  attempt_id: string
+  attempt_id: string | null
   student_id: string
   window_start: string
   window_end: string
@@ -71,6 +97,8 @@ export interface MonitoringAggregateDTO {
   event_counts: Record<string, number>
   head_direction_distribution: Record<string, number>
   timeline_segments: TimelineSegmentDTO[]
+  interval_accounting?: IntervalAccountingDTO | null
+  long_window_trends?: LongWindowTrendsDTO | null
   created_at: string
   updated_at: string
 }
