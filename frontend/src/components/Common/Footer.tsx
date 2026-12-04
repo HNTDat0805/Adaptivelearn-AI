@@ -1,5 +1,3 @@
-import { ShieldCheck } from "lucide-react"
-
 import { cn } from "@/lib/utils"
 
 interface FooterProps {
@@ -22,8 +20,8 @@ export function Footer({ variant = "default", className }: FooterProps) {
     >
       <div
         className={cn(
-          "mx-auto flex flex-col items-center gap-1.5 text-center text-xs text-muted-foreground sm:flex-row sm:justify-between sm:text-left",
-          isAuth ? "max-w-3xl" : "max-w-7xl gap-2",
+          "mx-auto flex items-center justify-center text-center text-xs text-muted-foreground",
+          isAuth ? "max-w-3xl" : "max-w-7xl sm:justify-start sm:text-left",
         )}
       >
         <div className="flex items-center gap-2">
@@ -32,14 +30,6 @@ export function Footer({ variant = "default", className }: FooterProps) {
             •
           </span>
           <span>© {currentYear}</span>
-        </div>
-
-        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <ShieldCheck
-            className="size-3.5 text-success shrink-0"
-            aria-hidden="true"
-          />
-          <span>Học tập trực tuyến an toàn và tôn trọng quyền riêng tư</span>
         </div>
       </div>
     </footer>

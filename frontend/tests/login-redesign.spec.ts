@@ -58,7 +58,7 @@ test.describe("Centered LMS Login Page Redesign", () => {
       footer.getByText(
         "Học tập trực tuyến an toàn và tôn trọng quyền riêng tư",
       ),
-    ).toBeVisible()
+    ).toHaveCount(0)
     expect(await card.locator("footer").count()).toBe(0)
 
     // No split-screen or out-of-scope terminology
