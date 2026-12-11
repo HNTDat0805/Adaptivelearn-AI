@@ -9,6 +9,8 @@ import {
 import {
   type ClientCapabilityReport,
   detectClientCapabilities,
+  type FacialExpressionLabel,
+  type GazeDirection,
   generateClientEventId,
   type HeadDirection,
   type ImageQualityStateAxis,
@@ -61,6 +63,15 @@ interface UseCameraMonitoringOptions {
   throttleIntervalMs?: number
   externalCameraEnabled?: boolean
   externalMediaStream?: MediaStream | null
+  onCameraViolation?: (
+    reason:
+      | "CAMERA_OFF"
+      | "CAMERA_INTERRUPTED"
+      | "CAMERA_PERMISSION_DENIED"
+      | "CAMERA_OCCLUDED",
+    detail: string,
+  ) => void
+  getLiveTelemetryMeta?: () => Record<string, unknown>
 }
 
 const MAX_OFFLINE_BUFFER_SIZE = 500
@@ -82,6 +93,8 @@ export function useCameraMonitoring({
   throttleIntervalMs = 1500,
   externalCameraEnabled,
   externalMediaStream,
+  onCameraViolation,
+  getLiveTelemetryMeta,
 }: UseCameraMonitoringOptions) {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [sessionStatus, setSessionStatus] =
@@ -107,6 +120,17 @@ export function useCameraMonitoring({
   const [modelInitError, setModelInitError] = useState<string | null>(null)
   const [faceCount, setFaceCount] = useState<number>(0)
   const [headDirection, setHeadDirection] = useState<HeadDirection>("forward")
+  const [gazeDirection, setGazeDirection] = useState<GazeDirection | null>(null)
+  const [gazeOffScreen, setGazeOffScreen] = useState<boolean>(false)
+  const [facialExpression, setFacialExpression] =
+    useState<FacialExpressionLabel>("neutral_focused")
+  const [mouthMoving, setMouthMoving] = useState<boolean>(false)
+  const [isTeacherWatching, setIsTeacherWatching] = useState<boolean>(false)
+  const [lastProctorMessage, setLastProctorMessage] = useState<{
+    message: string
+    sentAt: string
+  } | null>(null)
+  const [cameraRetryNonce, setCameraRetryNonce] = useState<number>(0)
   const [confidence, setConfidence] = useState<number>(0)
   const [currentFps, setCurrentFps] = useState<number>(
     getDefaultMediaPipeConfig().processingFps,
@@ -128,6 +152,24 @@ export function useCameraMonitoring({
   const isPausedRef = useRef<boolean>(false)
   const isAcquiringMediaRef = useRef<boolean>(false)
   const cvEpochRef = useRef<number>(0)
+  const frameCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const onCameraViolationRef = useRef(onCameraViolation)
+  onCameraViolationRef.current = onCameraViolation
+  const getLiveTelemetryMetaRef = useRef(getLiveTelemetryMeta)
+  getLiveTelemetryMetaRef.current = getLiveTelemetryMeta
+  const liveTelemetryRef = useRef<Record<string, unknown>>({})
+  liveTelemetryRef.current = {
+    face_count: faceCount,
+    head_direction: headDirection,
+    gaze_direction: gazeDirection,
+    gaze_off_screen: gazeOffScreen,
+    expression: facialExpression,
+    mouth_moving: mouthMoving,
+    confidence,
+    camera_state: cameraState,
+    image_quality_state: imageQualityState,
+    lens_occlusion_state: lensOcclusionState,
+  }
   const usesExternalCamera = externalCameraEnabled !== undefined
   const externalCameraEnabledRef = useRef<boolean | undefined>(
     externalCameraEnabled,
@@ -197,6 +239,64 @@ export function useCameraMonitoring({
       wsRef.current = null
     }
     setWsStatus("disconnected")
+    setIsTeacherWatching(false)
+  }, [])
+
+  const sendLiveFrameSnapshot = useCallback(() => {
+    const ws = wsRef.current
+    if (!ws || ws.readyState !== WebSocket.OPEN) return
+
+    let frameDataUrl: string | null = null
+    const video = videoRef.current
+    if (
+      video &&
+      video.readyState >= 2 &&
+      video.videoWidth > 0 &&
+      typeof document !== "undefined"
+    ) {
+      if (!frameCanvasRef.current) {
+        frameCanvasRef.current = document.createElement("canvas")
+      }
+      const canvas = frameCanvasRef.current
+      canvas.width = 320
+      canvas.height = 240
+      const ctx = canvas.getContext("2d")
+      if (ctx) {
+        try {
+          ctx.drawImage(video, 0, 0, 320, 240)
+          frameDataUrl = canvas.toDataURL("image/jpeg", 0.55)
+        } catch {
+          frameDataUrl = null
+        }
+      }
+    }
+
+    try {
+      ws.send(
+        JSON.stringify({
+          type: "live_frame",
+          frame_data_url: frameDataUrl,
+          captured_at: new Date().toISOString(),
+          telemetry: {
+            ...liveTelemetryRef.current,
+            ...(getLiveTelemetryMetaRef.current?.() ?? {}),
+          },
+        }),
+      )
+    } catch {
+      // Non-fatal ephemeral frame send failure
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isTeacherWatching || wsStatus !== "connected") return
+    sendLiveFrameSnapshot()
+    const timer = setInterval(sendLiveFrameSnapshot, 1000)
+    return () => clearInterval(timer)
+  }, [isTeacherWatching, wsStatus, sendLiveFrameSnapshot])
+
+  const retryCamera = useCallback(() => {
+    setCameraRetryNonce((n) => n + 1)
   }, [])
 
   const queueSignal = useCallback((signal: ObservationSignalPayload) => {
@@ -357,11 +457,26 @@ export function useCameraMonitoring({
           (events) => {
             if (!isStillActive()) return
             queueSignals(events)
+            const occludedEvt = events.find(
+              (ev) => ev.signal_type === "CAMERA_OCCLUDED",
+            )
+            if (occludedEvt) {
+              onCameraViolationRef.current?.(
+                "CAMERA_OCCLUDED",
+                "Camera có dấu hiệu bị che khuất hoặc mất hình ảnh trong lúc thi.",
+              )
+            }
           },
           (snapshot, fps) => {
             if (!isStillActive()) return
             setFaceCount(snapshot.faceCount)
             setHeadDirection(snapshot.headDirection)
+            setGazeDirection(snapshot.gazeEstimate?.direction ?? null)
+            setGazeOffScreen(Boolean(snapshot.gazeEstimate?.offScreenLikely))
+            setFacialExpression(
+              snapshot.facialExpression?.label ?? "neutral_focused",
+            )
+            setMouthMoving(Boolean(snapshot.facialExpression?.mouthMoving))
             setConfidence(snapshot.confidence)
             setCurrentFps(fps)
             setImageQualityState(snapshot.imageQualityState)
@@ -456,6 +571,10 @@ export function useCameraMonitoring({
             confidence: 1.0,
             source: "client_camera_sensor",
           })
+          onCameraViolationRef.current?.(
+            "CAMERA_INTERRUPTED",
+            "Luồng camera bị ngắt hoặc tắt trong quá trình làm bài thi.",
+          )
         }
         videoTrack.onmute = () => {
           queueSignal({
@@ -514,6 +633,7 @@ export function useCameraMonitoring({
     }
 
     let isSubscribed = true
+    void cameraRetryNonce
 
     async function initMonitoring() {
       // Fail-closed config resolution: never run silent unverified defaults if server config fails
@@ -646,13 +766,38 @@ export function useCameraMonitoring({
               ws.onopen = () => {
                 setWsStatus("connected")
               }
+              ws.onmessage = (evt) => {
+                if (!isSubscribed) return
+                try {
+                  const msg = JSON.parse(evt.data) as {
+                    type?: string
+                    watching?: boolean
+                    message?: string
+                    sent_at?: string
+                  }
+                  if (msg.type === "proctor_watch_state") {
+                    setIsTeacherWatching(Boolean(msg.watching))
+                  } else if (msg.type === "request_snapshot") {
+                    sendLiveFrameSnapshot()
+                  } else if (msg.type === "proctor_message" && msg.message) {
+                    setLastProctorMessage({
+                      message: String(msg.message),
+                      sentAt: String(msg.sent_at || new Date().toISOString()),
+                    })
+                  }
+                } catch {
+                  // Ignore non-JSON or malformed WS frames
+                }
+              }
               ws.onclose = () => {
                 setWsStatus("disconnected")
+                setIsTeacherWatching(false)
                 wsRef.current = null
               }
               ws.onerror = () => {
                 // Silent fallback to REST batch transport
                 setWsStatus("error")
+                setIsTeacherWatching(false)
                 wsRef.current = null
               }
             } catch {
@@ -809,6 +954,8 @@ export function useCameraMonitoring({
     startLocalCvPipeline,
     releaseMediaAndCv,
     closeWebSocket,
+    sendLiveFrameSnapshot,
+    cameraRetryNonce,
   ])
 
   // Synchronize classroom external camera toggle (ON <-> OFF) without ending
@@ -1030,6 +1177,12 @@ export function useCameraMonitoring({
     modelInitError,
     faceCount,
     headDirection,
+    gazeDirection,
+    gazeOffScreen,
+    facialExpression,
+    mouthMoving,
+    isTeacherWatching,
+    lastProctorMessage,
     confidence,
     currentFps,
     capabilities,
@@ -1042,9 +1195,11 @@ export function useCameraMonitoring({
     imageQualityState,
     lensOcclusionState,
     videoRef,
+    isAcquiringMediaRef,
     queueSignal,
     pauseMonitoring,
     resumeMonitoring,
     stopMonitoring,
+    retryCamera,
   }
 }

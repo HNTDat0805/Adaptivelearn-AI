@@ -414,6 +414,7 @@ class AssessmentRepository:
             select(AssessmentResult)
             .where(AssessmentResult.attempt_id == attempt_id)
             .options(
+                selectinload(AssessmentResult.attempt),
                 selectinload(AssessmentResult.student),
                 selectinload(AssessmentResult.assessment).selectinload(
                     Assessment.course

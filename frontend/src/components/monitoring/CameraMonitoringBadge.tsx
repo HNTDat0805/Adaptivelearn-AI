@@ -3,9 +3,12 @@ import {
   Camera,
   CameraOff,
   ChevronDown,
+  Eye,
   Pause,
   Play,
+  RefreshCw,
   ShieldCheck,
+  Smile,
   Square,
   WifiOff,
 } from "lucide-react"
@@ -44,10 +47,17 @@ interface CameraMonitoringBadgeProps {
   currentFps?: number
   offlineQueueSize?: number
   userConsent?: boolean
+  mandatoryCamera?: boolean
+  gazeDirection?: string | null
+  gazeOffScreen?: boolean
+  facialExpression?: string
+  mouthMoving?: boolean
+  isTeacherWatching?: boolean
   onConsentChange?: (accepted: boolean) => void
   onPause?: () => void
   onResume?: () => void
   onStop?: () => void
+  onRetryCamera?: () => void
 }
 
 const HEAD_DIRECTION_LABELS: Record<HeadDirection, string> = {
@@ -56,6 +66,13 @@ const HEAD_DIRECTION_LABELS: Record<HeadDirection, string> = {
   right: "Quay phải",
   up: "Ngửa đầu",
   down: "Cúi đầu",
+}
+
+const EXPRESSION_LABELS: Record<string, string> = {
+  neutral_focused: "Tập trung bình thường",
+  talking_or_whispering: "Cử động miệng / nói chuyện",
+  anxious_tense: "Căng thẳng / lo âu",
+  smiling_distracted: "Biểu cảm phân tâm",
 }
 
 /**
@@ -83,10 +100,17 @@ export function CameraMonitoringBadge({
   currentFps: _currentFps = 2,
   offlineQueueSize = 0,
   userConsent = true,
+  mandatoryCamera = false,
+  gazeDirection = null,
+  gazeOffScreen = false,
+  facialExpression = "neutral_focused",
+  mouthMoving = false,
+  isTeacherWatching = false,
   onConsentChange,
   onPause,
   onResume,
   onStop,
+  onRetryCamera,
 }: CameraMonitoringBadgeProps) {
   const [expanded, setExpanded] = useState(false)
 
@@ -224,10 +248,34 @@ export function CameraMonitoringBadge({
               Chờ đồng bộ: {offlineQueueSize}
             </Badge>
           )}
+          {isTeacherWatching && (
+            <Badge
+              data-testid="teacher-watching-badge"
+              variant="outline"
+              className="text-[11px] gap-1 border-primary/40 bg-primary/10 text-primary"
+            >
+              <Eye className="size-3" aria-hidden="true" />
+              Giảng viên đang kiểm tra trực tiếp
+            </Badge>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {onConsentChange && !userConsent && (
+          {mandatoryCamera &&
+            cameraState !== "camera_stream_started" &&
+            onRetryCamera && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs gap-1"
+                onClick={onRetryCamera}
+              >
+                <RefreshCw className="size-3" aria-hidden="true" />
+                Mở lại camera
+              </Button>
+            )}
+          {onConsentChange && !userConsent && !mandatoryCamera && (
             <Button
               type="button"
               size="sm"
@@ -239,7 +287,7 @@ export function CameraMonitoringBadge({
               Bật camera
             </Button>
           )}
-          {userConsent && sessionStatus !== "STOPPED" && (
+          {!mandatoryCamera && userConsent && sessionStatus !== "STOPPED" && (
             <>
               {!isPaused && onPause && (
                 <Button
@@ -342,6 +390,31 @@ export function CameraMonitoringBadge({
                     <span className="text-muted-foreground">
                       {HEAD_DIRECTION_LABELS[headDirection]} (
                       {Math.round(confidence * 100)}%)
+                    </span>
+                    <span className="text-border">•</span>
+                    <span
+                      className={`inline-flex items-center gap-1 ${
+                        gazeOffScreen
+                          ? "text-warning font-medium"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      <Eye className="size-3" aria-hidden="true" />
+                      Ánh mắt:{" "}
+                      {gazeOffScreen
+                        ? `Lệch (${gazeDirection || "ngoài màn hình"})`
+                        : "Hướng màn hình"}
+                    </span>
+                    <span className="text-border">•</span>
+                    <span
+                      className={`inline-flex items-center gap-1 ${
+                        mouthMoving || facialExpression !== "neutral_focused"
+                          ? "text-warning font-medium"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      <Smile className="size-3" aria-hidden="true" />
+                      {EXPRESSION_LABELS[facialExpression] || facialExpression}
                     </span>
                   </>
                 )}

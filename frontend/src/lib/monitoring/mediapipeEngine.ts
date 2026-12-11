@@ -308,6 +308,23 @@ export interface EyeStateEstimate {
   reason?: string
 }
 
+export type FacialExpressionLabel =
+  | "neutral_focused"
+  | "talking_or_whispering"
+  | "anxious_tense"
+  | "smiling_distracted"
+
+export interface FacialExpressionEstimate {
+  available: boolean
+  label: FacialExpressionLabel
+  mouthMoving: boolean
+  jawOpenScore: number
+  browTensionScore: number
+  eyeWideScore: number
+  smileScore: number
+  confidenceBasis?: ConfidenceBasis
+}
+
 export interface ObservationEventPayload {
   signal_type: string
   signal_value?: string
@@ -332,12 +349,19 @@ export interface FrameEvaluationState {
   headPose: HeadPoseAngles | null
   gazeEstimate: GazeEstimate
   eyeState: EyeStateEstimate
+  facialExpression: FacialExpressionEstimate
   confidence: number
   lastPresenceKind: "NONE" | "SINGLE" | "MULTIPLE" | "LOW_CONFIDENCE"
   noFaceStartedAtMs: number | null
   offScreenStartedAtMs: number | null
   headDivertedStartedAtMs: number | null
   eyesClosedStartedAtMs: number | null
+  mouthOpenStartedAtMs: number | null
+  mouthTransitionTimestampsMs: number[]
+  lastMouthOpen: boolean
+  expressionAnomalyStartedAtMs: number | null
+  lastExpressionAnomalyLabel: FacialExpressionLabel | null
+  offScreenGlanceTimestampsMs: number[]
   multiFaceConsecutiveFrames: number
   multiFaceStartedAtMs: number | null
   profileTurnGraceStartedAtMs: number | null
@@ -355,6 +379,9 @@ export interface FrameEvaluationState {
   lastEyeClosureEmitAtMs: number
   lastLowConfEmitAtMs: number
   lastLowVisibilityEmitAtMs: number
+  lastExpressionEmitAtMs: number
+  lastMouthEmitAtMs: number
+  lastRapidGlanceEmitAtMs: number
 }
 
 export function createInitialEvaluationState(): FrameEvaluationState {
@@ -376,12 +403,27 @@ export function createInitialEvaluationState(): FrameEvaluationState {
       eyesClosed: false,
       blinkScore: null,
     },
+    facialExpression: {
+      available: false,
+      label: "neutral_focused",
+      mouthMoving: false,
+      jawOpenScore: 0,
+      browTensionScore: 0,
+      eyeWideScore: 0,
+      smileScore: 0,
+    },
     confidence: 0,
     lastPresenceKind: "NONE",
     noFaceStartedAtMs: null,
     offScreenStartedAtMs: null,
     headDivertedStartedAtMs: null,
     eyesClosedStartedAtMs: null,
+    mouthOpenStartedAtMs: null,
+    mouthTransitionTimestampsMs: [],
+    lastMouthOpen: false,
+    expressionAnomalyStartedAtMs: null,
+    lastExpressionAnomalyLabel: null,
+    offScreenGlanceTimestampsMs: [],
     multiFaceConsecutiveFrames: 0,
     multiFaceStartedAtMs: null,
     profileTurnGraceStartedAtMs: null,
@@ -399,6 +441,9 @@ export function createInitialEvaluationState(): FrameEvaluationState {
     lastEyeClosureEmitAtMs: 0,
     lastLowConfEmitAtMs: 0,
     lastLowVisibilityEmitAtMs: 0,
+    lastExpressionEmitAtMs: 0,
+    lastMouthEmitAtMs: 0,
+    lastRapidGlanceEmitAtMs: 0,
   }
 }
 
@@ -701,6 +746,85 @@ const EYE_LOOK_BLENDSHAPE_KEYS = [
 ] as const
 
 /**
+ * Evaluate coarse non-biometric facial expression and mouth activity signals
+ * strictly from MediaPipe ARKit blendshape scores.
+ */
+export function evaluateFacialExpression(
+  blendshapes: Classifications | undefined,
+  headDirection: HeadDirection,
+  gazeOffScreen: boolean,
+): FacialExpressionEstimate {
+  if (!blendshapes?.categories || blendshapes.categories.length === 0) {
+    return {
+      available: false,
+      label: "neutral_focused",
+      mouthMoving: false,
+      jawOpenScore: 0,
+      browTensionScore: 0,
+      eyeWideScore: 0,
+      smileScore: 0,
+      confidenceBasis: "model_blendshape_score",
+    }
+  }
+
+  const map = new Map<string, number>()
+  for (const c of blendshapes.categories) {
+    map.set(c.categoryName, c.score)
+  }
+
+  const jawOpen = map.get("jawOpen") ?? 0
+  const mouthFunnel = map.get("mouthFunnel") ?? 0
+  const mouthPucker = map.get("mouthPucker") ?? 0
+  const mouthStretch =
+    ((map.get("mouthStretchLeft") ?? 0) + (map.get("mouthStretchRight") ?? 0)) /
+    2
+  const browInnerUp = map.get("browInnerUp") ?? 0
+  const browDown =
+    ((map.get("browDownLeft") ?? 0) + (map.get("browDownRight") ?? 0)) / 2
+  const eyeWide =
+    ((map.get("eyeWideLeft") ?? 0) + (map.get("eyeWideRight") ?? 0)) / 2
+  const mouthFrown =
+    ((map.get("mouthFrownLeft") ?? 0) + (map.get("mouthFrownRight") ?? 0)) / 2
+  const mouthSmile =
+    ((map.get("mouthSmileLeft") ?? 0) + (map.get("mouthSmileRight") ?? 0)) / 2
+
+  const mouthActivityScore = Math.max(
+    jawOpen,
+    (mouthFunnel + mouthPucker) / 2,
+    mouthStretch * 0.85,
+  )
+  const mouthMoving = jawOpen >= 0.22 || mouthActivityScore >= 0.3
+  const browTensionScore = Math.max(browInnerUp, browDown)
+
+  let label: FacialExpressionLabel = "neutral_focused"
+  if (mouthMoving) {
+    label = "talking_or_whispering"
+  } else if (
+    (browTensionScore >= 0.38 && eyeWide >= 0.28) ||
+    (browInnerUp >= 0.42 && mouthFrown >= 0.28) ||
+    (browTensionScore >= 0.45 && gazeOffScreen)
+  ) {
+    label = "anxious_tense"
+  } else if (
+    mouthSmile >= 0.48 &&
+    (gazeOffScreen || headDirection !== "forward")
+  ) {
+    label = "smiling_distracted"
+  }
+
+  return {
+    available: true,
+    label,
+    mouthMoving,
+    jawOpenScore: Number(jawOpen.toFixed(3)),
+    browTensionScore: Number(browTensionScore.toFixed(3)),
+    eyeWideScore: Number(eyeWide.toFixed(3)),
+    smileScore: Number(mouthSmile.toFixed(3)),
+    confidenceBasis: "model_blendshape_score",
+  }
+}
+
+/**
  * Estimate uncalibrated approximate gaze direction strictly from eye blendshapes
  * or roll-compensated iris landmarks. Never infers gaze from head pose alone.
  */
@@ -750,8 +874,8 @@ export function estimateApproximateGaze(
 
       const horizMagnitude = Math.max(lookLeft, lookRight)
       const vertMagnitude = Math.max(lookUp, lookDown)
-      const horizThresh = config.offScreenGazeThresholdRatio + 0.15
-      const vertThresh = config.offScreenGazeThresholdRatio + 0.2
+      const horizThresh = config.offScreenGazeThresholdRatio + 0.06
+      const vertThresh = config.offScreenGazeThresholdRatio + 0.1
       const offScreenLikely =
         horizMagnitude >= horizThresh || vertMagnitude >= vertThresh
 
@@ -1538,11 +1662,17 @@ export function evaluateFaceFrame(
     pose,
     config,
   )
+  const facialExpression = evaluateFacialExpression(
+    blendshapes,
+    headDirection,
+    gazeEstimate.offScreenLikely,
+  )
 
   next.headPose = pose
   next.headDirection = headDirection
   next.eyeState = eyeState
   next.gazeEstimate = gazeEstimate
+  next.facialExpression = facialExpression
 
   // Emit FACE_PRESENT heartbeat every opticalPresenceHeartbeatMs (4000ms)
   const shouldEmitPresent =
@@ -1740,8 +1870,44 @@ export function evaluateFaceFrame(
       )
       next.lastOffScreenEmitAtMs = nowMs
     }
+
+    // Track repeated side/off-screen eye glances over a 15-second rolling window
+    const recentGlances = prev.offScreenGlanceTimestampsMs.filter(
+      (t) => nowMs - t <= 15000,
+    )
+    if (hysteresisConfirmed && prev.offScreenConsecutiveFrames < gazeHyst) {
+      recentGlances.push(nowMs)
+    }
+    next.offScreenGlanceTimestampsMs = recentGlances
+    if (
+      recentGlances.length >= 3 &&
+      nowMs - prev.lastRapidGlanceEmitAtMs >= 10000
+    ) {
+      events.push(
+        makeEvent(
+          "POSSIBLE_OFF_SCREEN_GAZE",
+          Number((confidence * 0.85).toFixed(3)),
+          "repeated_side_glances",
+          "FACE_PRESENT",
+          gazeBasis,
+          qMeta,
+          {
+            calibrated: false,
+            glance_count_15s: recentGlances.length,
+            gaze_direction: gazeEstimate.direction ?? null,
+            head_direction: headDirection,
+            horizontal_ratio: gazeEstimate.horizontalRatio,
+            vertical_ratio: gazeEstimate.verticalRatio,
+          },
+        ),
+      )
+      next.lastRapidGlanceEmitAtMs = nowMs
+    }
   } else {
     next.offScreenConsecutiveFrames = 0
+    next.offScreenGlanceTimestampsMs = prev.offScreenGlanceTimestampsMs.filter(
+      (t) => nowMs - t <= 15000,
+    )
     if (gazeEstimate.available && headDirection === "forward") {
       next.onScreenConsecutiveFrames = prev.onScreenConsecutiveFrames + 1
       if (
@@ -1773,6 +1939,94 @@ export function evaluateFaceFrame(
         next.offScreenStartedAtMs = null
       }
     }
+  }
+
+  // Evaluate mouth movement (talking/whispering) & sustained non-neutral facial expression
+  if (facialExpression.available) {
+    const recentMouthTransitions = prev.mouthTransitionTimestampsMs.filter(
+      (t) => nowMs - t <= 8000,
+    )
+    if (facialExpression.mouthMoving) {
+      if (next.mouthOpenStartedAtMs === null) {
+        next.mouthOpenStartedAtMs = nowMs
+      }
+      if (!prev.lastMouthOpen) {
+        recentMouthTransitions.push(nowMs)
+      }
+    } else {
+      next.mouthOpenStartedAtMs = null
+    }
+    next.lastMouthOpen = facialExpression.mouthMoving
+    next.mouthTransitionTimestampsMs = recentMouthTransitions
+
+    const sustainedMouthMs =
+      next.mouthOpenStartedAtMs !== null ? nowMs - next.mouthOpenStartedAtMs : 0
+    if (
+      (recentMouthTransitions.length >= 3 || sustainedMouthMs >= 2500) &&
+      nowMs - prev.lastMouthEmitAtMs >= 8000
+    ) {
+      events.push(
+        makeEvent(
+          "MOUTH_ACTIVITY_DETECTED",
+          Number(Math.min(0.95, Math.max(0.65, confidence)).toFixed(3)),
+          "talking_or_whispering",
+          "FACE_PRESENT",
+          "model_blendshape_score",
+          qMeta,
+          {
+            jaw_open_score: facialExpression.jawOpenScore,
+            mouth_transitions_8s: recentMouthTransitions.length,
+            sustained_ms: sustainedMouthMs,
+          },
+        ),
+      )
+      next.lastMouthEmitAtMs = nowMs
+    }
+
+    const isNonNeutralExpr =
+      facialExpression.label === "anxious_tense" ||
+      facialExpression.label === "smiling_distracted"
+    if (isNonNeutralExpr) {
+      if (
+        prev.lastExpressionAnomalyLabel !== facialExpression.label ||
+        next.expressionAnomalyStartedAtMs === null
+      ) {
+        next.expressionAnomalyStartedAtMs = nowMs
+      }
+      next.lastExpressionAnomalyLabel = facialExpression.label
+      const elapsedExprMs = nowMs - next.expressionAnomalyStartedAtMs
+      if (
+        elapsedExprMs >= 3000 &&
+        nowMs - prev.lastExpressionEmitAtMs >= 12000
+      ) {
+        events.push(
+          makeEvent(
+            "FACIAL_EXPRESSION_DETECTED",
+            Number(Math.min(0.95, Math.max(0.6, confidence)).toFixed(3)),
+            facialExpression.label,
+            "FACE_PRESENT",
+            "model_blendshape_score",
+            qMeta,
+            {
+              expression_label: facialExpression.label,
+              brow_tension_score: facialExpression.browTensionScore,
+              eye_wide_score: facialExpression.eyeWideScore,
+              smile_score: facialExpression.smileScore,
+              sustained_ms: elapsedExprMs,
+            },
+          ),
+        )
+        next.lastExpressionEmitAtMs = nowMs
+      }
+    } else {
+      next.expressionAnomalyStartedAtMs = null
+      next.lastExpressionAnomalyLabel = null
+    }
+  } else {
+    next.mouthOpenStartedAtMs = null
+    next.lastMouthOpen = false
+    next.expressionAnomalyStartedAtMs = null
+    next.lastExpressionAnomalyLabel = null
   }
 
   return { nextState: next, events }

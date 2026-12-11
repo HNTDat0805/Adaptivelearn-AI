@@ -132,6 +132,22 @@ export interface LiveSessionMonitoringItem {
   off_screen_gaze_seconds?: number
   latest_gemini_status?: string | null
   latest_gemini_summary?: string | null
+  violation_count?: number
+  max_violations?: number
+  violation_events?: Array<{
+    violation_number: number
+    violation_type: string
+    detail?: string
+    occurred_at: string
+  }>
+  auto_submitted_reason?: string | null
+  require_camera?: boolean
+  prevent_tab_switch?: boolean
+  expires_at?: string | null
+  latest_expression?: string | null
+  latest_gaze_direction?: string | null
+  latest_head_direction?: string | null
+  is_student_connected?: boolean
 }
 
 export interface ClassMonitoringSessionItem {
@@ -157,6 +173,9 @@ export interface ClassMonitoringSessionItem {
   latest_gemini_status: string | null
   latest_gemini_summary: string | null
   latest_gemini_analyzed_at: string | null
+  violation_count?: number
+  max_violations?: number
+  auto_submitted_reason?: string | null
 }
 
 export interface ClassAnalyticsResponse {

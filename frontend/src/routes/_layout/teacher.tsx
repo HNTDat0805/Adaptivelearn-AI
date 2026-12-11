@@ -26,6 +26,7 @@ import {
   Loader2,
   Plus,
   Search,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
@@ -55,6 +56,7 @@ import {
   type TeacherStudentDetailResponse,
 } from "@/client/teacherService"
 import { MonitoringIntelligencePanel } from "@/components/monitoring/MonitoringIntelligencePanel"
+import { LiveExamProctoringTab } from "@/components/Teacher/LiveExamProctoringTab"
 import { OnlineClassroomHub } from "@/components/Teacher/OnlineClassroomHub"
 import { QuestionImportDialog } from "@/components/Teacher/QuestionImportDialog"
 import { Badge } from "@/components/ui/badge"
@@ -67,6 +69,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -141,7 +144,13 @@ function TeacherDashboardPage() {
   // State
   const [selectedClassId, setSelectedClassId] = useState<string>("")
   const [activeTab, setActiveTab] = useState<string>(() => {
-    const valid = ["classroom", "roster", "courses", "assessments"]
+    const valid = [
+      "classroom",
+      "roster",
+      "proctoring",
+      "courses",
+      "assessments",
+    ]
     return searchTab && valid.includes(searchTab) ? searchTab : "classroom"
   })
   const [classroomDialogTrigger, setClassroomDialogTrigger] = useState<{
@@ -152,7 +161,13 @@ function TeacherDashboardPage() {
   const [detailClassId, setDetailClassId] = useState<string | null>(null)
 
   useEffect(() => {
-    const valid = ["classroom", "roster", "courses", "assessments"]
+    const valid = [
+      "classroom",
+      "roster",
+      "proctoring",
+      "courses",
+      "assessments",
+    ]
     const nextTab =
       searchTab && valid.includes(searchTab) ? searchTab : "classroom"
     setActiveTab(nextTab)
@@ -282,6 +297,12 @@ function TeacherDashboardPage() {
   const [newAssessmentMinutes, setNewAssessmentMinutes] = useState("30")
   const [newAssessmentPassingScore, setNewAssessmentPassingScore] =
     useState("60")
+  const [newAssessmentRequireCamera, setNewAssessmentRequireCamera] =
+    useState(false)
+  const [newAssessmentPreventTabSwitch, setNewAssessmentPreventTabSwitch] =
+    useState(false)
+  const [newAssessmentMaxViolations, setNewAssessmentMaxViolations] =
+    useState("3")
 
   // 1. Fetch Teacher Classes
   const {
@@ -326,19 +347,37 @@ function TeacherDashboardPage() {
             session_id?: string | null
             alert?: TeacherAlertItem
           }
-          if (payload.event === "monitoring_alert" && payload.alert) {
+          if (
+            (payload.event === "monitoring_alert" ||
+              payload.event === "exam_violation" ||
+              payload.event === "exam_auto_submitted") &&
+            payload.alert
+          ) {
             const incoming = payload.alert
             setRealtimeMonitoringAlerts((prev) => {
               const filtered = prev.filter((a) => a.id !== incoming.id)
               return [incoming, ...filtered].slice(0, 10)
             })
-            if (incoming.status === "ACTIVE") {
+            if (payload.event === "exam_auto_submitted") {
+              toast.error(incoming.title, {
+                description: incoming.message,
+              })
+            } else if (incoming.status === "ACTIVE") {
               toast.warning(incoming.title, {
                 description: incoming.message,
               })
             }
             void queryClient.invalidateQueries({
               queryKey: ["teacherStudents", selectedClassId],
+            })
+            void queryClient.invalidateQueries({
+              queryKey: ["teacherLiveMonitoring", selectedClassId],
+            })
+            void queryClient.invalidateQueries({
+              queryKey: ["teacherClassMonitoringSessions", selectedClassId],
+            })
+            void queryClient.invalidateQueries({
+              queryKey: ["teacherProctoringAlerts", selectedClassId],
             })
           } else if (payload.event === "alert_resolved" && payload.alert) {
             const resolvedId = payload.alert.id
@@ -347,6 +386,12 @@ function TeacherDashboardPage() {
             )
             void queryClient.invalidateQueries({
               queryKey: ["teacherStudents", selectedClassId],
+            })
+            void queryClient.invalidateQueries({
+              queryKey: ["teacherLiveMonitoring", selectedClassId],
+            })
+            void queryClient.invalidateQueries({
+              queryKey: ["teacherProctoringAlerts", selectedClassId],
             })
           } else if (payload.event === "alert_acknowledged" && payload.alert) {
             const ackAlert = payload.alert
@@ -1368,6 +1413,12 @@ function TeacherDashboardPage() {
             : null,
           passing_score_percentage: Number(newAssessmentPassingScore) || 60,
           max_attempts: 1,
+          require_camera: newAssessmentRequireCamera,
+          prevent_tab_switch: newAssessmentPreventTabSwitch,
+          max_violations: Math.max(
+            1,
+            Math.min(10, Number(newAssessmentMaxViolations) || 3),
+          ),
         },
       })
     },
@@ -1780,6 +1831,9 @@ function TeacherDashboardPage() {
           <TabsTrigger value="roster">
             <Users aria-hidden="true" /> Danh sách học viên
           </TabsTrigger>
+          <TabsTrigger value="proctoring">
+            <ShieldAlert aria-hidden="true" /> Giám sát thi
+          </TabsTrigger>
           <TabsTrigger value="courses">
             <BookOpen aria-hidden="true" /> Khóa học &amp; Nội dung
           </TabsTrigger>
@@ -1788,8 +1842,10 @@ function TeacherDashboardPage() {
           </TabsTrigger>
         </TabsList>
 
-        {/* Contextual class toolbar for class-scoped Roster & Assessments tabs */}
-        {(activeTab === "roster" || activeTab === "assessments") && (
+        {/* Contextual class toolbar for class-scoped Roster, Proctoring & Assessments tabs */}
+        {(activeTab === "roster" ||
+          activeTab === "proctoring" ||
+          activeTab === "assessments") && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface px-4 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-muted-foreground">
@@ -1929,6 +1985,69 @@ function TeacherDashboardPage() {
               }}
               isDeletingClass={deleteClassMutation.isPending}
               createDialogTriggerMode={classroomDialogTrigger}
+            />
+          )}
+        </TabsContent>
+
+        {/* ============================================================== */}
+        {/* TAB: LIVE EXAM PROCTORING & INDIVIDUAL STUDENT INSPECTOR       */}
+        {/* ============================================================== */}
+        <TabsContent value="proctoring" className="mt-6">
+          {!selectedClassId ? (
+            <Card className="border-dashed p-8 text-center space-y-2">
+              <ShieldAlert className="size-8 mx-auto text-muted-foreground" />
+              <h3 className="text-sm font-semibold text-foreground">
+                Chưa có lớp học nào để giám sát thi
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Hãy tạo hoặc chọn một lớp học để theo dõi sinh viên đang làm bài
+                thi trực tiếp.
+              </p>
+            </Card>
+          ) : (
+            <LiveExamProctoringTab
+              classId={selectedClassId}
+              realtimeAlerts={realtimeMonitoringAlerts}
+              onAcknowledgeAlert={async (alertId) => {
+                try {
+                  await TeacherService.acknowledgeAlert(alertId)
+                  void queryClient.invalidateQueries({
+                    queryKey: ["teacherProctoringAlerts", selectedClassId],
+                  })
+                  toast.success("Đã xác nhận cảnh báo")
+                } catch {
+                  toast.error("Không thể cập nhật cảnh báo")
+                }
+              }}
+              onResolveAlert={async (alertId) => {
+                try {
+                  await TeacherService.resolveAlert(
+                    alertId,
+                    "Giảng viên đã kiểm tra trực tiếp",
+                  )
+                  setRealtimeMonitoringAlerts((prev) =>
+                    prev.filter((a) => a.id !== alertId),
+                  )
+                  void queryClient.invalidateQueries({
+                    queryKey: ["teacherProctoringAlerts", selectedClassId],
+                  })
+                  toast.success("Đã đóng cảnh báo")
+                } catch {
+                  toast.error("Không thể đóng cảnh báo")
+                }
+              }}
+              onOpenMonitoringReport={(
+                sessionId,
+                studentName,
+                assessmentTitle,
+              ) => {
+                setMonitoringDetailSession({
+                  sessionId,
+                  studentName,
+                  assessmentTitle,
+                })
+                setMonitoringDetailOpen(true)
+              }}
             />
           )}
         </TabsContent>
@@ -4100,7 +4219,12 @@ function TeacherDashboardPage() {
                 <Label>Loại hình</Label>
                 <Select
                   value={newAssessmentType}
-                  onValueChange={setNewAssessmentType}
+                  onValueChange={(val) => {
+                    setNewAssessmentType(val)
+                    const isExam = val === "EXAM"
+                    setNewAssessmentRequireCamera(isExam)
+                    setNewAssessmentPreventTabSwitch(isExam)
+                  }}
                 >
                   <SelectTrigger className="h-8 text-xs">
                     <SelectValue />
@@ -4134,6 +4258,59 @@ function TeacherDashboardPage() {
                 value={newAssessmentPassingScore}
                 onChange={(e) => setNewAssessmentPassingScore(e.target.value)}
               />
+            </div>
+
+            <div className="rounded-lg border p-3 space-y-2.5 bg-muted/30">
+              <p className="font-semibold text-foreground">
+                Quy chế Giám sát Phòng thi
+              </p>
+              <label
+                htmlFor="assRequireCamera"
+                className="flex items-center gap-2 cursor-pointer"
+              >
+                <Checkbox
+                  id="assRequireCamera"
+                  checked={newAssessmentRequireCamera}
+                  onCheckedChange={(checked) =>
+                    setNewAssessmentRequireCamera(Boolean(checked))
+                  }
+                />
+                <span>Bắt buộc mở camera trong suốt bài thi</span>
+              </label>
+              <label
+                htmlFor="assPreventTabSwitch"
+                className="flex items-center gap-2 cursor-pointer"
+              >
+                <Checkbox
+                  id="assPreventTabSwitch"
+                  checked={newAssessmentPreventTabSwitch}
+                  onCheckedChange={(checked) =>
+                    setNewAssessmentPreventTabSwitch(Boolean(checked))
+                  }
+                />
+                <span>
+                  Cảnh báo chuyển tab / rời màn hình &amp; tự động nộp bài
+                </span>
+              </label>
+              {(newAssessmentRequireCamera ||
+                newAssessmentPreventTabSwitch) && (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <Label htmlFor="assMaxViolations">
+                    Số lần cảnh báo tối đa
+                  </Label>
+                  <Input
+                    id="assMaxViolations"
+                    type="number"
+                    min={1}
+                    max={10}
+                    className="h-7 w-20 text-xs"
+                    value={newAssessmentMaxViolations}
+                    onChange={(e) =>
+                      setNewAssessmentMaxViolations(e.target.value)
+                    }
+                  />
+                </div>
+              )}
             </div>
           </div>
           <DialogFooter>

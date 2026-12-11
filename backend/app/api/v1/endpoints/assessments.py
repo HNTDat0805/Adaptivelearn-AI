@@ -11,6 +11,7 @@ from backend.app.api.deps import (
     get_current_user,
     require_authenticated_role,
 )
+from backend.app.models.assessment import AssessmentType
 from backend.app.models.auth import User
 from backend.app.schemas.assessment import (
     AssessmentCreate,
@@ -24,6 +25,8 @@ from backend.app.schemas.assessment import (
     AttemptResponse,
     AttemptStartResponse,
     AttemptSubmitRequest,
+    AttemptViolationCreate,
+    AttemptViolationResponse,
     StudentAssessmentListResponse,
     StudentAssessmentResponse,
 )
@@ -202,6 +205,7 @@ async def start_attempt(
 ) -> AttemptStartResponse:
     """Initiate a student attempt and deliver sanitized questions (answers redacted)."""
     attempt, questions = await service.start_attempt(assessment_id, current_user)
+    assessment = attempt.assessment
     return AttemptStartResponse(
         id=attempt.id,
         assessment_id=attempt.assessment_id,
@@ -211,6 +215,20 @@ async def start_attempt(
         started_at=attempt.started_at,
         expires_at=attempt.expires_at,
         server_now=datetime.now(UTC),
+        assessment_type=(
+            AssessmentType(assessment.assessment_type)
+            if assessment
+            else AssessmentType.QUIZ
+        ),
+        assessment_title=assessment.title if assessment else None,
+        require_camera=bool(assessment.require_camera) if assessment else False,
+        prevent_tab_switch=(
+            bool(assessment.prevent_tab_switch) if assessment else False
+        ),
+        max_violations=int(assessment.max_violations) if assessment else 3,
+        violation_count=int(attempt.violation_count or 0),
+        violation_events=list(attempt.violation_events or []),
+        auto_submitted_reason=attempt.auto_submitted_reason,
         questions=questions,
     )
 
@@ -263,6 +281,7 @@ async def get_attempt(
 ) -> AttemptStartResponse:
     """Retrieve active attempt and sanitized question list."""
     attempt, questions = await service.get_attempt(attempt_id, current_user)
+    assessment = attempt.assessment
     return AttemptStartResponse(
         id=attempt.id,
         assessment_id=attempt.assessment_id,
@@ -272,8 +291,38 @@ async def get_attempt(
         started_at=attempt.started_at,
         expires_at=attempt.expires_at,
         server_now=datetime.now(UTC),
+        assessment_type=(
+            AssessmentType(assessment.assessment_type)
+            if assessment
+            else AssessmentType.QUIZ
+        ),
+        assessment_title=assessment.title if assessment else None,
+        require_camera=bool(assessment.require_camera) if assessment else False,
+        prevent_tab_switch=(
+            bool(assessment.prevent_tab_switch) if assessment else False
+        ),
+        max_violations=int(assessment.max_violations) if assessment else 3,
+        violation_count=int(attempt.violation_count or 0),
+        violation_events=list(attempt.violation_events or []),
+        auto_submitted_reason=attempt.auto_submitted_reason,
         questions=questions,
     )
+
+
+@attempts_router.post(
+    "/attempts/{attempt_id}/violations",
+    response_model=AttemptViolationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Record exam proctoring violation and auto-submit at limit",
+)
+async def record_attempt_violation(
+    attempt_id: uuid.UUID,
+    payload: AttemptViolationCreate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AssessmentService, Depends(get_assessment_service)],
+) -> AttemptViolationResponse:
+    """Record a violation (tab switch / camera off) and auto-submit on max strikes."""
+    return await service.record_attempt_violation(attempt_id, payload, current_user)
 
 
 @attempts_router.post(
@@ -289,8 +338,11 @@ async def submit_attempt(
     service: Annotated[AssessmentService, Depends(get_assessment_service)],
 ) -> AssessmentResultResponse:
     """Submit completed attempt answers and compute server-side evaluation."""
-    _, result = await service.submit_attempt(attempt_id, payload, current_user)
-    return AssessmentResultResponse.model_validate(result)
+    attempt, result = await service.submit_attempt(attempt_id, payload, current_user)
+    resp = AssessmentResultResponse.model_validate(result)
+    resp.violation_count = int(attempt.violation_count or 0)
+    resp.auto_submitted_reason = attempt.auto_submitted_reason
+    return resp
 
 
 @attempts_router.get(
@@ -306,4 +358,8 @@ async def get_assessment_result(
 ) -> AssessmentResultResponse:
     """Retrieve final evaluation score and performance metrics."""
     result = await service.get_assessment_result(attempt_id, current_user)
-    return AssessmentResultResponse.model_validate(result)
+    resp = AssessmentResultResponse.model_validate(result)
+    if result.attempt is not None:
+        resp.violation_count = int(result.attempt.violation_count or 0)
+        resp.auto_submitted_reason = result.attempt.auto_submitted_reason
+    return resp

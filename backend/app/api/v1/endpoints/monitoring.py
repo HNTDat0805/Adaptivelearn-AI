@@ -13,6 +13,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Annotated
 from weakref import WeakKeyDictionary
 
@@ -49,6 +50,7 @@ from backend.app.db.blob_sync import (
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
 from backend.app.models.auth import User
+from backend.app.models.monitoring import MonitoringSessionStatus
 from backend.app.schemas.monitoring import (
     GeminiAnalysisRequest,
     GeminiAnalysisResponse,
@@ -70,6 +72,7 @@ from backend.app.schemas.monitoring import (
     ObservationSignalResponse,
     RetentionPurgeResponse,
 )
+from backend.app.services.exam_proctor_relay import exam_proctor_relay
 from backend.app.services.monitoring.service import MonitoringService
 
 logger = logging.getLogger(__name__)
@@ -77,6 +80,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 MAX_WS_MESSAGE_BYTES = 65536
+MAX_LIVE_FRAME_WS_BYTES = 131072
 
 
 @router.post(
@@ -516,6 +520,7 @@ async def monitoring_websocket_stream(
 
     # 3. Accept connection only after handshake DB session is cleanly closed
     await websocket.accept()
+    await exam_proctor_relay.connect_student(session_id, websocket)
 
     logger.info(
         "monitoring_ws_connected",
@@ -526,7 +531,8 @@ async def monitoring_websocket_stream(
     try:
         while True:
             data = await websocket.receive_text()
-            if len(data.encode("utf-8")) > MAX_WS_MESSAGE_BYTES:
+            data_bytes = len(data.encode("utf-8"))
+            if data_bytes > MAX_LIVE_FRAME_WS_BYTES:
                 await websocket.send_json(
                     {
                         "status": "warning",
@@ -539,6 +545,34 @@ async def monitoring_websocket_stream(
                 continue
             try:
                 packet = json.loads(data)
+                if isinstance(packet, dict) and packet.get("type") == "ping":
+                    await websocket.send_json({"type": "pong"})
+                    continue
+                if isinstance(packet, dict) and packet.get("type") == "live_frame":
+                    await exam_proctor_relay.forward_frame_to_watchers(
+                        session_id,
+                        {
+                            "type": "live_frame",
+                            "session_id": str(session_id),
+                            "frame_data_url": packet.get("frame_data_url"),
+                            "captured_at": packet.get("captured_at"),
+                            "telemetry": packet.get("telemetry") or {},
+                        },
+                    )
+                    continue
+
+                if data_bytes > MAX_WS_MESSAGE_BYTES:
+                    await websocket.send_json(
+                        {
+                            "status": "warning",
+                            "message": (
+                                "Signal packet exceeds maximum allowed "
+                                "WebSocket message size."
+                            ),
+                        }
+                    )
+                    continue
+
                 if isinstance(packet, dict) and "signals" in packet:
                     batch = ObservationSignalBatchCreate.model_validate(packet)
                 elif isinstance(packet, list):
@@ -639,3 +673,146 @@ async def monitoring_websocket_stream(
             extra={"session_id": str(session_id), "student_id": str(student_uuid)},
         )
         raise
+    finally:
+        await exam_proctor_relay.disconnect_student(session_id, websocket)
+
+
+@router.websocket("/ws/{session_id}/inspect")
+async def teacher_proctor_inspect_websocket(
+    websocket: WebSocket,
+    session_id: uuid.UUID,
+    token: str | None = Query(default=None),
+    jwt_svc: JWTService = Depends(get_jwt_service),
+    redis_svc: RedisService = Depends(get_redis_service),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Authorized teacher/admin WebSocket to inspect a live student exam session.
+
+    Streams ephemeral camera frames & live AI telemetry on demand with zero storage.
+    """
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    from backend.app.models.assessment import Assessment, AssessmentAttempt
+    from backend.app.models.classroom import ClassroomSession
+    from backend.app.models.course import Class
+    from backend.app.models.monitoring import MonitoringSession
+
+    resolved_token = token
+    if not resolved_token:
+        auth_header = websocket.headers.get("authorization")
+        if auth_header and auth_header.lower().startswith("bearer "):
+            resolved_token = auth_header[7:].strip()
+
+    if not resolved_token:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    try:
+        claims = jwt_svc.decode_token(resolved_token, expected_type=TokenType.ACCESS)
+        await ensure_token_not_revoked(redis_svc, claims.jti)
+        user_id = uuid.UUID(claims.sub)
+    except Exception:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    session_status_val = MonitoringSessionStatus.ACTIVE.value
+    try:
+        if is_vercel_blob_sync_enabled(settings):
+            await maybe_refresh_sqlite_from_vercel_blob(settings)
+        async with _get_ws_handshake_semaphore(settings.DATABASE_POOL_SIZE):
+            async with _open_ws_db_session(websocket) as handshake_db:
+                user_stmt = (
+                    select(User)
+                    .options(selectinload(User.roles))
+                    .where(User.id == user_id, User.is_active.is_(True))
+                )
+                user = await handshake_db.scalar(user_stmt)
+                if user is None:
+                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    return
+
+                sess_stmt = (
+                    select(MonitoringSession)
+                    .where(MonitoringSession.id == session_id)
+                    .options(
+                        selectinload(MonitoringSession.attempt)
+                        .selectinload(AssessmentAttempt.assessment)
+                        .selectinload(Assessment.course),
+                        selectinload(MonitoringSession.attempt)
+                        .selectinload(AssessmentAttempt.assessment)
+                        .selectinload(Assessment.class_),
+                        selectinload(MonitoringSession.classroom_session)
+                        .selectinload(ClassroomSession.class_)
+                        .selectinload(Class.course),
+                    )
+                )
+                mon_session = await handshake_db.scalar(sess_stmt)
+                if mon_session is None or not MonitoringService._is_instructor_or_admin(
+                    mon_session, user.id, is_admin(user)
+                ):
+                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    return
+                session_status_val = mon_session.status
+                if handshake_db.in_transaction():
+                    await handshake_db.rollback()
+    except Exception:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    await websocket.accept()
+    student_online = await exam_proctor_relay.connect_watcher(session_id, websocket)
+
+    try:
+        await websocket.send_json(
+            {
+                "type": "inspector_connected",
+                "session_id": str(session_id),
+                "session_status": session_status_val,
+                "student_online": student_online,
+            }
+        )
+        while True:
+            raw_msg = await websocket.receive_text()
+            try:
+                msg = json.loads(raw_msg)
+            except Exception:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            msg_type = msg.get("type")
+            if msg_type == "ping":
+                await websocket.send_json({"type": "pong"})
+            elif msg_type == "request_snapshot":
+                await exam_proctor_relay.send_to_student(
+                    session_id,
+                    {"type": "request_snapshot", "session_id": str(session_id)},
+                )
+            elif msg_type == "proctor_message":
+                text_val = str(msg.get("message") or "").strip()[:300]
+                if text_val:
+                    delivered = await exam_proctor_relay.send_to_student(
+                        session_id,
+                        {
+                            "type": "proctor_message",
+                            "session_id": str(session_id),
+                            "message": text_val,
+                            "sent_at": datetime.now(UTC).isoformat(),
+                        },
+                    )
+                    await websocket.send_json(
+                        {
+                            "type": "proctor_message_ack",
+                            "delivered": delivered,
+                            "message": text_val,
+                        }
+                    )
+    except WebSocketDisconnect:
+        logger.info(
+            "teacher_proctor_inspect_disconnected",
+            extra={"session_id": str(session_id), "user_id": str(user_id)},
+        )
+    except asyncio.CancelledError:
+        raise
+    finally:
+        await exam_proctor_relay.disconnect_watcher(session_id, websocket)

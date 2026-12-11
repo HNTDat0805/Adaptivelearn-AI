@@ -42,6 +42,7 @@ from backend.app.models.monitoring import (
     ObservationDataQuality,
     ObservationSignal,
     ObservationStatus,
+    SignalType,
 )
 from backend.app.models.teacher import (
     AlertSeverity,
@@ -49,6 +50,7 @@ from backend.app.models.teacher import (
     TeacherAlert,
     TeacherIntervention,
 )
+from backend.app.services.exam_proctor_relay import exam_proctor_relay
 from backend.app.services.monitoring.aggregator import EventAggregationService
 
 
@@ -1686,9 +1688,63 @@ class TeacherRepository:
                 latest_agg = aggregator.build_aggregate(s, list(s.signals))
             latest_gem = s.gemini_analyses[-1] if s.gemini_analyses else None
 
+            latest_expression: str | None = None
+            latest_gaze_direction: str | None = None
+            latest_head_direction: str | None = None
+            for sig in reversed(s.signals):
+                sig_meta = sig.signal_metadata or {}
+                if (
+                    latest_expression is None
+                    and sig.signal_type == SignalType.FACIAL_EXPRESSION_DETECTED.value
+                ):
+                    latest_expression = sig.signal_value
+                elif (
+                    latest_expression is None
+                    and sig.signal_type == SignalType.MOUTH_ACTIVITY_DETECTED.value
+                ):
+                    latest_expression = sig.signal_value or "talking_or_whispering"
+
+                if latest_gaze_direction is None and sig.signal_type in {
+                    SignalType.POSSIBLE_OFF_SCREEN_GAZE.value,
+                    SignalType.GAZE_FORWARD.value,
+                    SignalType.GAZE_TOWARD_SCREEN.value,
+                    SignalType.GAZE_AWAY_FROM_SCREEN.value,
+                }:
+                    gaze_dir = sig_meta.get("gaze_direction")
+                    latest_gaze_direction = (
+                        str(gaze_dir) if gaze_dir else (sig.signal_value or "forward")
+                    )
+
+                if latest_head_direction is None and sig.signal_type in {
+                    SignalType.HEAD_DIRECTION_CHANGED.value,
+                    SignalType.HEAD_AWAY.value,
+                    SignalType.HEAD_DOWN.value,
+                    SignalType.HEAD_FORWARD.value,
+                }:
+                    head_dir = sig_meta.get("head_direction")
+                    latest_head_direction = (
+                        str(head_dir) if head_dir else (sig.signal_value or "forward")
+                    )
+                if (
+                    latest_expression is not None
+                    and latest_gaze_direction is not None
+                    and latest_head_direction is not None
+                ):
+                    break
+
+            attempt_obj = s.attempt
+            assessment_obj = attempt_obj.assessment if attempt_obj else None
+            violation_count = (
+                int(attempt_obj.violation_count or 0) if attempt_obj else 0
+            )
+            max_violations = (
+                int(assessment_obj.max_violations or 3) if assessment_obj else 3
+            )
+
             attention_status = (
                 "REVIEW_SUGGESTED"
                 if len(anomalies) >= self._settings.TEACHER_MONITORING_ANOMALY_THRESHOLD
+                or violation_count > 0
                 or s.camera_state == "camera_unavailable"
                 or (
                     latest_agg is not None
@@ -1737,6 +1793,27 @@ class TeacherRepository:
                     "latest_gemini_summary": (
                         latest_gem.analysis_summary if latest_gem else None
                     ),
+                    "violation_count": violation_count,
+                    "max_violations": max_violations,
+                    "violation_events": (
+                        list(attempt_obj.violation_events or []) if attempt_obj else []
+                    ),
+                    "auto_submitted_reason": (
+                        attempt_obj.auto_submitted_reason if attempt_obj else None
+                    ),
+                    "require_camera": (
+                        bool(assessment_obj.require_camera) if assessment_obj else False
+                    ),
+                    "prevent_tab_switch": (
+                        bool(assessment_obj.prevent_tab_switch)
+                        if assessment_obj
+                        else False
+                    ),
+                    "expires_at": attempt_obj.expires_at if attempt_obj else None,
+                    "latest_expression": latest_expression,
+                    "latest_gaze_direction": latest_gaze_direction,
+                    "latest_head_direction": latest_head_direction,
+                    "is_student_connected": exam_proctor_relay.is_student_online(s.id),
                 }
             )
 
@@ -1858,6 +1935,17 @@ class TeacherRepository:
                     ),
                     "latest_gemini_analyzed_at": (
                         latest_gem.analyzed_at if latest_gem else None
+                    ),
+                    "violation_count": (
+                        int(s.attempt.violation_count or 0) if s.attempt else 0
+                    ),
+                    "max_violations": (
+                        int(s.attempt.assessment.max_violations or 3)
+                        if s.attempt and s.attempt.assessment
+                        else 3
+                    ),
+                    "auto_submitted_reason": (
+                        s.attempt.auto_submitted_reason if s.attempt else None
                     ),
                 }
             )

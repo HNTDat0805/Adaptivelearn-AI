@@ -1,0 +1,540 @@
+import {
+  AlertTriangle,
+  Camera,
+  CameraOff,
+  Compass,
+  Eye,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  Smile,
+  Sparkles,
+  UserCheck,
+  Wifi,
+  WifiOff,
+} from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
+import { MonitoringService } from "@/client/monitoringService"
+import type { LiveSessionMonitoringItem } from "@/client/teacherService"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
+import { safeCloseWebSocket } from "@/utils"
+
+interface LiveStudentInspectorSheetProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  session: LiveSessionMonitoringItem | null
+  onOpenFullReport?: (
+    sessionId: string,
+    studentName: string,
+    assessmentTitle: string,
+  ) => void
+}
+
+interface LiveTelemetrySnapshot {
+  face_count?: number
+  head_direction?: string
+  gaze_direction?: string | null
+  gaze_off_screen?: boolean
+  expression?: string
+  mouth_moving?: boolean
+  confidence?: number
+  camera_state?: string
+  violation_count?: number
+  max_violations?: number
+  answered_count?: number
+  total_questions?: number
+}
+
+const HEAD_LABELS: Record<string, string> = {
+  forward: "Nhìn thẳng",
+  left: "Quay trái",
+  right: "Quay phải",
+  up: "Ngửa đầu",
+  down: "Cúi đầu",
+}
+
+const EXPRESSION_LABELS: Record<string, string> = {
+  neutral_focused: "Tập trung bình thường",
+  talking_or_whispering: "Cử động miệng / nói chuyện",
+  anxious_tense: "Căng thẳng / lo âu",
+  smiling_distracted: "Biểu cảm phân tâm",
+}
+
+const VIOLATION_TYPE_LABELS: Record<string, string> = {
+  TAB_SWITCH: "Chuyển tab trình duyệt",
+  WINDOW_BLUR: "Rời khỏi cửa sổ bài thi",
+  CAMERA_OFF: "Tắt camera",
+  CAMERA_INTERRUPTED: "Gián đoạn luồng camera",
+  CAMERA_PERMISSION_DENIED: "Từ chối quyền camera",
+  CAMERA_OCCLUDED: "Che khuất ống kính camera",
+}
+
+export function LiveStudentInspectorSheet({
+  open,
+  onOpenChange,
+  session,
+  onOpenFullReport,
+}: LiveStudentInspectorSheetProps) {
+  const [wsConnected, setWsConnected] = useState(false)
+  const [studentOnline, setStudentOnline] = useState(false)
+  const [liveFrameUrl, setLiveFrameUrl] = useState<string | null>(null)
+  const [lastFrameAt, setLastFrameAt] = useState<string | null>(null)
+  const [telemetry, setTelemetry] = useState<LiveTelemetrySnapshot>({})
+  const [reminderText, setReminderText] = useState("")
+  const [extraViolations, setExtraViolations] = useState<
+    Array<{
+      violation_number: number
+      violation_type: string
+      detail?: string
+      occurred_at: string
+    }>
+  >([])
+  const [liveAutoSubmitted, setLiveAutoSubmitted] = useState(false)
+  const wsRef = useRef<WebSocket | null>(null)
+
+  useEffect(() => {
+    setLiveFrameUrl(null)
+    setLastFrameAt(null)
+    setTelemetry({})
+    setExtraViolations([])
+    setLiveAutoSubmitted(false)
+    setStudentOnline(Boolean(session?.is_student_connected))
+
+    if (!open || !session?.session_id || typeof WebSocket === "undefined") {
+      return
+    }
+    const token =
+      typeof localStorage !== "undefined"
+        ? localStorage.getItem("access_token")
+        : null
+    if (!token) return
+
+    let disposed = false
+    const ws = new WebSocket(
+      MonitoringService.getProctorInspectWsUrl(session.session_id),
+    )
+    wsRef.current = ws
+
+    ws.onopen = () => {
+      if (!disposed) setWsConnected(true)
+    }
+    ws.onmessage = (evt) => {
+      if (disposed) return
+      try {
+        const msg = JSON.parse(evt.data) as {
+          type?: string
+          student_online?: boolean
+          online?: boolean
+          frame_data_url?: string | null
+          captured_at?: string
+          telemetry?: LiveTelemetrySnapshot
+          violation?: {
+            violation_number: number
+            violation_type: string
+            detail?: string
+            occurred_at: string
+          }
+          auto_submitted?: boolean
+          delivered?: boolean
+        }
+        if (msg.type === "inspector_connected") {
+          setStudentOnline(Boolean(msg.student_online))
+        } else if (msg.type === "student_connection_state") {
+          setStudentOnline(Boolean(msg.online))
+        } else if (msg.type === "live_frame") {
+          setStudentOnline(true)
+          if (msg.frame_data_url) {
+            setLiveFrameUrl(msg.frame_data_url)
+          }
+          if (msg.captured_at) {
+            setLastFrameAt(msg.captured_at)
+          }
+          if (msg.telemetry) {
+            setTelemetry(msg.telemetry)
+          }
+        } else if (
+          msg.type === "exam_violation" ||
+          msg.type === "exam_auto_submitted"
+        ) {
+          if (msg.violation) {
+            setExtraViolations((prev) => {
+              if (
+                prev.some(
+                  (v) => v.violation_number === msg.violation?.violation_number,
+                )
+              ) {
+                return prev
+              }
+              return [...prev, msg.violation!]
+            })
+          }
+          if (msg.auto_submitted || msg.type === "exam_auto_submitted") {
+            setLiveAutoSubmitted(true)
+            toast.error(
+              `${session.student_name} vừa chạm giới hạn vi phạm và đã tự động nộp bài.`,
+            )
+          }
+        } else if (msg.type === "proctor_message_ack") {
+          if (msg.delivered) {
+            toast.success("Đã gửi nhắc nhở trực tiếp tới sinh viên.")
+          } else {
+            toast.warning("Sinh viên hiện không trực tuyến trên kênh giám sát.")
+          }
+        }
+      } catch {
+        // Ignore malformed WS payloads
+      }
+    }
+    ws.onclose = () => {
+      if (!disposed) setWsConnected(false)
+    }
+    ws.onerror = () => {
+      if (!disposed) setWsConnected(false)
+    }
+
+    return () => {
+      disposed = true
+      setWsConnected(false)
+      safeCloseWebSocket(ws)
+      if (wsRef.current === ws) {
+        wsRef.current = null
+      }
+    }
+  }, [
+    open,
+    session?.session_id,
+    session?.student_name,
+    session?.is_student_connected,
+  ])
+
+  if (!session) return null
+
+  const baseViolations = session.violation_events || []
+  const mergedViolations = [...baseViolations]
+  for (const ev of extraViolations) {
+    if (
+      !mergedViolations.some((v) => v.violation_number === ev.violation_number)
+    ) {
+      mergedViolations.push(ev)
+    }
+  }
+  const effectiveViolationCount = Math.max(
+    session.violation_count ?? 0,
+    telemetry.violation_count ?? 0,
+    mergedViolations.length,
+  )
+  const maxViolations = telemetry.max_violations ?? session.max_violations ?? 3
+  const effectiveExpression =
+    telemetry.expression || session.latest_expression || "neutral_focused"
+  const effectiveHead =
+    telemetry.head_direction || session.latest_head_direction || "forward"
+  const effectiveGaze =
+    telemetry.gaze_direction ?? session.latest_gaze_direction ?? "forward"
+  const effectiveGazeOff =
+    telemetry.gaze_off_screen ??
+    (Boolean(session.latest_gaze_direction) &&
+      session.latest_gaze_direction !== "forward")
+
+  const handleRequestSnapshot = () => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "request_snapshot" }))
+    }
+  }
+
+  const handleSendReminder = () => {
+    const trimmed = reminderText.trim()
+    if (!trimmed) return
+    if (wsRef.current?.readyState !== WebSocket.OPEN) {
+      toast.error("Kết nối kiểm tra trực tiếp chưa sẵn sàng.")
+      return
+    }
+    wsRef.current.send(
+      JSON.stringify({ type: "proctor_message", message: trimmed }),
+    )
+    setReminderText("")
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        data-testid="live-student-inspector-sheet"
+        className="w-full sm:max-w-2xl overflow-y-auto"
+      >
+        <SheetHeader className="pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <SheetTitle className="flex items-center gap-2">
+              <Camera className="size-5 text-primary" aria-hidden="true" />
+              Kiểm tra Trực tiếp: {session.student_name}
+            </SheetTitle>
+            <div className="flex items-center gap-1.5">
+              <Badge
+                variant={studentOnline ? "outline" : "secondary"}
+                className={
+                  studentOnline
+                    ? "border-success/40 bg-success/10 text-success text-xs gap-1"
+                    : "text-xs gap-1"
+                }
+              >
+                {studentOnline ? (
+                  <Wifi className="size-3" aria-hidden="true" />
+                ) : (
+                  <WifiOff className="size-3" aria-hidden="true" />
+                )}
+                {studentOnline ? "Đang kết nối" : "Chờ kết nối"}
+              </Badge>
+              <Badge
+                variant={
+                  effectiveViolationCount > 0 ? "destructive" : "outline"
+                }
+                className="text-xs font-mono"
+              >
+                Vi phạm: {effectiveViolationCount}/{maxViolations}
+              </Badge>
+            </div>
+          </div>
+          <SheetDescription>
+            {session.assessment_title} • Hình ảnh truyền trực tiếp tức thời
+            (không lưu trữ video trên máy chủ).
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="space-y-4 pb-6">
+          {liveAutoSubmitted && (
+            <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-xs font-medium text-destructive flex items-center gap-2">
+              <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+              Bài thi của sinh viên này vừa được hệ thống tự động nộp do chạm
+              giới hạn cảnh báo.
+            </div>
+          )}
+
+          {/* Live Camera Viewport */}
+          <Card className="p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-foreground">
+                  Camera sinh viên theo thời gian thực
+                </span>
+                {liveFrameUrl && (
+                  <Badge className="bg-destructive text-destructive-foreground text-[10px] px-1.5 py-0">
+                    LIVE
+                  </Badge>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {lastFrameAt && (
+                  <span className="text-[11px] font-mono text-muted-foreground">
+                    {new Date(lastFrameAt).toLocaleTimeString("vi-VN")}
+                  </span>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs gap-1"
+                  onClick={handleRequestSnapshot}
+                  disabled={!wsConnected}
+                >
+                  <RefreshCw className="size-3" aria-hidden="true" />
+                  Làm mới ảnh
+                </Button>
+              </div>
+            </div>
+
+            <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-muted border flex items-center justify-center">
+              {liveFrameUrl ? (
+                <img
+                  src={liveFrameUrl}
+                  alt={`Camera trực tiếp của ${session.student_name}`}
+                  className="w-full h-full object-contain bg-black"
+                />
+              ) : (
+                <div className="text-center space-y-2 p-6 text-muted-foreground">
+                  <CameraOff className="size-8 mx-auto opacity-60" />
+                  <p className="text-xs">
+                    {studentOnline
+                      ? "Đang chờ khung hình trực tiếp từ thiết bị sinh viên..."
+                      : "Sinh viên chưa mở luồng camera trực tiếp hoặc đã rời phòng thi."}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {typeof telemetry.answered_count === "number" && (
+              <div className="text-[11px] text-muted-foreground flex items-center justify-between pt-1">
+                <span>
+                  Tiến độ làm bài: {telemetry.answered_count} /{" "}
+                  {telemetry.total_questions ?? "?"} câu đã chọn
+                </span>
+                <span>
+                  Độ tin cậy AI:{" "}
+                  {Math.round(
+                    (telemetry.confidence ?? session.average_confidence ?? 0) *
+                      100,
+                  )}
+                  %
+                </span>
+              </div>
+            )}
+          </Card>
+
+          {/* Real-time AI Gaze / Expression / Head Telemetry */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <Card className="p-2.5 space-y-1">
+              <div className="text-muted-foreground flex items-center gap-1">
+                <UserCheck className="size-3" aria-hidden="true" /> Khuôn mặt
+              </div>
+              <div className="font-semibold text-foreground">
+                {telemetry.face_count ?? 1} khuôn mặt
+              </div>
+            </Card>
+
+            <Card className="p-2.5 space-y-1">
+              <div className="text-muted-foreground flex items-center gap-1">
+                <Eye className="size-3" aria-hidden="true" /> Ánh mắt
+              </div>
+              <div
+                className={`font-semibold ${
+                  effectiveGazeOff ? "text-warning" : "text-foreground"
+                }`}
+              >
+                {effectiveGazeOff
+                  ? `Liếc lệch (${effectiveGaze})`
+                  : "Hướng màn hình"}
+              </div>
+            </Card>
+
+            <Card className="p-2.5 space-y-1">
+              <div className="text-muted-foreground flex items-center gap-1">
+                <Smile className="size-3" aria-hidden="true" /> Biểu cảm
+              </div>
+              <div
+                className={`font-semibold ${
+                  telemetry.mouth_moving ||
+                  effectiveExpression !== "neutral_focused"
+                    ? "text-warning"
+                    : "text-foreground"
+                }`}
+              >
+                {EXPRESSION_LABELS[effectiveExpression] || effectiveExpression}
+              </div>
+            </Card>
+
+            <Card className="p-2.5 space-y-1">
+              <div className="text-muted-foreground flex items-center gap-1">
+                <Compass className="size-3" aria-hidden="true" /> Hướng đầu
+              </div>
+              <div className="font-semibold text-foreground">
+                {HEAD_LABELS[effectiveHead] || effectiveHead}
+              </div>
+            </Card>
+          </div>
+
+          {/* Direct Reminder Message to Student */}
+          <Card className="p-3 space-y-2">
+            <div className="text-xs font-semibold text-foreground">
+              Gửi nhắc nhở trực tiếp tới sinh viên
+            </div>
+            <div className="flex gap-2">
+              <Input
+                value={reminderText}
+                onChange={(e) => setReminderText(e.target.value)}
+                placeholder="VD: Vui lòng nhìn thẳng vào màn hình và không chuyển tab..."
+                className="h-8 text-xs"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    handleSendReminder()
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 text-xs gap-1 shrink-0"
+                disabled={!reminderText.trim() || !wsConnected}
+                onClick={handleSendReminder}
+              >
+                <Send className="size-3" aria-hidden="true" />
+                Gửi nhắc nhở
+              </Button>
+            </div>
+          </Card>
+
+          {/* Recorded Violations List */}
+          <Card className="p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <AlertTriangle
+                  className="size-3.5 text-warning"
+                  aria-hidden="true"
+                />
+                Lịch sử Cảnh báo / Vi phạm ({mergedViolations.length}/
+                {maxViolations})
+              </span>
+              {onOpenFullReport && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs gap-1"
+                  onClick={() =>
+                    onOpenFullReport(
+                      session.session_id,
+                      session.student_name,
+                      session.assessment_title,
+                    )
+                  }
+                >
+                  <Sparkles className="size-3" aria-hidden="true" />
+                  Báo cáo AI đầy đủ
+                </Button>
+              )}
+            </div>
+
+            {mergedViolations.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Chưa ghi nhận lần vi phạm rời tab hay tắt camera nào.
+              </p>
+            ) : (
+              <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                {mergedViolations.map((v) => (
+                  <div
+                    key={`${v.violation_number}-${v.occurred_at}`}
+                    className="rounded border px-2.5 py-1.5 text-xs flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-semibold text-destructive">
+                        Lần {v.violation_number}:{" "}
+                        {VIOLATION_TYPE_LABELS[v.violation_type] ||
+                          v.violation_type}
+                      </span>
+                      {v.detail && (
+                        <p className="text-[11px] text-muted-foreground">
+                          {v.detail}
+                        </p>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-mono text-muted-foreground shrink-0">
+                      {new Date(v.occurred_at).toLocaleTimeString("vi-VN")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}

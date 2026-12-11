@@ -157,6 +157,8 @@ OPTICAL_LEARNER_SIGNAL_TYPES = frozenset(
         SignalType.HEAD_DIRECTION_CHANGED.value,
         SignalType.GAZE_FORWARD.value,
         SignalType.GAZE_TOWARD_SCREEN.value,
+        SignalType.FACIAL_EXPRESSION_DETECTED.value,
+        SignalType.MOUTH_ACTIVITY_DETECTED.value,
     }
 )
 CAMERA_HARDWARE_OR_QUALITY_SIGNAL_TYPES = frozenset(
@@ -174,6 +176,8 @@ BROWSER_SIGNAL_TYPES = frozenset(
         SignalType.WINDOW_BLUR.value,
         SignalType.WINDOW_FOCUS.value,
         SignalType.TAB_SWITCH.value,
+        SignalType.EXAM_VIOLATION_WARNING.value,
+        SignalType.EXAM_AUTO_SUBMITTED.value,
     }
 )
 
@@ -721,6 +725,8 @@ class GazeAttentionDetector(BaseMonitoringDetector):
         SignalType.ATTENTION_UNCERTAIN.value,
         SignalType.HEAD_DIRECTION_CHANGED.value,
         SignalType.POSSIBLE_OFF_SCREEN_GAZE.value,
+        SignalType.FACIAL_EXPRESSION_DETECTED.value,
+        SignalType.MOUTH_ACTIVITY_DETECTED.value,
     }
 
     def __init__(self, settings: Settings | None = None) -> None:
@@ -766,6 +772,8 @@ class BrowserFocusDetector(BaseMonitoringDetector):
         SignalType.WINDOW_BLUR.value,
         SignalType.WINDOW_FOCUS.value,
         SignalType.TAB_SWITCH.value,
+        SignalType.EXAM_VIOLATION_WARNING.value,
+        SignalType.EXAM_AUTO_SUBMITTED.value,
     }
 
     def __init__(self, settings: Settings | None = None) -> None:

@@ -1,13 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
-import { AlertTriangle, Clock, Send } from "lucide-react"
+import {
+  AlertTriangle,
+  Camera,
+  Clock,
+  MessageSquareWarning,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+} from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
 
 import {
   AttemptsService,
   type StudentQuestionResponse,
   type SubmitAnswerItem,
 } from "@/client"
+import {
+  type AttemptViolationType,
+  MonitoringService,
+} from "@/client/monitoringService"
 import { CameraMonitoringBadge } from "@/components/monitoring/CameraMonitoringBadge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -53,7 +66,25 @@ function AssessmentRunnerPage() {
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false)
   const [monitoringConsent, setMonitoringConsent] = useState(false)
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
+  const [violationCount, setViolationCount] = useState<number>(0)
+  const [violationWarning, setViolationWarning] = useState<{
+    count: number
+    max: number
+    remaining: number
+    detail: string
+  } | null>(null)
+  const [dismissedProctorBannerAt, setDismissedProctorBannerAt] = useState<
+    string | null
+  >(null)
   const autoSubmittedRef = useRef(false)
+  const cameraActivatedOnceRef = useRef(false)
+  const lastViolationAtRef = useRef(0)
+  const recordingViolationRef = useRef(false)
+  const selectedAnswersRef = useRef<Record<string, string[]>>({})
+  selectedAnswersRef.current = selectedAnswers
+  const reportViolationRef = useRef<
+    (type: AttemptViolationType, detail: string) => Promise<void>
+  >(async () => {})
 
   // 1. Fetch Attempt & Question Snapshots
   const {
@@ -70,7 +101,24 @@ function AssessmentRunnerPage() {
     },
   })
 
-  // Camera & MediaPipe CV Observational Monitoring (requires explicit consent)
+  const requireCamera = Boolean(
+    attempt?.require_camera ?? attempt?.assessment_type === "EXAM",
+  )
+  const preventTabSwitch = Boolean(
+    attempt?.prevent_tab_switch ?? attempt?.assessment_type === "EXAM",
+  )
+  const maxViolations = attempt?.max_violations ?? 3
+
+  useEffect(() => {
+    if (attempt?.status === "IN_PROGRESS" && requireCamera) {
+      setMonitoringConsent(true)
+    }
+    if (typeof attempt?.violation_count === "number") {
+      setViolationCount(attempt.violation_count)
+    }
+  }, [attempt?.status, attempt?.violation_count, requireCamera])
+
+  // Camera & MediaPipe CV Observational Monitoring (requires explicit consent or strict EXAM policy)
   const {
     sessionStatus,
     cameraState,
@@ -80,24 +128,70 @@ function AssessmentRunnerPage() {
     modelInitError,
     faceCount,
     headDirection,
+    gazeDirection,
+    gazeOffScreen,
+    facialExpression,
+    mouthMoving,
+    isTeacherWatching,
+    lastProctorMessage,
     confidence,
     currentFps,
     offlineQueueSize,
     videoRef,
+    isAcquiringMediaRef,
     signalsCount,
     lastAnomaly,
     errorMessage: cameraErrorMessage,
     configError,
     imageQualityState,
     lensOcclusionState,
+    queueSignal,
     pauseMonitoring,
     resumeMonitoring,
     stopMonitoring,
+    retryCamera,
   } = useCameraMonitoring({
     attemptId: attempt?.id,
     enabled: attempt?.status === "IN_PROGRESS",
     userConsent: monitoringConsent,
+    onCameraViolation: (reason, detail) => {
+      if (requireCamera && cameraActivatedOnceRef.current) {
+        void reportViolationRef.current(reason, detail)
+      }
+    },
+    getLiveTelemetryMeta: () => {
+      const qs = attempt?.questions || []
+      const answered = Object.keys(selectedAnswersRef.current).filter(
+        (k) => (selectedAnswersRef.current[k] || []).length > 0,
+      ).length
+      return {
+        violation_count: violationCount,
+        max_violations: maxViolations,
+        answered_count: answered,
+        total_questions: qs.length,
+      }
+    },
   })
+
+  const isCameraGateSatisfied =
+    !requireCamera || (isStreaming && cameraState === "camera_stream_started")
+
+  useEffect(() => {
+    if (isStreaming && cameraState === "camera_stream_started") {
+      cameraActivatedOnceRef.current = true
+    }
+  }, [isStreaming, cameraState])
+
+  useEffect(() => {
+    if (
+      lastProctorMessage &&
+      lastProctorMessage.sentAt !== dismissedProctorBannerAt
+    ) {
+      toast.warning("Nhắc nhở từ giảng viên giám sát", {
+        description: lastProctorMessage.message,
+      })
+    }
+  }, [lastProctorMessage, dismissedProctorBannerAt])
 
   // If already submitted or graded, redirect straight to result
   useEffect(() => {
@@ -178,6 +272,159 @@ function AssessmentRunnerPage() {
     autoSubmittedRef.current = true
     submitMutateRef.current()
   }, [submitMutation.isPending])
+
+  const reportViolation = useCallback(
+    async (violationType: AttemptViolationType, detail: string) => {
+      if (
+        attempt?.status !== "IN_PROGRESS" ||
+        autoSubmittedRef.current ||
+        submitMutation.isPending ||
+        recordingViolationRef.current
+      ) {
+        return
+      }
+      const nowMs = Date.now()
+      if (nowMs - lastViolationAtRef.current < 2000) {
+        return
+      }
+      lastViolationAtRef.current = nowMs
+      recordingViolationRef.current = true
+
+      try {
+        const qs = attempt.questions || []
+        const answersPayload: SubmitAnswerItem[] = qs.map((q) => ({
+          question_id: q.id,
+          selected_option_ids: selectedAnswersRef.current[q.id] || [],
+        }))
+
+        const res = await MonitoringService.recordAttemptViolation(attemptId, {
+          violation_type: violationType,
+          detail,
+          answers: answersPayload,
+        })
+
+        setViolationCount(res.violation_count)
+
+        if (res.auto_submitted || res.limit_reached) {
+          autoSubmittedRef.current = true
+          queueSignal({
+            signal_type: "EXAM_AUTO_SUBMITTED",
+            signal_value: violationType,
+            confidence: 1.0,
+            source: "browser_focus_detector",
+            signal_metadata: {
+              violation_count: res.violation_count,
+              max_violations: res.max_violations,
+            },
+          })
+          await stopMonitoring()
+          setViolationWarning(null)
+          setIsSubmitConfirmOpen(false)
+          void queryClient.invalidateQueries({ queryKey: ["studentDashboard"] })
+          void queryClient.invalidateQueries({ queryKey: ["studentAnalytics"] })
+          void queryClient.invalidateQueries({ queryKey: ["studentCourses"] })
+          void queryClient.invalidateQueries({ queryKey: ["studentHistory"] })
+          void queryClient.invalidateQueries({
+            queryKey: ["attempt", attemptId],
+          })
+          toast.error(
+            `Vi phạm ${res.violation_count}/${res.max_violations} lần — Hệ thống đã lập tức nộp bài thi!`,
+          )
+          navigate({
+            to: "/assessments/$assessmentId/result/$attemptId",
+            params: { assessmentId, attemptId },
+          })
+        } else {
+          queueSignal({
+            signal_type: "EXAM_VIOLATION_WARNING",
+            signal_value: violationType,
+            confidence: 1.0,
+            source: "browser_focus_detector",
+            signal_metadata: {
+              violation_count: res.violation_count,
+              max_violations: res.max_violations,
+              detail,
+            },
+          })
+          setViolationWarning({
+            count: res.violation_count,
+            max: res.max_violations,
+            remaining: res.remaining_warnings,
+            detail,
+          })
+        }
+      } catch {
+        setViolationCount((prev) => {
+          const next = prev + 1
+          if (next >= maxViolations) {
+            triggerSingleSubmit()
+          } else {
+            setViolationWarning({
+              count: next,
+              max: maxViolations,
+              remaining: Math.max(0, maxViolations - next),
+              detail,
+            })
+          }
+          return next
+        })
+      } finally {
+        recordingViolationRef.current = false
+      }
+    },
+    [
+      attempt,
+      attemptId,
+      assessmentId,
+      maxViolations,
+      navigate,
+      queryClient,
+      queueSignal,
+      stopMonitoring,
+      submitMutation.isPending,
+      triggerSingleSubmit,
+    ],
+  )
+  reportViolationRef.current = reportViolation
+
+  useEffect(() => {
+    if (
+      !preventTabSwitch ||
+      attempt?.status !== "IN_PROGRESS" ||
+      !isCameraGateSatisfied
+    ) {
+      return
+    }
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        void reportViolationRef.current(
+          "TAB_SWITCH",
+          "Bạn đã chuyển sang tab hoặc cửa sổ khác trong khi làm bài thi.",
+        )
+      }
+    }
+
+    const onWindowBlur = () => {
+      if (document.hidden || isAcquiringMediaRef.current) return
+      void reportViolationRef.current(
+        "WINDOW_BLUR",
+        "Cửa sổ làm bài thi bị mất tiêu điểm (rời khỏi màn hình làm bài).",
+      )
+    }
+
+    document.addEventListener("visibilitychange", onVisibility)
+    window.addEventListener("blur", onWindowBlur)
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility)
+      window.removeEventListener("blur", onWindowBlur)
+    }
+  }, [
+    preventTabSwitch,
+    attempt?.status,
+    isCameraGateSatisfied,
+    isAcquiringMediaRef,
+  ])
 
   useEffect(() => {
     if (!attempt?.expires_at || attempt.status !== "IN_PROGRESS") {
@@ -300,6 +547,16 @@ function AssessmentRunnerPage() {
                   {formatCountdown(remainingSeconds)}
                 </Badge>
               )}
+              {(requireCamera || preventTabSwitch) && (
+                <Badge
+                  data-testid="exam-violation-counter"
+                  variant={violationCount > 0 ? "destructive" : "outline"}
+                  className="text-xs font-mono gap-1 tabular-nums"
+                >
+                  <ShieldAlert className="size-3" aria-hidden="true" />
+                  Cảnh báo: {violationCount}/{maxViolations}
+                </Badge>
+              )}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               Đã trả lời {answeredCount} / {totalQuestions} câu hỏi
@@ -351,6 +608,40 @@ function AssessmentRunnerPage() {
         )}
       </div>
 
+      {lastProctorMessage &&
+        lastProctorMessage.sentAt !== dismissedProctorBannerAt && (
+          <div
+            data-testid="proctor-live-message-banner"
+            className="rounded-xl border border-warning/60 bg-warning/15 px-4 py-3 flex items-start justify-between gap-3 text-xs"
+          >
+            <div className="flex items-start gap-2.5">
+              <MessageSquareWarning
+                className="size-4 text-warning shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <div className="space-y-0.5">
+                <p className="font-semibold text-foreground">
+                  Tin nhắn trực tiếp từ giảng viên giám sát
+                </p>
+                <p className="text-foreground/90">
+                  {lastProctorMessage.message}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs shrink-0"
+              onClick={() =>
+                setDismissedProctorBannerAt(lastProctorMessage.sentAt)
+              }
+            >
+              Đã hiểu
+            </Button>
+          </div>
+        )}
+
       {/* Integrity & Observational Telemetry Camera Status */}
       <CameraMonitoringBadge
         cameraState={cameraState}
@@ -368,91 +659,132 @@ function AssessmentRunnerPage() {
         modelInitError={modelInitError}
         faceCount={faceCount}
         headDirection={headDirection}
+        gazeDirection={gazeDirection}
+        gazeOffScreen={gazeOffScreen}
+        facialExpression={facialExpression}
+        mouthMoving={mouthMoving}
+        isTeacherWatching={isTeacherWatching}
         confidence={confidence}
         currentFps={currentFps}
         offlineQueueSize={offlineQueueSize}
         userConsent={monitoringConsent}
+        mandatoryCamera={requireCamera}
         onConsentChange={setMonitoringConsent}
         onPause={() => void pauseMonitoring()}
         onResume={() => void resumeMonitoring()}
         onStop={() => {
-          void stopMonitoring()
-          setMonitoringConsent(false)
+          void stopMonitoring().finally(() => {
+            setMonitoringConsent(false)
+          })
         }}
+        onRetryCamera={retryCamera}
       />
 
-      {/* Questions List */}
-      <div className="space-y-6">
-        {questions.length === 0 ? (
-          <Card className="border-dashed p-8 text-center text-muted-foreground text-sm">
-            Chưa có câu hỏi nào trong lượt làm bài này.
-          </Card>
-        ) : (
-          questions.map((q, qIndex) => {
-            const currentSelection = selectedAnswers[q.id] || []
-            const isMultiple = q.question_type === "MULTIPLE_CHOICE"
+      {/* Questions List (Blocked behind Mandatory Camera Gate for Strict Exams) */}
+      {!isCameraGateSatisfied ? (
+        <Card
+          data-testid="mandatory-camera-gate"
+          className="border-warning/50 bg-warning/5 p-8 text-center space-y-4"
+        >
+          <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-warning/15 text-warning">
+            <Camera className="size-7" aria-hidden="true" />
+          </div>
+          <div className="space-y-1.5 max-w-md mx-auto">
+            <h2 className="text-lg font-bold text-foreground">
+              Bắt buộc mở Camera để làm bài thi
+            </h2>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Bài thi này yêu cầu bật camera liên tục và không chuyển tab. Vui
+              lòng cấp quyền truy cập camera để hiển thị đề thi.
+            </p>
+            {cameraErrorMessage && (
+              <p className="text-xs font-medium text-destructive pt-1">
+                {cameraErrorMessage}
+              </p>
+            )}
+          </div>
+          <Button
+            type="button"
+            onClick={retryCamera}
+            className="gap-2 font-semibold"
+          >
+            <RefreshCw className="size-4" aria-hidden="true" />
+            Mở camera để làm bài
+          </Button>
+        </Card>
+      ) : (
+        <div className="space-y-6">
+          {questions.length === 0 ? (
+            <Card className="border-dashed p-8 text-center text-muted-foreground text-sm">
+              Chưa có câu hỏi nào trong lượt làm bài này.
+            </Card>
+          ) : (
+            questions.map((q, qIndex) => {
+              const currentSelection = selectedAnswers[q.id] || []
+              const isMultiple = q.question_type === "MULTIPLE_CHOICE"
 
-            return (
-              <Card
-                key={q.id}
-                id={`question-${q.id}`}
-                className="py-4 gap-3 scroll-mt-40"
-              >
-                <CardHeader className="pb-3 border-b border-border/30">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-muted-foreground uppercase">
-                      Câu hỏi {qIndex + 1}
-                    </span>
-                    <Badge variant="secondary" className="text-[10px]">
-                      {q.points} điểm
-                    </Badge>
-                  </div>
-                  <CardTitle className="text-base font-semibold leading-relaxed pt-1">
-                    {q.question_text}
-                  </CardTitle>
-                  <p className="text-[11px] text-muted-foreground">
-                    {isMultiple
-                      ? "Chọn tất cả đáp án đúng:"
-                      : "Chọn một đáp án đúng:"}
-                  </p>
-                </CardHeader>
+              return (
+                <Card
+                  key={q.id}
+                  id={`question-${q.id}`}
+                  className="py-4 gap-3 scroll-mt-40"
+                >
+                  <CardHeader className="pb-3 border-b border-border/30">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-muted-foreground uppercase">
+                        Câu hỏi {qIndex + 1}
+                      </span>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {q.points} điểm
+                      </Badge>
+                    </div>
+                    <CardTitle className="text-base font-semibold leading-relaxed pt-1">
+                      {q.question_text}
+                    </CardTitle>
+                    <p className="text-[11px] text-muted-foreground">
+                      {isMultiple
+                        ? "Chọn tất cả đáp án đúng:"
+                        : "Chọn một đáp án đúng:"}
+                    </p>
+                  </CardHeader>
 
-                <CardContent className="p-4 space-y-2.5">
-                  {q.options?.map((opt) => {
-                    const isSelected = currentSelection.includes(opt.id)
+                  <CardContent className="p-4 space-y-2.5">
+                    {q.options?.map((opt) => {
+                      const isSelected = currentSelection.includes(opt.id)
 
-                    return (
-                      <label
-                        key={opt.id}
-                        htmlFor={`opt-${opt.id}`}
-                        className={`flex items-center gap-3 p-3 rounded-lg border text-sm transition cursor-pointer ${
-                          isSelected
-                            ? "border-primary bg-primary/10 font-medium"
-                            : "border-border/50 bg-secondary/30 hover:bg-secondary/60"
-                        }`}
-                      >
-                        <Checkbox
-                          id={`opt-${opt.id}`}
-                          checked={isSelected}
-                          onCheckedChange={() =>
-                            isMultiple
-                              ? handleMultiSelect(q.id, opt.id)
-                              : handleSingleSelect(q.id, opt.id)
-                          }
-                          className="shrink-0"
-                        />
-                        <span className="flex-1 leading-snug">
-                          {opt.option_text}
-                        </span>
-                      </label>
-                    )
-                  })}
-                </CardContent>
-              </Card>
-            )
-          })
-        )}
-      </div>
+                      return (
+                        <label
+                          key={opt.id}
+                          htmlFor={`opt-${opt.id}`}
+                          className={`flex items-center gap-3 p-3 rounded-lg border text-sm transition cursor-pointer ${
+                            isSelected
+                              ? "border-primary bg-primary/10 font-medium"
+                              : "border-border/50 bg-secondary/30 hover:bg-secondary/60"
+                          }`}
+                        >
+                          <Checkbox
+                            id={`opt-${opt.id}`}
+                            checked={isSelected}
+                            onCheckedChange={() =>
+                              isMultiple
+                                ? handleMultiSelect(q.id, opt.id)
+                                : handleSingleSelect(q.id, opt.id)
+                            }
+                            className="shrink-0"
+                          />
+                          <span className="flex-1 leading-snug">
+                            {opt.option_text}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </CardContent>
+                </Card>
+              )
+            })
+          )}
+        </div>
+      )}
 
       {/* Bottom Submit Action */}
       <div className="pt-4 flex justify-end">
@@ -469,6 +801,44 @@ function AssessmentRunnerPage() {
           Hoàn tất &amp; Nộp bài
         </Button>
       </div>
+
+      {/* Violation Warning Dialog */}
+      <Dialog
+        open={violationWarning !== null}
+        onOpenChange={(open) => {
+          if (!open) setViolationWarning(null)
+        }}
+      >
+        <DialogContent data-testid="exam-violation-warning-dialog">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-5 shrink-0" aria-hidden="true" />
+              Cảnh báo vi phạm lần {violationWarning?.count ?? 0}/
+              {violationWarning?.max ?? maxViolations}
+            </DialogTitle>
+            <DialogDescription asChild>
+              <div className="space-y-2 pt-2 text-sm text-muted-foreground">
+                <p className="text-foreground font-medium">
+                  {violationWarning?.detail}
+                </p>
+                <p>
+                  Bạn chỉ còn{" "}
+                  <strong className="text-destructive">
+                    {violationWarning?.remaining ?? 0} lần cảnh báo
+                  </strong>
+                  . Nếu vi phạm đủ {violationWarning?.max ?? maxViolations} lần,
+                  hệ thống sẽ <strong>lập tức tự động nộp bài thi</strong>.
+                </p>
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => setViolationWarning(null)}>
+              Tôi đã hiểu, tiếp tục làm bài
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirmation Dialog */}
       <Dialog open={isSubmitConfirmOpen} onOpenChange={setIsSubmitConfirmOpen}>

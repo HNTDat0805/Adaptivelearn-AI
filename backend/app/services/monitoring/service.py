@@ -1726,6 +1726,39 @@ class MonitoringService:
             "{name}: chuyển cửa sổ / tab trình duyệt",
             "{name} vừa rời cửa sổ buổi học hoặc chuyển sang tab khác.",
         )
+        mouth_activity_spec = (
+            "mouth_activity",
+            AlertSeverity.MEDIUM.value,
+            "{name}: tín hiệu cử động miệng / trao đổi kéo dài",
+            "Hệ thống ghi nhận cử động miệng lặp lại hoặc kéo dài của {name} "
+            "trong lúc làm bài (đề nghị giảng viên kiểm tra trực tiếp).",
+        )
+        facial_expression_spec = (
+            "facial_expression",
+            AlertSeverity.MEDIUM.value,
+            "{name}: tín hiệu biểu cảm gương mặt bất thường",
+            "Hệ thống ghi nhận dấu hiệu biểu cảm gương mặt bất thường của {name} "
+            "trong lúc làm bài (đề nghị giảng viên kiểm tra trực tiếp).",
+        )
+        gaze_glance_spec = (
+            "gaze_glance",
+            AlertSeverity.MEDIUM.value,
+            "{name}: ánh mắt liếc lệch màn hình nhiều lần",
+            "Hệ thống ghi nhận ánh mắt của {name} liếc lệch khỏi màn hình nhiều lần "
+            "trong thời gian ngắn (đề nghị giảng viên kiểm tra trực tiếp).",
+        )
+        exam_violation_spec = (
+            "exam_violation",
+            AlertSeverity.HIGH.value,
+            "{name}: cảnh báo rời màn hình / tắt camera khi thi",
+            "Hệ thống ghi nhận cảnh báo giám sát thi đối với {name}.",
+        )
+        exam_auto_submit_spec = (
+            "exam_auto_submit",
+            AlertSeverity.CRITICAL.value,
+            "{name}: hệ thống đã tự động nộp bài thi",
+            "Bài thi của {name} đã được tự động nộp sau khi chạm giới hạn cảnh báo.",
+        )
 
         alert_specs: dict[str, tuple[str, str, str, str]] = {
             SignalType.ANOMALY_MULTIPLE_PERSONS.value: multi_face_spec,
@@ -1744,6 +1777,9 @@ class MonitoringService:
             SignalType.PROLONGED_EYE_CLOSURE.value: eye_closure_spec,
             SignalType.TAB_SWITCH.value: tab_switch_spec,
             SignalType.WINDOW_BLUR.value: tab_switch_spec,
+            SignalType.MOUTH_ACTIVITY_DETECTED.value: mouth_activity_spec,
+            SignalType.EXAM_VIOLATION_WARNING.value: exam_violation_spec,
+            SignalType.EXAM_AUTO_SUBMITTED.value: exam_auto_submit_spec,
         }
 
         ordered = sorted(saved_signals, key=lambda s: _as_utc(s.timestamp))
@@ -1764,6 +1800,15 @@ class MonitoringService:
                 and meta.get("sub_category") == "head_down"
             ):
                 spec = head_down_spec
+            elif sig.signal_type == SignalType.FACIAL_EXPRESSION_DETECTED.value:
+                expr_val = (sig.signal_value or "").strip().lower()
+                if expr_val not in {"", "neutral", "neutral_focused"}:
+                    spec = facial_expression_spec
+            elif (
+                sig.signal_type == SignalType.POSSIBLE_OFF_SCREEN_GAZE.value
+                and (sig.signal_value or "").strip().lower() == "repeated_side_glances"
+            ):
+                spec = gaze_glance_spec
             else:
                 spec = alert_specs.get(sig.signal_type)
             if spec is None:

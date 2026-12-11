@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -268,6 +269,24 @@ class Assessment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         DateTime(timezone=True),
         nullable=True,
     )
+    require_camera: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
+    prevent_tab_switch: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
+    max_violations: Mapped[int] = mapped_column(
+        Integer,
+        default=3,
+        server_default=text("3"),
+        nullable=False,
+    )
 
     # Relationships
     course: Mapped["Course"] = relationship(
@@ -404,6 +423,20 @@ class AssessmentAttempt(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
+        nullable=True,
+    )
+    violation_count: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        server_default=text("0"),
+        nullable=False,
+    )
+    violation_events: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONType,
+        nullable=True,
+    )
+    auto_submitted_reason: Mapped[str | None] = mapped_column(
+        String(255),
         nullable=True,
     )
 

@@ -4,6 +4,7 @@
  */
 
 import { client } from "./client.gen"
+import type { AssessmentResultResponse, AttemptStatus, SubmitAnswerItem } from "./types.gen"
 import type { ServerMonitoringConfigDTO } from "@/lib/monitoring/config"
 
 export interface ObservationSignalDTO {
@@ -203,6 +204,34 @@ export interface MonitoringEventListDTO {
   offset: number
 }
 
+export type AttemptViolationType =
+  | "TAB_SWITCH"
+  | "WINDOW_BLUR"
+  | "CAMERA_OFF"
+  | "CAMERA_INTERRUPTED"
+  | "CAMERA_PERMISSION_DENIED"
+  | "CAMERA_OCCLUDED"
+
+export interface AttemptViolationEventDTO {
+  violation_number: number
+  violation_type: AttemptViolationType | string
+  detail?: string
+  occurred_at: string
+}
+
+export interface AttemptViolationResponseDTO {
+  attempt_id: string
+  violation_count: number
+  max_violations: number
+  remaining_warnings: number
+  limit_reached: boolean
+  auto_submitted: boolean
+  attempt_status: AttemptStatus
+  auto_submitted_reason?: string | null
+  violation_events: AttemptViolationEventDTO[]
+  result?: AssessmentResultResponse | null
+}
+
 export const MonitoringService = {
   async getVersions(): Promise<MonitoringVersionInfoDTO> {
     const res = await client.instance.get<MonitoringVersionInfoDTO>(
@@ -263,6 +292,36 @@ export const MonitoringService = {
       `/api/v1/monitoring/sessions/${sessionId}/analyses`,
     )
     return res.data
+  },
+
+  async recordAttemptViolation(
+    attemptId: string,
+    payload: {
+      violation_type: AttemptViolationType
+      detail?: string
+      answers?: SubmitAnswerItem[]
+    },
+  ): Promise<AttemptViolationResponseDTO> {
+    const res = await client.instance.post<AttemptViolationResponseDTO>(
+      `/api/v1/attempts/${attemptId}/violations`,
+      payload,
+    )
+    return res.data
+  },
+
+  getProctorInspectWsUrl(sessionId: string): string {
+    const apiBase =
+      (client.instance.defaults.baseURL || "").trim() ||
+      (typeof window !== "undefined" ? window.location.origin : "http://localhost:8000")
+    const wsBase = apiBase.startsWith("http")
+      ? apiBase.replace(/^http/, "ws")
+      : (typeof window !== "undefined"
+          ? window.location.origin
+          : "http://localhost:8000"
+        ).replace(/^http/, "ws")
+    const token =
+      typeof localStorage !== "undefined" ? localStorage.getItem("access_token") || "" : ""
+    return `${wsBase.replace(/\/$/, "")}/api/v1/monitoring/ws/${sessionId}/inspect?token=${encodeURIComponent(token)}`
   },
 }
 

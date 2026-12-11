@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Home,
   RotateCcw,
+  ShieldAlert,
   XCircle,
 } from "lucide-react"
 import { useEffect } from "react"
@@ -129,6 +130,29 @@ function AssessmentResultPage() {
       </div>
 
       {/* Hero Result Banner */}
+      {result.auto_submitted_reason && (
+        <div
+          data-testid="auto-submitted-banner"
+          className="rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-xs flex items-start gap-3"
+        >
+          <ShieldAlert
+            className="size-5 text-destructive shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="space-y-1">
+            <p className="font-bold text-destructive text-sm">
+              Bài thi đã được hệ thống tự động nộp
+            </p>
+            <p className="text-foreground/90">
+              Hệ thống đã tự động nộp bài sau khi ghi nhận{" "}
+              <strong>
+                {result.violation_count ?? 3} lần cảnh báo vi phạm
+              </strong>{" "}
+              ({result.auto_submitted_reason}).
+            </p>
+          </div>
+        </div>
+      )}
       <Card
         className={`overflow-hidden border bg-card shadow-none ${
           isPassed ? "border-success/40" : "border-warning/40"

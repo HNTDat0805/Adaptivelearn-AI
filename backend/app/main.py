@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.middleware.cors import CORSMiddleware
 
 from backend.app.api.v1.endpoints.health import router as health_router
@@ -41,6 +42,8 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     "/reset-password",
     "/courses",
     "/courses/{subpath:path}",
+    "/assessments",
+    "/assessments/{subpath:path}",
     "/classes",
     "/classes/{subpath:path}",
     "/classroom/{subpath:path}",
@@ -147,6 +150,169 @@ def _mount_frontend_spa(application: FastAPI) -> None:
         )
 
 
+async def _ensure_exam_proctoring_schema_columns(
+    engine: AsyncEngine, *, is_postgres: bool
+) -> bool:
+    """Idempotently add exam proctoring columns on pre-existing serverless DBs."""
+    if is_postgres:
+        async with engine.connect() as conn:
+            found_count = int(
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT COUNT(*) FROM information_schema.columns "
+                            "WHERE table_schema = current_schema() AND ("
+                            "(table_name = 'assessments' AND column_name IN "
+                            "('require_camera', 'prevent_tab_switch', "
+                            "'max_violations')) OR ("
+                            "table_name = 'assessment_attempts' AND column_name IN "
+                            "('violation_count', 'violation_events', "
+                            "'auto_submitted_reason')))"
+                        )
+                    )
+                ).scalar_one()
+            )
+            if found_count >= 6:
+                return False
+
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT pg_advisory_xact_lock(742819)"))
+            has_req_col = bool(
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT EXISTS(SELECT 1 FROM information_schema.columns "
+                            "WHERE table_schema = current_schema() "
+                            "AND table_name = 'assessments' "
+                            "AND column_name = 'require_camera')"
+                        )
+                    )
+                ).scalar_one()
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE assessments ADD COLUMN IF NOT EXISTS "
+                    "require_camera BOOLEAN NOT NULL DEFAULT FALSE"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE assessments ADD COLUMN IF NOT EXISTS "
+                    "prevent_tab_switch BOOLEAN NOT NULL DEFAULT FALSE"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE assessments ADD COLUMN IF NOT EXISTS "
+                    "max_violations INTEGER NOT NULL DEFAULT 3"
+                )
+            )
+            if not has_req_col:
+                await conn.execute(
+                    text(
+                        "UPDATE assessments SET require_camera = TRUE, "
+                        "prevent_tab_switch = TRUE WHERE assessment_type = 'EXAM'"
+                    )
+                )
+            await conn.execute(
+                text(
+                    "ALTER TABLE assessment_attempts ADD COLUMN IF NOT EXISTS "
+                    "violation_count INTEGER NOT NULL DEFAULT 0"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE assessment_attempts "
+                    "ADD COLUMN IF NOT EXISTS violation_events JSONB"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE assessment_attempts "
+                    "ADD COLUMN IF NOT EXISTS auto_submitted_reason VARCHAR(255)"
+                )
+            )
+        return True
+
+    altered = False
+    async with engine.begin() as conn:
+        ass_cols = {
+            row[1]
+            for row in (
+                await conn.execute(text("PRAGMA table_info(assessments)"))
+            ).all()
+        }
+        if ass_cols:
+            if "require_camera" not in ass_cols:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE assessments "
+                        "ADD COLUMN require_camera BOOLEAN NOT NULL DEFAULT 0"
+                    )
+                )
+                altered = True
+                backfill_exam = True
+            else:
+                backfill_exam = False
+            if "prevent_tab_switch" not in ass_cols:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE assessments "
+                        "ADD COLUMN prevent_tab_switch BOOLEAN NOT NULL DEFAULT 0"
+                    )
+                )
+                altered = True
+            if "max_violations" not in ass_cols:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE assessments "
+                        "ADD COLUMN max_violations INTEGER NOT NULL DEFAULT 3"
+                    )
+                )
+                altered = True
+            if backfill_exam:
+                await conn.execute(
+                    text(
+                        "UPDATE assessments SET require_camera = 1, "
+                        "prevent_tab_switch = 1 WHERE assessment_type = 'EXAM'"
+                    )
+                )
+
+        att_cols = {
+            row[1]
+            for row in (
+                await conn.execute(text("PRAGMA table_info(assessment_attempts)"))
+            ).all()
+        }
+        if att_cols:
+            if "violation_count" not in att_cols:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE assessment_attempts "
+                        "ADD COLUMN violation_count INTEGER NOT NULL DEFAULT 0"
+                    )
+                )
+                altered = True
+            if "violation_events" not in att_cols:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE assessment_attempts "
+                        "ADD COLUMN violation_events JSON"
+                    )
+                )
+                altered = True
+            if "auto_submitted_reason" not in att_cols:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE assessment_attempts "
+                        "ADD COLUMN auto_submitted_reason VARCHAR(255)"
+                    )
+                )
+                altered = True
+
+    return altered
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and shutdown lifecycle events."""
@@ -179,10 +345,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+        schema_altered = await _ensure_exam_proctoring_schema_columns(
+            engine, is_postgres=False
+        )
         factory = get_session_factory(settings)
         async with factory() as session:
             await ensure_serverless_sqlite_seeded(session, settings)
-        if not restored_from_blob:
+        if schema_altered or not restored_from_blob:
             await sync_sqlite_to_vercel_blob(settings)
     elif settings.is_vercel_serverless:
         async with engine.connect() as conn:
@@ -194,6 +363,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 has_roles = bool((await conn.execute(roles_exist_stmt)).scalar_one())
             else:
                 has_roles = False
+
+        if roles_table is not None:
+            await _ensure_exam_proctoring_schema_columns(engine, is_postgres=True)
 
         if roles_table is None or not has_roles:
             import backend.app.models  # noqa: F401

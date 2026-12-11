@@ -11,10 +11,12 @@ import {
   AlertCircle,
   ArrowLeft,
   Award,
+  Camera,
   CheckCircle2,
   Clock,
   PlayCircle,
   RotateCcw,
+  ShieldAlert,
 } from "lucide-react"
 
 import { AssessmentsService } from "@/client"
@@ -228,6 +230,58 @@ export function AssessmentLaunchPage() {
             </div>
           </div>
         </CardContent>
+
+        {(assessment.require_camera ||
+          assessment.prevent_tab_switch ||
+          assessment.assessment_type === "EXAM") && (
+          <div className="mx-6 mb-2 rounded-lg border border-warning/40 bg-warning/10 p-3.5 text-xs space-y-1.5">
+            <div className="font-semibold text-foreground flex items-center gap-1.5">
+              <ShieldAlert
+                className="size-4 text-warning shrink-0"
+                aria-hidden="true"
+              />
+              Quy chế Giám sát Bài thi Nghiêm ngặt
+            </div>
+            <ul className="list-disc pl-5 space-y-1 text-muted-foreground">
+              {(assessment.require_camera ||
+                assessment.assessment_type === "EXAM") && (
+                <li className="flex items-center gap-1.5">
+                  <Camera
+                    className="size-3.5 text-primary shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <strong className="text-foreground">
+                      Bắt buộc mở camera
+                    </strong>{" "}
+                    trong suốt quá trình làm bài thi.
+                  </span>
+                </li>
+              )}
+              {(assessment.prevent_tab_switch ||
+                assessment.assessment_type === "EXAM") && (
+                <li>
+                  <strong className="text-foreground">
+                    Không được chuyển tab
+                  </strong>{" "}
+                  hoặc rời khỏi cửa sổ bài thi. Tối đa{" "}
+                  <strong className="text-destructive">
+                    {assessment.max_violations ?? 3} lần cảnh báo
+                  </strong>{" "}
+                  — chạm giới hạn hệ thống sẽ{" "}
+                  <strong className="text-foreground">
+                    lập tức tự động nộp bài
+                  </strong>
+                  .
+                </li>
+              )}
+              <li>
+                Hệ thống AI nhận diện khuôn mặt, ánh mắt và biểu cảm hoạt động
+                liên tục và có thể được giảng viên kiểm tra trực tiếp.
+              </li>
+            </ul>
+          </div>
+        )}
 
         <CardFooter className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">

@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.authorization import (
@@ -28,6 +29,7 @@ from backend.app.models.assessment import (
     AssessmentQuestion,
     AssessmentResult,
     AssessmentStatus,
+    AssessmentType,
     AttemptAnswer,
     AttemptStatus,
     Question,
@@ -37,14 +39,20 @@ from backend.app.models.assessment import (
     QuestionType,
 )
 from backend.app.models.auth import User
-from backend.app.models.course import Class, Course, EnrollmentStatus
+from backend.app.models.course import Class, Course, Enrollment, EnrollmentStatus
+from backend.app.models.monitoring import MonitoringSession, MonitoringSessionStatus
+from backend.app.models.teacher import AlertSeverity, AlertType
 from backend.app.repositories.assessment_repository import AssessmentRepository
 from backend.app.repositories.course_repository import CourseRepository
+from backend.app.repositories.teacher_repository import TeacherRepository
 from backend.app.schemas.assessment import (
     AssessmentCreate,
     AssessmentQuestionAdd,
+    AssessmentResultResponse,
     AssessmentUpdate,
     AttemptSubmitRequest,
+    AttemptViolationCreate,
+    AttemptViolationResponse,
     QuestionBulkItemCreate,
     QuestionCreate,
     QuestionOptionCreate,
@@ -53,7 +61,9 @@ from backend.app.schemas.assessment import (
     StudentQuestionResponse,
 )
 from backend.app.schemas.course import PaginationMeta
+from backend.app.services.exam_proctor_relay import exam_proctor_relay
 from backend.app.services.grading_service import GradingService
+from backend.app.services.teacher_realtime import teacher_realtime_manager
 
 logger = get_logger(__name__)
 
@@ -360,6 +370,18 @@ class AssessmentService:
                 "Assessment start_time must be strictly before end_time."
             )
 
+        is_exam_default = payload.assessment_type == AssessmentType.EXAM
+        require_camera = (
+            payload.require_camera
+            if payload.require_camera is not None
+            else is_exam_default
+        )
+        prevent_tab_switch = (
+            payload.prevent_tab_switch
+            if payload.prevent_tab_switch is not None
+            else is_exam_default
+        )
+
         assessment = Assessment(
             course_id=payload.course_id,
             lesson_id=payload.lesson_id,
@@ -374,6 +396,9 @@ class AssessmentService:
             passing_score_percentage=payload.passing_score_percentage,
             start_time=payload.start_time,
             end_time=payload.end_time,
+            require_camera=require_camera,
+            prevent_tab_switch=prevent_tab_switch,
+            max_violations=payload.max_violations,
         )
         created = await self._repo.create_assessment(assessment)
         logger.info(
@@ -497,6 +522,12 @@ class AssessmentService:
             assessment.start_time = payload.start_time
         if payload.end_time is not None:
             assessment.end_time = payload.end_time
+        if payload.require_camera is not None:
+            assessment.require_camera = payload.require_camera
+        if payload.prevent_tab_switch is not None:
+            assessment.prevent_tab_switch = payload.prevent_tab_switch
+        if payload.max_violations is not None:
+            assessment.max_violations = payload.max_violations
 
         return await self._repo.update_assessment(assessment)
 
@@ -751,6 +782,9 @@ class AssessmentService:
             expires_at=expires_at,
         )
         created = await self._repo.create_attempt(attempt)
+        loaded = await self._repo.get_attempt_by_id(created.id)
+        if loaded is not None:
+            created = loaded
         sanitized_questions = self._sanitize_questions_for_student(
             assessment.assessment_questions
         )
@@ -888,6 +922,9 @@ class AssessmentService:
             graded_at=now,
         )
 
+        if payload.auto_submitted_reason:
+            attempt.auto_submitted_reason = payload.auto_submitted_reason
+
         finalized_attempt, saved_result = await self._repo.record_submission(
             attempt=attempt,
             submitted_at=now,
@@ -903,6 +940,275 @@ class AssessmentService:
             saved_result.passed,
         )
         return finalized_attempt, saved_result
+
+    async def _resolve_assessment_class_ids(
+        self,
+        assessment: Assessment,
+        student_id: uuid.UUID,
+    ) -> list[uuid.UUID]:
+        if assessment.class_id is not None:
+            return [assessment.class_id]
+        enrolled_stmt = (
+            select(Enrollment.class_id)
+            .join(Class, Enrollment.class_id == Class.id)
+            .where(
+                Enrollment.student_id == student_id,
+                Enrollment.status == EnrollmentStatus.ACTIVE.value,
+                Class.course_id == assessment.course_id,
+            )
+        )
+        return list((await self._repo._session.scalars(enrolled_stmt)).all())
+
+    async def record_attempt_violation(
+        self,
+        attempt_id: uuid.UUID,
+        payload: AttemptViolationCreate,
+        student: User,
+    ) -> AttemptViolationResponse:
+        """Record an exam proctoring violation and auto-submit on max strikes."""
+        attempt = await self._repo.get_attempt_by_id(attempt_id, for_update=True)
+        if attempt is None:
+            raise NotFoundError(f"Attempt with ID {attempt_id} not found")
+
+        if attempt.student_id != student.id:
+            raise ForbiddenError(
+                "You do not have permission to modify this attempt",
+                code="ATTEMPT_ACCESS_DENIED",
+            )
+
+        if attempt.status != AttemptStatus.IN_PROGRESS.value:
+            raise ConflictError(
+                f"Attempt cannot record violations in status {attempt.status}",
+                code="ATTEMPT_ALREADY_FINALIZED",
+            )
+
+        now = datetime.now(UTC)
+        assessment = attempt.assessment
+        max_violations = max(1, int(assessment.max_violations or 3))
+        new_count = int(attempt.violation_count or 0) + 1
+        events = list(attempt.violation_events or [])
+        event_entry: dict[str, Any] = {
+            "violation_number": new_count,
+            "violation_type": payload.violation_type,
+            "detail": payload.detail or payload.violation_type,
+            "occurred_at": now.isoformat(),
+        }
+        events.append(event_entry)
+
+        attempt.violation_count = new_count
+        attempt.violation_events = events
+        limit_reached = new_count >= max_violations
+        auto_submitted = False
+        result_response: AssessmentResultResponse | None = None
+
+        target_class_ids = await self._resolve_assessment_class_ids(
+            assessment, student.id
+        )
+        student_name = student.full_name or student.email or "Sinh viên"
+        teacher_repo = TeacherRepository(self._repo._session)
+
+        active_mon_sessions = list(
+            (
+                await self._repo._session.scalars(
+                    select(MonitoringSession).where(
+                        MonitoringSession.attempt_id == attempt.id,
+                        MonitoringSession.status.in_(
+                            [
+                                MonitoringSessionStatus.ACTIVE.value,
+                                MonitoringSessionStatus.PAUSED.value,
+                            ]
+                        ),
+                    )
+                )
+            ).all()
+        )
+        primary_session_id = (
+            str(active_mon_sessions[0].id) if active_mon_sessions else None
+        )
+
+        if limit_reached:
+            auto_reason = f"MAX_VIOLATIONS_EXCEEDED:{payload.violation_type}"
+            attempt.auto_submitted_reason = auto_reason
+
+            assessment_questions = assessment.assessment_questions
+            aq_map = {aq.question_id: aq for aq in assessment_questions}
+            submitted_answers_map: dict[uuid.UUID, list[str]] = {
+                ans.question_id: [str(opt_id) for opt_id in ans.selected_option_ids]
+                for ans in payload.answers
+                if ans.question_id in aq_map
+            }
+            summary = GradingService.grade_assessment(
+                assessment_questions=assessment_questions,
+                submitted_answers=submitted_answers_map,
+                passing_score_percentage=assessment.passing_score_percentage,
+            )
+            answer_entities: list[AttemptAnswer] = [
+                AttemptAnswer(
+                    attempt_id=attempt.id,
+                    question_id=q_res.question_id,
+                    selected_option_ids=q_res.selected_option_ids,
+                    is_correct=q_res.is_correct,
+                    score_awarded=q_res.score_awarded,
+                )
+                for q_res in summary.question_results
+            ]
+            result_entity = AssessmentResult(
+                attempt_id=attempt.id,
+                assessment_id=assessment.id,
+                student_id=student.id,
+                total_score=summary.total_score,
+                max_score=summary.max_score,
+                percentage=summary.percentage,
+                passed=summary.passed,
+                correct_count=summary.correct_count,
+                incorrect_count=summary.incorrect_count,
+                graded_at=now,
+            )
+
+            for mon_sess in active_mon_sessions:
+                mon_sess.status = MonitoringSessionStatus.STOPPED.value
+                mon_sess.stopped_at = now
+                meta = dict(mon_sess.client_metadata or {})
+                meta["stop_reason"] = auto_reason
+                mon_sess.client_metadata = meta
+
+            attempt, saved_result = await self._repo.record_submission(
+                attempt=attempt,
+                submitted_at=now,
+                answers=answer_entities,
+                result=result_entity,
+            )
+            auto_submitted = True
+            result_response = AssessmentResultResponse.model_validate(saved_result)
+            result_response.violation_count = new_count
+            result_response.auto_submitted_reason = auto_reason
+        else:
+            attempt = await self._repo.update_attempt(attempt)
+
+        # Create/coalesce TeacherAlert and broadcast real-time notification
+        alert_title = (
+            f"{student_name}: tự động nộp bài ({new_count}/{max_violations} cảnh báo)"
+            if auto_submitted
+            else f"{student_name}: cảnh báo giám sát thi ({new_count}/{max_violations})"
+        )
+        alert_message = (
+            f"[{assessment.title}] Hệ thống đã tự động nộp bài của {student_name} "
+            f"sau {new_count}/{max_violations} lần cảnh báo ({payload.violation_type})."
+            if auto_submitted
+            else f"[{assessment.title}] {student_name} nhận cảnh báo lần "
+            f"{new_count}/{max_violations}: {payload.detail or payload.violation_type}."
+        )
+        signal_data: dict[str, Any] = {
+            "attempt_id": str(attempt.id),
+            "assessment_id": str(assessment.id),
+            "assessment_title": assessment.title,
+            "student_name": student_name,
+            "violation_type": payload.violation_type,
+            "violation_count": new_count,
+            "max_violations": max_violations,
+            "auto_submitted": auto_submitted,
+            "auto_submitted_reason": attempt.auto_submitted_reason,
+            "notice_category": (
+                "exam_auto_submit" if auto_submitted else "exam_violation"
+            ),
+        }
+        if primary_session_id:
+            signal_data["session_id"] = primary_session_id
+            signal_data["monitoring_session_id"] = primary_session_id
+
+        severity = (
+            AlertSeverity.CRITICAL.value if auto_submitted else AlertSeverity.HIGH.value
+        )
+
+        for cid in target_class_ids:
+            try:
+                alert_obj, _ = await teacher_repo.create_or_coalesce_alert(
+                    class_id=cid,
+                    student_id=student.id,
+                    alert_type=AlertType.MONITORING_ANOMALY.value,
+                    title=alert_title,
+                    message=alert_message,
+                    severity=severity,
+                    signal_data=signal_data,
+                    anomaly_event_id=(f"exam-viol-{attempt.id}-{new_count}"),
+                )
+                ws_event_name = (
+                    "exam_auto_submitted" if auto_submitted else "exam_violation"
+                )
+                alert_created_utc = self._to_utc(alert_obj.created_at)
+                await teacher_realtime_manager.broadcast_to_class(
+                    cid,
+                    {
+                        "event": ws_event_name,
+                        "class_id": str(cid),
+                        "session_id": primary_session_id,
+                        "attempt_id": str(attempt.id),
+                        "student_id": str(student.id),
+                        "student_name": student_name,
+                        "violation_count": new_count,
+                        "max_violations": max_violations,
+                        "violation": event_entry,
+                        "auto_submitted": auto_submitted,
+                        "alert": {
+                            "id": str(alert_obj.id),
+                            "class_id": str(cid),
+                            "student_id": str(student.id),
+                            "student_name": student_name,
+                            "alert_type": alert_obj.alert_type,
+                            "severity": alert_obj.severity,
+                            "status": alert_obj.status,
+                            "title": alert_obj.title,
+                            "message": alert_obj.message,
+                            "signal_data": alert_obj.signal_data,
+                            "created_at": (
+                                alert_created_utc.isoformat()
+                                if alert_created_utc is not None
+                                else now.isoformat()
+                            ),
+                            "updated_at": now.isoformat(),
+                        },
+                    },
+                )
+            except Exception as exc:
+                logger.warning(
+                    "exam_violation_alert_broadcast_failed attempt_id=%s error=%s",
+                    attempt.id,
+                    exc,
+                )
+
+        if primary_session_id:
+            try:
+                await exam_proctor_relay.notify_watchers(
+                    uuid.UUID(primary_session_id),
+                    {
+                        "type": (
+                            "exam_auto_submitted"
+                            if auto_submitted
+                            else "exam_violation"
+                        ),
+                        "attempt_id": str(attempt.id),
+                        "violation_count": new_count,
+                        "max_violations": max_violations,
+                        "violation": event_entry,
+                        "auto_submitted": auto_submitted,
+                        "auto_submitted_reason": attempt.auto_submitted_reason,
+                    },
+                )
+            except Exception:
+                pass
+
+        return AttemptViolationResponse(
+            attempt_id=attempt.id,
+            violation_count=new_count,
+            max_violations=max_violations,
+            remaining_warnings=max(0, max_violations - new_count),
+            limit_reached=limit_reached,
+            auto_submitted=auto_submitted,
+            attempt_status=AttemptStatus(attempt.status),
+            auto_submitted_reason=attempt.auto_submitted_reason,
+            violation_events=events,
+            result=result_response,
+        )
 
     async def get_assessment_result(
         self, attempt_id: uuid.UUID, current_user: User

@@ -6,7 +6,7 @@ and Results, with strict answer-key redaction for student endpoints.
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -252,6 +252,20 @@ class AssessmentCreate(BaseModel):
     end_time: datetime | None = Field(
         default=None, description="Availability window deadline (UTC)"
     )
+    require_camera: bool | None = Field(
+        default=None,
+        description="Require live camera during attempt (defaults True for EXAM)",
+    )
+    prevent_tab_switch: bool | None = Field(
+        default=None,
+        description="Enforce anti-tab-switch warnings (defaults True for EXAM)",
+    )
+    max_violations: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+        description="Maximum warnings before automatic submission",
+    )
 
 
 class AssessmentUpdate(BaseModel):
@@ -267,6 +281,9 @@ class AssessmentUpdate(BaseModel):
     passing_score_percentage: float | None = Field(default=None, ge=0.0, le=100.0)
     start_time: datetime | None = Field(default=None)
     end_time: datetime | None = Field(default=None)
+    require_camera: bool | None = Field(default=None)
+    prevent_tab_switch: bool | None = Field(default=None)
+    max_violations: int | None = Field(default=None, ge=1, le=10)
 
 
 class AssessmentQuestionAdd(BaseModel):
@@ -319,6 +336,9 @@ class AssessmentResponse(BaseModel):
     passing_score_percentage: float
     start_time: datetime | None
     end_time: datetime | None
+    require_camera: bool = False
+    prevent_tab_switch: bool = False
+    max_violations: int = 3
     assessment_questions: list[AssessmentQuestionResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
@@ -351,6 +371,9 @@ class StudentAssessmentResponse(BaseModel):
     passing_score_percentage: float
     start_time: datetime | None
     end_time: datetime | None
+    require_camera: bool = False
+    prevent_tab_switch: bool = False
+    max_violations: int = 3
 
 
 class StudentAssessmentListResponse(BaseModel):
@@ -380,6 +403,14 @@ class AttemptStartResponse(BaseModel):
     started_at: datetime
     expires_at: datetime | None
     server_now: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    assessment_type: AssessmentType = AssessmentType.QUIZ
+    assessment_title: str | None = None
+    require_camera: bool = False
+    prevent_tab_switch: bool = False
+    max_violations: int = 3
+    violation_count: int = 0
+    violation_events: list[dict[str, Any]] = Field(default_factory=list)
+    auto_submitted_reason: str | None = None
     questions: list[StudentQuestionResponse]
 
 
@@ -402,6 +433,11 @@ class AttemptSubmitRequest(BaseModel):
     answers: list[SubmitAnswerItem] = Field(
         default_factory=list, description="Array of question responses"
     )
+    auto_submitted_reason: str | None = Field(
+        default=None,
+        max_length=255,
+        description="Optional automatic submission reason",
+    )
 
 
 class AssessmentResultResponse(BaseModel):
@@ -420,6 +456,8 @@ class AssessmentResultResponse(BaseModel):
     correct_count: int
     incorrect_count: int
     graded_at: datetime
+    violation_count: int = 0
+    auto_submitted_reason: str | None = None
 
 
 class AttemptResponse(BaseModel):
@@ -435,6 +473,46 @@ class AttemptResponse(BaseModel):
     started_at: datetime
     submitted_at: datetime | None
     expires_at: datetime | None
+    violation_count: int = 0
+    auto_submitted_reason: str | None = None
+    result: AssessmentResultResponse | None = None
+
+
+AttemptViolationType = Literal[
+    "TAB_SWITCH",
+    "WINDOW_BLUR",
+    "CAMERA_OFF",
+    "CAMERA_INTERRUPTED",
+    "CAMERA_PERMISSION_DENIED",
+    "CAMERA_OCCLUDED",
+]
+
+
+class AttemptViolationCreate(BaseModel):
+    """Payload to record an exam proctoring violation during an active attempt."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    violation_type: AttemptViolationType
+    detail: str | None = Field(default=None, max_length=500)
+    answers: list[SubmitAnswerItem] = Field(
+        default_factory=list,
+        description="Current answers to grade immediately if max violations reached",
+    )
+
+
+class AttemptViolationResponse(BaseModel):
+    """Server-authoritative violation counter and auto-submit outcome."""
+
+    attempt_id: uuid.UUID
+    violation_count: int
+    max_violations: int
+    remaining_warnings: int
+    limit_reached: bool
+    auto_submitted: bool
+    attempt_status: AttemptStatus
+    auto_submitted_reason: str | None = None
+    violation_events: list[dict[str, Any]] = Field(default_factory=list)
     result: AssessmentResultResponse | None = None
 
 

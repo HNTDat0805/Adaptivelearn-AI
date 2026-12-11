@@ -11,6 +11,7 @@ import {
   estimateApproximateGaze,
   evaluateEyeState,
   evaluateFaceFrame,
+  evaluateFacialExpression,
   extractHeadPoseFromLandmarks,
   extractHeadPoseFromMatrix,
   MediaPipeFaceMonitor,
@@ -1264,5 +1265,156 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
     expect(evalOut.events[0]?.signal_metadata?.face_detection_state).toBe(
       "NO_FACE",
     )
+  })
+
+  test("evaluateFacialExpression classifies neutral, talking_or_whispering, anxious_tense, and smiling_distracted", () => {
+    const mkCats = (scores: Record<string, number>) => ({
+      headIndex: 0,
+      headName: "default",
+      categories: Object.entries(scores).map(
+        ([categoryName, score], index) => ({
+          categoryName,
+          score,
+          index,
+          displayName: "",
+        }),
+      ),
+    })
+
+    const neutral = evaluateFacialExpression(
+      mkCats({ jawOpen: 0.05, browInnerUp: 0.1, mouthSmileLeft: 0.1 }),
+      "forward",
+      false,
+    )
+    expect(neutral.available).toBe(true)
+    expect(neutral.label).toBe("neutral_focused")
+    expect(neutral.mouthMoving).toBe(false)
+
+    const talking = evaluateFacialExpression(
+      mkCats({ jawOpen: 0.35 }),
+      "forward",
+      false,
+    )
+    expect(talking.label).toBe("talking_or_whispering")
+    expect(talking.mouthMoving).toBe(true)
+
+    const anxious = evaluateFacialExpression(
+      mkCats({ browInnerUp: 0.5, eyeWideLeft: 0.4, eyeWideRight: 0.4 }),
+      "forward",
+      false,
+    )
+    expect(anxious.label).toBe("anxious_tense")
+
+    const smilingAway = evaluateFacialExpression(
+      mkCats({ mouthSmileLeft: 0.65, mouthSmileRight: 0.65 }),
+      "right",
+      true,
+    )
+    expect(smilingAway.label).toBe("smiling_distracted")
+  })
+
+  test("evaluateFaceFrame emits MOUTH_ACTIVITY_DETECTED, FACIAL_EXPRESSION_DETECTED, and repeated_side_glances", () => {
+    const cfg = getDefaultMediaPipeConfig()
+    let state = createInitialEvaluationState()
+    const face = buildSyntheticFaceLandmarks({ includeIris: false })
+
+    const mkBlend = (scores: Record<string, number>) => ({
+      headIndex: 0,
+      headName: "default",
+      categories: Object.entries(scores).map(
+        ([categoryName, score], index) => ({
+          categoryName,
+          score,
+          index,
+          displayName: "",
+        }),
+      ),
+    })
+
+    // 1. Sustained talking/mouth activity >= 2500ms -> MOUTH_ACTIVITY_DETECTED
+    state = evaluateFaceFrame(
+      { faceLandmarks: [face], faceBlendshapes: [mkBlend({ jawOpen: 0.4 })] },
+      state,
+      10000,
+      cfg,
+    ).nextState
+    const mouthOut = evaluateFaceFrame(
+      { faceLandmarks: [face], faceBlendshapes: [mkBlend({ jawOpen: 0.4 })] },
+      state,
+      12800,
+      cfg,
+    )
+    expect(mouthOut.events.map((e) => e.signal_type)).toContain(
+      "MOUTH_ACTIVITY_DETECTED",
+    )
+
+    // 2. Sustained anxious expression >= 3000ms -> FACIAL_EXPRESSION_DETECTED
+    let exprState = createInitialEvaluationState()
+    const anxiousBlend = mkBlend({
+      browInnerUp: 0.55,
+      eyeWideLeft: 0.45,
+      eyeWideRight: 0.45,
+    })
+    exprState = evaluateFaceFrame(
+      { faceLandmarks: [face], faceBlendshapes: [anxiousBlend] },
+      exprState,
+      20000,
+      cfg,
+    ).nextState
+    const exprOut = evaluateFaceFrame(
+      { faceLandmarks: [face], faceBlendshapes: [anxiousBlend] },
+      exprState,
+      23500,
+      cfg,
+    )
+    const exprEvt = exprOut.events.find(
+      (e) => e.signal_type === "FACIAL_EXPRESSION_DETECTED",
+    )
+    expect(exprEvt).toBeDefined()
+    expect(exprEvt?.signal_value).toBe("anxious_tense")
+
+    // 3. Repeated side glances (3 off-screen episodes within 15s) -> repeated_side_glances
+    let gazeState = createInitialEvaluationState()
+    const offEye = mkBlend({ eyeLookOutLeft: 0.75, eyeLookInRight: 0.7 })
+    const centerEye = mkBlend({ eyeLookOutLeft: 0.02, eyeLookInRight: 0.02 })
+    let sawRepeated = false
+    for (let i = 0; i < 3; i += 1) {
+      const tBase = 30000 + i * 3000
+      gazeState = evaluateFaceFrame(
+        { faceLandmarks: [face], faceBlendshapes: [offEye] },
+        gazeState,
+        tBase,
+        cfg,
+      ).nextState
+      const confirm = evaluateFaceFrame(
+        { faceLandmarks: [face], faceBlendshapes: [offEye] },
+        gazeState,
+        tBase + 500,
+        cfg,
+      )
+      gazeState = confirm.nextState
+      if (
+        confirm.events.some(
+          (e) =>
+            e.signal_type === "POSSIBLE_OFF_SCREEN_GAZE" &&
+            e.signal_value === "repeated_side_glances",
+        )
+      ) {
+        sawRepeated = true
+      }
+      gazeState = evaluateFaceFrame(
+        { faceLandmarks: [face], faceBlendshapes: [centerEye] },
+        gazeState,
+        tBase + 1000,
+        cfg,
+      ).nextState
+      gazeState = evaluateFaceFrame(
+        { faceLandmarks: [face], faceBlendshapes: [centerEye] },
+        gazeState,
+        tBase + 1500,
+        cfg,
+      ).nextState
+    }
+    expect(sawRepeated).toBe(true)
   })
 })

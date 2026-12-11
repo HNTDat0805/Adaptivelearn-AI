@@ -482,6 +482,9 @@ export type AssessmentCreate = {
      * Availability window deadline (UTC)
      */
     end_time?: string | null;
+    require_camera?: boolean | null;
+    prevent_tab_switch?: boolean | null;
+    max_violations?: number;
 };
 
 /**
@@ -629,6 +632,9 @@ export type AssessmentResponse = {
      * End Time
      */
     end_time: string | null;
+    require_camera?: boolean;
+    prevent_tab_switch?: boolean;
+    max_violations?: number;
     /**
      * Assessment Questions
      */
@@ -731,6 +737,8 @@ export type AssessmentResultResponse = {
      * Graded At
      */
     graded_at: string;
+    violation_count?: number;
+    auto_submitted_reason?: string | null;
 };
 
 /**
@@ -870,6 +878,14 @@ export type AttemptStartResponse = {
      * Server Now
      */
     server_now?: string;
+    assessment_type?: AssessmentType;
+    assessment_title?: string | null;
+    require_camera?: boolean;
+    prevent_tab_switch?: boolean;
+    max_violations?: number;
+    violation_count?: number;
+    violation_events?: Array<Record<string, unknown>>;
+    auto_submitted_reason?: string | null;
     /**
      * Questions
      */
@@ -895,6 +911,7 @@ export type AttemptSubmitRequest = {
      * Array of question responses
      */
     answers?: Array<SubmitAnswerItem>;
+    auto_submitted_reason?: string | null;
 };
 
 /**
@@ -4620,6 +4637,9 @@ export type StudentAssessmentResponse = {
      * End Time
      */
     end_time: string | null;
+    require_camera?: boolean;
+    prevent_tab_switch?: boolean;
+    max_violations?: number;
 };
 
 /**
