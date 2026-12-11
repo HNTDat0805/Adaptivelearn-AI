@@ -10,6 +10,7 @@ import {
 
 import { StudentService } from "@/client"
 import { ClassroomService } from "@/client/classroomService"
+import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
   ErrorStateCard,
@@ -39,7 +40,7 @@ export const Route = createFileRoute("/_layout/")({
  * a plain list of current classes. Statistics live in Analytics; history lives
  * in History. Nothing here is decorative.
  */
-function LearningDashboardPage() {
+function LearningDashboardPageContent() {
   const { user } = useAuth()
 
   const {
@@ -354,6 +355,14 @@ function LearningDashboardPage() {
         </section>
       )}
     </div>
+  )
+}
+
+function LearningDashboardPage() {
+  return (
+    <StudentRouteGuard>
+      <LearningDashboardPageContent />
+    </StudentRouteGuard>
   )
 }
 export default LearningDashboardPage

@@ -80,9 +80,10 @@ async def classroom_test_env(
     jwt_svc = JWTService(settings=settings)
 
     async with session_factory() as session:
-        r_user = Role(name=SystemRole.USER.value, description="User")
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
         r_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
-        session.add_all([r_user, r_admin])
+        session.add_all([r_teacher, r_student, r_admin])
         await session.flush()
 
         teacher = User(
@@ -126,8 +127,10 @@ async def classroom_test_env(
         )
         await session.flush()
 
-        for usr in (teacher, other_teacher, student, outsider):
-            session.add(UserRole(user_id=usr.id, role_id=r_user.id))
+        for usr in (teacher, other_teacher):
+            session.add(UserRole(user_id=usr.id, role_id=r_teacher.id))
+        for usr in (student, outsider):
+            session.add(UserRole(user_id=usr.id, role_id=r_student.id))
         session.add(UserRole(user_id=admin_user.id, role_id=r_admin.id))
         session.add(UserRole(user_id=unenrolled_admin.id, role_id=r_admin.id))
 
@@ -195,22 +198,22 @@ async def classroom_test_env(
             "token_teacher": jwt_svc.create_access_token(
                 subject=teacher.id,
                 email=teacher.email,
-                roles=[SystemRole.USER.value],
+                roles=[SystemRole.TEACHER.value],
             ),
             "token_other_teacher": jwt_svc.create_access_token(
                 subject=other_teacher.id,
                 email=other_teacher.email,
-                roles=[SystemRole.USER.value],
+                roles=[SystemRole.TEACHER.value],
             ),
             "token_student": jwt_svc.create_access_token(
                 subject=student.id,
                 email=student.email,
-                roles=[SystemRole.USER.value],
+                roles=[SystemRole.STUDENT.value],
             ),
             "token_outsider": jwt_svc.create_access_token(
                 subject=outsider.id,
                 email=outsider.email,
-                roles=[SystemRole.USER.value],
+                roles=[SystemRole.STUDENT.value],
             ),
             "token_admin": jwt_svc.create_access_token(
                 subject=admin_user.id,

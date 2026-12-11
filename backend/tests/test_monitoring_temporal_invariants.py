@@ -171,9 +171,10 @@ async def inv_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         engine, expire_on_commit=False, class_=AsyncSession
     )
     async with session_factory() as session:
-        role_user = Role(name=SystemRole.USER.value, description="User")
+        role_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        role_student = Role(name=SystemRole.STUDENT.value, description="Student")
         role_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
-        session.add_all([role_user, role_admin])
+        session.add_all([role_teacher, role_student, role_admin])
         await session.flush()
 
         admin = User(
@@ -199,8 +200,8 @@ async def inv_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         session.add_all(
             [
                 UserRole(user_id=admin.id, role_id=role_admin.id),
-                UserRole(user_id=teacher.id, role_id=role_user.id),
-                UserRole(user_id=student.id, role_id=role_user.id),
+                UserRole(user_id=teacher.id, role_id=role_teacher.id),
+                UserRole(user_id=student.id, role_id=role_student.id),
             ]
         )
 

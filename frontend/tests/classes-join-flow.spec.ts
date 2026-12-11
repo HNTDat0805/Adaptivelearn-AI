@@ -4,7 +4,7 @@ const USER_PROFILE = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "learner@adaptivelearn.ai",
   full_name: "Nguyễn Văn A",
-  roles: ["USER"],
+  roles: ["STUDENT"],
   permissions: [
     "profile:read",
     "profile:update",
@@ -286,6 +286,20 @@ test.describe("Class Management & Learner Join Flow", () => {
     const pageErrors: string[] = []
     page.on("pageerror", (err) => pageErrors.push(err.message))
 
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({
+        json: {
+          ...USER_PROFILE,
+          roles: ["TEACHER"],
+          permissions: [
+            "profile:read",
+            "course:read",
+            "course:create",
+            "student:read",
+          ],
+        },
+      })
+    })
     await page.route("**/api/v1/teacher/classes", async (route) => {
       await route.fulfill({ json: [] })
     })

@@ -4,7 +4,7 @@ const TEACHER_USER = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "teacher@adaptivelearn.ai",
   full_name: "TS. Lê Minh",
-  roles: ["USER"],
+  roles: ["TEACHER"],
   permissions: [
     "profile:read",
     "course:read",
@@ -404,6 +404,7 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
       await route.fulfill({
         json: {
           ...TEACHER_USER,
+          roles: ["STUDENT"],
           permissions: ["profile:read", "assessment:read", "assessment:submit"],
         },
       })

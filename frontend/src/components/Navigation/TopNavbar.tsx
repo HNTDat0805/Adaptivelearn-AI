@@ -51,6 +51,7 @@ type NavLeaf = {
   to: string
   icon: LucideIcon
   matchPaths?: string[]
+  search?: Record<string, string>
 }
 
 type NavNode =
@@ -61,6 +62,7 @@ type NavNode =
       to: string
       icon: LucideIcon
       matchPaths?: string[]
+      search?: Record<string, string>
       separatorBefore?: boolean
     }
   | {
@@ -70,7 +72,7 @@ type NavNode =
       items: NavLeaf[]
     }
 
-const USER_PRIMARY_NAV: NavNode[] = [
+const STUDENT_PRIMARY_NAV: NavNode[] = [
   {
     type: "link",
     id: "user-dashboard",
@@ -122,6 +124,54 @@ const USER_PRIMARY_NAV: NavNode[] = [
     to: "/user/analytics",
     icon: BarChart3,
     matchPaths: ["/user/analytics", "/analytics"],
+  },
+]
+
+const TEACHER_PRIMARY_NAV: NavNode[] = [
+  {
+    type: "link",
+    id: "teacher-classroom",
+    label: "Tổng quan giảng dạy",
+    to: "/teacher",
+    search: { tab: "classroom" },
+    icon: GraduationCap,
+    matchPaths: ["/teacher"],
+  },
+  {
+    type: "link",
+    id: "teacher-proctoring",
+    label: "Giám sát thi",
+    to: "/teacher",
+    search: { tab: "proctoring" },
+    icon: Eye,
+    matchPaths: ["/teacher"],
+  },
+  {
+    type: "link",
+    id: "teacher-courses",
+    label: "Khóa học",
+    to: "/teacher",
+    search: { tab: "courses" },
+    icon: BookOpen,
+    matchPaths: ["/teacher"],
+  },
+  {
+    type: "link",
+    id: "teacher-assessments",
+    label: "Đánh giá",
+    to: "/teacher",
+    search: { tab: "assessments" },
+    icon: ClipboardCheck,
+    matchPaths: ["/teacher"],
+  },
+  {
+    type: "link",
+    id: "teacher-roster",
+    label: "Học viên",
+    to: "/teacher",
+    search: { tab: "roster" },
+    icon: Users,
+    matchPaths: ["/teacher"],
   },
 ]
 
@@ -255,7 +305,13 @@ function isPathMatch(
   pathname: string,
   target: string,
   matchPaths?: string[],
+  search?: Record<string, string>,
+  currentSearchTab?: string,
 ): boolean {
+  if (search?.tab && pathname === target) {
+    const effectiveTab = currentSearchTab || "classroom"
+    return effectiveTab === search.tab
+  }
   if (pathname === target) return true
   const prefixes = matchPaths ?? [target]
   return prefixes.some((prefix) => {
@@ -267,15 +323,20 @@ function isPathMatch(
 export function TopNavbar() {
   const routerState = useRouterState()
   const pathname = routerState.location.pathname
-  const { user, isAdmin, canViewClassIntelligence, logout } = useAuth()
+  const currentSearchTab = (
+    routerState.location.search as { tab?: string } | undefined
+  )?.tab
+  const { user, isAdmin, isTeacher, isStudent, logout } = useAuth()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const prevPathnameRef = useRef(pathname)
 
   const navNodes: NavNode[] = isAdmin
     ? ADMIN_PRIMARY_NAV
-    : canViewClassIntelligence
-      ? [...USER_PRIMARY_NAV, TEACHER_NAV_ITEM]
-      : USER_PRIMARY_NAV
+    : isTeacher && isStudent
+      ? [...STUDENT_PRIMARY_NAV, TEACHER_NAV_ITEM]
+      : isTeacher
+        ? TEACHER_PRIMARY_NAV
+        : STUDENT_PRIMARY_NAV
 
   useEffect(() => {
     if (prevPathnameRef.current !== pathname) {
@@ -295,7 +356,11 @@ export function TopNavbar() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [mobileMenuOpen])
 
-  const homeHref = isAdmin ? "/admin/dashboard" : "/"
+  const homeHref = isAdmin
+    ? "/admin/dashboard"
+    : isTeacher && !isStudent
+      ? "/teacher"
+      : "/"
 
   return (
     <header
@@ -332,7 +397,13 @@ export function TopNavbar() {
           >
             {navNodes.map((node) => {
               if (node.type === "link") {
-                const active = isPathMatch(pathname, node.to, node.matchPaths)
+                const active = isPathMatch(
+                  pathname,
+                  node.to,
+                  node.matchPaths,
+                  node.search,
+                  currentSearchTab,
+                )
                 return (
                   <div key={node.id} className="flex items-center">
                     {node.separatorBefore && (
@@ -343,6 +414,7 @@ export function TopNavbar() {
                     )}
                     <Link
                       to={node.to}
+                      search={node.search as never}
                       aria-current={active ? "page" : undefined}
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -437,7 +509,7 @@ export function TopNavbar() {
 
         {/* Right: Admin Indicator + Theme Utility + Account Dropdown */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {isAdmin && (
+          {isAdmin ? (
             <Badge
               variant="outline"
               className="gap-1 font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
@@ -445,7 +517,23 @@ export function TopNavbar() {
               <ShieldCheck className="size-3" aria-hidden="true" />
               Quản trị
             </Badge>
-          )}
+          ) : isTeacher ? (
+            <Badge
+              variant="outline"
+              className="gap-1 font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
+            >
+              <GraduationCap className="size-3" aria-hidden="true" />
+              Giảng viên
+            </Badge>
+          ) : isStudent ? (
+            <Badge
+              variant="outline"
+              className="gap-1 font-medium text-[10px] px-2 py-0.5 border-border bg-surface-secondary text-muted-foreground"
+            >
+              <BookOpen className="size-3" aria-hidden="true" />
+              Sinh viên
+            </Badge>
+          ) : null}
 
           <ThemeMenuButton />
 
@@ -552,11 +640,18 @@ export function TopNavbar() {
           >
             {navNodes.map((node) => {
               if (node.type === "link") {
-                const active = isPathMatch(pathname, node.to, node.matchPaths)
+                const active = isPathMatch(
+                  pathname,
+                  node.to,
+                  node.matchPaths,
+                  node.search,
+                  currentSearchTab,
+                )
                 return (
                   <Link
                     key={node.id}
                     to={node.to}
+                    search={node.search as never}
                     onClick={() => setMobileMenuOpen(false)}
                     aria-current={active ? "page" : undefined}
                     className={cn(

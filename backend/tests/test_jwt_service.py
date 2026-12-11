@@ -591,8 +591,28 @@ def test_global_convenience_helpers() -> None:
 
 
 @pytest.mark.parametrize(
+    "valid_role",
+    ["STUDENT", "TEACHER", "USER", "ADMIN"],
+)
+def test_supported_roles_accepted_in_jwt(
+    custom_jwt_service: JWTService,
+    valid_role: str,
+) -> None:
+    """Verify STUDENT, TEACHER, USER (compat), and ADMIN are valid JWT roles."""
+    user_id = str(uuid.uuid4())
+    tok = custom_jwt_service.create_access_token(
+        subject=user_id,
+        email=f"{valid_role.lower()}@example.com",
+        roles=[valid_role],
+    )
+    decoded = custom_jwt_service.decode_token(tok)
+    assert decoded.sub == user_id
+    assert valid_role in decoded.roles
+
+
+@pytest.mark.parametrize(
     "legacy_or_unknown_role",
-    ["STUDENT", "TEACHER", "SUPER_ADMIN", "INSTRUCTOR", "LEARNER", "GUEST"],
+    ["SUPER_ADMIN", "INSTRUCTOR", "LEARNER", "GUEST"],
 )
 def test_legacy_and_unknown_roles_rejected(
     custom_jwt_service: JWTService,

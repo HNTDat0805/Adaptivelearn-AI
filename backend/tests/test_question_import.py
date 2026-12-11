@@ -165,8 +165,8 @@ async def question_import_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
     jwt_svc = JWTService(settings=settings)
 
     async with session_factory() as session:
-        r_user = Role(name=SystemRole.USER.value, description="User")
-        session.add(r_user)
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        session.add(r_teacher)
         await session.flush()
 
         owner = User(
@@ -187,8 +187,8 @@ async def question_import_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         await session.flush()
         session.add_all(
             [
-                UserRole(user_id=owner.id, role_id=r_user.id),
-                UserRole(user_id=other.id, role_id=r_user.id),
+                UserRole(user_id=owner.id, role_id=r_teacher.id),
+                UserRole(user_id=other.id, role_id=r_teacher.id),
             ]
         )
         course = Course(
@@ -202,10 +202,10 @@ async def question_import_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         await session.commit()
 
         token_owner = jwt_svc.create_access_token(
-            subject=owner.id, email=owner.email, roles=[SystemRole.USER.value]
+            subject=owner.id, email=owner.email, roles=[SystemRole.TEACHER.value]
         )
         token_other = jwt_svc.create_access_token(
-            subject=other.id, email=other.email, roles=[SystemRole.USER.value]
+            subject=other.id, email=other.email, roles=[SystemRole.TEACHER.value]
         )
 
     app = create_app(custom_settings=settings)

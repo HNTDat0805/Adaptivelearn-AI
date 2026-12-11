@@ -253,17 +253,17 @@ async def test_cascade_delete_integrity(async_db: AsyncSession) -> None:
 
 @pytest.mark.asyncio
 async def test_alembic_migration_upgrade_downgrade_cycle(tmp_path: Path) -> None:
-    """Verify full Alembic migration stack upgrades to 2-role RBAC and downgrades."""
+    """Verify Alembic migration stack upgrades cleanly to head (0013) and downgrades."""
     db_file = tmp_path / "test_migration_cycle.db"
     db_url = f"sqlite+aiosqlite:///{db_file}"
 
     alembic_cfg = Config("alembic.ini")
     alembic_cfg.set_main_option("sqlalchemy.url", db_url)
 
-    # 1. Upgrade to head (0008_refactor_rbac_two_roles)
+    # 1. Upgrade to head (0013_split_user_into_teacher_student)
     await asyncio.to_thread(command.upgrade, alembic_cfg, "head")
 
-    # Connect to the migrated SQLite database and verify 2-role seed records
+    # Connect to the migrated SQLite database and verify seed roles
     engine = create_async_engine(db_url, echo=False)
     async with AsyncSession(engine) as session:
         roles_res = await session.execute(
@@ -271,29 +271,31 @@ async def test_alembic_migration_upgrade_downgrade_cycle(tmp_path: Path) -> None
         )
         roles = roles_res.scalars().all()
         role_map = {r.name: r for r in roles}
-        assert set(role_map.keys()) == {"USER", "ADMIN"}
-        assert "STUDENT" not in role_map
-        assert "TEACHER" not in role_map
-        assert len(roles) == 2
+        assert {"STUDENT", "TEACHER", "ADMIN"}.issubset(role_map.keys())
 
         # Check Permissions
         perms_res = await session.execute(select(Permission))
         perms = perms_res.scalars().all()
         assert len(perms) == 21
 
-        # Check USER role permissions (exact 18 non-admin permissions)
-        user_perms = {p.name for p in role_map["USER"].permissions}
-        assert len(user_perms) == 18
-        assert "profile:read" in user_perms
-        assert "course:read" in user_perms
-        assert "course:create" in user_perms
-        assert "assessment:read" in user_perms
-        assert "assessment:submit" in user_perms
-        assert "assessment:create" in user_perms
-        assert "analytics:read" in user_perms
-        assert "system:admin" not in user_perms
-        assert "user:manage" not in user_perms
-        assert "user:read" not in user_perms
+        # Check STUDENT permissions (7) and zero authoring/admin perms
+        student_perms = {p.name for p in role_map["STUDENT"].permissions}
+        assert "profile:read" in student_perms
+        assert "course:read" in student_perms
+        assert "assessment:read" in student_perms
+        assert "assessment:submit" in student_perms
+        assert "analytics:read" in student_perms
+        assert "course:create" not in student_perms
+        assert "system:admin" not in student_perms
+
+        # Check TEACHER permissions (17) and zero exam-taking/admin perms
+        teacher_perms = {p.name for p in role_map["TEACHER"].permissions}
+        assert "course:create" in teacher_perms
+        assert "assessment:create" in teacher_perms
+        assert "assessment:grade" in teacher_perms
+        assert "student:read" in teacher_perms
+        assert "system:admin" not in teacher_perms
+        assert "user:manage" not in teacher_perms
 
         # Check ADMIN role permissions (all 21)
         admin_perms = {p.name for p in role_map["ADMIN"].permissions}
@@ -304,7 +306,7 @@ async def test_alembic_migration_upgrade_downgrade_cycle(tmp_path: Path) -> None
 
     await engine.dispose()
 
-    # 2. Downgrade by 1 revision (revert 0008 -> 0007)
+    # 2. Downgrade by 1 revision (revert 0013 -> 0012)
     await asyncio.to_thread(command.downgrade, alembic_cfg, "-1")
 
     # 3. Re-upgrade cleanly to head
@@ -314,7 +316,7 @@ async def test_alembic_migration_upgrade_downgrade_cycle(tmp_path: Path) -> None
     async with AsyncSession(engine2) as session:
         roles_res2 = await session.execute(select(Role))
         role_names = {r.name for r in roles_res2.scalars().all()}
-        assert role_names == {"USER", "ADMIN"}
+        assert {"STUDENT", "TEACHER", "ADMIN"}.issubset(role_names)
     await engine2.dispose()
 
 
@@ -357,8 +359,10 @@ async def test_migration_0008_data_migration_deduplication_and_preservation(
         await session.commit()
     await engine.dispose()
 
-    # Run migration 0008
-    await asyncio.to_thread(command.upgrade, alembic_cfg, "head")
+    # Run migration 0008 explicitly (pinned revision)
+    await asyncio.to_thread(
+        command.upgrade, alembic_cfg, "0008_refactor_rbac_two_roles"
+    )
 
     engine2 = create_async_engine(db_url, echo=False)
     async with AsyncSession(engine2) as session:

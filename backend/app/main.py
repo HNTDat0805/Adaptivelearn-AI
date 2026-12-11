@@ -1,6 +1,7 @@
 """Application entrypoint and FastAPI application factory for AdaptiveLearn AI."""
 
 import os
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,9 +9,9 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from starlette.middleware.cors import CORSMiddleware
 
 from backend.app.api.v1.endpoints.health import router as health_router
@@ -313,6 +314,195 @@ async def _ensure_exam_proctoring_schema_columns(
     return altered
 
 
+async def _ensure_teacher_student_roles_migrated(
+    engine: AsyncEngine, *, is_postgres: bool
+) -> bool:
+    """Idempotently seed STUDENT/TEACHER roles and migrate legacy USER accounts."""
+    async with engine.connect() as conn:
+        role_count = int(
+            (
+                await conn.execute(
+                    text(
+                        "SELECT COUNT(*) FROM roles "
+                        "WHERE name IN ('STUDENT', 'TEACHER')"
+                    )
+                )
+            ).scalar_one()
+        )
+        legacy_assignments = int(
+            (
+                await conn.execute(
+                    text(
+                        "SELECT COUNT(*) FROM user_roles ur "
+                        "JOIN roles r ON ur.role_id = r.id WHERE r.name = 'USER'"
+                    )
+                )
+            ).scalar_one()
+        )
+        if role_count >= 2 and legacy_assignments == 0:
+            return False
+
+    from backend.app.core.authorization import (
+        STUDENT_PERMISSIONS,
+        TEACHER_PERMISSIONS,
+        SystemPermission,
+        SystemRole,
+    )
+    from backend.app.models.auth import (
+        Permission,
+        Role,
+        RolePermission,
+        User,
+        UserRole,
+    )
+
+    changed = False
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        async with session.begin():
+            if is_postgres:
+                await session.execute(text("SELECT pg_advisory_xact_lock(742819)"))
+
+            perm_map: dict[str, Permission] = {
+                p.name: p for p in (await session.scalars(select(Permission))).all()
+            }
+            for perm_enum in SystemPermission:
+                if perm_enum.value not in perm_map:
+                    p_obj = Permission(
+                        name=perm_enum.value,
+                        description=f"Permission for {perm_enum.value}",
+                    )
+                    session.add(p_obj)
+                    await session.flush()
+                    perm_map[perm_enum.value] = p_obj
+                    changed = True
+
+            role_map: dict[str, Role] = {
+                r.name: r for r in (await session.scalars(select(Role))).all()
+            }
+            target_specs: tuple[
+                tuple[SystemRole, str, frozenset[SystemPermission]], ...
+            ] = (
+                (
+                    SystemRole.STUDENT,
+                    "Student Role (Learning & Assessment Taking)",
+                    STUDENT_PERMISSIONS,
+                ),
+                (
+                    SystemRole.TEACHER,
+                    "Teacher Role (Course, Class, Assessment & Proctoring Management)",
+                    TEACHER_PERMISSIONS,
+                ),
+            )
+            for role_enum, desc, role_perms in target_specs:
+                role_obj = role_map.get(role_enum.value)
+                if role_obj is None:
+                    role_obj = Role(name=role_enum.value, description=desc)
+                    session.add(role_obj)
+                    await session.flush()
+                    role_map[role_enum.value] = role_obj
+                    changed = True
+
+                existing_rp = set(
+                    (
+                        await session.scalars(
+                            select(RolePermission.permission_id).where(
+                                RolePermission.role_id == role_obj.id
+                            )
+                        )
+                    ).all()
+                )
+                for p_enum in role_perms:
+                    pid = perm_map[p_enum.value].id
+                    if pid not in existing_rp:
+                        session.add(
+                            RolePermission(role_id=role_obj.id, permission_id=pid)
+                        )
+                        existing_rp.add(pid)
+                        changed = True
+
+            legacy_user_role = role_map.get(SystemRole.USER.value)
+            student_role = role_map[SystemRole.STUDENT.value]
+            teacher_role = role_map[SystemRole.TEACHER.value]
+            if legacy_user_role is not None:
+                legacy_links = list(
+                    (
+                        await session.scalars(
+                            select(UserRole).where(
+                                UserRole.role_id == legacy_user_role.id
+                            )
+                        )
+                    ).all()
+                )
+                if legacy_links:
+                    educator_ids: set[uuid.UUID] = set(
+                        (
+                            await session.scalars(
+                                select(User.id).where(
+                                    User.email.in_(
+                                        (
+                                            "user1@adaptivelearn.ai",
+                                            "user@adaptivelearn.ai",
+                                        )
+                                    )
+                                )
+                            )
+                        ).all()
+                    )
+                    for tbl, col in (
+                        ("courses", "creator_id"),
+                        ("classes", "teacher_id"),
+                        ("assessments", "creator_id"),
+                        ("questions", "creator_id"),
+                        ("classroom_sessions", "host_id"),
+                    ):
+                        try:
+                            rows = (
+                                await session.execute(
+                                    text(
+                                        f"SELECT DISTINCT {col} FROM {tbl} "
+                                        f"WHERE {col} IS NOT NULL"
+                                    )
+                                )
+                            ).all()
+                            for row in rows:
+                                if row[0] is not None:
+                                    educator_ids.add(
+                                        row[0]
+                                        if isinstance(row[0], uuid.UUID)
+                                        else uuid.UUID(str(row[0]))
+                                    )
+                        except Exception:
+                            pass
+
+                    existing_target_pairs: set[tuple[uuid.UUID, uuid.UUID]] = {
+                        (row[0], row[1])
+                        for row in (
+                            await session.execute(
+                                select(UserRole.user_id, UserRole.role_id).where(
+                                    UserRole.role_id.in_(
+                                        (student_role.id, teacher_role.id)
+                                    )
+                                )
+                            )
+                        ).all()
+                    }
+                    for link in legacy_links:
+                        target_rid = (
+                            teacher_role.id
+                            if link.user_id in educator_ids
+                            else student_role.id
+                        )
+                        if (link.user_id, target_rid) not in existing_target_pairs:
+                            session.add(
+                                UserRole(user_id=link.user_id, role_id=target_rid)
+                            )
+                            existing_target_pairs.add((link.user_id, target_rid))
+                        await session.delete(link)
+                    changed = True
+
+    return changed
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and shutdown lifecycle events."""
@@ -351,7 +541,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         factory = get_session_factory(settings)
         async with factory() as session:
             await ensure_serverless_sqlite_seeded(session, settings)
-        if schema_altered or not restored_from_blob:
+        roles_migrated = await _ensure_teacher_student_roles_migrated(
+            engine, is_postgres=False
+        )
+        if schema_altered or roles_migrated or not restored_from_blob:
             await sync_sqlite_to_vercel_blob(settings)
     elif settings.is_vercel_serverless:
         async with engine.connect() as conn:
@@ -366,6 +559,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         if roles_table is not None:
             await _ensure_exam_proctoring_schema_columns(engine, is_postgres=True)
+            if has_roles:
+                await _ensure_teacher_student_roles_migrated(engine, is_postgres=True)
 
         if roles_table is None or not has_roles:
             import backend.app.models  # noqa: F401

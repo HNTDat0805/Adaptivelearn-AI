@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import inspect as sa_inspect
@@ -26,6 +27,10 @@ class RegisterRequest(BaseModel):
         default=None,
         max_length=255,
         description="Optional full user display name.",
+    )
+    role: Literal["STUDENT", "TEACHER"] = Field(
+        default="STUDENT",
+        description="Self-registration role (STUDENT or TEACHER; ADMIN is forbidden).",
     )
 
 

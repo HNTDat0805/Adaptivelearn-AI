@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.api.deps import get_current_user, get_jwt_service
+from backend.app.core.authorization import STUDENT_PERMISSIONS, TEACHER_PERMISSIONS
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
     AuthenticationError,
@@ -36,7 +37,13 @@ from backend.app.core.security import (
 )
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
-from backend.app.models.auth import Role, SystemRole, User
+from backend.app.models.auth import (
+    Permission,
+    Role,
+    RolePermission,
+    SystemRole,
+    User,
+)
 from backend.app.schemas.auth import (
     AuthResponse,
     LoginRequest,
@@ -90,23 +97,58 @@ async def register(
     # Securely hash password
     hashed = hash_password(payload.password)
 
-    # Fetch default USER role
+    # Fetch requested self-registration role (STUDENT or TEACHER)
+    requested_role_name = (
+        SystemRole.TEACHER.value
+        if payload.role == SystemRole.TEACHER.value
+        else SystemRole.STUDENT.value
+    )
     role_stmt = (
         select(Role)
         .options(selectinload(Role.permissions))
-        .where(Role.name == SystemRole.USER.value)
+        .where(Role.name == requested_role_name)
     )
-    user_role = await db.scalar(role_stmt)
-    if user_role is None:
+    assigned_role = await db.scalar(role_stmt)
+    if assigned_role is None:
         # Fallback creation if baseline migration has not run in test environment
-        user_role = Role(
-            name=SystemRole.USER.value,
+        is_teacher_role = requested_role_name == SystemRole.TEACHER.value
+        assigned_role = Role(
+            name=requested_role_name,
             description=(
-                "Standard platform user with learning and resource-scoped "
-                "authoring permissions"
+                "Instructor role with course, class, assessment, and "
+                "student analytics management permissions"
+                if is_teacher_role
+                else "Student role for learning and assessment taking"
             ),
         )
-        db.add(user_role)
+        db.add(assigned_role)
+        await db.flush()
+        target_perms = TEACHER_PERMISSIONS if is_teacher_role else STUDENT_PERMISSIONS
+        existing_perms = {
+            p.name: p
+            for p in (
+                await db.scalars(
+                    select(Permission).where(
+                        Permission.name.in_([perm.value for perm in target_perms])
+                    )
+                )
+            ).all()
+        }
+        for perm_enum in target_perms:
+            perm_obj = existing_perms.get(perm_enum.value)
+            if perm_obj is None:
+                perm_obj = Permission(
+                    name=perm_enum.value,
+                    description=f"Permission for {perm_enum.value}",
+                )
+                db.add(perm_obj)
+                await db.flush()
+            db.add(
+                RolePermission(
+                    role_id=assigned_role.id,
+                    permission_id=perm_obj.id,
+                )
+            )
         await db.flush()
 
     new_user = User(
@@ -116,7 +158,7 @@ async def register(
         is_active=True,
         is_verified=False,
     )
-    new_user.roles.append(user_role)
+    new_user.roles.append(assigned_role)
     db.add(new_user)
 
     try:
@@ -324,7 +366,7 @@ async def refresh(
         if user is None and settings.uses_vercel_sqlite_fallback:
             from backend.app.db.init_db import _cached_seed_password_hash
 
-            role_names_claim = token_payload.roles or [SystemRole.USER.value]
+            role_names_claim = token_payload.roles or [SystemRole.STUDENT.value]
             roles_stmt = select(Role).where(Role.name.in_(role_names_claim))
             matched_roles = list((await db.scalars(roles_stmt)).all())
             user = User(

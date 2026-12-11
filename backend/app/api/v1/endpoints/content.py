@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
-    require_authenticated_role,
+    require_teacher,
 )
 from backend.app.core.rate_limit import build_ip_rate_limit_dependency
 from backend.app.models.auth import User
@@ -52,7 +52,7 @@ async def get_video(
     response_model=VideoResponse,
     status_code=status.HTTP_200_OK,
     summary="Update video metadata",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def update_video(
     video_id: uuid.UUID,
@@ -69,7 +69,7 @@ async def update_video(
     "/videos/{video_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete video",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def delete_video(
     video_id: uuid.UUID,
@@ -157,7 +157,7 @@ async def get_document(
     response_model=DocumentResponse,
     status_code=status.HTTP_200_OK,
     summary="Update document metadata",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def update_document(
     document_id: uuid.UUID,
@@ -174,7 +174,7 @@ async def update_document(
     "/documents/{document_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete document",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def delete_document(
     document_id: uuid.UUID,

@@ -28,6 +28,7 @@ import {
   type AvailableClassItem,
   TeacherService,
 } from "@/client/teacherService"
+import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   CardGridSkeleton,
   CatalogCourseCard,
@@ -121,7 +122,7 @@ function CompactNoEnrollmentBanner({
   )
 }
 
-function CoursesPage() {
+function CoursesPageContent() {
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const [searchTerm, setSearchTerm] = useState("")
@@ -702,6 +703,14 @@ function CoursesPage() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function CoursesPage() {
+  return (
+    <StudentRouteGuard>
+      <CoursesPageContent />
+    </StudentRouteGuard>
   )
 }
 export default CoursesPage

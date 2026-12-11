@@ -86,8 +86,9 @@ async def student_learning_env(
 
     # Seed roles and users
     async with session_factory() as session:
-        r_user = Role(name=SystemRole.USER.value, description="Standard User")
-        session.add(r_user)
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
+        session.add_all([r_teacher, r_student])
         await session.flush()
 
         # Teacher
@@ -99,7 +100,7 @@ async def student_learning_env(
         )
         session.add(teacher)
         await session.flush()
-        session.add(UserRole(user_id=teacher.id, role_id=r_user.id))
+        session.add(UserRole(user_id=teacher.id, role_id=r_teacher.id))
 
         # Student 1 (Enrolled)
         student1 = User(
@@ -110,7 +111,7 @@ async def student_learning_env(
         )
         session.add(student1)
         await session.flush()
-        session.add(UserRole(user_id=student1.id, role_id=r_user.id))
+        session.add(UserRole(user_id=student1.id, role_id=r_student.id))
 
         # Student 2 (Unenrolled)
         student2 = User(
@@ -121,7 +122,7 @@ async def student_learning_env(
         )
         session.add(student2)
         await session.flush()
-        session.add(UserRole(user_id=student2.id, role_id=r_user.id))
+        session.add(UserRole(user_id=student2.id, role_id=r_student.id))
 
         # Course & Class
         course = Course(
@@ -253,12 +254,12 @@ async def student_learning_env(
         s1_token = jwt_svc.create_access_token(
             subject=student1.id,
             email=student1.email,
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         )
         s2_token = jwt_svc.create_access_token(
             subject=student2.id,
             email=student2.email,
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         )
 
         env_data = {

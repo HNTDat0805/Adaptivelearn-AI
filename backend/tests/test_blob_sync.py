@@ -149,7 +149,7 @@ def test_monitoring_ws_refreshes_and_syncs_blob_on_ingest(
     user_id = uuid.uuid4()
     session_id = uuid.uuid4()
     token = jwt_svc.create_access_token(
-        subject=user_id, email="student@adaptivelearn.ai", roles=["USER"]
+        subject=user_id, email="student@adaptivelearn.ai", roles=["STUDENT"]
     )
 
     events_called: list[str] = []

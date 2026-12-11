@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 
 import { type StudentEnrolledCourseItem, StudentService } from "@/client"
+import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
   ErrorStateCard,
@@ -32,7 +33,7 @@ export const Route = createFileRoute("/_layout/user/assignments")({
   }),
 })
 
-export function UserAssignmentsPage() {
+function UserAssignmentsPageContent() {
   const {
     data: dashboard,
     isLoading,
@@ -200,6 +201,14 @@ export function UserAssignmentsPage() {
         </Card>
       )}
     </div>
+  )
+}
+
+export function UserAssignmentsPage() {
+  return (
+    <StudentRouteGuard>
+      <UserAssignmentsPageContent />
+    </StudentRouteGuard>
   )
 }
 

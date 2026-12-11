@@ -107,8 +107,9 @@ async def monitoring_reg_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
     jwt_svc = JWTService(settings=settings)
 
     async with session_factory() as session:
-        r_user = Role(name=SystemRole.USER.value, description="User")
-        session.add(r_user)
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
+        session.add_all([r_teacher, r_student])
         await session.flush()
 
         user1_teacher = User(
@@ -134,9 +135,9 @@ async def monitoring_reg_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
 
         session.add_all(
             [
-                UserRole(user_id=user1_teacher.id, role_id=r_user.id),
-                UserRole(user_id=user2_student.id, role_id=r_user.id),
-                UserRole(user_id=other_teacher.id, role_id=r_user.id),
+                UserRole(user_id=user1_teacher.id, role_id=r_teacher.id),
+                UserRole(user_id=user2_student.id, role_id=r_student.id),
+                UserRole(user_id=other_teacher.id, role_id=r_teacher.id),
             ]
         )
 
@@ -212,17 +213,17 @@ async def monitoring_reg_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         "teacher_token": jwt_svc.create_access_token(
             subject=u1_id,
             email="user1@adaptivelearn.ai",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.TEACHER.value],
         ),
         "student_token": jwt_svc.create_access_token(
             subject=u2_id,
             email="user2@adaptivelearn.ai",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         ),
         "other_teacher_token": jwt_svc.create_access_token(
             subject=other_t_id,
             email="teacher_other@adaptivelearn.ai",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.TEACHER.value],
         ),
     }
 

@@ -120,7 +120,15 @@ async def test_init_initial_user_creates_standard_user_and_idempotent() -> None:
             name=SystemRole.USER.value,
             description="Standard User",
         )
-        session.add(user_role)
+        teacher_role = Role(
+            name=SystemRole.TEACHER.value,
+            description="Teacher Role",
+        )
+        student_role = Role(
+            name=SystemRole.STUDENT.value,
+            description="Student Role",
+        )
+        session.add_all([user_role, teacher_role, student_role])
         await session.flush()
 
         # Pre-seed legacy user@adaptivelearn.ai to verify in-place migration
@@ -136,7 +144,7 @@ async def test_init_initial_user_creates_standard_user_and_idempotent() -> None:
         await session.commit()
         legacy_id = legacy_user.id
 
-        # First run: migrates user@ -> user1@ and creates user2@ (First User 2)
+        # First run: migrates user@ -> user1@ (TEACHER) and creates user2@ (STUDENT)
         users = await init_initial_users(session, settings=settings)
         assert len(users) == 2
         u1, u2 = users
@@ -144,7 +152,7 @@ async def test_init_initial_user_creates_standard_user_and_idempotent() -> None:
         assert u1.email == "user1@adaptivelearn.ai"
         assert u1.full_name == "First User 1"
         assert verify_password("UserSecretPassword123!", u1.password_hash)
-        assert any(r.name == SystemRole.USER.value for r in u1.roles)
+        assert any(r.name == SystemRole.TEACHER.value for r in u1.roles)
 
         assert u2.id != legacy_id
         assert u2.email == "user2@adaptivelearn.ai"
@@ -152,7 +160,7 @@ async def test_init_initial_user_creates_standard_user_and_idempotent() -> None:
         assert u2.is_active is True
         assert u2.is_verified is True
         assert verify_password("User2SecretPassword123!", u2.password_hash)
-        assert any(r.name == SystemRole.USER.value for r in u2.roles)
+        assert any(r.name == SystemRole.STUDENT.value for r in u2.roles)
 
         # Second run: idempotent, returns same users
         repeat_u1 = await init_initial_user(session, settings=settings)

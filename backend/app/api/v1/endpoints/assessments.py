@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, Query, status
 from backend.app.api.deps import (
     get_assessment_service,
     get_current_user,
-    require_authenticated_role,
+    require_student,
+    require_teacher,
 )
 from backend.app.models.assessment import AssessmentType
 from backend.app.models.auth import User
@@ -45,7 +46,7 @@ router = APIRouter()
     response_model=AssessmentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create an assessment",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def create_assessment(
     payload: AssessmentCreate,
@@ -116,7 +117,7 @@ async def get_assessment(
     response_model=AssessmentResponse,
     status_code=status.HTTP_200_OK,
     summary="Update assessment configuration",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def update_assessment(
     assessment_id: uuid.UUID,
@@ -133,7 +134,7 @@ async def update_assessment(
     "/{assessment_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete an assessment",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def delete_assessment(
     assessment_id: uuid.UUID,
@@ -154,7 +155,7 @@ async def delete_assessment(
     response_model=AssessmentQuestionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Attach question snapshot to assessment",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def add_question_to_assessment(
     assessment_id: uuid.UUID,
@@ -173,7 +174,7 @@ async def add_question_to_assessment(
     "/{assessment_id}/questions/{question_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove question from assessment",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def remove_question_from_assessment(
     assessment_id: uuid.UUID,
@@ -197,6 +198,7 @@ async def remove_question_from_assessment(
     response_model=AttemptStartResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Start an assessment attempt",
+    dependencies=[Depends(require_student)],
 )
 async def start_attempt(
     assessment_id: uuid.UUID,
@@ -273,6 +275,7 @@ attempts_router = APIRouter()
     response_model=AttemptStartResponse,
     status_code=status.HTTP_200_OK,
     summary="Get active attempt questions",
+    dependencies=[Depends(require_student)],
 )
 async def get_attempt(
     attempt_id: uuid.UUID,
@@ -314,6 +317,7 @@ async def get_attempt(
     response_model=AttemptViolationResponse,
     status_code=status.HTTP_200_OK,
     summary="Record exam proctoring violation and auto-submit at limit",
+    dependencies=[Depends(require_student)],
 )
 async def record_attempt_violation(
     attempt_id: uuid.UUID,
@@ -330,6 +334,7 @@ async def record_attempt_violation(
     response_model=AssessmentResultResponse,
     status_code=status.HTTP_200_OK,
     summary="Submit attempt answers for grading",
+    dependencies=[Depends(require_student)],
 )
 async def submit_attempt(
     attempt_id: uuid.UUID,

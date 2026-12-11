@@ -94,8 +94,9 @@ async def analytics_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
 
     # Seed roles and users
     async with session_factory() as session:
-        r_user = Role(name=SystemRole.USER.value, description="Standard User")
-        session.add(r_user)
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
+        session.add_all([r_teacher, r_student])
         await session.flush()
 
         # Teacher
@@ -107,7 +108,7 @@ async def analytics_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         )
         session.add(teacher)
         await session.flush()
-        session.add(UserRole(user_id=teacher.id, role_id=r_user.id))
+        session.add(UserRole(user_id=teacher.id, role_id=r_teacher.id))
 
         # Student 1 (Alice - Enrolled with activity)
         alice = User(
@@ -118,7 +119,7 @@ async def analytics_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         )
         session.add(alice)
         await session.flush()
-        session.add(UserRole(user_id=alice.id, role_id=r_user.id))
+        session.add(UserRole(user_id=alice.id, role_id=r_student.id))
 
         # Student 2 (Bob - Empty/Unenrolled)
         bob = User(
@@ -129,7 +130,7 @@ async def analytics_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         )
         session.add(bob)
         await session.flush()
-        session.add(UserRole(user_id=bob.id, role_id=r_user.id))
+        session.add(UserRole(user_id=bob.id, role_id=r_student.id))
 
         # Course 1 & Class 1
         course1 = Course(
@@ -255,12 +256,12 @@ async def analytics_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         alice_token = jwt_svc.create_access_token(
             subject=alice.id,
             email=alice.email,
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         )
         bob_token = jwt_svc.create_access_token(
             subject=bob.id,
             email=bob.email,
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         )
 
         course1_id = course1.id

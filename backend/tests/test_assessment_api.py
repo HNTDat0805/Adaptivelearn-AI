@@ -104,18 +104,32 @@ async def assessment_client(
             role_map[r_enum.value] = r
         await session.flush()
 
-        # Standard USER role permissions
-        user_perms = [
+        for tp in (
             SystemPermission.PROFILE_READ.value,
             SystemPermission.COURSE_READ.value,
             SystemPermission.COURSE_CREATE.value,
             SystemPermission.COURSE_UPDATE.value,
-        ]
-        for up in user_perms:
+            SystemPermission.ASSESSMENT_READ.value,
+            SystemPermission.ASSESSMENT_CREATE.value,
+            SystemPermission.ASSESSMENT_UPDATE.value,
+            SystemPermission.ASSESSMENT_GRADE.value,
+        ):
             session.add(
                 RolePermission(
-                    role_id=role_map[SystemRole.USER.value].id,
-                    permission_id=perm_map[up].id,
+                    role_id=role_map[SystemRole.TEACHER.value].id,
+                    permission_id=perm_map[tp].id,
+                )
+            )
+        for sp in (
+            SystemPermission.PROFILE_READ.value,
+            SystemPermission.COURSE_READ.value,
+            SystemPermission.ASSESSMENT_READ.value,
+            SystemPermission.ASSESSMENT_SUBMIT.value,
+        ):
+            session.add(
+                RolePermission(
+                    role_id=role_map[SystemRole.STUDENT.value].id,
+                    permission_id=perm_map[sp].id,
                 )
             )
 
@@ -158,10 +172,18 @@ async def assessment_client(
         session.add_all([t1, t2, s1, s2, admin])
         await session.flush()
 
-        session.add(UserRole(user_id=t1.id, role_id=role_map[SystemRole.USER.value].id))
-        session.add(UserRole(user_id=t2.id, role_id=role_map[SystemRole.USER.value].id))
-        session.add(UserRole(user_id=s1.id, role_id=role_map[SystemRole.USER.value].id))
-        session.add(UserRole(user_id=s2.id, role_id=role_map[SystemRole.USER.value].id))
+        session.add(
+            UserRole(user_id=t1.id, role_id=role_map[SystemRole.TEACHER.value].id)
+        )
+        session.add(
+            UserRole(user_id=t2.id, role_id=role_map[SystemRole.TEACHER.value].id)
+        )
+        session.add(
+            UserRole(user_id=s1.id, role_id=role_map[SystemRole.STUDENT.value].id)
+        )
+        session.add(
+            UserRole(user_id=s2.id, role_id=role_map[SystemRole.STUDENT.value].id)
+        )
         session.add(
             UserRole(user_id=admin.id, role_id=role_map[SystemRole.ADMIN.value].id)
         )
@@ -217,7 +239,12 @@ async def assessment_client(
     tokens = {}
     now = datetime.now(UTC)
     for name, uid in user_ids.items():
-        role = SystemRole.ADMIN.value if name == "admin" else SystemRole.USER.value
+        if name == "admin":
+            role = SystemRole.ADMIN.value
+        elif name.startswith("teacher"):
+            role = SystemRole.TEACHER.value
+        else:
+            role = SystemRole.STUDENT.value
         payload = {
             "sub": uid,
             "email": f"{name}@adaptivelearn.ai",

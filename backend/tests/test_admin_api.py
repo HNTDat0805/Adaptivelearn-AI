@@ -217,8 +217,8 @@ async def test_admin_users_list_search_role_filter_and_pagination(
     assert res_all_filter.status_code == 200
     assert res_all_filter.json()["total"] == 4
 
-    # Legacy or unknown role filters rejected with 422 VALIDATION_ERROR
-    for legacy_filter in ("TEACHER", "STUDENT", "SUPER_ADMIN"):
+    # Unknown role filters rejected with 422 VALIDATION_ERROR
+    for legacy_filter in ("GUEST", "INSTRUCTOR", "SUPER_ADMIN"):
         res_invalid_filter = await client.get(
             "/api/v1/admin/users",
             params={"role": legacy_filter},
@@ -283,10 +283,10 @@ async def test_admin_update_user_roles_and_self_lockout_protection(
     )
     assert forbidden_res.status_code == 403
 
-    # 2. Invalid legacy role (TEACHER / STUDENT) rejected -> 422
+    # 2. Invalid or unknown role rejected -> 422
     invalid_role_res = await client.patch(
         f"/api/v1/admin/users/{student_item['id']}",
-        json={"roles": ["TEACHER"]},
+        json={"roles": ["GUEST"]},
         headers=admin_headers,
     )
     assert invalid_role_res.status_code == 422

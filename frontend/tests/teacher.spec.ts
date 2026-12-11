@@ -6,7 +6,7 @@ const TEACHER_USER = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "teacher@adaptivelearn.ai",
   full_name: "TS. Lê Minh",
-  roles: ["USER"],
+  roles: ["TEACHER"],
   permissions: [
     "profile:read",
     "course:read",

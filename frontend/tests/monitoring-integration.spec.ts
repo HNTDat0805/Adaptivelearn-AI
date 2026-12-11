@@ -10,7 +10,7 @@ const USER_PROFILE = {
   id: STUDENT_ID,
   email: "learner@adaptivelearn.ai",
   full_name: "Nguyễn Văn A",
-  roles: ["USER"],
+  roles: ["STUDENT"],
   permissions: [
     "profile:read",
     "course:read",
@@ -248,6 +248,24 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
   test("Teacher Intelligence Dashboard displays timeline, Gemini analysis, recommendations, and zero cheating labels", async ({
     page,
   }) => {
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({
+        json: {
+          ...USER_PROFILE,
+          id: "22222222-2222-4222-8222-222222222222",
+          email: "teacher@adaptivelearn.ai",
+          full_name: "TS. Nguyễn Văn Giảng",
+          roles: ["TEACHER"],
+          permissions: [
+            "profile:read",
+            "course:read",
+            "course:create",
+            "student:read",
+            "analytics:read",
+          ],
+        },
+      })
+    })
     await page.route("**/api/v1/teacher/classes", async (route) => {
       await route.fulfill({
         json: [

@@ -1,18 +1,21 @@
 /**
  * Role-Based Access Control (RBAC) and Permission frontend utility.
- * Authoritative role definitions match backend SystemRole (ADMIN and USER).
+ * Authoritative role definitions match backend SystemRole (STUDENT, TEACHER, ADMIN).
  * Authoritative permission definitions match backend SystemPermission.
  */
 
 export const SystemRole = {
-  USER: "USER",
+  STUDENT: "STUDENT",
+  TEACHER: "TEACHER",
   ADMIN: "ADMIN",
+  USER: "USER",
 } as const
 
 export type SystemRoleType = (typeof SystemRole)[keyof typeof SystemRole]
 
 export const ALLOWED_SYSTEM_ROLES: readonly SystemRoleType[] = [
-  SystemRole.USER,
+  SystemRole.STUDENT,
+  SystemRole.TEACHER,
   SystemRole.ADMIN,
 ]
 
@@ -146,10 +149,24 @@ export function hasAnyRole(
 }
 
 /**
- * Convenience helper: checks if user has USER role.
+ * Convenience helper: checks if user has STUDENT role.
+ */
+export function isStudent(user: UserWithRoles | null | undefined): boolean {
+  return hasRole(user, SystemRole.STUDENT)
+}
+
+/**
+ * Convenience helper: checks if user has TEACHER role.
+ */
+export function isTeacher(user: UserWithRoles | null | undefined): boolean {
+  return hasRole(user, SystemRole.TEACHER)
+}
+
+/**
+ * Convenience helper: checks if user holds a non-admin account role (STUDENT or TEACHER).
  */
 export function isUser(user: UserWithRoles | null | undefined): boolean {
-  return hasRole(user, SystemRole.USER)
+  return hasAnyRole(user, [SystemRole.STUDENT, SystemRole.TEACHER])
 }
 
 /**
@@ -160,10 +177,14 @@ export function isAdmin(user: UserWithRoles | null | undefined): boolean {
 }
 
 /**
- * Convenience helper: checks if user has any valid system role (USER or ADMIN).
+ * Convenience helper: checks if user has any valid system role (STUDENT, TEACHER, or ADMIN).
  */
 export function hasValidRole(user: UserWithRoles | null | undefined): boolean {
-  return hasAnyRole(user, [SystemRole.USER, SystemRole.ADMIN])
+  return hasAnyRole(user, [
+    SystemRole.STUDENT,
+    SystemRole.TEACHER,
+    SystemRole.ADMIN,
+  ])
 }
 
 /**

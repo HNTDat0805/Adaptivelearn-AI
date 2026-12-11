@@ -4,7 +4,7 @@ const USER_PROFILE = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "learner@adaptivelearn.ai",
   full_name: "Nguyễn Văn A",
-  roles: ["USER"],
+  roles: ["STUDENT"],
   permissions: [
     "profile:read",
     "profile:update",

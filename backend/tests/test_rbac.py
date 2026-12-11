@@ -27,17 +27,19 @@ from backend.app.core.authorization import (
     ADMIN_PERMISSIONS,
     ALLOWED_SYSTEM_PERMISSIONS,
     ALLOWED_SYSTEM_ROLES,
-    DEFAULT_USER_PERMISSIONS,
+    STUDENT_PERMISSIONS,
+    TEACHER_PERMISSIONS,
     assert_class_ownership,
     assert_course_ownership,
     can_manage_assessment,
     can_manage_class,
     can_manage_course,
-    has_any_role,
     has_authenticated_role,
     has_role,
     is_admin,
     is_standard_user,
+    is_student,
+    is_teacher,
     is_valid_permission,
     is_valid_role,
     normalize_role_name,
@@ -79,9 +81,23 @@ async def rbac_authenticated_route(
 
 @rbac_test_router.get("/user-only")
 async def rbac_user_route(
-    current_user: User = Depends(require_roles(SystemRole.USER)),
+    current_user: User = Depends(require_roles(SystemRole.STUDENT, SystemRole.TEACHER)),
 ) -> dict[str, str]:
     return {"message": f"User access granted for {current_user.email}"}
+
+
+@rbac_test_router.get("/teacher-only")
+async def rbac_teacher_only_route(
+    current_user: User = Depends(require_roles(SystemRole.TEACHER)),
+) -> dict[str, str]:
+    return {"message": f"Teacher access granted for {current_user.email}"}
+
+
+@rbac_test_router.get("/student-only")
+async def rbac_student_only_route(
+    current_user: User = Depends(require_roles(SystemRole.STUDENT)),
+) -> dict[str, str]:
+    return {"message": f"Student access granted for {current_user.email}"}
 
 
 @rbac_test_router.get("/admin-only")
@@ -93,7 +109,9 @@ async def rbac_admin_route(
 
 @rbac_test_router.get("/user-or-admin")
 async def rbac_user_or_admin_route(
-    current_user: User = Depends(require_roles(SystemRole.USER, SystemRole.ADMIN)),
+    current_user: User = Depends(
+        require_roles(SystemRole.STUDENT, SystemRole.TEACHER, SystemRole.ADMIN)
+    ),
 ) -> dict[str, str]:
     return {"message": f"Platform access granted for {current_user.email}"}
 
@@ -184,30 +202,21 @@ async def rbac_client(
             role_map[r_enum.value] = role
         await session.flush()
 
-        # 3. Role-Permission Mappings
-        # USER permissions (non-admin capabilities)
-        user_perms = [
-            SystemPermission.PROFILE_READ.value,
-            SystemPermission.PROFILE_UPDATE.value,
-            SystemPermission.COURSE_READ.value,
-            SystemPermission.COURSE_CREATE.value,
-            SystemPermission.COURSE_UPDATE.value,
-            SystemPermission.LESSON_READ.value,
-            SystemPermission.LESSON_CREATE.value,
-            SystemPermission.LESSON_UPDATE.value,
-            SystemPermission.ASSESSMENT_READ.value,
-            SystemPermission.ASSESSMENT_SUBMIT.value,
-            SystemPermission.ASSESSMENT_CREATE.value,
-            SystemPermission.ASSESSMENT_UPDATE.value,
-            SystemPermission.ASSESSMENT_GRADE.value,
-            SystemPermission.STUDENT_READ.value,
-            SystemPermission.ANALYTICS_READ.value,
-        ]
-        for up in user_perms:
+        for sp in STUDENT_PERMISSIONS:
             session.add(
                 RolePermission(
-                    role_id=role_map[SystemRole.USER.value].id,
-                    permission_id=perm_map[up].id,
+                    role_id=role_map[SystemRole.STUDENT.value].id,
+                    permission_id=perm_map[sp.value].id,
+                )
+            )
+        # Seed TEACHER permissions without COURSE_DELETE to test missing perm checks
+        for tp in TEACHER_PERMISSIONS:
+            if tp == SystemPermission.COURSE_DELETE:
+                continue
+            session.add(
+                RolePermission(
+                    role_id=role_map[SystemRole.TEACHER.value].id,
+                    permission_id=perm_map[tp.value].id,
                 )
             )
 
@@ -226,12 +235,22 @@ async def rbac_client(
         standard_user = User(
             email="student@adaptivelearn.ai",
             password_hash=pwd_hash,
-            full_name="Sam User",
+            full_name="Sam Student",
             is_active=True,
             is_verified=True,
         )
-        standard_user.roles.append(role_map[SystemRole.USER.value])
+        standard_user.roles.append(role_map[SystemRole.STUDENT.value])
         session.add(standard_user)
+
+        teacher_user = User(
+            email="teacher@adaptivelearn.ai",
+            password_hash=pwd_hash,
+            full_name="Taylor Teacher",
+            is_active=True,
+            is_verified=True,
+        )
+        teacher_user.roles.append(role_map[SystemRole.TEACHER.value])
+        session.add(teacher_user)
 
         admin_user = User(
             email="admin@adaptivelearn.ai",
@@ -250,7 +269,7 @@ async def rbac_client(
             is_active=False,
             is_verified=True,
         )
-        inactive_user.roles.append(role_map[SystemRole.USER.value])
+        inactive_user.roles.append(role_map[SystemRole.STUDENT.value])
         session.add(inactive_user)
 
         await session.commit()
@@ -279,11 +298,9 @@ async def rbac_client(
     await engine.dispose()
 
 
-def test_system_role_enum_contains_strictly_user_and_admin() -> None:
-    """Verify SystemRole defines strictly USER and ADMIN with no legacy roles."""
-    assert {r.value for r in SystemRole} == {"USER", "ADMIN"}
-    assert not hasattr(SystemRole, "STUDENT")
-    assert not hasattr(SystemRole, "TEACHER")
+def test_system_role_enum_contains_student_teacher_admin_and_compat_user() -> None:
+    """Verify SystemRole defines STUDENT, TEACHER, ADMIN, and compatibility USER."""
+    assert {r.value for r in SystemRole} == {"STUDENT", "TEACHER", "USER", "ADMIN"}
     assert not hasattr(SystemRole, "SUPER_ADMIN")
     assert not hasattr(SystemRole, "INSTRUCTOR")
     assert not hasattr(SystemRole, "LEARNER")
@@ -333,11 +350,11 @@ async def test_legacy_role_tokens_rejected_with_401(
         assert user is not None
         user_id = str(user.id)
 
-    for legacy_role in ("STUDENT", "TEACHER", "SUPER_ADMIN", "INSTRUCTOR"):
+    for unknown_role in ("GUEST", "SUPER_ADMIN", "INSTRUCTOR"):
         payload = {
             "sub": user_id,
             "email": "student@adaptivelearn.ai",
-            "roles": [legacy_role],
+            "roles": [unknown_role],
             "type": TokenType.ACCESS.value,
             "jti": str(uuid.uuid4()),
             "iat": now,
@@ -369,7 +386,7 @@ async def test_expired_access_token_rejected_with_401(
     expired_payload = {
         "sub": str(uuid.uuid4()),
         "email": "student@adaptivelearn.ai",
-        "roles": ["USER"],
+        "roles": ["STUDENT"],
         "type": TokenType.ACCESS.value,
         "jti": str(uuid.uuid4()),
         "iat": now - timedelta(hours=2),
@@ -431,7 +448,7 @@ async def test_inactive_user_access_token_rejected_with_401(
     payload = {
         "sub": inactive_id,
         "email": "inactive_user@adaptivelearn.ai",
-        "roles": ["USER"],
+        "roles": ["STUDENT"],
         "type": TokenType.ACCESS.value,
         "jti": str(uuid.uuid4()),
         "iat": now,
@@ -460,12 +477,18 @@ async def test_role_allowed_vs_denied_behavior(
     """Verify require_roles allows matching roles and denies non-matching with 403."""
     client, _, _ = rbac_client
 
-    # Log in as USER
-    u_login = await client.post(
+    # Log in as STUDENT and TEACHER
+    s_login = await client.post(
         "/api/v1/auth/login",
         json={"email": "student@adaptivelearn.ai", "password": "ValidPassword123!"},
     )
-    u_tok = u_login.json()["access_token"]
+    u_tok = s_login.json()["access_token"]
+
+    t_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "teacher@adaptivelearn.ai", "password": "ValidPassword123!"},
+    )
+    t_tok = t_login.json()["access_token"]
 
     # Log in as ADMIN
     a_login = await client.post(
@@ -473,6 +496,32 @@ async def test_role_allowed_vs_denied_behavior(
         json={"email": "admin@adaptivelearn.ai", "password": "ValidPassword123!"},
     )
     a_tok = a_login.json()["access_token"]
+
+    # 1. STUDENT vs TEACHER separation
+    assert (
+        await client.get(
+            "/api/v1/test-rbac/student-only",
+            headers={"Authorization": f"Bearer {u_tok}"},
+        )
+    ).status_code == 200
+    assert (
+        await client.get(
+            "/api/v1/test-rbac/teacher-only",
+            headers={"Authorization": f"Bearer {u_tok}"},
+        )
+    ).status_code == 403
+    assert (
+        await client.get(
+            "/api/v1/test-rbac/teacher-only",
+            headers={"Authorization": f"Bearer {t_tok}"},
+        )
+    ).status_code == 200
+    assert (
+        await client.get(
+            "/api/v1/test-rbac/student-only",
+            headers={"Authorization": f"Bearer {t_tok}"},
+        )
+    ).status_code == 403
 
     # 1. USER tests
     res_u_user = await client.get(
@@ -516,10 +565,17 @@ async def test_permission_allowed_vs_denied_behavior(
     """Verify require_permissions resolves fine-grained permissions via DB relations."""
     client, _, _ = rbac_client
 
-    u_tok = (
+    s_tok = (
         await client.post(
             "/api/v1/auth/login",
             json={"email": "student@adaptivelearn.ai", "password": "ValidPassword123!"},
+        )
+    ).json()["access_token"]
+
+    t_tok = (
+        await client.post(
+            "/api/v1/auth/login",
+            json={"email": "teacher@adaptivelearn.ai", "password": "ValidPassword123!"},
         )
     ).json()["access_token"]
 
@@ -530,17 +586,25 @@ async def test_permission_allowed_vs_denied_behavior(
         )
     ).json()["access_token"]
 
-    # USER has COURSE_CREATE permission -> 200 OK
+    # STUDENT lacks COURSE_CREATE -> 403
+    assert (
+        await client.get(
+            "/api/v1/test-rbac/create-course",
+            headers={"Authorization": f"Bearer {s_tok}"},
+        )
+    ).status_code == 403
+
+    # TEACHER has COURSE_CREATE permission -> 200 OK
     res_u_course = await client.get(
         "/api/v1/test-rbac/create-course",
-        headers={"Authorization": f"Bearer {u_tok}"},
+        headers={"Authorization": f"Bearer {t_tok}"},
     )
     assert res_u_course.status_code == 200
 
-    # USER in this fixture does NOT have COURSE_DELETE -> 403
+    # TEACHER in this fixture does NOT have COURSE_DELETE -> 403
     res_u_manage = await client.get(
         "/api/v1/test-rbac/manage-course-full",
-        headers={"Authorization": f"Bearer {u_tok}"},
+        headers={"Authorization": f"Bearer {t_tok}"},
     )
     assert res_u_manage.status_code == 403
     assert res_u_manage.json()["error"]["code"] == "FORBIDDEN_PERMISSION"
@@ -559,12 +623,17 @@ async def test_permission_allowed_vs_denied_behavior(
     )
     assert res_a_sys.status_code == 200
 
-    # USER lacks SYSTEM_ADMIN permission -> 403
+    # STUDENT & TEACHER lack SYSTEM_ADMIN permission -> 403
     res_u_sys = await client.get(
         "/api/v1/test-rbac/system-admin-perm",
-        headers={"Authorization": f"Bearer {u_tok}"},
+        headers={"Authorization": f"Bearer {s_tok}"},
     )
     assert res_u_sys.status_code == 403
+    res_t_sys = await client.get(
+        "/api/v1/test-rbac/system-admin-perm",
+        headers={"Authorization": f"Bearer {t_tok}"},
+    )
+    assert res_t_sys.status_code == 403
 
 
 @pytest.mark.asyncio
@@ -610,23 +679,23 @@ async def test_privilege_escalation_prevention_via_tampered_role_claims(
 
 
 def test_centralized_authorization_policies_and_fail_fast_validation() -> None:
-    """Verify canonical 2-role constants, helpers, and ownership checks."""
-    assert ALLOWED_SYSTEM_ROLES == frozenset({"USER", "ADMIN"})
+    """Verify canonical role constants, helpers, and ownership checks."""
+    assert ALLOWED_SYSTEM_ROLES == frozenset({"STUDENT", "TEACHER", "USER", "ADMIN"})
     assert len(ALLOWED_SYSTEM_PERMISSIONS) == len(SystemPermission)
     assert ADMIN_PERMISSIONS == frozenset(SystemPermission)
     assert {
         SystemPermission.USER_READ,
         SystemPermission.USER_MANAGE,
         SystemPermission.SYSTEM_ADMIN,
-    }.isdisjoint(DEFAULT_USER_PERMISSIONS)
+    }.isdisjoint(TEACHER_PERMISSIONS)
+    assert SystemPermission.COURSE_CREATE not in STUDENT_PERMISSIONS
 
-    assert normalize_role_name("  user ") == "USER"
+    assert normalize_role_name("  teacher ") == "TEACHER"
     assert normalize_role_name(SystemRole.ADMIN) == "ADMIN"
-    assert is_valid_role("user") is True
+    assert is_valid_role("student") is True
+    assert is_valid_role("teacher") is True
     assert is_valid_role("ADMIN") is True
     for invalid_role in (
-        "STUDENT",
-        "TEACHER",
         "SUPER_ADMIN",
         "MODERATOR",
         "INSTRUCTOR",
@@ -645,11 +714,9 @@ def test_centralized_authorization_policies_and_fail_fast_validation() -> None:
     with pytest.raises(ValueError):
         require_roles()
     with pytest.raises(ValueError):
-        require_roles("STUDENT")
-    with pytest.raises(ValueError):
-        require_roles("TEACHER")
-    with pytest.raises(ValueError):
         require_roles("SUPER_ADMIN")
+    with pytest.raises(ValueError):
+        require_roles("GUEST")
     with pytest.raises(ValueError):
         require_permissions()
     with pytest.raises(ValueError):
@@ -657,14 +724,19 @@ def test_centralized_authorization_policies_and_fail_fast_validation() -> None:
 
     owner_id = uuid.uuid4()
     other_id = uuid.uuid4()
-    standard = SimpleNamespace(
+    teacher = SimpleNamespace(
         id=owner_id,
-        roles=[SimpleNamespace(name="USER", permissions=[])],
+        roles=[SimpleNamespace(name="TEACHER", permissions=[])],
         is_superuser=True,
     )
-    other_user = SimpleNamespace(
+    student = SimpleNamespace(
+        id=owner_id,
+        roles=[SimpleNamespace(name="STUDENT", permissions=[])],
+        is_superuser=True,
+    )
+    other_teacher = SimpleNamespace(
         id=other_id,
-        roles=[SimpleNamespace(name="USER", permissions=[])],
+        roles=[SimpleNamespace(name="TEACHER", permissions=[])],
         is_superuser=True,
     )
     admin = SimpleNamespace(
@@ -673,31 +745,36 @@ def test_centralized_authorization_policies_and_fail_fast_validation() -> None:
     )
 
     # Implicit is_superuser attribute must NEVER grant ADMIN role
-    assert is_admin(standard) is False
-    assert is_standard_user(standard) is True
-    assert has_authenticated_role(standard) is True
-    assert has_role(standard, "TEACHER") is False
-    assert has_any_role(standard, "TEACHER", "STUDENT") is False
+    assert is_admin(teacher) is False
+    assert is_teacher(teacher) is True
+    assert is_student(student) is True
+    assert is_teacher(student) is False
+    assert is_standard_user(teacher) is True
+    assert has_authenticated_role(teacher) is True
+    assert has_role(student, "TEACHER") is False
     assert is_admin(admin) is True
 
     course = SimpleNamespace(creator_id=owner_id)
     cls = SimpleNamespace(teacher_id=owner_id, course=course)
     assessment = SimpleNamespace(creator_id=owner_id, course=course, class_=cls)
 
-    assert can_manage_course(standard, course) is True
-    assert can_manage_course(other_user, course) is False
+    assert can_manage_course(teacher, course) is True
+    assert can_manage_course(student, course) is False
+    assert can_manage_course(other_teacher, course) is False
     assert can_manage_course(admin, course) is True
-    assert can_manage_class(other_user, cls) is False
+    assert can_manage_class(other_teacher, cls) is False
     assert can_manage_class(admin, cls) is True
-    assert can_manage_assessment(other_user, assessment) is False
+    assert can_manage_assessment(other_teacher, assessment) is False
     assert can_manage_assessment(admin, assessment) is True
 
-    assert_course_ownership(course, standard)
-    assert_class_ownership(cls, standard)
+    assert_course_ownership(course, teacher)
+    assert_class_ownership(cls, teacher)
     with pytest.raises(ForbiddenError):
-        assert_course_ownership(course, other_user)
+        assert_course_ownership(course, student)
     with pytest.raises(ForbiddenError):
-        assert_class_ownership(cls, other_user)
+        assert_course_ownership(course, other_teacher)
+    with pytest.raises(ForbiddenError):
+        assert_class_ownership(cls, other_teacher)
 
 
 @pytest.mark.asyncio
@@ -708,10 +785,10 @@ async def test_teacher_repository_ignores_implicit_is_superuser_attribute(
     _, session_factory, settings = rbac_client
 
     async with session_factory() as session:
-        role_user = await session.scalar(
-            select(Role).where(Role.name == SystemRole.USER.value)
+        role_teacher = await session.scalar(
+            select(Role).where(Role.name == SystemRole.TEACHER.value)
         )
-        assert role_user is not None
+        assert role_teacher is not None
 
         owner = User(
             email="owner@adaptivelearn.ai",
@@ -719,14 +796,14 @@ async def test_teacher_repository_ignores_implicit_is_superuser_attribute(
             full_name="Course Owner",
             is_active=True,
         )
-        owner.roles.append(role_user)
+        owner.roles.append(role_teacher)
         other = User(
             email="nonadmin_spoof@adaptivelearn.ai",
             password_hash=hash_password("ValidPassword123!"),
-            full_name="Standard User With Attribute",
+            full_name="Teacher User With Spoofed Attribute",
             is_active=True,
         )
-        other.roles.append(role_user)
+        other.roles.append(role_teacher)
         session.add_all([owner, other])
         await session.flush()
 
@@ -762,3 +839,149 @@ async def test_teacher_repository_ignores_implicit_is_superuser_attribute(
 
         verified = await repo.verify_teacher_class_access(owner, cls.id)
         assert verified.id == cls.id
+
+
+@pytest.mark.asyncio
+async def test_register_and_cross_role_endpoint_separation(
+    rbac_client: tuple[AsyncClient, async_sessionmaker[AsyncSession], Settings],
+) -> None:
+    """Verify self-registration roles and strict cross-role endpoint separation."""
+    client, _, _ = rbac_client
+
+    # 1. Default registration -> STUDENT; explicit TEACHER -> TEACHER; ADMIN -> 422
+    r_default = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "new_student_split@adaptivelearn.ai",
+            "password": "StrongPassword123!",
+            "full_name": "New Student",
+        },
+    )
+    assert r_default.status_code == 201
+    assert r_default.json()["roles"] == ["STUDENT"]
+
+    r_teacher = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "new_teacher_split@adaptivelearn.ai",
+            "password": "StrongPassword123!",
+            "full_name": "New Teacher",
+            "role": "TEACHER",
+        },
+    )
+    assert r_teacher.status_code == 201
+    assert r_teacher.json()["roles"] == ["TEACHER"]
+
+    r_admin = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "blocked_admin@adaptivelearn.ai",
+            "password": "StrongPassword123!",
+            "role": "ADMIN",
+        },
+    )
+    assert r_admin.status_code == 422
+
+    # 2. Log in as STUDENT and TEACHER
+    stu_tok = (
+        await client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "new_student_split@adaptivelearn.ai",
+                "password": "StrongPassword123!",
+            },
+        )
+    ).json()["access_token"]
+    tch_tok = (
+        await client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "new_teacher_split@adaptivelearn.ai",
+                "password": "StrongPassword123!",
+            },
+        )
+    ).json()["access_token"]
+
+    stu_hdr = {"Authorization": f"Bearer {stu_tok}"}
+    tch_hdr = {"Authorization": f"Bearer {tch_tok}"}
+
+    # STUDENT denied on TEACHER-only endpoints
+    assert (
+        await client.get("/api/v1/teacher/classes", headers=stu_hdr)
+    ).status_code == 403
+    assert (
+        await client.post(
+            "/api/v1/courses",
+            json={"title": "Blocked", "slug": "blocked-stu"},
+            headers=stu_hdr,
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            "/api/v1/questions",
+            json={
+                "course_id": str(uuid.uuid4()),
+                "question_text": "Q?",
+                "question_type": "SINGLE_CHOICE",
+                "options": [
+                    {"option_text": "A", "is_correct": True},
+                    {"option_text": "B", "is_correct": False},
+                ],
+            },
+            headers=stu_hdr,
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            "/api/v1/assessments",
+            json={"course_id": str(uuid.uuid4()), "title": "Exam"},
+            headers=stu_hdr,
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            "/api/v1/classrooms/sessions",
+            json={"class_id": str(uuid.uuid4()), "title": "Room"},
+            headers=stu_hdr,
+        )
+    ).status_code == 403
+
+    # TEACHER denied on STUDENT-only endpoints
+    assert (
+        await client.get("/api/v1/student/dashboard", headers=tch_hdr)
+    ).status_code == 403
+    assert (
+        await client.get("/api/v1/student/courses", headers=tch_hdr)
+    ).status_code == 403
+    assert (
+        await client.get("/api/v1/student/history", headers=tch_hdr)
+    ).status_code == 403
+    assert (
+        await client.get("/api/v1/student/analytics", headers=tch_hdr)
+    ).status_code == 403
+    assert (
+        await client.post(
+            f"/api/v1/assessments/{uuid.uuid4()}/attempts", headers=tch_hdr
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            f"/api/v1/attempts/{uuid.uuid4()}/submit",
+            json={"answers": []},
+            headers=tch_hdr,
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            f"/api/v1/attempts/{uuid.uuid4()}/violations",
+            json={"violation_type": "TAB_SWITCH"},
+            headers=tch_hdr,
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            f"/api/v1/lessons/{uuid.uuid4()}/progress",
+            json={"is_completed": True},
+            headers=tch_hdr,
+        )
+    ).status_code == 403

@@ -88,21 +88,32 @@ async def course_client(
             role_map[r_enum.value] = r
         await session.flush()
 
-        # Standard USER role gets learning and course authoring permissions
-        user_perms = [
-            SystemPermission.PROFILE_READ.value,
-            SystemPermission.COURSE_READ.value,
-            SystemPermission.COURSE_CREATE.value,
-            SystemPermission.COURSE_UPDATE.value,
-            SystemPermission.LESSON_READ.value,
-            SystemPermission.LESSON_CREATE.value,
-            SystemPermission.LESSON_UPDATE.value,
-        ]
-        for up in user_perms:
+        for perm_enum in (
+            SystemPermission.PROFILE_READ,
+            SystemPermission.COURSE_READ,
+            SystemPermission.COURSE_CREATE,
+            SystemPermission.COURSE_UPDATE,
+            SystemPermission.COURSE_DELETE,
+            SystemPermission.LESSON_READ,
+            SystemPermission.LESSON_CREATE,
+            SystemPermission.LESSON_UPDATE,
+            SystemPermission.LESSON_DELETE,
+        ):
             session.add(
                 RolePermission(
-                    role_id=role_map[SystemRole.USER.value].id,
-                    permission_id=perm_map[up].id,
+                    role_id=role_map[SystemRole.TEACHER.value].id,
+                    permission_id=perm_map[perm_enum.value].id,
+                )
+            )
+        for perm_enum in (
+            SystemPermission.PROFILE_READ,
+            SystemPermission.COURSE_READ,
+            SystemPermission.LESSON_READ,
+        ):
+            session.add(
+                RolePermission(
+                    role_id=role_map[SystemRole.STUDENT.value].id,
+                    permission_id=perm_map[perm_enum.value].id,
                 )
             )
 
@@ -145,11 +156,18 @@ async def course_client(
         session.add_all([t1, t2, s1, s2, admin])
         await session.flush()
 
-        # Map roles (2-role RBAC: USER and ADMIN)
-        session.add(UserRole(user_id=t1.id, role_id=role_map[SystemRole.USER.value].id))
-        session.add(UserRole(user_id=t2.id, role_id=role_map[SystemRole.USER.value].id))
-        session.add(UserRole(user_id=s1.id, role_id=role_map[SystemRole.USER.value].id))
-        session.add(UserRole(user_id=s2.id, role_id=role_map[SystemRole.USER.value].id))
+        session.add(
+            UserRole(user_id=t1.id, role_id=role_map[SystemRole.TEACHER.value].id)
+        )
+        session.add(
+            UserRole(user_id=t2.id, role_id=role_map[SystemRole.TEACHER.value].id)
+        )
+        session.add(
+            UserRole(user_id=s1.id, role_id=role_map[SystemRole.STUDENT.value].id)
+        )
+        session.add(
+            UserRole(user_id=s2.id, role_id=role_map[SystemRole.STUDENT.value].id)
+        )
         session.add(
             UserRole(user_id=admin.id, role_id=role_map[SystemRole.ADMIN.value].id)
         )
@@ -167,7 +185,12 @@ async def course_client(
     tokens = {}
     now = datetime.now(UTC)
     for name, uid in user_ids.items():
-        role = SystemRole.ADMIN.value if name == "admin" else SystemRole.USER.value
+        if name == "admin":
+            role = SystemRole.ADMIN.value
+        elif name.startswith("teacher"):
+            role = SystemRole.TEACHER.value
+        else:
+            role = SystemRole.STUDENT.value
         payload = {
             "sub": uid,
             "email": f"{name}@adaptivelearn.ai",

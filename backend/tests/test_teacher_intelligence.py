@@ -110,9 +110,10 @@ async def teacher_test_env(
 
     # Seed roles and users
     async with session_factory() as session:
-        r_user = Role(name=SystemRole.USER.value, description="User")
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
         r_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
-        session.add_all([r_user, r_admin])
+        session.add_all([r_teacher, r_student, r_admin])
         await session.flush()
 
         teacher_a = User(
@@ -150,11 +151,11 @@ async def teacher_test_env(
 
         session.add_all(
             [
-                UserRole(user_id=teacher_a.id, role_id=r_user.id),
-                UserRole(user_id=teacher_b.id, role_id=r_user.id),
+                UserRole(user_id=teacher_a.id, role_id=r_teacher.id),
+                UserRole(user_id=teacher_b.id, role_id=r_teacher.id),
                 UserRole(user_id=admin_user.id, role_id=r_admin.id),
-                UserRole(user_id=student_1.id, role_id=r_user.id),
-                UserRole(user_id=student_2.id, role_id=r_user.id),
+                UserRole(user_id=student_1.id, role_id=r_student.id),
+                UserRole(user_id=student_2.id, role_id=r_student.id),
             ]
         )
 
@@ -313,12 +314,12 @@ async def teacher_test_env(
         token_teacher_a = jwt_svc.create_access_token(
             subject=teacher_a.id,
             email=teacher_a.email,
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.TEACHER.value],
         )
         token_teacher_b = jwt_svc.create_access_token(
             subject=teacher_b.id,
             email=teacher_b.email,
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.TEACHER.value],
         )
         token_admin = jwt_svc.create_access_token(
             subject=admin_user.id,
@@ -328,7 +329,7 @@ async def teacher_test_env(
         token_student = jwt_svc.create_access_token(
             subject=student_1.id,
             email=student_1.email,
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         )
 
         app = create_app(custom_settings=settings)
@@ -763,10 +764,9 @@ async def test_student_forbidden_on_all_teacher_endpoints(
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         headers = {"Authorization": f"Bearer {token_student}"}
 
-        # 1. GET /classes -> 200 OK with empty list (no taught classes)
+        # 1. GET /classes -> 403 Forbidden (STUDENT cannot access teacher endpoints)
         res = await client.get("/api/v1/teacher/classes", headers=headers)
-        assert res.status_code == status.HTTP_200_OK
-        assert res.json() == []
+        assert res.status_code == status.HTTP_403_FORBIDDEN
 
         # 2. GET /classes/{id}/dashboard -> 403 Forbidden (not class teacher)
         res = await client.get(
@@ -805,10 +805,9 @@ async def test_student_forbidden_on_all_teacher_endpoints(
         )
         assert res.status_code == status.HTTP_403_FORBIDDEN
 
-        # 7b. GET /alerts (unscoped) -> 200 OK with empty list (no taught classes)
+        # 7b. GET /alerts (unscoped) -> 403 Forbidden (STUDENT denied)
         res_empty = await client.get("/api/v1/teacher/alerts", headers=headers)
-        assert res_empty.status_code == status.HTTP_200_OK
-        assert res_empty.json()["items"] == []
+        assert res_empty.status_code == status.HTTP_403_FORBIDDEN
 
         # 8. POST /interventions
         res = await client.post(
@@ -1260,8 +1259,9 @@ async def test_teacher_analytics_real_response_time_accuracy_and_active_days(
     jwt_svc = JWTService(settings=settings)
 
     async with session_factory() as session:
-        role_user = Role(name=SystemRole.USER.value, description="User")
-        session.add(role_user)
+        role_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        role_student = Role(name=SystemRole.STUDENT.value, description="Student")
+        session.add_all([role_teacher, role_student])
         await session.flush()
 
         teacher = User(
@@ -1280,8 +1280,8 @@ async def test_teacher_analytics_real_response_time_accuracy_and_active_days(
         await session.flush()
         session.add_all(
             [
-                UserRole(user_id=teacher.id, role_id=role_user.id),
-                UserRole(user_id=student.id, role_id=role_user.id),
+                UserRole(user_id=teacher.id, role_id=role_teacher.id),
+                UserRole(user_id=student.id, role_id=role_student.id),
             ]
         )
 

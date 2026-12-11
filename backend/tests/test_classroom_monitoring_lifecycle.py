@@ -86,9 +86,10 @@ async def classroom_mon_env(
     jwt_svc = JWTService(settings=settings)
 
     async with session_factory() as session:
-        r_user = Role(name=SystemRole.USER.value, description="User")
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
         r_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
-        session.add_all([r_user, r_admin])
+        session.add_all([r_teacher, r_student, r_admin])
         await session.flush()
 
         teacher = User(
@@ -114,9 +115,9 @@ async def classroom_mon_env(
 
         session.add_all(
             [
-                UserRole(user_id=teacher.id, role_id=r_user.id),
-                UserRole(user_id=student.id, role_id=r_user.id),
-                UserRole(user_id=outsider.id, role_id=r_user.id),
+                UserRole(user_id=teacher.id, role_id=r_teacher.id),
+                UserRole(user_id=student.id, role_id=r_student.id),
+                UserRole(user_id=outsider.id, role_id=r_student.id),
             ]
         )
 
@@ -172,17 +173,17 @@ async def classroom_mon_env(
     t_tok = jwt_svc.create_access_token(
         subject=teacher_id,
         email="mon_teacher@test.com",
-        roles=[SystemRole.USER.value],
+        roles=[SystemRole.TEACHER.value],
     )
     s_tok = jwt_svc.create_access_token(
         subject=student_id,
         email="mon_student@test.com",
-        roles=[SystemRole.USER.value],
+        roles=[SystemRole.STUDENT.value],
     )
     o_tok = jwt_svc.create_access_token(
         subject=outsider_id,
         email="mon_outsider@test.com",
-        roles=[SystemRole.USER.value],
+        roles=[SystemRole.STUDENT.value],
     )
 
     yield {

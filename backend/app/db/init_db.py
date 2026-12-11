@@ -9,6 +9,8 @@ from sqlalchemy.orm import selectinload
 from backend.app.core.authorization import (
     ADMIN_PERMISSIONS,
     DEFAULT_USER_PERMISSIONS,
+    STUDENT_PERMISSIONS,
+    TEACHER_PERMISSIONS,
     SystemPermission,
     SystemRole,
     has_role,
@@ -119,10 +121,11 @@ async def _upsert_standard_user(
     email: str,
     password: str,
     full_name: str,
+    target_role: SystemRole = SystemRole.STUDENT,
     legacy_emails: tuple[str, ...] = (),
     legacy_names: tuple[str, ...] = (),
 ) -> User:
-    """Create or synchronize a seeded USER-role account idempotently."""
+    """Create or synchronize a seeded non-admin user account idempotently."""
     normalized_email = User.normalize_email(email)
     stmt = (
         select(User)
@@ -158,8 +161,8 @@ async def _upsert_standard_user(
                 )
                 break
 
-    role_stmt = select(Role).where(Role.name == SystemRole.USER.value)
-    user_role = (await db.execute(role_stmt)).scalar_one_or_none()
+    role_stmt = select(Role).where(Role.name == target_role.value)
+    assigned_role = (await db.execute(role_stmt)).scalar_one_or_none()
 
     if existing_user is not None:
         updated = migrated
@@ -170,8 +173,11 @@ async def _upsert_standard_user(
             existing_user.password_hash = hash_password(password)
             updated = True
             logger.info("Updated password for initial user '%s'.", normalized_email)
-        if user_role is not None and not has_role(existing_user, SystemRole.USER):
-            existing_user.roles.append(user_role)
+        if assigned_role is not None and not has_role(existing_user, target_role):
+            existing_user.roles = [
+                r for r in existing_user.roles if r.name != SystemRole.USER.value
+            ]
+            existing_user.roles.append(assigned_role)
             updated = True
         if updated:
             db.add(existing_user)
@@ -192,8 +198,8 @@ async def _upsert_standard_user(
         is_active=True,
         is_verified=True,
     )
-    if user_role is not None:
-        standard_user.roles.append(user_role)
+    if assigned_role is not None:
+        standard_user.roles.append(assigned_role)
 
     db.add(standard_user)
     await db.commit()
@@ -229,6 +235,7 @@ async def init_initial_user(
         email=email,
         password=password,
         full_name="First User 1",
+        target_role=SystemRole.TEACHER,
         legacy_emails=("user@adaptivelearn.ai",),
         legacy_names=("Standard User", "First User"),
     )
@@ -249,6 +256,7 @@ async def init_initial_user_2(
         email=cfg.FIRST_USER_2,
         password=cfg.FIRST_USER_2_PASSWORD,
         full_name="First User 2",
+        target_role=SystemRole.STUDENT,
     )
 
 
@@ -271,48 +279,68 @@ async def ensure_serverless_sqlite_seeded(
     db: AsyncSession,
     settings: Settings | None = None,
 ) -> None:
-    """Seed baseline RBAC roles, permissions, and demo users for serverless SQLite."""
+    """Seed baseline RBAC roles, permissions, and demo users for serverless DBs."""
     cfg = settings or get_settings()
     existing_roles = (await db.execute(select(Role))).scalars().all()
-    if existing_roles:
+    existing_role_map = {r.name: r for r in existing_roles}
+    required_roles = {
+        SystemRole.STUDENT.value,
+        SystemRole.TEACHER.value,
+        SystemRole.ADMIN.value,
+    }
+    if required_roles.issubset(existing_role_map.keys()):
         return
-    if not existing_roles:
-        role_user = Role(
-            name=SystemRole.USER.value,
-            description="Standard Learner and Instructor Role",
-        )
-        role_admin = Role(
-            name=SystemRole.ADMIN.value,
-            description="Platform Administrator Role",
-        )
-        db.add_all([role_user, role_admin])
-        await db.flush()
 
-        perm_map: dict[SystemPermission, Permission] = {}
-        for perm_enum in SystemPermission:
+    role_specs: list[tuple[SystemRole, str, frozenset[SystemPermission]]] = [
+        (
+            SystemRole.STUDENT,
+            "Student Role (Learning & Assessment Taking)",
+            STUDENT_PERMISSIONS,
+        ),
+        (
+            SystemRole.TEACHER,
+            "Teacher Role (Course, Class, Assessment & Proctoring Management)",
+            TEACHER_PERMISSIONS,
+        ),
+        (
+            SystemRole.USER,
+            "Legacy Standard User Compatibility Role",
+            DEFAULT_USER_PERMISSIONS,
+        ),
+        (
+            SystemRole.ADMIN,
+            "Platform Administrator Role",
+            ADMIN_PERMISSIONS,
+        ),
+    ]
+
+    existing_perm_objs = (await db.execute(select(Permission))).scalars().all()
+    perm_map: dict[str, Permission] = {p.name: p for p in existing_perm_objs}
+    for perm_enum in SystemPermission:
+        if perm_enum.value not in perm_map:
             perm_obj = Permission(
                 name=perm_enum.value,
                 description=f"Permission for {perm_enum.value}",
             )
             db.add(perm_obj)
-            perm_map[perm_enum] = perm_obj
-        await db.flush()
+            perm_map[perm_enum.value] = perm_obj
+    await db.flush()
 
-        for p_enum in DEFAULT_USER_PERMISSIONS:
-            db.add(
-                RolePermission(
-                    role_id=role_user.id,
-                    permission_id=perm_map[p_enum].id,
+    for role_enum, desc, role_perms in role_specs:
+        role_obj = existing_role_map.get(role_enum.value)
+        if role_obj is None:
+            role_obj = Role(name=role_enum.value, description=desc)
+            db.add(role_obj)
+            await db.flush()
+            existing_role_map[role_enum.value] = role_obj
+            for p_enum in role_perms:
+                db.add(
+                    RolePermission(
+                        role_id=role_obj.id,
+                        permission_id=perm_map[p_enum.value].id,
+                    )
                 )
-            )
-        for p_enum in ADMIN_PERMISSIONS:
-            db.add(
-                RolePermission(
-                    role_id=role_admin.id,
-                    permission_id=perm_map[p_enum].id,
-                )
-            )
-        await db.commit()
+    await db.commit()
 
     effective_cfg = cfg.model_copy(
         update={

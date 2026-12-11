@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from backend.app.api.deps import (
     get_assessment_service,
     get_current_user,
-    require_authenticated_role,
+    require_teacher,
 )
 from backend.app.models.assessment import (
     QuestionDifficulty,
@@ -36,7 +36,7 @@ router = APIRouter()
     response_model=QuestionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create question in Question Bank",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def create_question(
     payload: QuestionCreate,
@@ -53,14 +53,14 @@ async def create_question(
     response_model=QuestionListResponse,
     status_code=status.HTTP_200_OK,
     summary="List questions in Course Question Bank",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 @router.get(
     "/course/{course_id}",
     response_model=QuestionListResponse,
     status_code=status.HTTP_200_OK,
     summary="List questions in Course Question Bank by path",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def list_course_questions(
     course_id: uuid.UUID,
@@ -93,7 +93,7 @@ async def list_course_questions(
     response_model=QuestionScanResponse,
     status_code=status.HTTP_200_OK,
     summary="Scan PDF/Word file into preview Question Bank items",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def scan_course_questions_file(
     course_id: uuid.UUID,
@@ -115,7 +115,7 @@ async def scan_course_questions_file(
     response_model=QuestionBulkCreateResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Bulk import scanned questions into Course Question Bank",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def bulk_create_course_questions(
     course_id: uuid.UUID,
@@ -140,7 +140,7 @@ async def bulk_create_course_questions(
     response_model=QuestionResponse,
     status_code=status.HTTP_200_OK,
     summary="Get Question Bank item details",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def get_question(
     question_id: uuid.UUID,
@@ -157,7 +157,7 @@ async def get_question(
     response_model=QuestionResponse,
     status_code=status.HTTP_200_OK,
     summary="Update Question Bank item",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def update_question(
     question_id: uuid.UUID,
@@ -174,7 +174,7 @@ async def update_question(
     "/{question_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete Question Bank item",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def delete_question(
     question_id: uuid.UUID,

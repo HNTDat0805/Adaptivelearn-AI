@@ -4,7 +4,7 @@ import {
   Link as RouterLink,
   redirect,
 } from "@tanstack/react-router"
-import { Lock, Mail, User } from "lucide-react"
+import { BookOpen, GraduationCap, Lock, Mail, User } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 import { AuthLayout } from "@/components/Common/AuthLayout"
@@ -27,6 +27,7 @@ const formSchema = z
   .object({
     email: z.email({ message: "Địa chỉ email không hợp lệ" }),
     full_name: z.string().min(1, { message: "Vui lòng nhập họ và tên" }),
+    role: z.enum(["STUDENT", "TEACHER"]),
     password: z
       .string()
       .min(1, { message: "Vui lòng nhập mật khẩu" })
@@ -69,6 +70,7 @@ export function SignUp() {
     defaultValues: {
       email: "",
       full_name: "",
+      role: "STUDENT",
       password: "",
       confirm_password: "",
     },
@@ -99,6 +101,63 @@ export function SignUp() {
           </div>
 
           <div className="grid gap-4">
+            <FormField
+              control={form.control}
+              name="role"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Vai trò tài khoản</FormLabel>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      data-testid="role-option-student"
+                      aria-pressed={field.value === "STUDENT"}
+                      onClick={() => field.onChange("STUDENT")}
+                      className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors ${
+                        field.value === "STUDENT"
+                          ? "border-primary bg-primary-soft/60 text-foreground ring-1 ring-primary/30"
+                          : "border-border-strong bg-surface text-muted-foreground hover:bg-surface-secondary"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                        <BookOpen
+                          className="size-4 text-primary"
+                          aria-hidden="true"
+                        />
+                        Sinh viên
+                      </span>
+                      <span className="text-[11px] leading-snug text-muted-foreground">
+                        Tham gia lớp học, làm bài tập &amp; thi
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="role-option-teacher"
+                      aria-pressed={field.value === "TEACHER"}
+                      onClick={() => field.onChange("TEACHER")}
+                      className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors ${
+                        field.value === "TEACHER"
+                          ? "border-primary bg-primary-soft/60 text-foreground ring-1 ring-primary/30"
+                          : "border-border-strong bg-surface text-muted-foreground hover:bg-surface-secondary"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                        <GraduationCap
+                          className="size-4 text-primary"
+                          aria-hidden="true"
+                        />
+                        Giảng viên
+                      </span>
+                      <span className="text-[11px] leading-snug text-muted-foreground">
+                        Tạo khóa học, lớp học &amp; giám sát thi
+                      </span>
+                    </button>
+                  </div>
+                  <FormMessage className="text-xs font-medium" />
+                </FormItem>
+              )}
+            />
+
             <FormField
               control={form.control}
               name="full_name"

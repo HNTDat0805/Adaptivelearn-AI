@@ -6,7 +6,7 @@ const LEARNER_USER = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "learner@adaptivelearn.ai",
   full_name: "Nguyễn Thị Học",
-  roles: ["USER"],
+  roles: ["STUDENT"],
   permissions: [
     "profile:read",
     "profile:update",
@@ -14,6 +14,7 @@ const LEARNER_USER = {
     "lesson:read",
     "assessment:read",
     "assessment:submit",
+    "analytics:read",
   ],
   is_active: true,
   is_verified: true,
@@ -25,11 +26,20 @@ const EDUCATOR_USER = {
   id: "22222222-2222-4222-8222-222222222222",
   email: "lecturer@adaptivelearn.ai",
   full_name: "Trần Văn Giảng",
+  roles: ["TEACHER"],
   permissions: [
-    ...LEARNER_USER.permissions,
-    "student:read",
-    "assessment:grade",
+    "profile:read",
+    "profile:update",
+    "course:read",
     "course:create",
+    "course:update",
+    "lesson:read",
+    "lesson:create",
+    "assessment:read",
+    "assessment:create",
+    "assessment:grade",
+    "student:read",
+    "analytics:read",
   ],
 }
 
@@ -168,29 +178,44 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
     await assertNoHorizontalOverflow(page)
   })
 
-  test("USER with class-intelligence permission sees Giảng dạy in top navbar while remaining USER role", async ({
+  test("TEACHER uses dedicated teaching navbar without student learning links and stays in /teacher", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await setupMockSession(page, EDUCATOR_USER)
-    await page.goto("/")
+    await page.goto("/teacher")
 
     const desktopNav = page
       .getByTestId("top-navbar")
       .getByRole("navigation", { name: "Điều hướng chính" })
     await expect(
-      desktopNav.getByRole("link", { name: "Giảng dạy" }),
+      desktopNav.getByRole("link", { name: "Tổng quan giảng dạy" }),
     ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("link", { name: "Giám sát thi" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("link", { name: "Khóa học" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("link", { name: "Đánh giá" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("link", { name: "Học viên" }),
+    ).toBeVisible()
+    await expect(
+      desktopNav.getByRole("link", { name: "Phân tích" }),
+    ).toHaveCount(0)
     // Ensure internal RBAC role codes and raw permissions are not exposed in navbar
     await expect(
-      page.getByTestId("top-navbar").getByText("USER", { exact: true }),
+      page.getByTestId("top-navbar").getByText(/^(TEACHER|STUDENT|USER)$/),
     ).toHaveCount(0)
     await expect(
       page.getByTestId("top-navbar").getByText(/course:create|system:admin/),
     ).toHaveCount(0)
 
-    await desktopNav.getByRole("link", { name: "Giảng dạy" }).click()
-    await expect(page).toHaveURL(/\/teacher$/)
+    await desktopNav.getByRole("link", { name: "Giám sát thi" }).click()
+    await expect(page).toHaveURL(/\/teacher\?tab=proctoring$/)
     await assertNoHorizontalOverflow(page)
   })
 
@@ -262,5 +287,66 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
     await expect(page).toHaveURL(/\/user\/courses$/)
     await expect(mobileNav).toBeHidden()
     await assertNoHorizontalOverflow(page)
+  })
+
+  test("Role separation: STUDENT is denied /teacher, TEACHER redirects from / to /teacher, and /signup submits chosen role", async ({
+    page,
+  }) => {
+    // 1. STUDENT visiting /teacher receives Access Denied
+    await setupMockSession(page, LEARNER_USER)
+    await page.goto("/teacher")
+    await expect(page.getByTestId("teacher-access-denied")).toBeVisible()
+    await expect(
+      page.getByRole("link", { name: "Về không gian Học tập" }),
+    ).toBeVisible()
+
+    // 2. TEACHER visiting student root / is redirected to /teacher
+    await setupMockSession(page, EDUCATOR_USER)
+    await page.goto("/")
+    await expect(page).toHaveURL(/\/teacher$/)
+
+    // 3. Unauthenticated visitor on /signup can select TEACHER role and register
+    await page.evaluate(() => {
+      window.localStorage.removeItem("access_token")
+      window.localStorage.removeItem("refresh_token")
+    })
+    await page.addInitScript(() => {
+      window.localStorage.removeItem("access_token")
+      window.localStorage.removeItem("refresh_token")
+    })
+    let registeredRole: string | undefined
+    await page.route("**/api/v1/auth/register", async (route) => {
+      const body = route.request().postDataJSON() as { role?: string }
+      registeredRole = body.role
+      await route.fulfill({
+        status: 201,
+        json: {
+          id: "33333333-3333-4333-8333-333333333333",
+          email: "newteacher@adaptivelearn.ai",
+          full_name: "GV Mới",
+          roles: [body.role ?? "STUDENT"],
+          permissions: [],
+          is_active: true,
+          is_verified: false,
+          created_at: "2026-10-01T00:00:00Z",
+        },
+      })
+    })
+    await page.goto("/signup")
+    await expect(page.getByTestId("role-option-student")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    )
+    await page.getByTestId("role-option-teacher").click()
+    await expect(page.getByTestId("role-option-teacher")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    )
+    await page.getByTestId("full-name-input").fill("GV Mới")
+    await page.getByTestId("email-input").fill("newteacher@adaptivelearn.ai")
+    await page.getByTestId("password-input").fill("StrongPass123!")
+    await page.getByTestId("confirm-password-input").fill("StrongPass123!")
+    await page.getByRole("button", { name: "Đăng ký" }).click()
+    await expect.poll(() => registeredRole).toBe("TEACHER")
   })
 })

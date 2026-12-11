@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, Query, status
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
-    require_authenticated_role,
+    require_student,
+    require_teacher,
 )
 from backend.app.models.auth import User
 from backend.app.models.course import EnrollmentStatus
@@ -71,7 +72,7 @@ async def get_class(
     response_model=ClassResponse,
     status_code=status.HTTP_200_OK,
     summary="Update class metadata",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def update_class(
     class_id: uuid.UUID,
@@ -88,7 +89,7 @@ async def update_class(
     "/{class_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a class",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def delete_class(
     class_id: uuid.UUID,
@@ -109,6 +110,7 @@ async def delete_class(
     response_model=EnrollmentListResponse,
     status_code=status.HTTP_200_OK,
     summary="List authenticated student enrollments",
+    dependencies=[Depends(require_student)],
 )
 async def list_my_enrollments(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -157,7 +159,7 @@ async def enroll_student(
     response_model=EnrollmentListResponse,
     status_code=status.HTTP_200_OK,
     summary="List students enrolled in class",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def list_class_enrollments(
     class_id: uuid.UUID,

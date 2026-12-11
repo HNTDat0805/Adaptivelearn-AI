@@ -110,7 +110,7 @@ async def e2e_context(
         for up in user_perms:
             session.add(
                 RolePermission(
-                    role_id=role_map[SystemRole.USER.value].id,
+                    role_id=role_map[SystemRole.STUDENT.value].id,
                     permission_id=perm_map[up].id,
                 )
             )
@@ -170,7 +170,7 @@ async def test_complete_e2e_authentication_lifecycle(
     assert reg_res.status_code == 201
     user_data = reg_res.json()
     assert user_data["email"] == email
-    assert user_data["roles"] == ["USER"]
+    assert user_data["roles"] == ["STUDENT"]
 
     # 2. Login
     login_res = await client.post(

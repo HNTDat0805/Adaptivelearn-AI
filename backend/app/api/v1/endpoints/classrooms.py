@@ -27,6 +27,7 @@ from backend.app.api.deps import (
     get_current_user,
     get_jwt_service,
     require_authenticated_role,
+    require_teacher,
 )
 from backend.app.core.authorization import has_authenticated_role
 from backend.app.core.config import get_settings
@@ -70,7 +71,7 @@ _SIGNALING_EVENTS = frozenset({"webrtc_offer", "webrtc_answer", "webrtc_ice_cand
     response_model=ClassroomSessionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create or schedule an online classroom session",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def create_classroom_session(
     payload: ClassroomSessionCreate,
@@ -147,7 +148,7 @@ async def get_classroom_session(
     response_model=ClassroomSessionResponse,
     status_code=status.HTTP_200_OK,
     summary="Update scheduled/waiting classroom session",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def update_classroom_session(
     session_id: uuid.UUID,
@@ -184,7 +185,7 @@ async def enter_classroom_lobby(
     response_model=ClassroomSessionDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Start a scheduled or lobby classroom session",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def start_classroom_session(
     session_id: uuid.UUID,
@@ -258,7 +259,7 @@ async def leave_classroom_session(
     response_model=ClassroomSessionDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="End an online classroom session for all participants",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def end_classroom_session(
     session_id: uuid.UUID,
@@ -274,7 +275,7 @@ async def end_classroom_session(
     response_model=ClassroomSessionResponse,
     status_code=status.HTTP_200_OK,
     summary="Cancel an upcoming or lobby classroom session",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def cancel_classroom_session(
     session_id: uuid.UUID,
@@ -289,7 +290,7 @@ async def cancel_classroom_session(
     "/sessions/{session_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete an online classroom session",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def delete_classroom_session(
     session_id: uuid.UUID,

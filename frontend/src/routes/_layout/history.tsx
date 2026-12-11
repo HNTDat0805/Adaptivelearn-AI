@@ -13,6 +13,7 @@ import {
 import { useState } from "react"
 
 import { StudentService } from "@/client"
+import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
   PageHeader,
@@ -36,7 +37,7 @@ export const Route = createFileRoute("/_layout/history")({
   }),
 })
 
-function LearningHistoryPage() {
+function LearningHistoryPageContent() {
   const [searchTerm, setSearchTerm] = useState("")
 
   const { data: history, isLoading } = useQuery({
@@ -300,6 +301,14 @@ function LearningHistoryPage() {
         </TabsContent>
       </Tabs>
     </div>
+  )
+}
+
+function LearningHistoryPage() {
+  return (
+    <StudentRouteGuard>
+      <LearningHistoryPageContent />
+    </StudentRouteGuard>
   )
 }
 export default LearningHistoryPage

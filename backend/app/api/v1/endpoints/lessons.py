@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
-    require_authenticated_role,
+    require_student,
+    require_teacher,
 )
 from backend.app.core.authorization import can_manage_course, is_admin
 from backend.app.core.rate_limit import build_ip_rate_limit_dependency
@@ -67,6 +68,7 @@ async def get_lesson(
     response_model=LessonProgressResponse,
     status_code=status.HTTP_200_OK,
     summary="Record or toggle lesson progress",
+    dependencies=[Depends(require_student)],
 )
 async def update_lesson_progress(
     lesson_id: uuid.UUID,
@@ -86,7 +88,7 @@ async def update_lesson_progress(
     response_model=LessonResponse,
     status_code=status.HTTP_200_OK,
     summary="Update lesson content",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def update_lesson(
     lesson_id: uuid.UUID,
@@ -103,7 +105,7 @@ async def update_lesson(
     "/{lesson_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a lesson",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def delete_lesson(
     lesson_id: uuid.UUID,
@@ -124,7 +126,7 @@ async def delete_lesson(
     response_model=VideoResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Attach video metadata to lesson",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def create_video(
     lesson_id: uuid.UUID,
@@ -142,7 +144,7 @@ async def create_video(
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register document metadata for lesson",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def register_document_metadata(
     lesson_id: uuid.UUID,
@@ -163,7 +165,7 @@ async def register_document_metadata(
     status_code=status.HTTP_201_CREATED,
     summary="Upload document file to lesson",
     dependencies=[
-        Depends(require_authenticated_role),
+        Depends(require_teacher),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="document_upload",

@@ -11,6 +11,8 @@ import {
   hasRole,
   hasValidRole,
   isAdmin,
+  isStudent,
+  isTeacher,
   isUser,
   isValidSystemRole,
   normalizeRole,
@@ -19,11 +21,17 @@ import {
   type UserWithRoles,
 } from "../src/utils/roles"
 
-test.describe("Frontend RBAC Role Matching Utilities (2-Role ADMIN / USER)", () => {
-  const standardUser: UserWithRoles = {
+test.describe("Frontend RBAC Role Matching Utilities (STUDENT / TEACHER / ADMIN)", () => {
+  const studentUser: UserWithRoles = {
     id: "00000000-0000-0000-0000-000000000001",
-    email: "user@adaptivelearn.ai",
-    roles: ["USER"],
+    email: "student@adaptivelearn.ai",
+    roles: ["STUDENT"],
+  }
+
+  const teacherUser: UserWithRoles = {
+    id: "00000000-0000-0000-0000-000000000002",
+    email: "teacher@adaptivelearn.ai",
+    roles: ["TEACHER"],
   }
 
   const adminUser: UserWithRoles = {
@@ -35,23 +43,32 @@ test.describe("Frontend RBAC Role Matching Utilities (2-Role ADMIN / USER)", () 
   const multiRoleUser: UserWithRoles = {
     id: "00000000-0000-0000-0000-000000000004",
     email: "dean@adaptivelearn.ai",
-    roles: ["USER", "ADMIN"],
+    roles: ["TEACHER", "ADMIN"],
   }
 
   const legacyRoleUser: UserWithRoles = {
     id: "00000000-0000-0000-0000-000000000005",
     email: "legacy@adaptivelearn.ai",
-    roles: ["STUDENT", "TEACHER"],
+    roles: ["USER", "GUEST"],
   }
 
-  test("SystemRole defines strictly USER and ADMIN", () => {
-    expect(Object.keys(SystemRole).sort()).toEqual(["ADMIN", "USER"])
-    expect(Object.values(SystemRole).sort()).toEqual(["ADMIN", "USER"])
-    expect([...ALLOWED_SYSTEM_ROLES].sort()).toEqual(["ADMIN", "USER"])
+  test("SystemRole defines STUDENT, TEACHER, ADMIN (and USER alias) and ALLOWED_SYSTEM_ROLES restricts to active roles", () => {
+    expect(Object.keys(SystemRole).sort()).toEqual([
+      "ADMIN",
+      "STUDENT",
+      "TEACHER",
+      "USER",
+    ])
+    expect([...ALLOWED_SYSTEM_ROLES].sort()).toEqual([
+      "ADMIN",
+      "STUDENT",
+      "TEACHER",
+    ])
   })
 
   test("normalizeRole trims and converts to uppercase safely", () => {
-    expect(normalizeRole("user")).toBe("USER")
+    expect(normalizeRole("student")).toBe("STUDENT")
+    expect(normalizeRole("  teacher  ")).toBe("TEACHER")
     expect(normalizeRole("  Admin  ")).toBe("ADMIN")
     expect(normalizeRole("")).toBe("")
     expect(normalizeRole(null)).toBe("")
@@ -60,15 +77,16 @@ test.describe("Frontend RBAC Role Matching Utilities (2-Role ADMIN / USER)", () 
     expect(normalizeRole({})).toBe("")
   })
 
-  test("isValidSystemRole validates only USER and ADMIN and rejects legacy roles", () => {
-    expect(isValidSystemRole("USER")).toBe(true)
+  test("isValidSystemRole validates STUDENT, TEACHER, and ADMIN and rejects unknown/legacy roles", () => {
+    expect(isValidSystemRole("STUDENT")).toBe(true)
+    expect(isValidSystemRole("TEACHER")).toBe(true)
     expect(isValidSystemRole("ADMIN")).toBe(true)
-    expect(isValidSystemRole("user")).toBe(true)
+    expect(isValidSystemRole("student")).toBe(true)
+    expect(isValidSystemRole("teacher")).toBe(true)
     expect(isValidSystemRole("admin")).toBe(true)
 
-    // Legacy and alias roles must be rejected
-    expect(isValidSystemRole("STUDENT")).toBe(false)
-    expect(isValidSystemRole("TEACHER")).toBe(false)
+    // Unknown and legacy roles must be rejected
+    expect(isValidSystemRole("USER")).toBe(false)
     expect(isValidSystemRole("SUPER_ADMIN")).toBe(false)
     expect(isValidSystemRole("INSTRUCTOR")).toBe(false)
     expect(isValidSystemRole("LEARNER")).toBe(false)
@@ -77,90 +95,109 @@ test.describe("Frontend RBAC Role Matching Utilities (2-Role ADMIN / USER)", () 
     expect(isValidSystemRole(null)).toBe(false)
   })
 
-  test("getUserRoles extracts valid roles and filters out legacy/unknown roles", () => {
-    expect(getUserRoles(standardUser)).toEqual(["USER"])
+  test("getUserRoles extracts valid roles and filters out unknown/legacy roles", () => {
+    expect(getUserRoles(studentUser)).toEqual(["STUDENT"])
+    expect(getUserRoles(teacherUser)).toEqual(["TEACHER"])
     expect(getUserRoles(adminUser)).toEqual(["ADMIN"])
-    expect(getUserRoles(multiRoleUser)).toEqual(["USER", "ADMIN"])
+    expect(getUserRoles(multiRoleUser)).toEqual(["TEACHER", "ADMIN"])
     expect(getUserRoles(legacyRoleUser)).toEqual([])
     expect(
       getUserRoles({
-        roles: ["user", "STUDENT", "TEACHER", "SUPER_ADMIN", "  admin "],
+        roles: ["student", "USER", "teacher", "SUPER_ADMIN", "  admin "],
       }),
-    ).toEqual(["USER", "ADMIN"])
+    ).toEqual(["STUDENT", "TEACHER", "ADMIN"])
     expect(getUserRoles({ roles: [] })).toEqual([])
     expect(getUserRoles({ roles: null })).toEqual([])
     expect(getUserRoles(null)).toEqual([])
     expect(getUserRoles(undefined)).toEqual([])
   })
 
-  test("USER role matching works accurately and denies ADMIN", () => {
-    expect(isUser(standardUser)).toBe(true)
-    expect(isAdmin(standardUser)).toBe(false)
-    expect(hasValidRole(standardUser)).toBe(true)
-    expect(hasRole(standardUser, SystemRole.USER)).toBe(true)
-    expect(hasRole(standardUser, "user")).toBe(true)
-    expect(hasRole(standardUser, SystemRole.ADMIN)).toBe(false)
+  test("STUDENT and TEACHER role matching work accurately and remain distinct", () => {
+    expect(isStudent(studentUser)).toBe(true)
+    expect(isTeacher(studentUser)).toBe(false)
+    expect(isUser(studentUser)).toBe(true)
+    expect(isAdmin(studentUser)).toBe(false)
+    expect(hasValidRole(studentUser)).toBe(true)
+    expect(hasRole(studentUser, SystemRole.STUDENT)).toBe(true)
+    expect(hasRole(studentUser, SystemRole.TEACHER)).toBe(false)
+    expect(hasRole(studentUser, SystemRole.ADMIN)).toBe(false)
+
+    expect(isTeacher(teacherUser)).toBe(true)
+    expect(isStudent(teacherUser)).toBe(false)
+    expect(isUser(teacherUser)).toBe(true)
+    expect(isAdmin(teacherUser)).toBe(false)
+    expect(hasValidRole(teacherUser)).toBe(true)
+    expect(hasRole(teacherUser, SystemRole.TEACHER)).toBe(true)
+    expect(hasRole(teacherUser, SystemRole.STUDENT)).toBe(false)
+    expect(hasRole(teacherUser, SystemRole.ADMIN)).toBe(false)
   })
 
   test("ADMIN role matching works accurately", () => {
     expect(isAdmin(adminUser)).toBe(true)
     expect(isUser(adminUser)).toBe(false)
+    expect(isStudent(adminUser)).toBe(false)
+    expect(isTeacher(adminUser)).toBe(false)
     expect(hasValidRole(adminUser)).toBe(true)
     expect(hasRole(adminUser, SystemRole.ADMIN)).toBe(true)
     expect(hasRole(adminUser, "admin")).toBe(true)
-    expect(hasRole(adminUser, SystemRole.USER)).toBe(false)
+    expect(hasRole(adminUser, SystemRole.STUDENT)).toBe(false)
+    expect(hasRole(adminUser, SystemRole.TEACHER)).toBe(false)
   })
 
-  test("Multi-role user (USER + ADMIN) matches both roles", () => {
-    expect(isUser(multiRoleUser)).toBe(true)
+  test("Multi-role user (TEACHER + ADMIN) matches both roles", () => {
+    expect(isTeacher(multiRoleUser)).toBe(true)
     expect(isAdmin(multiRoleUser)).toBe(true)
     expect(hasValidRole(multiRoleUser)).toBe(true)
-    expect(hasAnyRole(multiRoleUser, [SystemRole.USER])).toBe(true)
+    expect(hasAnyRole(multiRoleUser, [SystemRole.TEACHER])).toBe(true)
     expect(hasAnyRole(multiRoleUser, [SystemRole.ADMIN])).toBe(true)
   })
 
-  test("Legacy roles (STUDENT, TEACHER) fail closed on all checks", () => {
+  test("Legacy USER or unknown roles fail closed on all checks", () => {
     expect(isUser(legacyRoleUser)).toBe(false)
+    expect(isStudent(legacyRoleUser)).toBe(false)
+    expect(isTeacher(legacyRoleUser)).toBe(false)
     expect(isAdmin(legacyRoleUser)).toBe(false)
     expect(hasValidRole(legacyRoleUser)).toBe(false)
-    expect(hasRole(legacyRoleUser, "STUDENT")).toBe(false)
-    expect(hasRole(legacyRoleUser, "TEACHER")).toBe(false)
-    expect(hasAnyRole(legacyRoleUser, ["STUDENT", "TEACHER"])).toBe(false)
+    expect(hasRole(legacyRoleUser, "USER")).toBe(false)
+    expect(hasRole(legacyRoleUser, "GUEST")).toBe(false)
+    expect(hasAnyRole(legacyRoleUser, ["USER", "GUEST"])).toBe(false)
   })
 
   test("Missing, empty, or malformed user objects fail closed (return false)", () => {
     expect(isUser(null)).toBe(false)
     expect(isAdmin(undefined)).toBe(false)
     expect(hasValidRole(null)).toBe(false)
-    expect(hasRole(null, SystemRole.USER)).toBe(false)
+    expect(hasRole(null, SystemRole.STUDENT)).toBe(false)
     expect(hasRole(undefined, SystemRole.ADMIN)).toBe(false)
-    expect(hasRole({}, SystemRole.USER)).toBe(false)
-    expect(hasRole({ roles: [] }, SystemRole.USER)).toBe(false)
-    expect(hasRole({ roles: null }, SystemRole.USER)).toBe(false)
-    expect(hasAnyRole(null, [SystemRole.USER, SystemRole.ADMIN])).toBe(false)
-    expect(hasAnyRole(standardUser, [])).toBe(false)
+    expect(hasRole({}, SystemRole.STUDENT)).toBe(false)
+    expect(hasRole({ roles: [] }, SystemRole.TEACHER)).toBe(false)
+    expect(hasRole({ roles: null }, SystemRole.STUDENT)).toBe(false)
+    expect(hasAnyRole(null, [SystemRole.STUDENT, SystemRole.TEACHER])).toBe(
+      false,
+    )
+    expect(hasAnyRole(studentUser, [])).toBe(false)
   })
 
   test("Unknown or invalid target roles fail closed (return false)", () => {
     expect(hasRole(adminUser, "SUPER_ADMIN")).toBe(false)
-    expect(hasRole(adminUser, "STUDENT")).toBe(false)
-    expect(hasRole(adminUser, "TEACHER")).toBe(false)
+    expect(hasRole(adminUser, "USER")).toBe(false)
+    expect(hasRole(adminUser, "GUEST")).toBe(false)
     expect(hasRole(adminUser, "")).toBe(false)
     expect(hasAnyRole(adminUser, ["SUPER_ADMIN", "GUEST"])).toBe(false)
   })
 
-  test("Permission checks distinguish between USER permissions and ADMIN scope", () => {
+  test("Permission checks distinguish between STUDENT, TEACHER, and ADMIN scope", () => {
     const learnerOnlyUser: UserWithRoles = {
       id: "00000000-0000-0000-0000-000000000010",
       email: "learner@adaptivelearn.ai",
-      roles: ["USER"],
+      roles: ["STUDENT"],
       permissions: ["profile:read", "course:read", "assessment:submit"],
     }
 
     const authorUser: UserWithRoles = {
       id: "00000000-0000-0000-0000-000000000011",
       email: "author@adaptivelearn.ai",
-      roles: ["USER"],
+      roles: ["TEACHER"],
       permissions: [
         "profile:read",
         "course:read",

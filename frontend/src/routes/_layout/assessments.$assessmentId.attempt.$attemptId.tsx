@@ -21,6 +21,7 @@ import {
   type AttemptViolationType,
   MonitoringService,
 } from "@/client/monitoringService"
+import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import { CameraMonitoringBadge } from "@/components/monitoring/CameraMonitoringBadge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -51,7 +52,7 @@ export const Route = createFileRoute(
   }),
 })
 
-function AssessmentRunnerPage() {
+function AssessmentRunnerPageContent() {
   const { assessmentId, attemptId } = useParams({
     from: "/_layout/assessments/$assessmentId/attempt/$attemptId",
   })
@@ -886,6 +887,14 @@ function AssessmentRunnerPage() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function AssessmentRunnerPage() {
+  return (
+    <StudentRouteGuard>
+      <AssessmentRunnerPageContent />
+    </StudentRouteGuard>
   )
 }
 export default AssessmentRunnerPage

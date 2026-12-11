@@ -213,9 +213,10 @@ async def phase9_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
     jwt_svc = JWTService(settings=settings)
 
     async with session_factory() as session:
-        role_user = Role(name=SystemRole.USER.value, description="User")
+        role_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        role_student = Role(name=SystemRole.STUDENT.value, description="Student")
         role_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
-        session.add_all([role_user, role_admin])
+        session.add_all([role_teacher, role_student, role_admin])
         await session.flush()
 
         admin = User(
@@ -254,10 +255,10 @@ async def phase9_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         session.add_all(
             [
                 UserRole(user_id=admin.id, role_id=role_admin.id),
-                UserRole(user_id=teacher.id, role_id=role_user.id),
-                UserRole(user_id=other_teacher.id, role_id=role_user.id),
-                UserRole(user_id=student.id, role_id=role_user.id),
-                UserRole(user_id=other_student.id, role_id=role_user.id),
+                UserRole(user_id=teacher.id, role_id=role_teacher.id),
+                UserRole(user_id=other_teacher.id, role_id=role_teacher.id),
+                UserRole(user_id=student.id, role_id=role_student.id),
+                UserRole(user_id=other_student.id, role_id=role_student.id),
             ]
         )
 
@@ -326,22 +327,22 @@ async def phase9_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         "teacher": jwt_svc.create_access_token(
             subject=ids["teacher_id"],
             email="teacher_mon@test.com",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.TEACHER.value],
         ),
         "other_teacher": jwt_svc.create_access_token(
             subject=ids["other_teacher_id"],
             email="other_teacher_mon@test.com",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.TEACHER.value],
         ),
         "student": jwt_svc.create_access_token(
             subject=ids["student_id"],
             email="student_mon@test.com",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         ),
         "other_student": jwt_svc.create_access_token(
             subject=ids["other_student_id"],
             email="student_two_mon@test.com",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         ),
     }
 
@@ -2013,7 +2014,7 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
     now = datetime.now(UTC)
 
     async with session_factory() as db:
-        role = Role(name=SystemRole.USER.value, description="User")
+        role = Role(name=SystemRole.STUDENT.value, description="Student")
         db.add(role)
         await db.flush()
         stu = User(
@@ -2062,7 +2063,7 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
         await db.commit()
         session_uuid = mon_sess.id
         token = jwt_svc.create_access_token(
-            subject=stu.id, email=stu.email, roles=[SystemRole.USER.value]
+            subject=stu.id, email=stu.email, roles=[SystemRole.STUDENT.value]
         )
 
     port1 = _find_unused_local_port()
@@ -2337,7 +2338,7 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
     now = datetime.now(UTC)
 
     async with session_factory() as db:
-        role = Role(name=SystemRole.USER.value, description="User")
+        role = Role(name=SystemRole.STUDENT.value, description="Student")
         db.add(role)
         await db.flush()
         stu = User(
@@ -2387,7 +2388,7 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
         session_uuid = mon_sess.id
         student_uuid = stu.id
         token = jwt_svc.create_access_token(
-            subject=stu.id, email=stu.email, roles=[SystemRole.USER.value]
+            subject=stu.id, email=stu.email, roles=[SystemRole.STUDENT.value]
         )
 
     p1 = _find_unused_local_port()

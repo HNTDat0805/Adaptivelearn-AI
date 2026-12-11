@@ -145,7 +145,7 @@ async def get_current_user(
         if user is None and get_settings().uses_vercel_sqlite_fallback:
             from backend.app.db.init_db import _cached_seed_password_hash
 
-            role_names = payload.roles or [SystemRole.USER.value]
+            role_names = payload.roles or [SystemRole.STUDENT.value]
             roles_stmt = (
                 select(Role)
                 .options(selectinload(Role.permissions))
@@ -242,7 +242,11 @@ def require_permissions(
 
 
 require_admin = require_roles(SystemRole.ADMIN)
-require_authenticated_role = require_roles(SystemRole.USER, SystemRole.ADMIN)
+require_teacher = require_roles(SystemRole.TEACHER, SystemRole.ADMIN)
+require_student = require_roles(SystemRole.STUDENT, SystemRole.ADMIN)
+require_authenticated_role = require_roles(
+    SystemRole.STUDENT, SystemRole.TEACHER, SystemRole.USER, SystemRole.ADMIN
+)
 
 
 def get_course_service(

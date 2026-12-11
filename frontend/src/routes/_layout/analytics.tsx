@@ -21,6 +21,7 @@ import {
   type ScoreTrendItem,
   StudentService,
 } from "@/client"
+import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
   KpiMetricCard,
@@ -115,7 +116,7 @@ function getMasteryBadge(level: string) {
   }
 }
 
-function LearningAnalyticsPage() {
+function LearningAnalyticsPageContent() {
   const [timeRange, setTimeRange] = useState<TimeRangeOption>("all")
 
   const { data: analytics, isLoading } = useQuery({
@@ -903,6 +904,14 @@ function LearningAnalyticsPage() {
         </TabsContent>
       </Tabs>
     </div>
+  )
+}
+
+function LearningAnalyticsPage() {
+  return (
+    <StudentRouteGuard>
+      <LearningAnalyticsPageContent />
+    </StudentRouteGuard>
   )
 }
 export default LearningAnalyticsPage

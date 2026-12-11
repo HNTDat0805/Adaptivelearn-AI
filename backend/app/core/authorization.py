@@ -21,6 +21,8 @@ from backend.app.core.errors import ForbiddenError
 class SystemRole(StrEnum):
     """Standard system role identifiers."""
 
+    STUDENT = "STUDENT"
+    TEACHER = "TEACHER"
     USER = "USER"
     ADMIN = "ADMIN"
 
@@ -69,6 +71,38 @@ ALLOWED_SYSTEM_PERMISSIONS: Final[frozenset[str]] = frozenset(
     perm.value for perm in SystemPermission
 )
 ADMIN_PERMISSIONS: Final[frozenset[SystemPermission]] = frozenset(SystemPermission)
+STUDENT_PERMISSIONS: Final[frozenset[SystemPermission]] = frozenset(
+    {
+        SystemPermission.PROFILE_READ,
+        SystemPermission.PROFILE_UPDATE,
+        SystemPermission.COURSE_READ,
+        SystemPermission.LESSON_READ,
+        SystemPermission.ASSESSMENT_READ,
+        SystemPermission.ASSESSMENT_SUBMIT,
+        SystemPermission.ANALYTICS_READ,
+    }
+)
+TEACHER_PERMISSIONS: Final[frozenset[SystemPermission]] = frozenset(
+    {
+        SystemPermission.PROFILE_READ,
+        SystemPermission.PROFILE_UPDATE,
+        SystemPermission.COURSE_READ,
+        SystemPermission.COURSE_CREATE,
+        SystemPermission.COURSE_UPDATE,
+        SystemPermission.COURSE_DELETE,
+        SystemPermission.LESSON_READ,
+        SystemPermission.LESSON_CREATE,
+        SystemPermission.LESSON_UPDATE,
+        SystemPermission.LESSON_DELETE,
+        SystemPermission.ASSESSMENT_READ,
+        SystemPermission.ASSESSMENT_CREATE,
+        SystemPermission.ASSESSMENT_UPDATE,
+        SystemPermission.ASSESSMENT_GRADE,
+        SystemPermission.STUDENT_READ,
+        SystemPermission.ANALYTICS_READ,
+        SystemPermission.ANALYTICS_EXPORT,
+    }
+)
 DEFAULT_USER_PERMISSIONS: Final[frozenset[SystemPermission]] = frozenset(
     {
         SystemPermission.PROFILE_READ,
@@ -207,14 +241,35 @@ def is_admin(user: Any) -> bool:
     return has_role(user, SystemRole.ADMIN)
 
 
+def is_student(user: Any) -> bool:
+    """Return True when user holds the STUDENT role."""
+    return has_role(user, SystemRole.STUDENT)
+
+
+def is_teacher(user: Any) -> bool:
+    """Return True when user holds the TEACHER role."""
+    return has_role(user, SystemRole.TEACHER)
+
+
 def is_standard_user(user: Any) -> bool:
-    """Return True when user holds the USER role."""
-    return has_role(user, SystemRole.USER)
+    """Return True when user holds STUDENT, TEACHER, or legacy USER role."""
+    return has_any_role(
+        user,
+        SystemRole.STUDENT,
+        SystemRole.TEACHER,
+        SystemRole.USER,
+    )
 
 
 def has_authenticated_role(user: Any) -> bool:
-    """Return True when user holds either USER or ADMIN role."""
-    return has_any_role(user, SystemRole.USER, SystemRole.ADMIN)
+    """Return True when user holds any valid platform role."""
+    return has_any_role(
+        user,
+        SystemRole.STUDENT,
+        SystemRole.TEACHER,
+        SystemRole.USER,
+        SystemRole.ADMIN,
+    )
 
 
 def has_permission(user: Any, permission: SystemPermission | str) -> bool:
@@ -239,20 +294,20 @@ def has_all_permissions(user: Any, *permissions: SystemPermission | str) -> bool
 
 
 def can_manage_course(user: Any, course: Any) -> bool:
-    """Return True if user is ADMIN or creator/owner of the course."""
+    """Return True if user is ADMIN or TEACHER creator/owner of the course."""
     if is_admin(user):
         return True
-    if user is None or course is None:
+    if not is_teacher(user) or user is None or course is None:
         return False
     user_id = getattr(user, "id", None)
     return user_id is not None and getattr(course, "creator_id", None) == user_id
 
 
 def can_manage_class(user: Any, class_: Any) -> bool:
-    """Return True if user is ADMIN, assigned class instructor, or course owner."""
+    """Return True if user is ADMIN, or TEACHER who is instructor/course owner."""
     if is_admin(user):
         return True
-    if user is None or class_ is None:
+    if not is_teacher(user) or user is None or class_ is None:
         return False
     user_id = getattr(user, "id", None)
     if user_id is None:
@@ -264,10 +319,10 @@ def can_manage_class(user: Any, class_: Any) -> bool:
 
 
 def can_manage_assessment(user: Any, assessment: Any) -> bool:
-    """Return True if user is ADMIN, creator, course owner, or class instructor."""
+    """Return True if user is ADMIN or TEACHER creator/course owner/instructor."""
     if is_admin(user):
         return True
-    if user is None or assessment is None:
+    if not is_teacher(user) or user is None or assessment is None:
         return False
     user_id = getattr(user, "id", None)
     if user_id is None:
@@ -310,6 +365,8 @@ __all__ = [
     "ALLOWED_SYSTEM_PERMISSIONS",
     "ALLOWED_SYSTEM_ROLES",
     "DEFAULT_USER_PERMISSIONS",
+    "STUDENT_PERMISSIONS",
+    "TEACHER_PERMISSIONS",
     "SystemPermission",
     "SystemRole",
     "assert_class_ownership",
@@ -326,6 +383,8 @@ __all__ = [
     "has_role",
     "is_admin",
     "is_standard_user",
+    "is_student",
+    "is_teacher",
     "is_valid_permission",
     "is_valid_role",
     "normalize_permission_name",

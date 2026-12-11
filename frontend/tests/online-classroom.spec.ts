@@ -6,7 +6,7 @@ const TEACHER_USER = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "teacher@adaptivelearn.ai",
   full_name: "ThS. Nguyễn Minh",
-  roles: ["USER"],
+  roles: ["TEACHER"],
   permissions: [
     "profile:read",
     "course:read",
@@ -23,7 +23,7 @@ const STUDENT_USER = {
   id: "22222222-2222-4222-8222-222222222222",
   email: "student@adaptivelearn.ai",
   full_name: "Trần Thị Lan",
-  roles: ["USER"],
+  roles: ["STUDENT"],
   permissions: ["profile:read", "course:read", "lesson:read"],
   is_active: true,
   is_verified: true,

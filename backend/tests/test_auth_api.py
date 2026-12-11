@@ -109,7 +109,7 @@ async def auth_client(
         for sp in student_perms:
             session.add(
                 RolePermission(
-                    role_id=role_map[SystemRole.USER.value].id,
+                    role_id=role_map[SystemRole.STUDENT.value].id,
                     permission_id=perm_map[sp].id,
                 )
             )
@@ -160,7 +160,7 @@ async def test_register_success(
     assert data["full_name"] == "Alice Learner"
     assert data["is_active"] is True
     assert data["is_verified"] is False
-    assert data["roles"] == ["USER"]
+    assert data["roles"] == ["STUDENT"]
     assert "password" not in data
     assert "password_hash" not in data
 
@@ -290,7 +290,7 @@ async def test_login_success(
     assert data["token_type"] == "bearer"
     assert data["expires_in"] == 30 * 60
     assert data["user"]["email"] == "login_user@adaptivelearn.ai"
-    assert data["user"]["roles"] == ["USER"]
+    assert data["user"]["roles"] == ["STUDENT"]
 
     # Verify last_login_at was updated in DB
     async with session_factory() as session:
@@ -426,7 +426,7 @@ async def test_me_authenticated_and_unauthenticated(
     me_data = res_me.json()
     assert me_data["email"] == email
     assert me_data["full_name"] == "Me Profile"
-    assert me_data["roles"] == ["USER"]
+    assert me_data["roles"] == ["STUDENT"]
 
     # Unauthenticated call -> 401
     res_unauth = await client.get("/api/v1/auth/me")

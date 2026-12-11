@@ -3784,6 +3784,12 @@ export type RegisterRequest = {
      * Optional full user display name.
      */
     full_name?: string | null;
+    /**
+     * Role
+     *
+     * Self-registration role (STUDENT or TEACHER).
+     */
+    role?: "STUDENT" | "TEACHER";
 };
 
 /**

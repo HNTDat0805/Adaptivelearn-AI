@@ -116,9 +116,10 @@ async def synthetic_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
     jwt_svc = JWTService(settings=settings)
 
     async with session_factory() as session:
-        r_user = Role(name=SystemRole.USER.value, description="User")
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
         r_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
-        session.add_all([r_user, r_admin])
+        session.add_all([r_teacher, r_student, r_admin])
         await session.flush()
 
         teacher = User(
@@ -138,8 +139,8 @@ async def synthetic_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
 
         session.add_all(
             [
-                UserRole(user_id=teacher.id, role_id=r_user.id),
-                UserRole(user_id=student.id, role_id=r_user.id),
+                UserRole(user_id=teacher.id, role_id=r_teacher.id),
+                UserRole(user_id=student.id, role_id=r_student.id),
             ]
         )
 
@@ -204,12 +205,12 @@ async def synthetic_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
     student_token = jwt_svc.create_access_token(
         subject=student_id,
         email="syn_student@adaptivelearn.ai",
-        roles=[SystemRole.USER.value],
+        roles=[SystemRole.STUDENT.value],
     )
     teacher_token = jwt_svc.create_access_token(
         subject=teacher_id,
         email="syn_teacher@adaptivelearn.ai",
-        roles=[SystemRole.USER.value],
+        roles=[SystemRole.TEACHER.value],
     )
 
     yield {

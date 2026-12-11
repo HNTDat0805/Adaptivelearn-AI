@@ -3,6 +3,7 @@
 relay, AI gaze/expression alerts, and Alembic migration 0012.
 """
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -28,7 +29,11 @@ from backend.app.core.config import Settings
 from backend.app.core.security import JWTService, hash_password
 from backend.app.db.base import Base
 from backend.app.db.session import get_db_session
-from backend.app.main import _ensure_exam_proctoring_schema_columns, create_app
+from backend.app.main import (
+    _ensure_exam_proctoring_schema_columns,
+    _ensure_teacher_student_roles_migrated,
+    create_app,
+)
 from backend.app.models.assessment import (
     Assessment,
     AssessmentQuestion,
@@ -109,8 +114,9 @@ async def proctoring_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
             perm_map[p_enum.value] = p
         await session.flush()
 
-        role_user = Role(name=SystemRole.USER.value, description="User")
-        session.add(role_user)
+        role_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        role_student = Role(name=SystemRole.STUDENT.value, description="Student")
+        session.add_all([role_teacher, role_student])
         await session.flush()
 
         for perm_name in (
@@ -121,11 +127,23 @@ async def proctoring_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
             SystemPermission.ASSESSMENT_READ.value,
             SystemPermission.ASSESSMENT_CREATE.value,
             SystemPermission.ASSESSMENT_UPDATE.value,
+            SystemPermission.STUDENT_READ.value,
+        ):
+            session.add(
+                RolePermission(
+                    role_id=role_teacher.id,
+                    permission_id=perm_map[perm_name].id,
+                )
+            )
+        for perm_name in (
+            SystemPermission.PROFILE_READ.value,
+            SystemPermission.COURSE_READ.value,
+            SystemPermission.ASSESSMENT_READ.value,
             SystemPermission.ASSESSMENT_SUBMIT.value,
         ):
             session.add(
                 RolePermission(
-                    role_id=role_user.id,
+                    role_id=role_student.id,
                     permission_id=perm_map[perm_name].id,
                 )
             )
@@ -156,9 +174,9 @@ async def proctoring_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
 
         session.add_all(
             [
-                UserRole(user_id=teacher.id, role_id=role_user.id),
-                UserRole(user_id=student1.id, role_id=role_user.id),
-                UserRole(user_id=student2.id, role_id=role_user.id),
+                UserRole(user_id=teacher.id, role_id=role_teacher.id),
+                UserRole(user_id=student1.id, role_id=role_student.id),
+                UserRole(user_id=student2.id, role_id=role_student.id),
             ]
         )
 
@@ -286,17 +304,17 @@ async def proctoring_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         "teacher": jwt_svc.create_access_token(
             subject=ids["teacher_id"],
             email="teacher_proc@test.com",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.TEACHER.value],
         ),
         "student1": jwt_svc.create_access_token(
             subject=ids["student1_id"],
             email="sv1_proc@test.com",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         ),
         "student2": jwt_svc.create_access_token(
             subject=ids["student2_id"],
             email="sv2_proc@test.com",
-            roles=[SystemRole.USER.value],
+            roles=[SystemRole.STUDENT.value],
         ),
     }
 
@@ -852,3 +870,110 @@ async def test_vercel_sqlite_schema_upgrade_guard_idempotent(tmp_path: Path) -> 
     )
     assert second_altered is False
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_migration_0013_and_vercel_role_split_guard_idempotent(
+    tmp_path: Path,
+) -> None:
+    """Verify 0013 splits USER into TEACHER/STUDENT & serverless guard is idempotent."""
+    db_file = tmp_path / "split_roles_0013.db"
+    async_url = f"sqlite+aiosqlite:///{db_file}"
+
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", async_url)
+    await asyncio.to_thread(command.upgrade, cfg, "0012_exam_proctoring_violations")
+
+    engine = create_async_engine(async_url, poolclass=NullPool)
+    sf = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+    async with sf() as session:
+        user_role = await session.scalar(
+            select(Role).where(Role.name == SystemRole.USER.value)
+        )
+        admin_role = await session.scalar(
+            select(Role).where(Role.name == SystemRole.ADMIN.value)
+        )
+        assert user_role is not None and admin_role is not None
+
+        u_teacher = User(
+            email="creator_0013@test.com",
+            password_hash=hash_password("TeacherPass123!"),
+            full_name="Legacy Creator",
+        )
+        u_student = User(
+            email="learner_0013@test.com",
+            password_hash=hash_password("StudentPass123!"),
+            full_name="Legacy Learner",
+        )
+        u_admin = User(
+            email="admin_0013@test.com",
+            password_hash=hash_password("AdminPass123!"),
+            full_name="Legacy Admin",
+        )
+        session.add_all([u_teacher, u_student, u_admin])
+        await session.flush()
+
+        session.add_all(
+            [
+                UserRole(user_id=u_teacher.id, role_id=user_role.id),
+                UserRole(user_id=u_student.id, role_id=user_role.id),
+                UserRole(user_id=u_admin.id, role_id=admin_role.id),
+            ]
+        )
+        session.add(
+            Course(
+                title="Migration 0013 Course",
+                slug="mig-0013-course",
+                creator_id=u_teacher.id,
+                status=CourseStatus.PUBLISHED.value,
+            )
+        )
+        await session.commit()
+    await engine.dispose()
+
+    await asyncio.to_thread(
+        command.upgrade, cfg, "0013_split_user_into_teacher_student"
+    )
+
+    engine2 = create_async_engine(async_url, poolclass=NullPool)
+    sf2 = async_sessionmaker(engine2, expire_on_commit=False, class_=AsyncSession)
+    async with sf2() as session:
+        from sqlalchemy.orm import selectinload
+
+        users = (
+            await session.scalars(select(User).options(selectinload(User.roles)))
+        ).all()
+        role_by_email = {u.email: [r.name for r in u.roles] for u in users}
+        assert role_by_email["creator_0013@test.com"] == ["TEACHER"]
+        assert role_by_email["learner_0013@test.com"] == ["STUDENT"]
+        assert role_by_email["admin_0013@test.com"] == ["ADMIN"]
+
+    # Guard on already-migrated DB is a no-op
+    assert (
+        await _ensure_teacher_student_roles_migrated(engine2, is_postgres=False)
+        is False
+    )
+    await engine2.dispose()
+
+    # Downgrade restores USER cleanly and guard migrates again idempotently
+    await asyncio.to_thread(command.downgrade, cfg, "0012_exam_proctoring_violations")
+    engine3 = create_async_engine(async_url, poolclass=NullPool)
+    assert (
+        await _ensure_teacher_student_roles_migrated(engine3, is_postgres=False) is True
+    )
+    assert (
+        await _ensure_teacher_student_roles_migrated(engine3, is_postgres=False)
+        is False
+    )
+    sf3 = async_sessionmaker(engine3, expire_on_commit=False, class_=AsyncSession)
+    async with sf3() as session:
+        from sqlalchemy.orm import selectinload
+
+        users3 = (
+            await session.scalars(select(User).options(selectinload(User.roles)))
+        ).all()
+        role_by_email3 = {u.email: [r.name for r in u.roles] for u in users3}
+        assert role_by_email3["creator_0013@test.com"] == ["TEACHER"]
+        assert role_by_email3["learner_0013@test.com"] == ["STUDENT"]
+        assert role_by_email3["admin_0013@test.com"] == ["ADMIN"]
+    await engine3.dispose()

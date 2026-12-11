@@ -10,6 +10,7 @@ import {
 import { useState } from "react"
 
 import { StudentService } from "@/client"
+import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
   PageHeader,
@@ -33,7 +34,7 @@ export const Route = createFileRoute("/_layout/user/assessments/")({
   }),
 })
 
-export function UserAssessmentsPage() {
+function UserAssessmentsPageContent() {
   const [searchTerm, setSearchTerm] = useState("")
 
   const { data: history, isLoading: isLoadingHistory } = useQuery({
@@ -226,6 +227,14 @@ export function UserAssessmentsPage() {
         )}
       </div>
     </div>
+  )
+}
+
+export function UserAssessmentsPage() {
+  return (
+    <StudentRouteGuard>
+      <UserAssessmentsPageContent />
+    </StudentRouteGuard>
   )
 }
 

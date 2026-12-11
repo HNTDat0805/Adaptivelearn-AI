@@ -22,6 +22,8 @@ import {
   hasRole as checkHasRole,
   hasValidRole as checkHasValidRole,
   isAdmin as checkIsAdmin,
+  isStudent as checkIsStudent,
+  isTeacher as checkIsTeacher,
   isUser as checkIsUser,
   getUserPermissions,
   handleError,
@@ -88,13 +90,23 @@ const useAuth = () => {
       } as LoginRequest,
     })
     setSessionTokens(response.data.access_token, response.data.refresh_token)
+    return response.data
   }
 
   const loginMutation = useMutation({
     mutationFn: login,
-    onSuccess: () => {
+    onSuccess: (authData) => {
       queryClient.invalidateQueries({ queryKey: ["currentUser"] })
-      navigate({ to: "/" })
+      const roles = Array.isArray(authData?.user?.roles)
+        ? authData.user.roles.map((r) => String(r).trim().toUpperCase())
+        : []
+      const hasAdminRole = roles.includes("ADMIN")
+      const hasTeacherRole = roles.includes("TEACHER")
+      if (hasTeacherRole && !hasAdminRole) {
+        navigate({ to: "/teacher" })
+      } else {
+        navigate({ to: "/" })
+      }
     },
     onError: handleError.bind(showErrorToast),
   })
@@ -115,6 +127,8 @@ const useAuth = () => {
     }
   }
 
+  const isStudent = checkIsStudent(user)
+  const isTeacher = checkIsTeacher(user)
   const isUser = checkIsUser(user)
   const isAdmin = checkIsAdmin(user)
   const hasValidRole = checkHasValidRole(user)
@@ -130,16 +144,22 @@ const useAuth = () => {
   const hasAllPermissions = (perms: ReadonlyArray<PermissionInput>) =>
     checkHasAllPermissions(user, perms)
 
-  const canCreateCourse = hasPermission(SystemPermission.COURSE_CREATE)
-  const canManageAssessments = hasAnyPermission([
-    SystemPermission.ASSESSMENT_CREATE,
-    SystemPermission.ASSESSMENT_UPDATE,
-    SystemPermission.ASSESSMENT_GRADE,
-  ])
-  const canViewClassIntelligence = hasAnyPermission([
-    SystemPermission.STUDENT_READ,
-    SystemPermission.ASSESSMENT_GRADE,
-  ])
+  const canTeach = isTeacher || isAdmin
+  const canCreateCourse =
+    canTeach && hasPermission(SystemPermission.COURSE_CREATE)
+  const canManageAssessments =
+    canTeach &&
+    hasAnyPermission([
+      SystemPermission.ASSESSMENT_CREATE,
+      SystemPermission.ASSESSMENT_UPDATE,
+      SystemPermission.ASSESSMENT_GRADE,
+    ])
+  const canViewClassIntelligence =
+    canTeach &&
+    hasAnyPermission([
+      SystemPermission.STUDENT_READ,
+      SystemPermission.ASSESSMENT_GRADE,
+    ])
 
   return {
     signUpMutation,
@@ -147,6 +167,8 @@ const useAuth = () => {
     logout,
     user,
     isUserLoading,
+    isStudent,
+    isTeacher,
     isUser,
     isAdmin,
     hasValidRole,

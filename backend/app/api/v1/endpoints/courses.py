@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
-    require_authenticated_role,
+    require_student,
+    require_teacher,
 )
 from backend.app.db.session import get_db_session
 from backend.app.models.auth import User
@@ -40,7 +41,7 @@ router = APIRouter()
     response_model=CourseResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new course",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def create_course(
     payload: CourseCreate,
@@ -113,7 +114,7 @@ async def get_course(
     response_model=CourseResponse,
     status_code=status.HTTP_200_OK,
     summary="Update course metadata or status",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def update_course(
     course_id: uuid.UUID,
@@ -139,7 +140,7 @@ async def update_course(
     "/{course_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a course",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def delete_course(
     course_id: uuid.UUID,
@@ -160,7 +161,7 @@ async def delete_course(
     response_model=ClassResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new class for a course",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def create_class(
     course_id: uuid.UUID,
@@ -206,7 +207,7 @@ async def list_course_classes(
     response_model=LessonResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a lesson in a course",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def create_lesson(
     course_id: uuid.UUID,
@@ -243,7 +244,7 @@ async def list_course_lessons(
     response_model=LessonListResponse,
     status_code=status.HTTP_200_OK,
     summary="Reorder course lessons",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_teacher)],
 )
 async def reorder_lessons(
     course_id: uuid.UUID,
@@ -266,6 +267,7 @@ async def reorder_lessons(
     response_model=CourseProgressResponse,
     status_code=status.HTTP_200_OK,
     summary="Get course learning progress for student",
+    dependencies=[Depends(require_student)],
 )
 async def get_course_progress(
     course_id: uuid.UUID,

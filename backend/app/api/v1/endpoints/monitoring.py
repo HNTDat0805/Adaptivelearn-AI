@@ -33,8 +33,10 @@ from backend.app.api.deps import (
     get_jwt_service,
     get_monitoring_service,
     require_admin,
+    require_student,
+    require_teacher,
 )
-from backend.app.core.authorization import is_admin
+from backend.app.core.authorization import SystemRole, has_any_role, is_admin
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import AppException, ValidationError
 from backend.app.core.security import (
@@ -88,6 +90,7 @@ MAX_LIVE_FRAME_WS_BYTES = 131072
     response_model=MonitoringSessionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Start monitoring session for assessment attempt or online classroom",
+    dependencies=[Depends(require_student)],
 )
 async def start_monitoring_session(
     payload: MonitoringSessionCreate,
@@ -110,6 +113,7 @@ async def start_monitoring_session(
     response_model=MonitoringSessionResponse,
     status_code=status.HTTP_200_OK,
     summary="Pause active monitoring session",
+    dependencies=[Depends(require_student)],
 )
 async def pause_monitoring_session(
     session_id: uuid.UUID,
@@ -131,6 +135,7 @@ async def pause_monitoring_session(
     response_model=MonitoringSessionResponse,
     status_code=status.HTTP_200_OK,
     summary="Resume paused monitoring session",
+    dependencies=[Depends(require_student)],
 )
 async def resume_monitoring_session(
     session_id: uuid.UUID,
@@ -152,6 +157,7 @@ async def resume_monitoring_session(
     response_model=list[ObservationSignalResponse],
     status_code=status.HTTP_200_OK,
     summary="Batch ingest observation telemetry signals",
+    dependencies=[Depends(require_student)],
 )
 async def ingest_observation_signals(
     session_id: uuid.UUID,
@@ -253,6 +259,7 @@ async def get_monitoring_aggregate(
     response_model=GeminiAnalysisResponse,
     status_code=status.HTTP_200_OK,
     summary="Trigger Gemini AI observational analysis on session telemetry",
+    dependencies=[Depends(require_teacher)],
 )
 async def analyze_monitoring_session(
     session_id: uuid.UUID,
@@ -293,6 +300,7 @@ async def list_monitoring_session_analyses(
     response_model=MonitoringSessionResponse,
     status_code=status.HTTP_200_OK,
     summary="Finalize monitoring session",
+    dependencies=[Depends(require_student)],
 )
 async def stop_monitoring_session(
     session_id: uuid.UUID,
@@ -728,7 +736,9 @@ async def teacher_proctor_inspect_websocket(
                     .where(User.id == user_id, User.is_active.is_(True))
                 )
                 user = await handshake_db.scalar(user_stmt)
-                if user is None:
+                if user is None or not has_any_role(
+                    user, SystemRole.TEACHER, SystemRole.ADMIN
+                ):
                     await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                     return
 

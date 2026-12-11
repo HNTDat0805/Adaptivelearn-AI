@@ -391,8 +391,12 @@ test.describe("Admin Suite — Overview Dashboard & Class Management", () => {
     // Test Desktop Sidebar Collapse + Tooltip + Persistence across reload
     await page.getByTestId("admin-sidebar-toggle").click()
     await expect(sidebar).toHaveAttribute("data-state", "collapsed")
-    const collapsedBox = await sidebar.boundingBox()
-    expect(collapsedBox?.width).toBeLessThan(80)
+    await expect
+      .poll(
+        async () =>
+          (await sidebar.boundingBox())?.width ?? Number.POSITIVE_INFINITY,
+      )
+      .toBeLessThan(80)
 
     await sidebar.getByTestId("admin-nav-users").hover()
     await expect(

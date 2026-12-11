@@ -69,8 +69,8 @@ async def resilience_env(
     jwt_svc = JWTService(settings=settings)
 
     async with session_factory() as session:
-        r_user = Role(name=SystemRole.USER.value, description="User")
-        session.add(r_user)
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
+        session.add(r_student)
         await session.flush()
 
         student = User(
@@ -81,7 +81,7 @@ async def resilience_env(
         )
         session.add(student)
         await session.flush()
-        session.add(UserRole(user_id=student.id, role_id=r_user.id))
+        session.add(UserRole(user_id=student.id, role_id=r_student.id))
 
         course = Course(
             title="Resilience Course",
@@ -117,7 +117,7 @@ async def resilience_env(
     token = jwt_svc.create_access_token(
         subject=student_id,
         email="resilience_student@test.com",
-        roles=[SystemRole.USER.value],
+        roles=[SystemRole.STUDENT.value],
     )
 
     app = create_app(custom_settings=settings)

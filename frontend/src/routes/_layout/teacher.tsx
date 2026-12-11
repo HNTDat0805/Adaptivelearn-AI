@@ -127,7 +127,8 @@ export const Route = createFileRoute("/_layout/teacher")({
 })
 
 function TeacherDashboardPage() {
-  const { user: currentUser, isUserLoading, isAdmin, hasValidRole } = useAuth()
+  const { user: currentUser, isUserLoading, isAdmin, isTeacher } = useAuth()
+  const canTeach = Boolean(currentUser && (isTeacher || isAdmin))
   const isCompactRoster = useMediaBelow(768)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -313,7 +314,7 @@ function TeacherDashboardPage() {
   } = useQuery({
     queryKey: ["teacherClasses"],
     queryFn: TeacherService.getClasses,
-    enabled: !!hasValidRole,
+    enabled: canTeach,
   })
   const classList = Array.isArray(classesRaw) ? classesRaw : []
 
@@ -329,7 +330,7 @@ function TeacherDashboardPage() {
 
   // Real-time WebSocket subscription for automatic anomaly analysis & alerts
   useEffect(() => {
-    if (!selectedClassId || !hasValidRole || typeof WebSocket === "undefined") {
+    if (!selectedClassId || !canTeach || typeof WebSocket === "undefined") {
       return
     }
     const token = localStorage.getItem("access_token")
@@ -413,7 +414,7 @@ function TeacherDashboardPage() {
       disposed = true
       safeCloseWebSocket(ws)
     }
-  }, [selectedClassId, hasValidRole, queryClient])
+  }, [selectedClassId, canTeach, queryClient])
 
   // 2. Fetch Student Roster
   const { data: studentsData } = useQuery({
@@ -461,7 +462,7 @@ function TeacherDashboardPage() {
       } while (pageIdx <= totalPages && pageIdx <= 10)
       return { items: Array.from(map.values()) }
     },
-    enabled: !!hasValidRole && !!currentUser?.id,
+    enabled: canTeach && !!currentUser?.id,
   })
 
   const availableCourses = teacherCoursesData?.items || []
@@ -1458,14 +1459,21 @@ function TeacherDashboardPage() {
     )
   }
 
-  if (!currentUser || !hasValidRole) {
+  if (!currentUser || !canTeach) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
+      <div
+        data-testid="teacher-access-denied"
+        className="flex flex-col items-center justify-center min-h-[400px] gap-4 text-center px-4"
+      >
         <GraduationCap className="h-12 w-12 text-muted-foreground" />
         <h1 className="text-2xl font-bold">Truy cập bị từ chối</h1>
-        <p className="text-muted-foreground">
-          Trung tâm Quản lý Lớp học yêu cầu tài khoản đã xác thực trên nền tảng.
+        <p className="text-muted-foreground max-w-md text-sm">
+          Không gian Giảng dạy chỉ dành cho tài khoản Giảng viên hoặc Quản trị
+          viên hệ thống.
         </p>
+        <Button asChild size="sm">
+          <Link to="/user/dashboard">Về không gian Học tập</Link>
+        </Button>
       </div>
     )
   }
