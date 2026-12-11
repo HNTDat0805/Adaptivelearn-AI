@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, text
+from sqlalchemy import bindparam, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from starlette.middleware.cors import CORSMiddleware
@@ -315,9 +315,24 @@ async def _ensure_exam_proctoring_schema_columns(
 
 
 async def _ensure_teacher_student_roles_migrated(
-    engine: AsyncEngine, *, is_postgres: bool
+    engine: AsyncEngine,
+    *,
+    is_postgres: bool,
+    settings: Settings | None = None,
 ) -> bool:
-    """Idempotently seed STUDENT/TEACHER roles and migrate legacy USER accounts."""
+    """Idempotently seed STUDENT/TEACHER roles and pin default user1/user2 roles."""
+    cfg = settings or get_settings()
+    teacher_emails = {
+        (cfg.resolved_first_user_1 or "user1@adaptivelearn.ai").strip().lower(),
+        "user1@adaptivelearn.ai",
+        "user@adaptivelearn.ai",
+    }
+    student_emails = {
+        (cfg.FIRST_USER_2 or "user2@adaptivelearn.ai").strip().lower(),
+        "user2@adaptivelearn.ai",
+    } - teacher_emails
+    tracked_emails = sorted(teacher_emails | student_emails)
+
     async with engine.connect() as conn:
         role_count = int(
             (
@@ -339,8 +354,36 @@ async def _ensure_teacher_student_roles_migrated(
                 )
             ).scalar_one()
         )
-        if role_count >= 2 and legacy_assignments == 0:
-            return False
+        tracked_rows = (
+            await conn.execute(
+                text(
+                    "SELECT LOWER(u.email) AS email, r.name AS role_name "
+                    "FROM users u "
+                    "LEFT JOIN user_roles ur ON ur.user_id = u.id "
+                    "LEFT JOIN roles r ON r.id = ur.role_id "
+                    "WHERE LOWER(u.email) IN :emails"
+                ).bindparams(bindparam("emails", expanding=True)),
+                {"emails": tracked_emails},
+            )
+        ).all()
+
+    roles_by_email: dict[str, set[str]] = {}
+    for email_val, role_name in tracked_rows:
+        em = str(email_val).lower()
+        roles_by_email.setdefault(em, set())
+        if role_name is not None:
+            roles_by_email[em].add(str(role_name))
+
+    default_mismatch = False
+    for em, assigned in roles_by_email.items():
+        non_admin = assigned - {"ADMIN"}
+        expected = {"TEACHER"} if em in teacher_emails else {"STUDENT"}
+        if non_admin != expected:
+            default_mismatch = True
+            break
+
+    if role_count >= 2 and legacy_assignments == 0 and not default_mismatch:
+        return False
 
     from backend.app.core.authorization import (
         STUDENT_PERMISSIONS,
@@ -438,12 +481,16 @@ async def _ensure_teacher_student_roles_migrated(
                         (
                             await session.scalars(
                                 select(User.id).where(
-                                    User.email.in_(
-                                        (
-                                            "user1@adaptivelearn.ai",
-                                            "user@adaptivelearn.ai",
-                                        )
-                                    )
+                                    func.lower(User.email).in_(sorted(teacher_emails))
+                                )
+                            )
+                        ).all()
+                    )
+                    forced_student_ids: set[uuid.UUID] = set(
+                        (
+                            await session.scalars(
+                                select(User.id).where(
+                                    func.lower(User.email).in_(sorted(student_emails))
                                 )
                             )
                         ).all()
@@ -473,6 +520,7 @@ async def _ensure_teacher_student_roles_migrated(
                                     )
                         except Exception:
                             pass
+                    educator_ids.difference_update(forced_student_ids)
 
                     existing_target_pairs: set[tuple[uuid.UUID, uuid.UUID]] = {
                         (row[0], row[1])
@@ -499,6 +547,52 @@ async def _ensure_teacher_student_roles_migrated(
                             existing_target_pairs.add((link.user_id, target_rid))
                         await session.delete(link)
                     changed = True
+
+            # Strictly enforce pinned roles: user1 -> TEACHER, user2 -> STUDENT
+            tracked_users = list(
+                (
+                    await session.scalars(
+                        select(User).where(func.lower(User.email).in_(tracked_emails))
+                    )
+                ).all()
+            )
+            if tracked_users:
+                tracked_user_ids = [u.id for u in tracked_users]
+                user_role_links = list(
+                    (
+                        await session.scalars(
+                            select(UserRole).where(
+                                UserRole.user_id.in_(tracked_user_ids)
+                            )
+                        )
+                    ).all()
+                )
+                links_by_uid: dict[uuid.UUID, list[UserRole]] = {}
+                for ur in user_role_links:
+                    links_by_uid.setdefault(ur.user_id, []).append(ur)
+                non_admin_role_ids = {
+                    student_role.id,
+                    teacher_role.id,
+                }
+                if legacy_user_role is not None:
+                    non_admin_role_ids.add(legacy_user_role.id)
+
+                for user_obj in tracked_users:
+                    target_rid = (
+                        teacher_role.id
+                        if user_obj.email.strip().lower() in teacher_emails
+                        else student_role.id
+                    )
+                    has_target = False
+                    for ur in links_by_uid.get(user_obj.id, []):
+                        if ur.role_id == target_rid:
+                            has_target = True
+                        elif ur.role_id in non_admin_role_ids:
+                            await session.delete(ur)
+                            changed = True
+                    if not has_target:
+                        session.add(UserRole(user_id=user_obj.id, role_id=target_rid))
+                        changed = True
 
     return changed
 
@@ -542,7 +636,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with factory() as session:
             await ensure_serverless_sqlite_seeded(session, settings)
         roles_migrated = await _ensure_teacher_student_roles_migrated(
-            engine, is_postgres=False
+            engine, is_postgres=False, settings=settings
         )
         if schema_altered or roles_migrated or not restored_from_blob:
             await sync_sqlite_to_vercel_blob(settings)
@@ -560,7 +654,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if roles_table is not None:
             await _ensure_exam_proctoring_schema_columns(engine, is_postgres=True)
             if has_roles:
-                await _ensure_teacher_student_roles_migrated(engine, is_postgres=True)
+                await _ensure_teacher_student_roles_migrated(
+                    engine, is_postgres=True, settings=settings
+                )
 
         if roles_table is None or not has_roles:
             import backend.app.models  # noqa: F401

@@ -168,4 +168,15 @@ async def test_init_initial_user_creates_standard_user_and_idempotent() -> None:
         assert repeat_u1.id == u1.id
         assert repeat_u1.email == "user1@adaptivelearn.ai"
 
+        # Drifted roles reset strictly back to user1=TEACHER, user2=STUDENT
+        u1.roles = [student_role, teacher_role]
+        u2.roles = [teacher_role]
+        session.add_all([u1, u2])
+        await session.commit()
+
+        fixed_users = await init_initial_users(session, settings=settings)
+        assert len(fixed_users) == 2
+        assert [r.name for r in fixed_users[0].roles] == [SystemRole.TEACHER.value]
+        assert [r.name for r in fixed_users[1].roles] == [SystemRole.STUDENT.value]
+
     await engine.dispose()

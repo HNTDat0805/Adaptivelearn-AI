@@ -910,7 +910,19 @@ async def test_migration_0013_and_vercel_role_split_guard_idempotent(
             password_hash=hash_password("AdminPass123!"),
             full_name="Legacy Admin",
         )
-        session.add_all([u_teacher, u_student, u_admin])
+        u_default_teacher = User(
+            email="user1@adaptivelearn.ai",
+            password_hash=hash_password("TeacherPass123!"),
+            full_name="First User 1",
+        )
+        u_default_student = User(
+            email="user2@adaptivelearn.ai",
+            password_hash=hash_password("StudentPass123!"),
+            full_name="First User 2",
+        )
+        session.add_all(
+            [u_teacher, u_student, u_admin, u_default_teacher, u_default_student]
+        )
         await session.flush()
 
         session.add_all(
@@ -918,15 +930,26 @@ async def test_migration_0013_and_vercel_role_split_guard_idempotent(
                 UserRole(user_id=u_teacher.id, role_id=user_role.id),
                 UserRole(user_id=u_student.id, role_id=user_role.id),
                 UserRole(user_id=u_admin.id, role_id=admin_role.id),
+                UserRole(user_id=u_default_teacher.id, role_id=user_role.id),
+                UserRole(user_id=u_default_student.id, role_id=user_role.id),
             ]
         )
-        session.add(
-            Course(
-                title="Migration 0013 Course",
-                slug="mig-0013-course",
-                creator_id=u_teacher.id,
-                status=CourseStatus.PUBLISHED.value,
-            )
+        session.add_all(
+            [
+                Course(
+                    title="Migration 0013 Course",
+                    slug="mig-0013-course",
+                    creator_id=u_teacher.id,
+                    status=CourseStatus.PUBLISHED.value,
+                ),
+                # Even if user2 authored demo content, user2 must stay STUDENT
+                Course(
+                    title="Student Demo Course",
+                    slug="student-demo-0013",
+                    creator_id=u_default_student.id,
+                    status=CourseStatus.PUBLISHED.value,
+                ),
+            ]
         )
         await session.commit()
     await engine.dispose()
@@ -947,12 +970,53 @@ async def test_migration_0013_and_vercel_role_split_guard_idempotent(
         assert role_by_email["creator_0013@test.com"] == ["TEACHER"]
         assert role_by_email["learner_0013@test.com"] == ["STUDENT"]
         assert role_by_email["admin_0013@test.com"] == ["ADMIN"]
+        assert role_by_email["user1@adaptivelearn.ai"] == ["TEACHER"]
+        assert role_by_email["user2@adaptivelearn.ai"] == ["STUDENT"]
 
     # Guard on already-migrated DB is a no-op
     assert (
         await _ensure_teacher_student_roles_migrated(engine2, is_postgres=False)
         is False
     )
+
+    # Even if user1/user2 roles drifted later, serverless startup guard fixes them
+    async with sf2() as session:
+        t_role = await session.scalar(
+            select(Role).where(Role.name == SystemRole.TEACHER.value)
+        )
+        s_role = await session.scalar(
+            select(Role).where(Role.name == SystemRole.STUDENT.value)
+        )
+        u1 = await session.scalar(
+            select(User).where(User.email == "user1@adaptivelearn.ai")
+        )
+        u2 = await session.scalar(
+            select(User).where(User.email == "user2@adaptivelearn.ai")
+        )
+        assert t_role and s_role and u1 and u2
+        u1.roles = [s_role]
+        u2.roles = [t_role]
+        session.add_all([u1, u2])
+        await session.commit()
+
+    assert (
+        await _ensure_teacher_student_roles_migrated(engine2, is_postgres=False) is True
+    )
+    assert (
+        await _ensure_teacher_student_roles_migrated(engine2, is_postgres=False)
+        is False
+    )
+    async with sf2() as session:
+        from sqlalchemy.orm import selectinload
+
+        repaired = {
+            u.email: [r.name for r in u.roles]
+            for u in (
+                await session.scalars(select(User).options(selectinload(User.roles)))
+            ).all()
+        }
+        assert repaired["user1@adaptivelearn.ai"] == ["TEACHER"]
+        assert repaired["user2@adaptivelearn.ai"] == ["STUDENT"]
     await engine2.dispose()
 
     # Downgrade restores USER cleanly and guard migrates again idempotently

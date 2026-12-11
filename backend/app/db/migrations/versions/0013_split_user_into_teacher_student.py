@@ -226,6 +226,15 @@ def upgrade() -> None:
                 if uid is not None
             )
 
+    forced_student_ids = set(
+        conn.scalars(
+            sa.select(users_table.c.id).where(
+                users_table.c.email.in_(("user2@adaptivelearn.ai",))
+            )
+        ).all()
+    )
+    educator_ids.difference_update(forced_student_ids)
+
     existing_assignments: set[tuple[uuid.UUID, uuid.UUID]] = {
         (row[0], row[1])
         for row in conn.execute(

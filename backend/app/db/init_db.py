@@ -173,12 +173,19 @@ async def _upsert_standard_user(
             existing_user.password_hash = hash_password(password)
             updated = True
             logger.info("Updated password for initial user '%s'.", normalized_email)
-        if assigned_role is not None and not has_role(existing_user, target_role):
-            existing_user.roles = [
-                r for r in existing_user.roles if r.name != SystemRole.USER.value
+        if assigned_role is not None:
+            non_admin_roles = {
+                SystemRole.USER.value,
+                SystemRole.STUDENT.value,
+                SystemRole.TEACHER.value,
+            }
+            desired_roles = [
+                r for r in existing_user.roles if r.name not in non_admin_roles
             ]
-            existing_user.roles.append(assigned_role)
-            updated = True
+            desired_roles.append(assigned_role)
+            if {r.name for r in existing_user.roles} != {r.name for r in desired_roles}:
+                existing_user.roles = desired_roles
+                updated = True
         if updated:
             db.add(existing_user)
             await db.commit()
