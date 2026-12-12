@@ -1,6 +1,6 @@
 """Split standard USER role into TEACHER and STUDENT roles while keeping ADMIN intact.
 
-Revision ID: 0013_split_user_into_teacher_student
+Revision ID: 0013_split_teacher_student
 Revises: 0012_exam_proctoring_violations
 Create Date: 2026-12-11 14:30:00.000000
 
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0013_split_user_into_teacher_student"
+revision: str = "0013_split_teacher_student"
 down_revision: str | None = "0012_exam_proctoring_violations"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None

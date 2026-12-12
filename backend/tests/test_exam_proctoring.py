@@ -954,9 +954,7 @@ async def test_migration_0013_and_vercel_role_split_guard_idempotent(
         await session.commit()
     await engine.dispose()
 
-    await asyncio.to_thread(
-        command.upgrade, cfg, "0013_split_user_into_teacher_student"
-    )
+    await asyncio.to_thread(command.upgrade, cfg, "0013_split_teacher_student")
 
     engine2 = create_async_engine(async_url, poolclass=NullPool)
     sf2 = async_sessionmaker(engine2, expire_on_commit=False, class_=AsyncSession)

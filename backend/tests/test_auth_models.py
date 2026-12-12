@@ -260,7 +260,14 @@ async def test_alembic_migration_upgrade_downgrade_cycle(tmp_path: Path) -> None
     alembic_cfg = Config("alembic.ini")
     alembic_cfg.set_main_option("sqlalchemy.url", db_url)
 
-    # 1. Upgrade to head (0013_split_user_into_teacher_student)
+    # 0. Verify all migration revision IDs fit PostgreSQL alembic_version VARCHAR(32)
+    from alembic.script import ScriptDirectory
+
+    scripts = ScriptDirectory.from_config(alembic_cfg)
+    for rev in scripts.walk_revisions():
+        assert len(rev.revision) <= 32, f"Revision ID exceeds 32 chars: {rev.revision}"
+
+    # 1. Upgrade to head (0013_split_teacher_student)
     await asyncio.to_thread(command.upgrade, alembic_cfg, "head")
 
     # Connect to the migrated SQLite database and verify seed roles
