@@ -555,7 +555,10 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
     )
 
     await page.goto("/teacher")
-    await page.getByRole("tab", { name: /Danh sách học viên/i }).click()
+    await page
+      .getByTestId("top-navbar")
+      .getByRole("link", { name: "Học viên" })
+      .click()
     await page
       .getByRole("button", { name: /^Chi tiết$/i })
       .first()

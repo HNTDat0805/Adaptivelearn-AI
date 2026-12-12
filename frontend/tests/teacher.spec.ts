@@ -233,11 +233,13 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await expect(page.getByText("24 học viên")).toBeVisible()
     await expect(page.getByText("Người học đã ghi danh")).toHaveCount(0)
 
-    // Secondary tabs (Roster, Courses, Assessments) work smoothly
-    await page.getByRole("tab", { name: /Danh sách học viên/i }).click()
+    // Single TopNavbar navigation only (duplicate lower tablist removed)
+    await expect(page.getByRole("tablist")).toHaveCount(0)
+    const topNav = page.getByTestId("top-navbar")
+    await topNav.getByRole("link", { name: "Học viên" }).click()
     await expect(page.getByText(/Tổng số người học/i)).toBeVisible()
-    await page.getByRole("tab", { name: /Khóa học & Nội dung/i }).click()
-    await page.getByRole("tab", { name: /Ngân hàng Câu hỏi/i }).click()
+    await topNav.getByRole("link", { name: "Khóa học" }).click()
+    await topNav.getByRole("link", { name: "Đánh giá" }).click()
   })
 
   test("Quản lý lớp and Tạo lớp học both navigate to Teacher Class Detail view with Quay lại", async ({
@@ -805,10 +807,12 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     ).toBeVisible()
     await expect(page.getByText("Trần Thị An")).toBeVisible()
 
-    // 3. Question Bank tab has zero Sparkles icons, selects course/subject, scans & bulk imports questions
-    const qbTab = page.getByRole("tab", { name: /Ngân hàng Câu hỏi/i })
-    await expect(qbTab.locator("svg.lucide-sparkles")).toHaveCount(0)
-    await qbTab.click()
+    // 3. Question Bank section has zero Sparkles icons, selects course/subject, scans & bulk imports questions
+    const qbLink = page
+      .getByTestId("top-navbar")
+      .getByRole("link", { name: "Đánh giá" })
+    await expect(qbLink.locator("svg.lucide-sparkles")).toHaveCount(0)
+    await qbLink.click()
 
     await expect(
       page
@@ -955,8 +959,11 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
       page.getByTestId(`teacher-class-card-${classKeepId}`),
     ).toBeVisible()
 
-    // 2. Switch to Courses tab and delete course "Mạng Máy Tính"
-    await page.getByRole("tab", { name: /Khóa học & Nội dung/i }).click()
+    // 2. Switch to Courses view and delete course "Mạng Máy Tính"
+    await page
+      .getByTestId("top-navbar")
+      .getByRole("link", { name: "Khóa học" })
+      .click()
     await expect(page.getByText("Mạng Máy Tính")).toBeVisible()
     await page
       .getByRole("button", { name: "Xóa khóa học Mạng Máy Tính" })
@@ -1110,15 +1117,21 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await expect(calcGroup.getByText("Giải tích - Lớp 1")).toBeVisible()
     await expect(calcGroup.getByText("1 lớp")).toBeVisible()
 
-    // 3. Create a second course ("Đại số Tuyến tính") and return to Classroom tab -> both courses show with their classes
-    await page.getByRole("tab", { name: /Khóa học & Nội dung/i }).click()
+    // 3. Create a second course ("Đại số Tuyến tính") and return to Classroom view -> both courses show with their classes
+    await page
+      .getByTestId("top-navbar")
+      .getByRole("link", { name: "Khóa học" })
+      .click()
     await page.getByRole("button", { name: "Tạo khóa học" }).click()
     await page.locator("#courseTitle").fill("Đại số Tuyến tính")
     await page
       .getByTestId("teacher-course-create")
       .getByRole("button", { name: "Lưu khóa học" })
       .click()
-    await page.getByRole("tab", { name: /Phòng học & Lớp học/i }).click()
+    await page
+      .getByTestId("top-navbar")
+      .getByRole("link", { name: "Tổng quan giảng dạy" })
+      .click()
 
     const algGroup = page.getByTestId(`course-class-group-${courseAlgId}`)
     await expect(algGroup).toBeVisible()

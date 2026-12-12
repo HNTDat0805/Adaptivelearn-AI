@@ -104,7 +104,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
 import useAuth from "@/hooks/useAuth"
 import { useMediaBelow } from "@/hooks/useMobile"
 import { getApiErrorMessage, safeCloseWebSocket } from "@/utils"
@@ -1826,30 +1826,12 @@ function TeacherDashboardPage() {
         </Card>
       )}
 
-      {/* Main Navigation Tabs */}
+      {/* Workspace Sections (driven by single TopNavbar route search tab) */}
       <Tabs
         value={activeTab}
         onValueChange={selectWorkspaceTab}
         className="w-full min-w-0"
       >
-        <TabsList variant="underline">
-          <TabsTrigger value="classroom">
-            <Video aria-hidden="true" /> Phòng học &amp; Lớp học
-          </TabsTrigger>
-          <TabsTrigger value="roster">
-            <Users aria-hidden="true" /> Danh sách học viên
-          </TabsTrigger>
-          <TabsTrigger value="proctoring">
-            <ShieldAlert aria-hidden="true" /> Giám sát thi
-          </TabsTrigger>
-          <TabsTrigger value="courses">
-            <BookOpen aria-hidden="true" /> Khóa học &amp; Nội dung
-          </TabsTrigger>
-          <TabsTrigger value="assessments">
-            <ClipboardList aria-hidden="true" /> Ngân hàng Câu hỏi
-          </TabsTrigger>
-        </TabsList>
-
         {/* Contextual class toolbar for class-scoped Roster, Proctoring & Assessments tabs */}
         {(activeTab === "roster" ||
           activeTab === "proctoring" ||

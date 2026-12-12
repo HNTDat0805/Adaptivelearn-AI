@@ -323,8 +323,11 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
 
     await page.goto("/teacher")
 
-    // Switch to Khóa học & Nội dung tab and open Lesson Authoring
-    await page.getByRole("tab", { name: /Khóa học/i }).click()
+    // Switch to Khóa học & Nội dung via TopNavbar and open Lesson Authoring
+    await page
+      .getByTestId("top-navbar")
+      .getByRole("link", { name: "Khóa học" })
+      .click()
     await page.getByRole("button", { name: /Biên soạn Bài học/i }).click()
 
     await page
@@ -351,8 +354,11 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     })
     await expect(page.getByText(/Tài liệu Đạo hàm/i)).toBeVisible()
 
-    // Switch to Question Bank & Assessments tab, create MULTIPLE_CHOICE with 2 correct answers
-    await page.getByRole("tab", { name: /Ngân hàng Câu hỏi/i }).click()
+    // Switch to Question Bank & Assessments via TopNavbar, create MULTIPLE_CHOICE with 2 correct answers
+    await page
+      .getByTestId("top-navbar")
+      .getByRole("link", { name: "Đánh giá" })
+      .click()
     await page.getByRole("button", { name: /Câu hỏi mới/i }).click()
 
     await page
