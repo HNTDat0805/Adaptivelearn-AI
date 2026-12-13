@@ -95,18 +95,18 @@ const STUDENT_PRIMARY_NAV: NavNode[] = [
     label: "Đánh giá",
     items: [
       {
-        id: "user-assignments",
-        label: "Bài tập",
-        to: "/user/assignments",
-        icon: FileText,
-        matchPaths: ["/user/assignments"],
-      },
-      {
         id: "user-assessments",
         label: "Bài kiểm tra",
         to: "/user/assessments",
         icon: ClipboardCheck,
         matchPaths: ["/user/assessments", "/assessments"],
+      },
+      {
+        id: "user-assignments",
+        label: "Bài tập",
+        to: "/user/assignments",
+        icon: FileText,
+        matchPaths: ["/user/assignments"],
       },
       {
         id: "user-history",

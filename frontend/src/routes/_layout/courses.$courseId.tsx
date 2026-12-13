@@ -11,12 +11,15 @@ import {
   ArrowRight,
   Award,
   BookOpen,
+  Camera,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   FileText,
   GraduationCap,
   Lock,
   PlayCircle,
+  ShieldAlert,
   Users,
   Video,
 } from "lucide-react"
@@ -35,6 +38,7 @@ import {
   EmptyStateCard,
   MasteryIndicator,
 } from "@/components/DesignSystem/AdaptivePrimitives"
+import { getAssessmentTypeLabel } from "@/components/Student/StudentAssessmentCard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -371,6 +375,22 @@ export function CourseOverviewPage() {
                 Chưa có lớp học mở
               </Button>
             )}
+            {assessments.length > 0 && (
+              <a href="#course-assessments" className="w-full">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full gap-1.5 text-xs bg-surface"
+                >
+                  <ClipboardCheck
+                    className="size-3.5 text-primary"
+                    aria-hidden="true"
+                  />
+                  Bài kiểm tra ({assessments.length})
+                </Button>
+              </a>
+            )}
           </div>
         </div>
 
@@ -562,7 +582,11 @@ export function CourseOverviewPage() {
         {/* Right 1 Col: Assessments & Classes */}
         <div className="space-y-5">
           {/* Course Assessments */}
-          <Card className="py-0 gap-0 overflow-hidden">
+          <Card
+            id="course-assessments"
+            data-testid="course-assessments-panel"
+            className="py-0 gap-0 overflow-hidden"
+          >
             <CardHeader className="px-4 py-3.5 border-b border-border/70">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
                 <Award className="size-4 text-primary" aria-hidden="true" />
@@ -573,41 +597,82 @@ export function CourseOverviewPage() {
             <CardContent className="p-0">
               {assessments.length === 0 ? (
                 <p className="text-xs text-muted-foreground text-center py-6 px-4">
-                  Chưa có bài kiểm tra cho khóa học này.
+                  {isEnrolled
+                    ? "Chưa có bài kiểm tra nào được giảng viên xuất bản cho khóa học này."
+                    : "Chưa có bài kiểm tra cho khóa học này."}
                 </p>
               ) : (
                 <div className="divide-y divide-border">
-                  {assessments.map((ass: StudentAssessmentResponse) => (
-                    <div key={ass.id} className="p-3.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                        <span className="font-medium text-primary">
-                          {ass.assessment_type}
-                        </span>
-                        {ass.time_limit_minutes && (
-                          <span className="flex items-center gap-1">
-                            <Clock className="size-3" aria-hidden="true" />
-                            {ass.time_limit_minutes} phút
-                          </span>
+                  {assessments.map((ass: StudentAssessmentResponse) => {
+                    const requiresCam = Boolean(
+                      ass.require_camera || ass.assessment_type === "EXAM",
+                    )
+                    const preventsTab = Boolean(
+                      ass.prevent_tab_switch || ass.assessment_type === "EXAM",
+                    )
+                    return (
+                      <div key={ass.id} className="p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-semibold text-primary border-primary/30 bg-primary-soft"
+                          >
+                            {getAssessmentTypeLabel(ass.assessment_type)}
+                          </Badge>
+                          <div className="flex items-center gap-2">
+                            {ass.time_limit_minutes && (
+                              <span className="flex items-center gap-1">
+                                <Clock className="size-3" aria-hidden="true" />
+                                {ass.time_limit_minutes} phút
+                              </span>
+                            )}
+                            <span>Đạt ≥ {ass.passing_score_percentage}%</span>
+                          </div>
+                        </div>
+                        <h4 className="text-sm font-semibold line-clamp-2 text-foreground">
+                          {ass.title}
+                        </h4>
+                        {(requiresCam || preventsTab) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {requiresCam && (
+                              <span className="inline-flex items-center gap-1 rounded border border-warning/35 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                                <Camera
+                                  className="size-3 text-warning"
+                                  aria-hidden="true"
+                                />
+                                Camera
+                              </span>
+                            )}
+                            {preventsTab && (
+                              <span className="inline-flex items-center gap-1 rounded border border-warning/35 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                                <ShieldAlert
+                                  className="size-3 text-warning"
+                                  aria-hidden="true"
+                                />
+                                Tối đa {ass.max_violations ?? 3} lần cảnh báo
+                              </span>
+                            )}
+                          </div>
                         )}
-                      </div>
-                      <h4 className="text-sm font-medium line-clamp-2 text-foreground">
-                        {ass.title}
-                      </h4>
-                      <Link
-                        to="/assessments/$assessmentId"
-                        params={{ assessmentId: ass.id }}
-                        className="block pt-0.5"
-                      >
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="w-full text-xs h-8"
+                        <Link
+                          to="/assessments/$assessmentId"
+                          params={{ assessmentId: ass.id }}
+                          className="block pt-0.5"
                         >
-                          Vào kiểm tra
-                        </Button>
-                      </Link>
-                    </div>
-                  ))}
+                          <Button
+                            size="sm"
+                            className="w-full gap-1.5 text-xs h-8 font-medium"
+                          >
+                            <PlayCircle
+                              className="size-3.5"
+                              aria-hidden="true"
+                            />
+                            Bắt đầu làm bài
+                          </Button>
+                        </Link>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
             </CardContent>

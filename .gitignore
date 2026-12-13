@@ -78,3 +78,6 @@ Thumbs.db
 *.sqlite
 *.sqlite3
 storage_data/
+
+# Local Personal Reading Guides (Never push to GitHub)
+docs/KIEN_TRUC_VA_LUONG_HOAT_DONG.md

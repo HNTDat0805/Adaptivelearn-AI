@@ -1424,7 +1424,9 @@ function TeacherDashboardPage() {
       })
     },
     onSuccess: () => {
-      toast.success("Đã xuất bản bài kiểm tra cho lớp học")
+      toast.success(
+        "Đã tạo bản nháp bài kiểm tra. Hãy gắn câu hỏi và bấm Xuất bản để sinh viên thấy.",
+      )
       setNewAssessmentDialogOpen(false)
       setNewAssessmentTitle("")
       refetchAssessments()
@@ -3485,7 +3487,7 @@ function TeacherDashboardPage() {
                 disabled={!currentCourseId}
                 className="gap-1.5 text-xs"
               >
-                <Plus className="size-3.5" /> Xuất bản Bài kiểm tra
+                <Plus className="size-3.5" /> Tạo Bài kiểm tra
               </Button>
             </div>
           </div>
@@ -3671,6 +3673,12 @@ function TeacherDashboardPage() {
                           </span>
                           <span>Điểm đạt: {a.passing_score_percentage}%</span>
                         </div>
+                        {a.status !== "PUBLISHED" && (
+                          <p className="text-[11px] text-warning bg-warning/10 border border-warning/25 rounded px-2 py-1">
+                            Đang ở Bản nháp — sinh viên chưa nhìn thấy. Hãy gắn
+                            câu hỏi rồi bấm &quot;Xuất bản&quot;.
+                          </p>
+                        )}
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <Button
                             size="sm"
@@ -3714,8 +3722,8 @@ function TeacherDashboardPage() {
                     ))
                   ) : (
                     <div className="p-8 text-center text-xs text-muted-foreground">
-                      Chưa có bài kiểm tra nào cho lớp này. Nhấn &quot;Xuất bản
-                      Bài kiểm tra&quot; để giao bài.
+                      Chưa có bài kiểm tra nào cho lớp này. Nhấn &quot;Tạo Bài
+                      kiểm tra&quot; để giao bài.
                     </div>
                   )}
                 </div>
