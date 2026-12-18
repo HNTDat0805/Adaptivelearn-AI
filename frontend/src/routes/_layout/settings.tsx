@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 
+import { PageHeader } from "@/components/DesignSystem/AdaptivePrimitives"
 import ChangePassword from "@/components/UserSettings/ChangePassword"
 import DeleteAccount from "@/components/UserSettings/DeleteAccount"
 import UserInformation from "@/components/UserSettings/UserInformation"
@@ -32,12 +33,17 @@ export function UserSettings() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Cài đặt Tài khoản</h1>
-      </div>
+      <PageHeader
+        title="Cài đặt Tài khoản"
+        description="Quản lý thông tin hồ sơ cá nhân và các thiết lập tài khoản của bạn."
+        hideBorder
+      />
 
       <Tabs defaultValue="my-profile" className="space-y-5">
-        <TabsList variant="underline">
+        <TabsList
+          variant="underline"
+          className="max-w-full overflow-x-auto flex-nowrap"
+        >
           {tabsConfig.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value}>
               {tab.title}

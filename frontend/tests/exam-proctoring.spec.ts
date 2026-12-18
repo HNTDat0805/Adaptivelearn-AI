@@ -395,7 +395,9 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
     await expect(studentCard).toBeVisible()
     await expect(studentCard.getByText("Nguyễn Văn Thi")).toBeVisible()
     await expect(studentCard.getByText("Vi phạm: 1/3")).toBeVisible()
-    await expect(studentCard.getByText(/Ánh mắt: left/i)).toBeVisible()
+    await expect(
+      studentCard.getByText(/Ánh mắt: Nhìn sang trái/i),
+    ).toBeVisible()
     await expect(studentCard.getByText(/Căng thẳng \/ lo âu/i)).toBeVisible()
 
     await studentCard

@@ -54,7 +54,28 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     ]
     const questions: Array<Record<string, unknown>> = []
     const attachedQuestions: Array<Record<string, unknown>> = []
-    let lastCreatedQuestionBody: Record<string, unknown> | null = null
+    const assessmentsStore: Array<Record<string, unknown>> = [
+      {
+        id: ASSESSMENT_ID,
+        course_id: COURSE_ID,
+        lesson_id: null,
+        class_id: CLASS_ID,
+        creator_id: TEACHER_USER.id,
+        title: "Kiểm tra Giữa kỳ",
+        description: null,
+        assessment_type: "QUIZ",
+        status: "PUBLISHED",
+        time_limit_minutes: 30,
+        max_attempts: 1,
+        passing_score_percentage: 60,
+        require_camera: false,
+        prevent_tab_switch: false,
+        max_violations: 3,
+      },
+    ]
+    let lastCreatedAssessmentBody: Record<string, unknown> | null = null
+    let lastPatchedAssessmentStatus: string | null = null
+    let lastBulkCreatedQuestions: Array<Record<string, unknown>> | null = null
     let lastReorderPayload: Record<string, unknown> | null = null
     let docUploaded = false
 
@@ -221,6 +242,31 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     await page.route(
       `**/api/v1/questions/course/${COURSE_ID}**`,
       async (route) => {
+        const url = route.request().url()
+        if (url.includes("/bulk") && route.request().method() === "POST") {
+          const body = route.request().postDataJSON() as {
+            questions: Array<Record<string, unknown>>
+          }
+          lastBulkCreatedQuestions = body.questions
+          const created = body.questions.map((q, idx) => ({
+            id: `q-created-${idx + 1}`,
+            course_id: COURSE_ID,
+            creator_id: TEACHER_USER.id,
+            question_text: String(q.question_text),
+            question_type: String(q.question_type),
+            difficulty: String(q.difficulty ?? "MEDIUM"),
+            points: Number(q.points ?? 1.0),
+            options: (q.options as Array<Record<string, unknown>>).map(
+              (o, i) => ({ ...o, id: `opt-created-${idx}-${i}` }),
+            ),
+          }))
+          questions.push(...created)
+          await route.fulfill({
+            status: 201,
+            json: { created_count: created.length, items: created },
+          })
+          return
+        }
         await route.fulfill({
           json: {
             items: questions,
@@ -230,42 +276,16 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
       },
     )
 
-    await page.route("**/api/v1/questions", async (route) => {
-      if (route.request().method() === "POST") {
-        lastCreatedQuestionBody = route.request().postDataJSON() as Record<
-          string,
-          unknown
-        >
-        const created = {
-          id: QUESTION_1_ID,
-          course_id: COURSE_ID,
-          creator_id: TEACHER_USER.id,
-          question_text: String(lastCreatedQuestionBody.question_text),
-          question_type: String(lastCreatedQuestionBody.question_type),
-          difficulty: String(lastCreatedQuestionBody.difficulty),
-          points: 1.0,
-          options: (
-            lastCreatedQuestionBody.options as Array<Record<string, unknown>>
-          ).map((o, i) => ({ ...o, id: `opt-created-${i}` })),
-        }
-        questions.push(created)
-        await route.fulfill({ status: 201, json: created })
-        return
-      }
-      await route.fulfill({
-        json: { items: questions, total: questions.length },
-      })
-    })
-
     await page.route("**/api/v1/assessments**", async (route) => {
       const url = route.request().url()
-      if (url.includes(`/${ASSESSMENT_ID}/questions`)) {
+      const method = route.request().method()
+      if (url.endsWith("/questions") && method === "POST") {
         const body = route.request().postDataJSON() as {
           question_id: string
           position: number
         }
         const attached = {
-          id: "aq-1",
+          id: `aq-${attachedQuestions.length + 1}`,
           assessment_id: ASSESSMENT_ID,
           question_id: body.question_id,
           position: body.position,
@@ -275,48 +295,62 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
         await route.fulfill({ status: 201, json: attached })
         return
       }
-      if (url.endsWith(`/assessments/${ASSESSMENT_ID}`)) {
+      if (method === "POST" && url.endsWith("/assessments")) {
+        lastCreatedAssessmentBody = route.request().postDataJSON() as Record<
+          string,
+          unknown
+        >
+        const createdId = "dddddddd-dddd-4ddd-8ddd-ddddddddddd2"
+        const createdAssessment = {
+          id: createdId,
+          course_id: COURSE_ID,
+          lesson_id: null,
+          class_id: CLASS_ID,
+          creator_id: TEACHER_USER.id,
+          title: String(lastCreatedAssessmentBody.title),
+          description: null,
+          assessment_type: String(
+            lastCreatedAssessmentBody.assessment_type ?? "QUIZ",
+          ),
+          status: "DRAFT",
+          time_limit_minutes:
+            lastCreatedAssessmentBody.time_limit_minutes ?? 30,
+          max_attempts: 1,
+          passing_score_percentage:
+            lastCreatedAssessmentBody.passing_score_percentage ?? 60,
+          require_camera: Boolean(lastCreatedAssessmentBody.require_camera),
+          prevent_tab_switch: Boolean(
+            lastCreatedAssessmentBody.prevent_tab_switch,
+          ),
+          max_violations: Number(lastCreatedAssessmentBody.max_violations ?? 3),
+        }
+        assessmentsStore.unshift(createdAssessment)
+        await route.fulfill({ status: 201, json: createdAssessment })
+        return
+      }
+      if (method === "PATCH" && url.includes("/assessments/dddddddd-")) {
+        const body = route.request().postDataJSON() as { status?: string }
+        lastPatchedAssessmentStatus = body.status ?? null
+        const target = assessmentsStore[0]
+        if (target && body.status) {
+          target.status = body.status
+        }
+        await route.fulfill({ status: 200, json: target })
+        return
+      }
+      if (method === "GET" && url.endsWith(`/assessments/${ASSESSMENT_ID}`)) {
         await route.fulfill({
           json: {
-            id: ASSESSMENT_ID,
-            course_id: COURSE_ID,
-            lesson_id: null,
-            class_id: CLASS_ID,
-            creator_id: TEACHER_USER.id,
-            title: "Kiểm tra Giữa kỳ",
-            description: null,
-            assessment_type: "QUIZ",
-            status: "PUBLISHED",
-            time_limit_minutes: 30,
-            max_attempts: 1,
-            passing_score_percentage: 60,
-            start_time: null,
-            end_time: null,
+            ...assessmentsStore[0],
             assessment_questions: attachedQuestions,
-            created_at: "2026-10-01T00:00:00Z",
-            updated_at: "2026-10-01T00:00:00Z",
           },
         })
         return
       }
       await route.fulfill({
         json: {
-          items: [
-            {
-              id: ASSESSMENT_ID,
-              course_id: COURSE_ID,
-              lesson_id: null,
-              class_id: CLASS_ID,
-              creator_id: TEACHER_USER.id,
-              title: "Kiểm tra Giữa kỳ",
-              assessment_type: "QUIZ",
-              status: "PUBLISHED",
-              time_limit_minutes: 30,
-              max_attempts: 1,
-              passing_score_percentage: 60,
-            },
-          ],
-          total: 1,
+          items: assessmentsStore,
+          total: assessmentsStore.length,
         },
       })
     })
@@ -354,43 +388,47 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     })
     await expect(page.getByText(/Tài liệu Đạo hàm/i)).toBeVisible()
 
-    // Switch to Question Bank & Assessments via TopNavbar, create MULTIPLE_CHOICE with 2 correct answers
+    // Switch to Simplified Assessment Creator via TopNavbar, verify NO draft/publish buttons, and create assessment with 2-correct-answer MCQ
     await page
       .getByTestId("top-navbar")
       .getByRole("link", { name: "Đánh giá" })
       .click()
-    await page.getByRole("button", { name: /Câu hỏi mới/i }).click()
 
-    await page
-      .locator("#qText")
-      .fill("Những hàm số nào có đạo hàm bằng 0 tại x=0?")
-    // Open Loại Câu hỏi select (second select inside dialog)
-    const dialog = page.getByRole("dialog")
-    await dialog.getByRole("combobox").nth(1).click()
-    await page.getByRole("option", { name: "Chọn nhiều đáp án" }).click()
-
-    await dialog.getByPlaceholder("Phương án 1 (VD: cos(x))").fill("x^2")
-    await dialog.getByPlaceholder("Phương án 2 (VD: -cos(x))").fill("cos(x)")
-    await dialog.getByPlaceholder("Phương án 3 (tùy chọn)").fill("sin(x)")
-
-    // Option 1 is already marked correct; also mark Option 2 correct
-    await dialog.getByRole("button", { name: "Đánh dấu đúng" }).first().click()
-    await dialog.getByRole("button", { name: "Lưu Câu hỏi" }).click()
-
-    expect(lastCreatedQuestionBody).not.toBeNull()
-    const submittedOpts = (
-      lastCreatedQuestionBody as unknown as {
-        options: Array<{ is_correct: boolean }>
-      }
-    ).options
-    expect(submittedOpts.filter((o) => o.is_correct)).toHaveLength(2)
-
-    // Attach newly created question to Assessment
-    await page.getByRole("button", { name: "Gắn Câu hỏi" }).click()
-    await page.getByRole("button", { name: "+ Gắn vào Đề" }).click()
+    await expect(page.getByRole("button", { name: /Xuất bản/i })).toHaveCount(0)
     await expect(
-      page.getByText(/Câu hỏi đã gắn vào: Kiểm tra Giữa kỳ \(1\)/i),
-    ).toBeVisible()
+      page.getByRole("button", { name: /Chuyển nháp/i }),
+    ).toHaveCount(0)
+    await expect(page.getByText(/Bản nháp/i)).toHaveCount(0)
+
+    await page.locator("#assessment-title-input").fill("Kiểm tra Đạo hàm")
+    await page
+      .locator("#manual-question-text")
+      .fill("Những hàm số nào có đạo hàm bằng 0 tại x=0?")
+
+    await page.getByPlaceholder("Đáp án A (bắt buộc)").fill("x^2")
+    await page.getByPlaceholder("Đáp án B (bắt buộc)").fill("cos(x)")
+    await page.getByPlaceholder("Đáp án C (tùy chọn)").fill("sin(x)")
+
+    // Option A is pre-marked correct; also mark Option B correct
+    await page.getByLabel("Đánh dấu đáp án B là đúng").click()
+
+    await page.getByTestId("create-assessment-submit-btn").click()
+
+    await expect.poll(() => lastBulkCreatedQuestions).not.toBeNull()
+    expect(lastCreatedAssessmentBody?.title).toBe("Kiểm tra Đạo hàm")
+    const submittedOpts = lastBulkCreatedQuestions![0] as {
+      question_type: string
+      options: Array<{ is_correct: boolean }>
+    }
+    expect(submittedOpts.question_type).toBe("MULTIPLE_CHOICE")
+    expect(submittedOpts.options.filter((o) => o.is_correct)).toHaveLength(2)
+    await expect.poll(() => lastPatchedAssessmentStatus).toBe("PUBLISHED")
+    await expect(attachedQuestions).toHaveLength(1)
+    await expect(
+      page.getByTestId(
+        "class-assessment-card-dddddddd-dddd-4ddd-8ddd-ddddddddddd2",
+      ),
+    ).toContainText("Kiểm tra Đạo hàm")
   })
 
   test("student runner renders server-anchored countdown timer and navigates to LMS results without adaptive calls", async ({

@@ -24,6 +24,7 @@ import {
 import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
+  ErrorStateCard,
   KpiMetricCard,
   PageHeader,
 } from "@/components/DesignSystem/AdaptivePrimitives"
@@ -119,7 +120,12 @@ function getMasteryBadge(level: string) {
 function LearningAnalyticsPageContent() {
   const [timeRange, setTimeRange] = useState<TimeRangeOption>("all")
 
-  const { data: analytics, isLoading } = useQuery({
+  const {
+    data: analytics,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["studentAnalytics", timeRange],
     queryFn: async () => {
       const res =
@@ -147,6 +153,19 @@ function LearningAnalyticsPageContent() {
         </div>
         <Skeleton className="h-96 w-full rounded-xl" />
       </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <Card className="border-border bg-card shadow-none">
+        <ErrorStateCard
+          title="Không thể tải thống kê học tập"
+          message="Đã xảy ra lỗi khi tải dữ liệu phân tích từ máy chủ. Vui lòng thử lại."
+          onRetry={() => refetch()}
+          testId="student-analytics-error"
+        />
+      </Card>
     )
   }
 
@@ -195,8 +214,9 @@ function LearningAnalyticsPageContent() {
       {/* Header */}
       <PageHeader
         title="Phân tích Học tập"
+        description="Tổng hợp điểm số, độ chính xác, mức độ thành thạo và tần suất học tập của bạn."
         actions={
-          <div className="flex items-center gap-1 bg-muted p-1 rounded-lg border border-border/60">
+          <div className="flex flex-wrap items-center gap-1 bg-muted p-1 rounded-lg border border-border/60">
             {(
               [
                 { label: "Tất cả", value: "all" },
@@ -209,7 +229,7 @@ function LearningAnalyticsPageContent() {
                 key={opt.value}
                 variant={timeRange === opt.value ? "default" : "ghost"}
                 size="sm"
-                className="text-xs h-8 px-3"
+                className="text-xs h-8 px-2.5 sm:px-3"
                 onClick={() => setTimeRange(opt.value)}
               >
                 {opt.label}
@@ -226,7 +246,7 @@ function LearningAnalyticsPageContent() {
           value={
             score.average_score !== null && score.average_score !== undefined
               ? `${score.average_score}%`
-              : "N/A"
+              : "Chưa có"
           }
           subtext={
             score.total_assessments_taken > 0
@@ -243,7 +263,7 @@ function LearningAnalyticsPageContent() {
             accuracy.overall_accuracy !== null &&
             accuracy.overall_accuracy !== undefined
               ? `${accuracy.overall_accuracy}%`
-              : "N/A"
+              : "Chưa có"
           }
           subtext={
             accuracy.total_questions_evaluated > 0
@@ -260,7 +280,7 @@ function LearningAnalyticsPageContent() {
             mastery.average_mastery_percentage !== null &&
             mastery.average_mastery_percentage !== undefined
               ? `${mastery.average_mastery_percentage}%`
-              : "N/A"
+              : "Chưa có"
           }
           subtext={
             courseBreakdownList.length > 0
@@ -282,7 +302,10 @@ function LearningAnalyticsPageContent() {
 
       {/* Main Tabs for Detailed Analytics Views */}
       <Tabs defaultValue="overview" className="space-y-6">
-        <TabsList variant="underline">
+        <TabsList
+          variant="underline"
+          className="max-w-full overflow-x-auto flex-nowrap"
+        >
           <TabsTrigger value="overview">Điểm số &amp; Hiệu suất</TabsTrigger>
           <TabsTrigger value="accuracy-speed">
             Độ chính xác &amp; Tốc độ
@@ -335,9 +358,9 @@ function LearningAnalyticsPageContent() {
                             >
                               <span className="text-xs font-mono text-muted-foreground w-20 shrink-0">
                                 {item.graded_at
-                                  ? new Date(
-                                      item.graded_at,
-                                    ).toLocaleDateString()
+                                  ? new Date(item.graded_at).toLocaleDateString(
+                                      "vi-VN",
+                                    )
                                   : "-"}
                               </span>
                               <span className="font-medium truncate flex-1 text-xs md:text-sm">
@@ -400,7 +423,7 @@ function LearningAnalyticsPageContent() {
                   <span className="font-mono font-semibold text-sm tabular-nums">
                     {score.pass_rate !== null && score.pass_rate !== undefined
                       ? `${score.pass_rate}%`
-                      : "N/A"}
+                      : "Chưa có"}
                   </span>
                 </div>
                 <div className="p-3 rounded-lg border border-border bg-muted/25 flex justify-between items-center">
@@ -411,7 +434,7 @@ function LearningAnalyticsPageContent() {
                     {score.average_score !== null &&
                     score.average_score !== undefined
                       ? `${score.average_score}%`
-                      : "N/A"}
+                      : "Chưa có"}
                   </span>
                 </div>
               </CardContent>
@@ -613,7 +636,7 @@ function LearningAnalyticsPageContent() {
                                     {item.submitted_at
                                       ? new Date(
                                           item.submitted_at,
-                                        ).toLocaleString()
+                                        ).toLocaleString("vi-VN")
                                       : "Đã hoàn thành"}
                                   </p>
                                 </div>

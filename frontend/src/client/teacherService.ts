@@ -336,9 +336,23 @@ export interface QuestionBulkItemInput {
   options: ScannedQuestionOptionPreview[]
 }
 
+export interface QuestionBulkCreateItemResponse {
+  id: string
+  question_text: string
+  question_type: string
+  difficulty: string
+  points: number
+  options: Array<{
+    id: string
+    option_text: string
+    position: number
+    is_correct: boolean
+  }>
+}
+
 export interface QuestionBulkCreateResponse {
   created_count: number
-  items: unknown[]
+  items: QuestionBulkCreateItemResponse[]
 }
 
 export const TeacherService = {

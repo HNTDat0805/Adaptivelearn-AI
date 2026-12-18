@@ -179,8 +179,8 @@ function UserAssignmentsPageContent() {
           ) : (
             <Card className="border-dashed p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-muted-foreground">
-                Hiện chưa có bài tập loại ASSIGNMENT nào được xuất bản. Bạn có
-                thể kiểm tra các bài Trắc nghiệm và Kỳ thi tại Trung tâm Kiểm
+                Hiện chưa có bài tập nào được giao cho các lớp bạn đang học. Bạn
+                có thể kiểm tra các bài Trắc nghiệm và Kỳ thi tại Trung tâm Kiểm
                 tra.
               </p>
               <Button variant="outline" size="sm" asChild className="shrink-0">

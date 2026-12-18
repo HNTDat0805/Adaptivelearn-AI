@@ -16,6 +16,7 @@ import { useState } from "react"
 import { CoursesService, LessonsService } from "@/client"
 import { downloadDocumentFile } from "@/client/documentService"
 import {
+  BACK_NAV_CLASSNAME,
   EmptyStateCard,
   MasteryIndicator,
 } from "@/components/DesignSystem/AdaptivePrimitives"
@@ -151,21 +152,25 @@ export function LessonLearningPage() {
 
   if (isLessonError || !lesson) {
     return (
-      <Card className="mx-auto max-w-md">
-        <EmptyStateCard
-          icon={BookOpen}
-          title="Bài học không khả dụng"
-          description="Không thể tải nội dung bài học này hoặc bạn chưa có quyền truy cập."
-          action={
-            <Link to="/courses/$courseId" params={{ courseId }}>
-              <Button variant="outline" size="sm" className="gap-1.5">
-                <ArrowLeft className="size-4" aria-hidden="true" />
-                Quay lại đề cương khóa học
-              </Button>
-            </Link>
-          }
-        />
-      </Card>
+      <div className="mx-auto max-w-md space-y-4">
+        <div>
+          <Link
+            to="/courses/$courseId"
+            params={{ courseId }}
+            className={BACK_NAV_CLASSNAME}
+          >
+            <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+            Quay lại đề cương khóa học
+          </Link>
+        </div>
+        <Card>
+          <EmptyStateCard
+            icon={BookOpen}
+            title="Bài học không khả dụng"
+            description="Không thể tải nội dung bài học này hoặc bạn chưa có quyền truy cập."
+          />
+        </Card>
+      </div>
     )
   }
 
@@ -240,9 +245,9 @@ export function LessonLearningPage() {
         <Link
           to="/courses/$courseId"
           params={{ courseId }}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          className={BACK_NAV_CLASSNAME}
         >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
+          <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
           Đề cương khóa học
         </Link>
 

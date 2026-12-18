@@ -21,6 +21,7 @@ The documentation is organized into focused, authoritative core documents withou
 ```text
 docs/
 ├── README.md                      # Central documentation entry point & index (this file)
+├── PROJECT_STATUS.md              # Project status, 12-phase roadmap progress, UX/UI redesign log, and verification matrix
 │
 ├── architecture/
 │   └── ARCHITECTURE.md            # System architecture, layering, schemas, APIs, and ADRs
@@ -115,13 +116,14 @@ When modifying documentation or resolving architectural questions, refer to the 
 | **Security, RBAC & Privacy** | [SECURITY.md](security/SECURITY.md) |
 | **Docker & Deployment** | [DEPLOYMENT.md](deployment/DEPLOYMENT.md) |
 | **Operations, Backups & Observability** | [OPERATIONS.md](operations/OPERATIONS.md) |
+| **Project Status & Verification** | [PROJECT_STATUS.md](PROJECT_STATUS.md) |
 
 ---
 
 ## Current Status
 
-- **Engineering & Independent Verification Status (Phases 01–12)**:
-  - **Core Platform (Phases 01–07, 10 — `VERIFIED` at codebase, live PostgreSQL 16/Redis 7 & Docker runtime level)**: Modular monolith backend, PostgreSQL 16 Alembic migrations (`0001`–`0013` + downgrade/upgrade verified), Redis 7 pooling + atomic Lua rate limiting + atomic single-use `consume_token_jti` (`/auth/refresh` race verified), separated RBAC (`STUDENT`/`TEACHER`, with `ADMIN` governance untouched), document download streaming (`/api/v1/documents/{document_id}/download`), nested `/courses/*` `<Outlet />` routing with `PUBLISHED`-intersected `completed_lesson_ids` tracking, real Teacher analytics metrics & authoring UI, Student timed attempt countdown (`server_now`) with concurrent submit protection (`409`), and platform audit logs (`/admin/audit-logs`).
-  - **AI Attention Monitoring & Exam Proctoring (Phase 09 / Phase 05 — `PARTIALLY VERIFIED`)**: MediaPipe WASM + detector/aggregator + category-isolated `TeacherAlert` pipeline + ARKit blendshape facial expression / repeated eye-glance telemetry + ephemeral live teacher student-inspector relay (`/ws/{session_id}/inspect`) + deterministic strict exam proctoring (`require_camera`, `prevent_tab_switch`, `max_violations=3` server-persisted auto-submit) + seeded dataset-driven synthetic telemetry suite (`16,244` CSV rows across `v1`/`v2`/`v3`, `10/10` scenarios passing) + live two-browser Vite/Uvicorn/WebSocket classroom camera ON→OFF→ON lifecycle verified locally, while live physical webcam hardware E2E and remote WAN WebRTC remain `UNVERIFIED`. Historical Phase 08 Adaptive Learning Engine has been retired and removed from product scope.
-  - **Hardening, Retention & Release (Phases 11–12 — `PARTIALLY VERIFIED` / remote target `BLOCKED`)**: `POST /api/v1/admin/retention/purge` verified manually on SQLite & PostgreSQL 16 (no automatic cron scheduler yet); `restore.sh` + live `pg_dump`/`pg_restore`, local `docker/Dockerfile` & `docker/gateway.Dockerfile`, and 4-container Docker release stack (`postgres` + `redis` + hardened `backend` + Caddy `gateway`) verified previously (Docker Desktop daemon stopped during 2026-12-03 local run); remote CI run logs (`UNVERIFIED`) and remote staging/production SSH deployment (`BLOCKED` pending host/SSH secrets) remain unexecuted.
-- **Verified Local & Live Container Suites**: Passing backend `pytest` suite (`SQLite` async harness including 10 synthetic telemetry scenarios, 20 monitoring regression cases, and exam proctoring/relay tests), `ruff`/`mypy` (`0` errors), `alembic upgrade head` (`0001`–`0013_split_teacher_student`), `biome` (`0` errors), `tsc` + `vite build`, Playwright unit & Chromium mocked E2E suites, and live two-browser Chrome + MediaPipe WASM + FastAPI WebSocket verification.
+The authoritative project status ledger, 12-phase roadmap verification (`Phase 01`–`Phase 12`, with Phase 08 retired/removed), 3-role UX/UI redesign log (`STUDENT`, `TEACHER`, `ADMIN`), test execution matrix, and remaining open items are maintained in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
+- **Core Platform (Phases 01–07, 10)**: `VERIFIED`
+- **AI Attention Monitoring (Phase 09)** & **Hardening / Release (Phases 11–12)**: `PARTIALLY VERIFIED` / remote SSH deployment `BLOCKED`
+- **Historical Phase 08 (Adaptive Learning Engine)**: `RETIRED / REMOVED`

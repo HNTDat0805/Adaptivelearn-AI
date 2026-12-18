@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
-  ArrowLeft,
   BookOpen,
   Calendar,
   CalendarClock,
@@ -28,6 +27,7 @@ import {
   type ClassroomSessionItem,
 } from "@/client/classroomService"
 import { type TeacherClassItem, TeacherService } from "@/client/teacherService"
+import { BackNavButton } from "@/components/DesignSystem/AdaptivePrimitives"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -518,17 +518,14 @@ export function OnlineClassroomHub({
           data-testid="teacher-class-detail"
           className="space-y-6"
         >
+          <div>
+            <BackNavButton
+              label="Quay lại"
+              onClick={() => onChangeDetailClassId(null)}
+            />
+          </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
             <div className="space-y-1.5 min-w-0">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 px-2 -ml-2 gap-1 text-xs text-muted-foreground hover:text-foreground"
-                onClick={() => onChangeDetailClassId(null)}
-              >
-                <ArrowLeft className="size-3.5" aria-hidden="true" />
-                Quay lại
-              </Button>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xl font-bold tracking-tight text-foreground truncate">
                   {detailClass.name}

@@ -14,6 +14,7 @@ import {
 import { useEffect } from "react"
 
 import { AssessmentsService, AttemptsService } from "@/client"
+import { BACK_NAV_CLASSNAME } from "@/components/DesignSystem/AdaptivePrimitives"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -97,17 +98,26 @@ function AssessmentResultPage() {
 
   if (isResultError || !result) {
     return (
-      <div className="text-center py-16 space-y-4 max-w-md mx-auto">
-        <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
-          <AlertCircle className="size-8" />
+      <div className="max-w-md mx-auto space-y-4 py-8">
+        <div>
+          <Link
+            to="/assessments/$assessmentId"
+            params={{ assessmentId }}
+            className={BACK_NAV_CLASSNAME}
+          >
+            <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+            Quay lại Tổng quan Bài kiểm tra
+          </Link>
         </div>
-        <h2 className="text-xl font-bold">Không thể tải kết quả</h2>
-        <p className="text-sm text-muted-foreground">
-          Không thể tải kết quả chấm điểm cho lượt làm bài này.
-        </p>
-        <Link to="/assessments/$assessmentId" params={{ assessmentId }}>
-          <Button variant="outline">Quay lại Bài kiểm tra</Button>
-        </Link>
+        <div className="text-center py-10 space-y-4">
+          <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
+            <AlertCircle className="size-8" />
+          </div>
+          <h2 className="text-xl font-bold">Không thể tải kết quả</h2>
+          <p className="text-sm text-muted-foreground">
+            Không thể tải kết quả chấm điểm cho lượt làm bài này.
+          </p>
+        </div>
       </div>
     )
   }
@@ -122,9 +132,9 @@ function AssessmentResultPage() {
         <Link
           to="/assessments/$assessmentId"
           params={{ assessmentId }}
-          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          className={BACK_NAV_CLASSNAME}
         >
-          <ArrowLeft className="size-3.5" />
+          <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
           Quay lại Tổng quan Bài kiểm tra
         </Link>
       </div>

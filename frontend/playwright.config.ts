@@ -41,6 +41,16 @@ export default defineConfig({
       name: 'unit',
       testMatch: /.*(rbac|monitoring-unit).*\.ts/,
     },
+    {
+      name: 'chromium-mocked',
+      testMatch:
+        /.*(admin|auth-refresh|classes-join-flow|courses-nested-flow|courses-redesign|exam-proctoring|login-redesign|online-classroom|student-assessments-hub|teacher-authoring-and-timer|teacher|top-navigation|ux-redesign-responsive)\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        ...(process.env.CI ? {} : { channel: 'chrome' }),
+        storageState: { cookies: [], origins: [] },
+      },
+    },
     { name: 'setup', testMatch: /.*\.setup\.ts/ },
 
     {

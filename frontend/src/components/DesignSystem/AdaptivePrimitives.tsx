@@ -1,5 +1,11 @@
 import type { LucideIcon } from "lucide-react"
-import { AlertTriangle, RefreshCw, Search, Sparkles } from "lucide-react"
+import {
+  AlertTriangle,
+  ArrowLeft,
+  RefreshCw,
+  Search,
+  Sparkles,
+} from "lucide-react"
 import type React from "react"
 
 import { Badge } from "@/components/ui/badge"
@@ -104,7 +110,7 @@ export function SectionHeader({
 /* ========================================================================= */
 
 export function AiBadge({
-  label = "Trí tuệ thích ứng",
+  label = "Hỗ trợ quan sát AI",
   className,
 }: {
   label?: string
@@ -298,11 +304,16 @@ const STATUS_LABELS: Record<string, string> = {
   PASSED: "ĐẠT",
   COMPLETED: "HOÀN THÀNH",
   LEARNING: "ĐANG HỌC",
+  NORMAL: "ỔN ĐỊNH",
+  NORMAL_OBSERVATION: "QUAN SÁT BÌNH THƯỜNG",
   ADVANCING: "TIẾN BỘ TỐT",
   PROFICIENT: "THÀNH THẠO",
   PROFFICIENT: "THÀNH THẠO",
   "OBSERVATIONAL ONLY": "CHỈ QUAN SÁT",
   OBSERVATIONAL_ONLY: "CHỈ QUAN SÁT",
+  STUDENT: "HỌC VIÊN",
+  TEACHER: "GIẢNG VIÊN",
+  ADMIN: "QUẢN TRỊ VIÊN",
   STANDARD: "TIÊU CHUẨN",
   DEGRADED: "SUY GIẢM",
   DRAFT: "BẢN NHÁP",
@@ -310,6 +321,8 @@ const STATUS_LABELS: Record<string, string> = {
   BEGINNER: "MỚI BẮT ĐẦU",
   IDLE: "TẠM NGHỈ",
   SLOWER: "CHẬM LẠI",
+  REVIEW_SUGGESTED: "CẦN GIÁO VIÊN XEM XÉT",
+  OBSERVATION_REQUIRES_ATTENTION: "CẦN XEM XÉT",
   ARCHIVED: "LƯU TRỮ",
   UNAVAILABLE: "KHÔNG KHẢ DỤNG",
   UNHEALTHY: "BẤT ỔN",
@@ -351,6 +364,8 @@ export function StatusBadge({
       "PASSED",
       "COMPLETED",
       "LEARNING",
+      "NORMAL",
+      "NORMAL_OBSERVATION",
     ].includes(normalized)
   ) {
     return (
@@ -389,9 +404,16 @@ export function StatusBadge({
   }
 
   if (
-    ["DEGRADED", "DRAFT", "PENDING", "BEGINNER", "IDLE", "SLOWER"].includes(
-      normalized,
-    )
+    [
+      "DEGRADED",
+      "DRAFT",
+      "PENDING",
+      "BEGINNER",
+      "IDLE",
+      "SLOWER",
+      "REVIEW_SUGGESTED",
+      "OBSERVATION_REQUIRES_ATTENTION",
+    ].includes(normalized)
   ) {
     return (
       <Badge
@@ -552,6 +574,33 @@ export function EmptyStateCard({
       </div>
       {action && <div className="pt-1">{action}</div>}
     </div>
+  )
+}
+
+export const BACK_NAV_CLASSNAME =
+  "inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm cursor-pointer"
+
+export function BackNavButton({
+  label,
+  onClick,
+  className,
+  testId,
+}: {
+  label: string
+  onClick: () => void
+  className?: string
+  testId?: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testId}
+      className={cn(BACK_NAV_CLASSNAME, className)}
+    >
+      <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+      {label}
+    </button>
   )
 }
 

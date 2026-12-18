@@ -183,8 +183,8 @@ export function QuestionImportDialog({
               {courseTitle || "đã chọn"}
             </span>
             . Hệ thống quét tự động theo mẫu chuẩn (<code>Câu 1: ...</code>,{" "}
-            <code>A. ...</code>, <code>Đáp án: A</code>) để bạn rà soát trước
-            khi lưu.
+            <code>A. ...</code>, đáp án <strong>in đậm</strong> hoặc{" "}
+            <code>Đáp án: A</code>) để bạn rà soát trước khi lưu.
           </DialogDescription>
         </DialogHeader>
 

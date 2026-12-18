@@ -71,15 +71,21 @@ Any implementation, pull request, or commit that violates this contract is consi
 
 Every contribution must pass the full automated quality gate before being considered complete.
 
-### 4.1. Mandatory Quality Gate Stages
-The baseline validation script (`scripts/validate.sh`) and GitHub Actions workflow (`.github/workflows/ci.yml`) enforce:
-1. **Lockfile Consistency**: `uv lock --check` (Zero dependency drift).
-2. **Code Formatting**: `uv run ruff format --check .` (PEP 8 compliance).
-3. **Static Linting**: `uv run ruff check .` (Zero warnings/errors).
-4. **Static Type Checking**: `uv run mypy backend/app` (Strict type safety).
-5. **Database Migration Verification**: `uv run alembic upgrade head && alembic check` (Migrations apply cleanly on both SQLite and PostgreSQL).
-6. **Automated Test Suite**: `uv run pytest -v` (100% passing tests).
-7. **Container Build Verification**: `docker build -f docker/Dockerfile` and `docker compose config` (Valid container images).
+### 4.1. Mandatory Quality Gate Stages & CI/CD Workflows
+The baseline validation script (`scripts/validate.sh`) and GitHub Actions suite (`.github/workflows/`) enforce comprehensive continuous integration, security scanning, and continuous deployment:
+1. **CI Quality Gate (`.github/workflows/ci.yml`)** — parallel jobs on every push/PR to `main`:
+   - **Backend Quality**: `uv lock --check`, `ruff format --check .`, `ruff check .`, `mypy backend/app`, PostgreSQL 16 Alembic migration roundtrip (`upgrade head`, `downgrade -1`, `upgrade head`, `check`), and `pytest -v` with Redis 7 service + JUnit report artifact.
+   - **Frontend Quality**: `bun install --frozen-lockfile`, `bun run sync:mediapipe`, `biome check ./`, `tsc -p tsconfig.build.json --noEmit`, `playwright test --project=unit`, and production `bun run build`.
+   - **Frontend E2E & Responsive**: `playwright test --project=chromium-mocked` across 3-role flows and 5 viewports (`375px`–`1920px`), with HTML report artifact on failure.
+   - **Docker Verification**: Buildx-cached `docker/Dockerfile` & `docker/gateway.Dockerfile` builds, container import smoke test, and `docker compose config` validation (dev & release).
+   - **Aggregated Gate (`ci-gate`)**: Single summary check for GitHub Branch Protection.
+2. **Security & Supply-Chain Scanning (`.github/workflows/security.yml`)** — push/PR + weekly Monday schedule:
+   - TruffleHog secret leak detection, Bandit SAST, `pip-audit` Python CVE audit, and Trivy filesystem/IaC/container image scanning (`HIGH,CRITICAL`).
+3. **Vercel Continuous Deployment (`.github/workflows/vercel-deploy.yml`)**:
+   - Prebuilt Preview deployments on PRs and staged Production deploy → `/health` smoke test → `vercel promote` on `main` (graceful no-op when Vercel CI secrets are unset and native Git integration is used).
+4. **Docker Release & GHCR Pipeline (`.github/workflows/cd.yml`)** — SemVer tags `vX.Y.Z` / manual dispatch:
+   - Pre-release quality gate → Buildx & Trivy CRITICAL scan → immutable GHCR image push → automated GitHub Release notes → SSH Staging & approval-guarded Production deployment with smoke test and automatic rollback.
+5. **Automation & PR Governance**: `.github/dependabot.yml` (weekly grouped dependency PRs) and `.github/PULL_REQUEST_TEMPLATE.md`.
 
 ### 4.2. Invariants
 - **No CI Bypass**: Never skip or disable quality gate steps.

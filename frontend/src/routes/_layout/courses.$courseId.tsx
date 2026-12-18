@@ -5,6 +5,7 @@ import {
   Outlet,
   useChildMatches,
   useParams,
+  useRouterState,
 } from "@tanstack/react-router"
 import {
   ArrowLeft,
@@ -38,6 +39,7 @@ import {
 } from "@/client"
 import { ClassroomService } from "@/client/classroomService"
 import {
+  BACK_NAV_CLASSNAME,
   EmptyStateCard,
   MasteryIndicator,
 } from "@/components/DesignSystem/AdaptivePrimitives"
@@ -86,8 +88,39 @@ export function CourseOverviewPage() {
     courseId?: string
   }
   const queryClient = useQueryClient()
-  const { user, isAdmin, isTeacher } = useAuth()
+  const { user, isAdmin, isTeacher, isStudent } = useAuth()
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  const fromSource = useRouterState({
+    select: (s) => (s.location.search as { from?: string } | undefined)?.from,
+  })
+  const backTarget: {
+    to: string
+    params?: Record<string, string>
+    search?: Record<string, string>
+    label: string
+  } =
+    isTeacher && !isStudent
+      ? fromSource === "teacher-detail" && courseId
+        ? {
+            to: "/teacher",
+            search: { tab: "courses", view: "detail", courseId },
+            label: "Quay lại chi tiết khóa học",
+          }
+        : {
+            to: "/teacher",
+            search: { tab: "courses" },
+            label: "Quay lại khóa học & lớp học",
+          }
+      : isAdmin && !isStudent
+        ? {
+            to: "/admin/$section",
+            params: { section: "courses" },
+            label: "Quay lại quản lý khóa học",
+          }
+        : {
+            to: "/courses",
+            label: "Quay lại khóa học & lớp học",
+          }
   const [joinDialogOpen, setJoinDialogOpen] = useState(false)
   const [joinClassCode, setJoinClassCode] = useState("")
   const [joinCodeError, setJoinCodeError] = useState<string | null>(null)
@@ -301,21 +334,38 @@ export function CourseOverviewPage() {
 
   if (isCourseError || !course) {
     return (
-      <Card className="max-w-lg mx-auto">
-        <EmptyStateCard
-          icon={BookOpen}
-          title="Không tìm thấy khóa học"
-          description="Khóa học bạn yêu cầu không tồn tại hoặc bạn chưa có quyền xem nội dung này."
-          action={
-            <Link to="/courses">
-              <Button variant="outline" size="sm" className="gap-1.5">
-                <ArrowLeft className="size-4" aria-hidden="true" />
-                Quay lại danh sách khóa học
-              </Button>
-            </Link>
-          }
-        />
-      </Card>
+      <div className="max-w-lg mx-auto space-y-4">
+        <div>
+          <Link
+            to={backTarget.to as never}
+            params={backTarget.params as never}
+            search={backTarget.search as never}
+            className={BACK_NAV_CLASSNAME}
+          >
+            <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+            {backTarget.label}
+          </Link>
+        </div>
+        <Card>
+          <EmptyStateCard
+            icon={BookOpen}
+            title="Không tìm thấy khóa học"
+            description="Khóa học bạn yêu cầu không tồn tại hoặc bạn chưa có quyền xem nội dung này."
+            action={
+              <Link
+                to={backTarget.to as never}
+                params={backTarget.params as never}
+                search={backTarget.search as never}
+              >
+                <Button variant="outline" size="sm" className="gap-1.5">
+                  <ArrowLeft className="size-4" aria-hidden="true" />
+                  {backTarget.label}
+                </Button>
+              </Link>
+            }
+          />
+        </Card>
+      </div>
     )
   }
 
@@ -338,11 +388,13 @@ export function CourseOverviewPage() {
     <div className="space-y-6">
       <div>
         <Link
-          to="/courses"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          to={backTarget.to as never}
+          params={backTarget.params as never}
+          search={backTarget.search as never}
+          className={BACK_NAV_CLASSNAME}
         >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Quay lại khóa học &amp; lớp học
+          <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+          {backTarget.label}
         </Link>
       </div>
 

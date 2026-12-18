@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileCheck2,
   Search,
+  X,
 } from "lucide-react"
 import { useState } from "react"
 
@@ -16,9 +17,11 @@ import { StudentService } from "@/client"
 import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
+  ErrorStateCard,
   PageHeader,
   StatusBadge,
 } from "@/components/DesignSystem/AdaptivePrimitives"
+import { getAssessmentTypeLabel } from "@/components/Student/StudentAssessmentCard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -40,7 +43,12 @@ export const Route = createFileRoute("/_layout/history")({
 function LearningHistoryPageContent() {
   const [searchTerm, setSearchTerm] = useState("")
 
-  const { data: history, isLoading } = useQuery({
+  const {
+    data: history,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["studentHistory"],
     queryFn: async () => {
       const res = await StudentService.getStudentHistoryApiV1StudentHistoryGet()
@@ -55,6 +63,19 @@ function LearningHistoryPageContent() {
         <Skeleton className="h-10 w-64" />
         <Skeleton className="h-64 w-full rounded-xl" />
       </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <Card>
+        <ErrorStateCard
+          title="Không thể tải lịch sử học tập"
+          message="Đã xảy ra lỗi khi tải lịch sử bài học và bài kiểm tra. Vui lòng thử lại."
+          onRetry={() => refetch()}
+          testId="student-history-error"
+        />
+      </Card>
     )
   }
 
@@ -78,6 +99,7 @@ function LearningHistoryPageContent() {
     <div className="mx-auto max-w-5xl space-y-6 pb-8">
       <PageHeader
         title="Lịch sử học tập"
+        description="Xem lại các bài học đã truy cập và kết quả bài kiểm tra đã nộp."
         hideBorder
         actions={
           <div className="relative w-full sm:w-64">
@@ -89,15 +111,28 @@ function LearningHistoryPageContent() {
               placeholder="Tìm kiếm lịch sử..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9 h-9 bg-surface text-xs"
+              className="pl-9 pr-8 h-9 bg-surface text-xs"
               aria-label="Tìm kiếm lịch sử học tập"
             />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Xóa từ khóa tìm kiếm"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         }
       />
 
       <Tabs defaultValue="lessons" className="space-y-5">
-        <TabsList variant="underline">
+        <TabsList
+          variant="underline"
+          className="max-w-full overflow-x-auto flex-nowrap"
+        >
           <TabsTrigger value="lessons">
             <BookOpen aria-hidden="true" />
             <span>Bài học đã mở</span>
@@ -246,7 +281,7 @@ function LearningHistoryPageContent() {
                         {att.assessment_title}
                       </Link>
                       <Badge variant="outline" className="text-[10px]">
-                        {att.assessment_type}
+                        {getAssessmentTypeLabel(att.assessment_type)}
                       </Badge>
                       {att.passed ? (
                         <StatusBadge status="PASSED" className="text-[10px]" />

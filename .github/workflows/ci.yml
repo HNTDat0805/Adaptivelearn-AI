@@ -5,15 +5,23 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  quality-gate:
-    name: Lint, Type Check & Test
+  # ----------------------------------------------------------------------------
+  # 1. Backend Quality: Lockfile, Ruff, Mypy, PostgreSQL Migrations & Pytest
+  # ----------------------------------------------------------------------------
+  backend-quality:
+    name: Backend Lint, Type Check, Migrations & Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -25,6 +33,15 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -56,24 +73,57 @@ jobs:
       - name: Run linter (Ruff)
         run: uv run ruff check .
 
-      - name: Run type checker (Mypy)
+      - name: Run static type checker (Mypy)
         run: uv run mypy backend/app
 
-      - name: Verify PostgreSQL database migrations (Alembic)
+      - name: Verify PostgreSQL migrations (upgrade, downgrade -1, re-upgrade & check)
         env:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/adaptivelearn_test
         run: |
           uv run alembic upgrade head
+          uv run alembic downgrade -1
+          uv run alembic upgrade head
           uv run alembic current
           uv run alembic check
 
-      - name: Execute test suite (Pytest)
-        run: uv run pytest -v
+      - name: Execute backend test suite (Pytest)
+        env:
+          REDIS_URL: redis://localhost:6379/0
+        run: uv run pytest -v --junitxml=pytest-results.xml
+
+      - name: Upload Pytest JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-pytest-results
+          path: pytest-results.xml
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ----------------------------------------------------------------------------
+  # 2. Frontend Quality: Bun, MediaPipe Sync, Biome, TypeScript, Unit & Build
+  # ----------------------------------------------------------------------------
+  frontend-quality:
+    name: Frontend Lint, Types, Unit Tests & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.3.14"
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('frontend/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
 
       - name: Install Frontend dependencies
         working-directory: frontend
@@ -93,17 +143,133 @@ jobs:
 
       - name: Run Frontend unit tests (Playwright)
         working-directory: frontend
-        run: bunx playwright test tests/rbac-roles.spec.ts tests/monitoring-unit.spec.ts --project=unit
+        run: bunx playwright test --project=unit
 
       - name: Build production Frontend bundle
         working-directory: frontend
+        env:
+          RAYON_NUM_THREADS: "1"
         run: bun run build
 
-      - name: Verify Backend Docker build
-        run: docker build -f docker/Dockerfile -t adaptivelearn-backend:ci .
+  # ----------------------------------------------------------------------------
+  # 3. Frontend E2E & 5-Viewport Responsive Verification (Chromium Mocked)
+  # ----------------------------------------------------------------------------
+  frontend-e2e:
+    name: Frontend Chromium E2E & Responsive Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
 
-      - name: Verify Gateway Docker build
-        run: docker build -f docker/gateway.Dockerfile -t adaptivelearn-gateway:ci .
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('frontend/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install Frontend dependencies
+        working-directory: frontend
+        run: bun install --frozen-lockfile
+
+      - name: Synchronize MediaPipe runtime assets
+        working-directory: frontend
+        run: bun run sync:mediapipe
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/bun.lock') }}
+
+      - name: Install Playwright Chromium & system dependencies
+        working-directory: frontend
+        run: bunx playwright install chromium --with-deps
+
+      - name: Start Vite dev server & run mocked Chromium E2E + Responsive specs
+        working-directory: frontend
+        env:
+          CI: "true"
+          RAYON_NUM_THREADS: "1"
+          PLAYWRIGHT_BASE_URL: http://localhost:5173
+        run: |
+          set -euo pipefail
+          bunx vite --port 5173 --strictPort > /tmp/vite-e2e.log 2>&1 &
+          VITE_PID=$!
+          trap 'kill "${VITE_PID}" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:5173 > /dev/null 2>&1; then
+              echo "Vite dev server ready on http://localhost:5173"
+              break
+            fi
+            sleep 1
+          done
+
+          curl -fsS http://localhost:5173 > /dev/null
+          bunx playwright test --project=chromium-mocked --reporter=list,html
+
+      - name: Upload Playwright HTML report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-playwright-report
+          path: |
+            frontend/playwright-report
+            /tmp/vite-e2e.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ----------------------------------------------------------------------------
+  # 4. Docker Container Builds, Compose Config Validation & Import Smoke Check
+  # ----------------------------------------------------------------------------
+  docker-verify:
+    name: Docker Builds, Compose Config & Smoke Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Backend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          push: false
+          tags: adaptivelearn-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build Gateway Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/gateway.Dockerfile
+          load: true
+          push: false
+          tags: adaptivelearn-gateway:ci
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,mode=max,scope=gateway
+
+      - name: Validate Backend image import smoke check
+        run: |
+          docker run --rm --entrypoint python3 adaptivelearn-backend:ci \
+            -c "import backend.app.main; print('Backend container import OK')"
 
       - name: Validate Docker Compose configurations
         run: |
@@ -116,3 +282,40 @@ jobs:
           REDIS_PASSWORD=ci-redis-password \
           docker compose -f deploy/docker-compose.release.yml config > /dev/null
 
+  # ----------------------------------------------------------------------------
+  # 5. Aggregated Branch Protection Gate
+  # ----------------------------------------------------------------------------
+  ci-gate:
+    name: All CI Checks Passed
+    needs:
+      - backend-quality
+      - frontend-quality
+      - frontend-e2e
+      - docker-verify
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish CI Gate Summary & Verify Results
+        env:
+          BACKEND_RESULT: ${{ needs.backend-quality.result }}
+          FRONTEND_RESULT: ${{ needs.frontend-quality.result }}
+          E2E_RESULT: ${{ needs.frontend-e2e.result }}
+          DOCKER_RESULT: ${{ needs.docker-verify.result }}
+        run: |
+          cat <<EOF >> "$GITHUB_STEP_SUMMARY"
+          ## CI Quality Gate Summary
+          | Check | Status |
+          | :--- | :--- |
+          | Backend Lint, Types, PG Migrations & Pytest | \`${BACKEND_RESULT}\` |
+          | Frontend Lint, Types, Unit & Production Build | \`${FRONTEND_RESULT}\` |
+          | Frontend Chromium E2E & 5-Viewport Responsive | \`${E2E_RESULT}\` |
+          | Docker Builds, Compose Validation & Smoke Check | \`${DOCKER_RESULT}\` |
+          EOF
+
+          if [ "${BACKEND_RESULT}" != "success" ] || \
+             [ "${FRONTEND_RESULT}" != "success" ] || \
+             [ "${E2E_RESULT}" != "success" ] || \
+             [ "${DOCKER_RESULT}" != "success" ]; then
+            echo "::error::One or more required CI quality gates failed."
+            exit 1
+          fi

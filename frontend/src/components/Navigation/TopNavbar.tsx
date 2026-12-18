@@ -507,12 +507,12 @@ export function TopNavbar() {
           </nav>
         </div>
 
-        {/* Right: Admin Indicator + Theme Utility + Account Dropdown */}
+        {/* Right: Role Indicator + Theme Utility + Account Dropdown */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {isAdmin ? (
             <Badge
               variant="outline"
-              className="gap-1 font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
+              className="hidden sm:inline-flex gap-1 font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
             >
               <ShieldCheck className="size-3" aria-hidden="true" />
               Quản trị
@@ -520,7 +520,7 @@ export function TopNavbar() {
           ) : isTeacher ? (
             <Badge
               variant="outline"
-              className="gap-1 font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
+              className="hidden sm:inline-flex gap-1 font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
             >
               <GraduationCap className="size-3" aria-hidden="true" />
               Giảng viên
@@ -528,7 +528,7 @@ export function TopNavbar() {
           ) : isStudent ? (
             <Badge
               variant="outline"
-              className="gap-1 font-medium text-[10px] px-2 py-0.5 border-border bg-surface-secondary text-muted-foreground"
+              className="hidden sm:inline-flex gap-1 font-medium text-[10px] px-2 py-0.5 border-border bg-surface-secondary text-muted-foreground"
             >
               <BookOpen className="size-3" aria-hidden="true" />
               Sinh viên
@@ -713,6 +713,57 @@ export function TopNavbar() {
                 </div>
               )
             })}
+
+            {user && (
+              <div className="border-t border-border pt-3 space-y-1">
+                <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Tài khoản
+                </p>
+                <Link
+                  to="/user/profile"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
+                    pathname === "/user/profile"
+                      ? "bg-primary-soft text-primary font-semibold"
+                      : "text-foreground hover:bg-surface-secondary",
+                  )}
+                >
+                  <User
+                    className="size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span>Hồ sơ cá nhân</span>
+                </Link>
+                <Link
+                  to="/settings"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
+                    pathname === "/settings"
+                      ? "bg-primary-soft text-primary font-semibold"
+                      : "text-foreground hover:bg-surface-secondary",
+                  )}
+                >
+                  <Settings
+                    className="size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span>Cài đặt</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    logout()
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10"
+                >
+                  <LogOut className="size-4 shrink-0" aria-hidden="true" />
+                  <span>Đăng xuất</span>
+                </button>
+              </div>
+            )}
           </nav>
         </div>
       )}

@@ -16,37 +16,100 @@ on:
         default: "staging"
         type: choice
         options:
+          - publish-only
           - staging
           - production
           - all
 
 permissions:
-  contents: read
+  contents: write
   packages: write
+
+concurrency:
+  group: cd-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   # ----------------------------------------------------------------------------
-  # 1. Build and Publish Immutable Container Images
+  # 1. Pre-Release Quality Gate (never publish or deploy broken artifacts)
   # ----------------------------------------------------------------------------
-  publish-images:
-    name: Build & Publish Release Artifacts
+  pre-release-gate:
+    name: Pre-Release Quality Verification
     runs-on: ubuntu-latest
-    outputs:
-      release_tag: ${{ steps.meta.outputs.release_tag }}
-      vcs_ref: ${{ steps.meta.outputs.vcs_ref }}
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve Release Metadata
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.22"
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Backend Quality Checks & Tests
+        run: |
+          uv lock --check
+          uv sync --frozen
+          uv run ruff format --check .
+          uv run ruff check .
+          uv run mypy backend/app
+          uv run pytest -q
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Run Frontend Quality Checks, Unit Tests & Build
+        working-directory: frontend
+        env:
+          RAYON_NUM_THREADS: "1"
+        run: |
+          bun install --frozen-lockfile
+          bun run sync:mediapipe
+          bunx biome check ./
+          bunx tsc -p tsconfig.build.json --noEmit
+          bunx playwright test --project=unit
+          bun run build
+
+  # ----------------------------------------------------------------------------
+  # 2. Build, Scan & Publish Immutable Container Images to GHCR
+  # ----------------------------------------------------------------------------
+  publish-images:
+    name: Build, Scan & Publish Release Artifacts
+    needs: pre-release-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      vcs_ref: ${{ steps.meta.outputs.vcs_ref }}
+      image_backend: ${{ steps.meta.outputs.image_backend }}
+      image_gateway: ${{ steps.meta.outputs.image_gateway }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve Release Metadata (lowercase GHCR owner)
         id: meta
         run: |
           TAG="${{ github.event.inputs.release_tag || github.ref_name }}"
           SHORT_SHA="$(git rev-parse --short HEAD)"
+          OWNER_LOWER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
+          IMG_BACKEND="ghcr.io/${OWNER_LOWER}/adaptivelearn-backend"
+          IMG_GATEWAY="ghcr.io/${OWNER_LOWER}/adaptivelearn-gateway"
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "vcs_ref=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-          echo "IMAGE_NAME_BACKEND=ghcr.io/${{ github.repository_owner }}/adaptivelearn-backend" >> "$GITHUB_ENV"
-          echo "IMAGE_NAME_GATEWAY=ghcr.io/${{ github.repository_owner }}/adaptivelearn-gateway" >> "$GITHUB_ENV"
+          echo "image_backend=${IMG_BACKEND}" >> "$GITHUB_OUTPUT"
+          echo "image_gateway=${IMG_GATEWAY}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -55,32 +118,100 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build & Push Backend Release Image
-        run: |
-          docker build \
-            -f docker/Dockerfile \
-            -t "${IMAGE_NAME_BACKEND}:${{ steps.meta.outputs.release_tag }}" \
-            -t "${IMAGE_NAME_BACKEND}:sha-${{ steps.meta.outputs.vcs_ref }}" \
-            --build-arg APP_VERSION="${{ steps.meta.outputs.release_tag }}" \
-            --build-arg VCS_REF="${{ steps.meta.outputs.vcs_ref }}" \
-            .
-          docker push "${IMAGE_NAME_BACKEND}:${{ steps.meta.outputs.release_tag }}"
-          docker push "${IMAGE_NAME_BACKEND}:sha-${{ steps.meta.outputs.vcs_ref }}"
+      - name: Build Backend Release Image (local load for Trivy scan)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          push: false
+          tags: |
+            ${{ steps.meta.outputs.image_backend }}:${{ steps.meta.outputs.release_tag }}
+            ${{ steps.meta.outputs.image_backend }}:sha-${{ steps.meta.outputs.vcs_ref }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.release_tag }}
+            VCS_REF=${{ steps.meta.outputs.vcs_ref }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
-      - name: Build & Push Gateway Release Image
+      - name: Scan Backend Release Image (Trivy CRITICAL gate)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image_backend }}:${{ steps.meta.outputs.release_tag }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push Backend Release Image to GHCR
         run: |
-          docker build \
-            -f docker/gateway.Dockerfile \
-            -t "${IMAGE_NAME_GATEWAY}:${{ steps.meta.outputs.release_tag }}" \
-            -t "${IMAGE_NAME_GATEWAY}:sha-${{ steps.meta.outputs.vcs_ref }}" \
-            --build-arg APP_VERSION="${{ steps.meta.outputs.release_tag }}" \
-            --build-arg VCS_REF="${{ steps.meta.outputs.vcs_ref }}" \
-            .
-          docker push "${IMAGE_NAME_GATEWAY}:${{ steps.meta.outputs.release_tag }}"
-          docker push "${IMAGE_NAME_GATEWAY}:sha-${{ steps.meta.outputs.vcs_ref }}"
+          docker push "${{ steps.meta.outputs.image_backend }}:${{ steps.meta.outputs.release_tag }}"
+          docker push "${{ steps.meta.outputs.image_backend }}:sha-${{ steps.meta.outputs.vcs_ref }}"
+
+      - name: Build Gateway Release Image (local load for Trivy scan)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/gateway.Dockerfile
+          load: true
+          push: false
+          tags: |
+            ${{ steps.meta.outputs.image_gateway }}:${{ steps.meta.outputs.release_tag }}
+            ${{ steps.meta.outputs.image_gateway }}:sha-${{ steps.meta.outputs.vcs_ref }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.release_tag }}
+            VCS_REF=${{ steps.meta.outputs.vcs_ref }}
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,mode=max,scope=gateway
+
+      - name: Scan Gateway Release Image (Trivy CRITICAL gate)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image_gateway }}:${{ steps.meta.outputs.release_tag }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push Gateway Release Image to GHCR
+        run: |
+          docker push "${{ steps.meta.outputs.image_gateway }}:${{ steps.meta.outputs.release_tag }}"
+          docker push "${{ steps.meta.outputs.image_gateway }}:sha-${{ steps.meta.outputs.vcs_ref }}"
 
   # ----------------------------------------------------------------------------
-  # 2. Staging Deployment & Acceptance Verification
+  # 3. Automatic GitHub Release Creation on SemVer Tag Push
+  # ----------------------------------------------------------------------------
+  github-release:
+    name: Create GitHub Release
+    needs: publish-images
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create or Update GitHub Release with Auto-Generated Notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.publish-images.outputs.release_tag }}
+          IMG_BACKEND: ${{ needs.publish-images.outputs.image_backend }}
+          IMG_GATEWAY: ${{ needs.publish-images.outputs.image_gateway }}
+          VCS_REF: ${{ needs.publish-images.outputs.vcs_ref }}
+        run: |
+          NOTES="$(cat <<EOF
+          ### Release Artifacts (\`${TAG}\` / \`${VCS_REF}\`)
+          - **Backend Image**: \`${IMG_BACKEND}:${TAG}\`
+          - **Gateway Image**: \`${IMG_GATEWAY}:${TAG}\`
+          EOF
+          )"
+          if gh release view "${TAG}" > /dev/null 2>&1; then
+            gh release edit "${TAG}" --notes "${NOTES}"
+          else
+            gh release create "${TAG}" --title "AdaptiveLearn AI ${TAG}" --generate-notes --notes "${NOTES}"
+          fi
+
+  # ----------------------------------------------------------------------------
+  # 4. Staging Deployment & Acceptance Verification
   # ----------------------------------------------------------------------------
   deploy-staging:
     name: Deploy to Staging
@@ -144,14 +275,18 @@ jobs:
           EOF
 
   # ----------------------------------------------------------------------------
-  # 3. Production Deployment (Guarded by GitHub Environment Approval)
+  # 5. Production Deployment (Guarded by GitHub Environment Approval)
   # ----------------------------------------------------------------------------
   deploy-production:
     name: Deploy to Production (Approval Required)
     needs: [publish-images, deploy-staging]
     runs-on: ubuntu-latest
     environment: production
-    if: github.event.inputs.deploy_target == 'production' || github.event.inputs.deploy_target == 'all' || startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      always() &&
+      needs.publish-images.result == 'success' &&
+      (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped') &&
+      (github.event.inputs.deploy_target == 'production' || github.event.inputs.deploy_target == 'all' || startsWith(github.ref, 'refs/tags/v'))
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

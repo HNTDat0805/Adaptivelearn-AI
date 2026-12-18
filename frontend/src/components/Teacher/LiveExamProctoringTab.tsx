@@ -4,6 +4,7 @@ import {
   Camera,
   CheckCircle2,
   Eye,
+  Info,
   RefreshCw,
   ShieldAlert,
   Smile,
@@ -18,6 +19,7 @@ import {
   type TeacherAlertItem,
   TeacherService,
 } from "@/client/teacherService"
+import { ErrorStateCard } from "@/components/DesignSystem/AdaptivePrimitives"
 import { LiveStudentInspectorSheet } from "@/components/Teacher/LiveStudentInspectorSheet"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -38,9 +40,40 @@ interface LiveExamProctoringTabProps {
 
 const EXPRESSION_LABELS: Record<string, string> = {
   neutral_focused: "Tập trung bình thường",
-  talking_or_whispering: "Cử động miệng / nói chuyện",
+  talking_or_whispering: "Cử động miệng / trao đổi",
   anxious_tense: "Căng thẳng / lo âu",
   smiling_distracted: "Biểu cảm phân tâm",
+}
+
+const GAZE_DIRECTION_LABELS: Record<string, string> = {
+  forward: "Nhìn thẳng",
+  left: "Nhìn sang trái",
+  right: "Nhìn sang phải",
+  up: "Nhìn lên trên",
+  down: "Nhìn xuống dưới",
+  away: "Nhìn lệch màn hình",
+  off_screen: "Ngoài màn hình",
+}
+
+const CAMERA_STATE_LABELS: Record<string, string> = {
+  camera_stream_started: "Camera đang bật",
+  camera_permission_denied: "Chưa cấp quyền camera",
+  camera_stopped: "Camera đã tắt",
+  camera_stream_interrupted: "Camera bị gián đoạn",
+  camera_unavailable: "Không có camera",
+}
+
+const SEVERITY_LABELS: Record<string, string> = {
+  CRITICAL: "Cần chú ý cao",
+  HIGH: "Cao",
+  MEDIUM: "Trung bình",
+  LOW: "Thấp",
+}
+
+const SESSION_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: "Đang diễn ra",
+  STOPPED: "Đã kết thúc",
+  COMPLETED: "Đã hoàn thành",
 }
 
 export function LiveExamProctoringTab({
@@ -57,6 +90,7 @@ export function LiveExamProctoringTab({
   const {
     data: liveSessions = [],
     isLoading: isLiveLoading,
+    isError: isLiveError,
     refetch: refetchLive,
   } = useQuery({
     queryKey: ["teacherLiveMonitoring", classId],
@@ -95,6 +129,26 @@ export function LiveExamProctoringTab({
 
   return (
     <div data-testid="live-exam-proctoring-tab" className="space-y-6">
+      {/* Neutral AI Attention Monitoring Principle Notice */}
+      <div
+        data-testid="ai-monitoring-neutral-notice"
+        className="flex items-start gap-2.5 rounded-xl border border-primary/20 bg-primary-soft/35 px-4 py-3 text-xs text-foreground"
+      >
+        <Info
+          className="size-4 text-primary shrink-0 mt-0.5"
+          aria-hidden="true"
+        />
+        <p className="leading-relaxed">
+          <span className="font-semibold">
+            Tín hiệu AI Attention Monitoring
+          </span>{" "}
+          chỉ tổng hợp quan sát về trạng thái camera, khuôn mặt và hướng nhìn
+          ước lượng để hỗ trợ giảng viên xem xét — hệ thống{" "}
+          <strong>không tự động kết luận gian lận</strong> hay trừ điểm dựa trên
+          tín hiệu AI.
+        </p>
+      </div>
+
       {/* Header KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Card className="p-4 flex items-center justify-between">
@@ -113,7 +167,7 @@ export function LiveExamProctoringTab({
         <Card className="p-4 flex items-center justify-between">
           <div>
             <p className="text-xs text-muted-foreground">
-              Cảnh báo AI / Vi phạm
+              Tín hiệu AI cần xem xét
             </p>
             <p className="text-2xl font-bold font-mono text-warning">
               {flaggedCount}
@@ -128,7 +182,7 @@ export function LiveExamProctoringTab({
         <Card className="p-4 flex items-center justify-between">
           <div>
             <p className="text-xs text-muted-foreground">
-              Tự động nộp bài (3/3)
+              Tự động nộp khi hết lượt cảnh báo (3/3)
             </p>
             <p className="text-2xl font-bold font-mono text-destructive">
               {autoSubmittedSessions.length}
@@ -170,6 +224,15 @@ export function LiveExamProctoringTab({
             <Skeleton className="h-44 w-full rounded-xl" />
             <Skeleton className="h-44 w-full rounded-xl" />
           </div>
+        ) : isLiveError ? (
+          <Card className="border-border">
+            <ErrorStateCard
+              title="Không thể tải dữ liệu giám sát trực tiếp"
+              message="Đã xảy ra lỗi khi kết nối tới kênh giám sát bài thi. Vui lòng thử lại."
+              onRetry={() => void refetchLive()}
+              testId="proctoring-live-error"
+            />
+          </Card>
         ) : liveSessions.length === 0 ? (
           <Card className="border-dashed p-8 text-center space-y-2">
             <Camera className="size-8 mx-auto text-muted-foreground" />
@@ -231,10 +294,18 @@ export function LiveExamProctoringTab({
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                     <Badge variant="secondary" className="gap-1">
                       <Camera className="size-3" aria-hidden="true" />
-                      {item.camera_state === "camera_stream_started"
-                        ? "Camera đang bật"
-                        : item.camera_state}
+                      {CAMERA_STATE_LABELS[item.camera_state] ||
+                        item.camera_state}
                     </Badge>
+
+                    {item.attention_status === "REVIEW_SUGGESTED" && (
+                      <Badge
+                        variant="outline"
+                        className="border-warning/50 bg-warning/10 text-warning"
+                      >
+                        Cần giáo viên xem xét
+                      </Badge>
+                    )}
 
                     {item.latest_gaze_direction && (
                       <Badge
@@ -246,7 +317,9 @@ export function LiveExamProctoringTab({
                         }`}
                       >
                         <Eye className="size-3" aria-hidden="true" />
-                        Ánh mắt: {item.latest_gaze_direction}
+                        Ánh mắt:{" "}
+                        {GAZE_DIRECTION_LABELS[item.latest_gaze_direction] ||
+                          item.latest_gaze_direction}
                       </Badge>
                     )}
 
@@ -345,7 +418,7 @@ export function LiveExamProctoringTab({
                         }
                         className="text-[10px]"
                       >
-                        {alert.severity}
+                        {SEVERITY_LABELS[alert.severity] || alert.severity}
                       </Badge>
                       <span className="font-semibold text-foreground">
                         {alert.title}
@@ -421,7 +494,7 @@ export function LiveExamProctoringTab({
                       {sess.student_name}
                     </span>
                     <Badge variant="outline" className="text-[10px]">
-                      {sess.status}
+                      {SESSION_STATUS_LABELS[sess.status] || sess.status}
                     </Badge>
                     {(sess.violation_count ?? 0) > 0 && (
                       <Badge

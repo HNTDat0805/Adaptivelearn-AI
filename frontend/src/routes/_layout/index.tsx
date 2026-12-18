@@ -16,12 +16,15 @@ import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
   ErrorStateCard,
+  KpiMetricCard,
   MasteryIndicator,
   PageHeader,
   SectionHeader,
+  StatusBadge,
 } from "@/components/DesignSystem/AdaptivePrimitives"
 import {
   filterAssessmentsForEnrolledCourses,
+  getAssessmentTypeLabel,
   indexAttemptsByAssessmentId,
   StudentAssessmentCard,
 } from "@/components/Student/StudentAssessmentCard"
@@ -179,6 +182,29 @@ function LearningDashboardPageContent() {
       )?.lesson_title
     : undefined
 
+  const totalLessonsCount = courses.reduce(
+    (sum, c) => sum + (c.total_lessons ?? 0),
+    0,
+  )
+  const completedLessonsCount = courses.reduce(
+    (sum, c) => sum + (c.completed_lessons ?? 0),
+    0,
+  )
+  const avgProgressPercent =
+    courses.length > 0
+      ? Math.round(
+          courses.reduce((sum, c) => sum + (c.progress_percentage ?? 0), 0) /
+            courses.length,
+        )
+      : 0
+  const pendingAssessmentsCount = enrolledAssessments.filter((item) => {
+    const state = attemptsByAssessment.get(item.id)
+    return (
+      Boolean(state?.inProgressAttempt) ||
+      (state?.usedAttempts ?? 0) < (item.max_attempts ?? 1)
+    )
+  }).length
+
   return (
     <div className="mx-auto max-w-5xl space-y-7">
       <PageHeader
@@ -219,6 +245,31 @@ function LearningDashboardPageContent() {
           </div>
         }
       />
+
+      {/* Compact Learning Pulse */}
+      {courses.length > 0 && (
+        <div
+          data-testid="student-learning-pulse"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+        >
+          <KpiMetricCard
+            label="Lớp đang học"
+            value={courses.length}
+            subtext={`${completedLessonsCount}/${totalLessonsCount} bài đã hoàn thành`}
+          />
+          <KpiMetricCard
+            label="Tiến độ trung bình"
+            value={`${avgProgressPercent}%`}
+            subtext="Trên toàn bộ lớp đã tham gia"
+            tone={avgProgressPercent >= 80 ? "success" : "learning"}
+          />
+          <KpiMetricCard
+            label="Bài kiểm tra cần làm"
+            value={pendingAssessmentsCount}
+            subtext={`${enrolledAssessments.length} bài đang mở`}
+          />
+        </div>
+      )}
 
       {/* Group 1: Immediate Actionable Tasks (Live classroom, Continue lesson, Available assessments) */}
       <div className="space-y-4">
@@ -356,8 +407,9 @@ function LearningDashboardPageContent() {
                     bạn
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Khi giảng viên xuất bản đề thi hoặc bài tập, chúng sẽ xuất
-                    hiện trực tiếp tại đây và trong mục Đánh giá → Bài kiểm tra.
+                    Khi giảng viên giao bài kiểm tra hoặc bài tập cho lớp của
+                    bạn, bài sẽ xuất hiện trực tiếp tại đây và trong mục Đánh
+                    giá → Bài kiểm tra.
                   </p>
                 </div>
                 <Button
@@ -506,10 +558,30 @@ function LearningDashboardPageContent() {
                   }}
                   className="group flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-primary-soft/60"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-foreground">
-                      {item.assessment_title}
-                    </p>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {item.assessment_title}
+                      </p>
+                      <Badge variant="outline" className="text-[10px]">
+                        {getAssessmentTypeLabel(item.assessment_type)}
+                      </Badge>
+                      {item.status === "IN_PROGRESS" ? (
+                        <StatusBadge
+                          status="IN_PROGRESS"
+                          className="text-[10px]"
+                        />
+                      ) : item.passed ? (
+                        <StatusBadge status="PASSED" className="text-[10px]" />
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className="bg-surface-secondary text-foreground border-border text-[10px]"
+                        >
+                          Đã chấm
+                        </Badge>
+                      )}
+                    </div>
                     <p className="truncate text-xs text-muted-foreground">
                       {item.course_title} · Lần {item.attempt_number}
                       {typeof item.percentage === "number"

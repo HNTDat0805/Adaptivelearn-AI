@@ -8,6 +8,7 @@ import {
   FileCheck2,
   PlayCircle,
   Search,
+  X,
 } from "lucide-react"
 import { useState } from "react"
 
@@ -15,6 +16,7 @@ import { AssessmentsService, StudentService } from "@/client"
 import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
+  ErrorStateCard,
   PageHeader,
   SectionHeader,
   StatusBadge,
@@ -57,7 +59,12 @@ function UserAssessmentsPageContent() {
   >("ALL")
   const [courseFilter, setCourseFilter] = useState<string>("ALL")
 
-  const { data: history, isLoading: isLoadingHistory } = useQuery({
+  const {
+    data: history,
+    isLoading: isLoadingHistory,
+    isError: isErrorHistory,
+    refetch: refetchHistory,
+  } = useQuery({
     queryKey: ["studentHistory"],
     queryFn: async () => {
       const res = await StudentService.getStudentHistoryApiV1StudentHistoryGet()
@@ -65,7 +72,12 @@ function UserAssessmentsPageContent() {
     },
   })
 
-  const { data: enrolledCoursesData, isLoading: isLoadingCourses } = useQuery({
+  const {
+    data: enrolledCoursesData,
+    isLoading: isLoadingCourses,
+    isError: isErrorCourses,
+    refetch: refetchCourses,
+  } = useQuery({
     queryKey: ["studentCourses"],
     queryFn: async () => {
       const res =
@@ -106,6 +118,22 @@ function UserAssessmentsPageContent() {
         </div>
         <Skeleton className="h-44 w-full rounded-xl" />
       </div>
+    )
+  }
+
+  if (isErrorHistory || isErrorCourses) {
+    return (
+      <Card>
+        <ErrorStateCard
+          title="Không thể tải danh sách bài kiểm tra"
+          message="Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại."
+          onRetry={() => {
+            void refetchHistory()
+            void refetchCourses()
+          }}
+          testId="student-assessments-error"
+        />
+      </Card>
     )
   }
 
@@ -180,9 +208,19 @@ function UserAssessmentsPageContent() {
               placeholder="Tìm tên bài thi, khóa học..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9 h-9 text-xs bg-surface"
+              className="pl-9 pr-8 h-9 text-xs bg-surface"
               aria-label="Lọc bài kiểm tra"
             />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Xóa từ khóa lọc"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         }
       />
@@ -224,7 +262,10 @@ function UserAssessmentsPageContent() {
       </div>
 
       <Tabs defaultValue="available" className="space-y-5">
-        <TabsList variant="underline">
+        <TabsList
+          variant="underline"
+          className="max-w-full overflow-x-auto flex-nowrap"
+        >
           <TabsTrigger value="available">
             <ClipboardCheck aria-hidden="true" />
             <span>Bài kiểm tra &amp; Đề thi</span>
@@ -311,7 +352,7 @@ function UserAssessmentsPageContent() {
               <EmptyStateCard
                 icon={FileCheck2}
                 title="Chưa có bài kiểm tra nào đang mở"
-                description="Giảng viên chưa xuất bản bài kiểm tra cho các lớp bạn đang học. Nếu giảng viên mới tạo đề ở trạng thái Bản nháp, đề sẽ hiện ở đây ngay sau khi được Xuất bản."
+                description="Giảng viên chưa giao bài kiểm tra nào cho các lớp bạn đang học. Bài kiểm tra mới sẽ tự động hiển thị ngay tại đây."
                 action={
                   <Button variant="outline" size="sm" asChild>
                     <Link to="/user/courses">Xem các khóa học của tôi</Link>

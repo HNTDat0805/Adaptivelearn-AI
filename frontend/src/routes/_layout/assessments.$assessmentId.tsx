@@ -20,6 +20,8 @@ import {
 } from "lucide-react"
 
 import { AssessmentsService } from "@/client"
+import { BACK_NAV_CLASSNAME } from "@/components/DesignSystem/AdaptivePrimitives"
+import { getAssessmentTypeLabel } from "@/components/Student/StudentAssessmentCard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -31,6 +33,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
 
 function AssessmentRouteShell() {
@@ -58,6 +61,26 @@ export function AssessmentLaunchPage() {
   }
   const navigate = useNavigate()
   const { showErrorToast } = useCustomToast()
+  const { isAdmin, isTeacher, isStudent } = useAuth()
+  const roleBackTarget: {
+    to: string
+    params?: Record<string, string>
+    search?: Record<string, string>
+    label: string
+  } | null =
+    isTeacher && !isStudent
+      ? {
+          to: "/teacher",
+          search: { tab: "assessments" },
+          label: "Quay lại Quản lý Đánh giá",
+        }
+      : isAdmin && !isStudent
+        ? {
+            to: "/admin/$section",
+            params: { section: "courses" },
+            label: "Quay lại quản lý khóa học",
+          }
+        : null
 
   // 1. Fetch Assessment Details
   const {
@@ -129,20 +152,27 @@ export function AssessmentLaunchPage() {
 
   if (isAssessmentError || !assessment) {
     return (
-      <div className="text-center py-16 space-y-4 max-w-md mx-auto">
-        <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
-          <AlertCircle className="size-8" />
+      <div className="max-w-md mx-auto space-y-4 py-8">
+        <div>
+          <Link
+            to={(roleBackTarget?.to ?? "/user/assessments") as never}
+            params={roleBackTarget?.params as never}
+            search={roleBackTarget?.search as never}
+            className={BACK_NAV_CLASSNAME}
+          >
+            <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+            {roleBackTarget?.label ?? "Quay lại Trung tâm Kiểm tra"}
+          </Link>
         </div>
-        <h2 className="text-xl font-bold">Không tìm thấy bài kiểm tra</h2>
-        <p className="text-sm text-muted-foreground">
-          Bài kiểm tra này không khả dụng hoặc bạn không có quyền truy cập.
-        </p>
-        <Link to="/courses">
-          <Button variant="outline" className="gap-2">
-            <ArrowLeft className="size-4" />
-            Quay lại Khóa học
-          </Button>
-        </Link>
+        <div className="text-center py-10 space-y-4">
+          <div className="rounded-full bg-destructive/10 p-4 inline-block text-destructive">
+            <AlertCircle className="size-8" />
+          </div>
+          <h2 className="text-xl font-bold">Không tìm thấy bài kiểm tra</h2>
+          <p className="text-sm text-muted-foreground">
+            Bài kiểm tra này không khả dụng hoặc bạn không có quyền truy cập.
+          </p>
+        </div>
       </div>
     )
   }
@@ -158,15 +188,33 @@ export function AssessmentLaunchPage() {
   return (
     <div className="max-w-3xl mx-auto space-y-8">
       {/* Navigation Breadcrumb */}
-      <div>
-        <Link
-          to="/courses/$courseId"
-          params={{ courseId: assessment.course_id }}
-          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="size-3.5" />
-          Quay lại Khóa học
-        </Link>
+      <div className="flex flex-wrap items-center gap-4">
+        {roleBackTarget ? (
+          <Link
+            to={roleBackTarget.to as never}
+            params={roleBackTarget.params as never}
+            search={roleBackTarget.search as never}
+            className={BACK_NAV_CLASSNAME}
+          >
+            <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+            {roleBackTarget.label}
+          </Link>
+        ) : (
+          <>
+            <Link to="/user/assessments" className={BACK_NAV_CLASSNAME}>
+              <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+              Trung tâm Kiểm tra
+            </Link>
+            <Link
+              to="/courses/$courseId"
+              params={{ courseId: assessment.course_id }}
+              className={BACK_NAV_CLASSNAME}
+            >
+              <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+              Quay lại Khóa học
+            </Link>
+          </>
+        )}
       </div>
 
       {/* Assessment Header Card */}
@@ -174,7 +222,7 @@ export function AssessmentLaunchPage() {
         <CardHeader className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="text-xs font-semibold">
-              {assessment.assessment_type}
+              {getAssessmentTypeLabel(assessment.assessment_type)}
             </Badge>
             {assessment.status === "DRAFT" && (
               <Badge

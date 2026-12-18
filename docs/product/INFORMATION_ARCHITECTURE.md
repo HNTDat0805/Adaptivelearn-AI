@@ -1,39 +1,46 @@
 # AdaptiveLearn AI — Information Architecture, Navigation & Button Governance
 
 > **Document Type**: Living Information Architecture & Interaction Contract  
-> **Updated**: 2026-11-24  
-> **Scope**: Core LMS + Online Classroom + Background AI Attention Monitoring (`USER` & `ADMIN` RBAC only)
+> **Updated**: 2026-12-18  
+> **Scope**: Core LMS + Online Classroom + Background AI Attention Monitoring (`STUDENT`, `TEACHER`, `ADMIN` RBAC)
 
 ---
 
-## A. Navigation Matrix (Top Navigation Bar)
+## A. Navigation Matrix
 
-### 1. Role `USER` (Learner + Optional Teacher Capabilities via Ownership / `class:intelligence`)
+### 1. Role `STUDENT` (Học viên)
 
 | Top-Level Item | Target Route | Active Match Paths | Visibility Rule | Source File |
 |---|---|---|---|---|
-| **Logo (AdaptiveLearn AI)** | `/` | Always links home | All `USER` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Tổng quan** | `/user/dashboard` | `/`, `/user/dashboard` | All `USER` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Khóa học** | `/user/courses` | `/courses`, `/user/courses`, `/user/learn` | All `USER` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Đánh giá ▾ → Bài tập** | `/user/assignments` | `/user/assignments` | All `USER` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Đánh giá ▾ → Bài kiểm tra** | `/user/assessments` | `/user/assessments`, `/assessments` | All `USER` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Đánh giá ▾ → Kết quả** | `/history` | `/history` | All `USER` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Phân tích** | `/user/analytics` | `/user/analytics`, `/analytics` | All `USER` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Giảng dạy** | `/teacher` | `/teacher` | `canViewClassIntelligence` (`class:intelligence`, `course:create`, or `ADMIN`) | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Account Menu → Hồ sơ cá nhân** | `/user/profile` | `/user/profile` | All authenticated | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Account Menu → Cài đặt** | `/settings` | `/settings` | All authenticated | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Account Menu → Đăng xuất** | Action (`logout()` → `/login`) | — | All authenticated | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Logo (AdaptiveLearn AI)** | `/` | Always links to `/user/dashboard` | `STUDENT` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Tổng quan** | `/user/dashboard` | `/`, `/user/dashboard` | `STUDENT` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Khóa học** | `/user/courses` | `/courses`, `/user/courses`, `/user/learn` | `STUDENT` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Đánh giá ▾ → Bài kiểm tra** | `/user/assessments` | `/user/assessments`, `/assessments` | `STUDENT` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Đánh giá ▾ → Bài tập** | `/user/assignments` | `/user/assignments` | `STUDENT` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Đánh giá ▾ → Kết quả** | `/history` | `/history` | `STUDENT` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Phân tích** | `/user/analytics` | `/user/analytics`, `/analytics` | `STUDENT` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Account Menu & Mobile Drawer** | `/user/profile`, `/settings`, Logout | — | All authenticated | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
 
-### 2. Role `ADMIN`
+### 2. Role `TEACHER` (Giảng viên)
 
 | Top-Level Item | Target Route | Active Match Paths | Source File |
 |---|---|---|---|
-| **Logo (AdaptiveLearn AI)** | `/admin/dashboard` | — | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Tổng quan** | `/admin/dashboard` | `/admin`, `/admin/dashboard` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Học vụ ▾ → Khóa học / Lớp học / Bài học / Ngân hàng câu hỏi / Bài kiểm tra** | `/admin/{courses,classes,lessons,question-bank,assessments}` | Exact section route | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Trí tuệ & Giám sát ▾ → Phân tích nền tảng / Giám sát AI / Cấu hình AI** | `/admin/{analytics,monitoring,ai-configuration}` | Exact section route | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Hệ thống ▾ → Người dùng / Phân quyền / Hệ thống / Nhật ký kiểm tra** | `/admin/{users,roles,system,audit-logs}` | Exact section route | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
-| **Account Menu** | `Hồ sơ cá nhân` (`/user/profile`), `Cài đặt` (`/settings`), `Bảng điều khiển Quản trị` (`/admin/dashboard`), `Không gian Học tập` (`/user/dashboard`), `Đăng xuất` | — | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Logo (AdaptiveLearn AI)** | `/teacher` | Links to Teacher Workspace | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Tổng quan giảng dạy** | `/teacher?tab=classroom` | `tab=classroom` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Giám sát thi** | `/teacher?tab=proctoring` | `tab=proctoring` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Khóa học** | `/teacher?tab=courses` | `tab=courses` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Đánh giá** | `/teacher?tab=assessments` | `tab=assessments` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+| **Học viên** | `/teacher?tab=roster` | `tab=roster` | [TopNavbar.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Navigation/TopNavbar.tsx) |
+
+### 3. Role `ADMIN` (Sidebar + Topbar Layout)
+
+| Top-Level Item | Target Route | Active Match Paths | Source File |
+|---|---|---|---|
+| **Bảng điều khiển** | `/admin/dashboard` | `/admin`, `/admin/dashboard` | [AdminLayout.tsx](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/AdminLayout.tsx), [adminNavigation.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/adminNavigation.ts) |
+| **Quản lý** (`Người dùng`, `Vai trò & Phân quyền`, `Khóa học`, `Lớp học`) | `/admin/{users,roles,courses,classes}` | Exact section route | [adminNavigation.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/adminNavigation.ts) |
+| **Học tập & Đánh giá** (`Bài học & Tài liệu`, `Ngân hàng câu hỏi`, `Bài kiểm tra`) | `/admin/{lessons,question-bank,assessments}` | Exact section route | [adminNavigation.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/adminNavigation.ts) |
+| **AI & Giám sát** (`Phân tích nền tảng`, `Giám sát AI`, `Chính sách AI`) | `/admin/{analytics,monitoring,ai-configuration}` | Exact section route | [adminNavigation.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/adminNavigation.ts) |
+| **Hệ thống** (`Giám sát hệ thống`, `Nhật ký kiểm tra`) | `/admin/{system,audit-logs}` | Exact section route | [adminNavigation.ts](file:///c:/Project/Adaptivelearn-AI/frontend/src/components/Admin/adminNavigation.ts) |
 
 ---
 
@@ -76,8 +83,8 @@
 
 ### 5. Admin Suite (`/admin/$section`)
 - `dashboard`: Platform KPIs + service health (`/api/v1/health/ready`) + AI engine summary (`/api/v1/admin/ai/config`)
-- `users`: User directory, filter/search, edit full name / active status / `USER` or `ADMIN` role
-- `roles`: Strict 2-role RBAC permission mapping (`USER`, `ADMIN`)
+- `users`: User directory, 3-role filter/search, edit full name / active status / `STUDENT`, `TEACHER`, or `ADMIN` role
+- `roles`: 3-role RBAC permission mapping (`STUDENT`, `TEACHER`, `ADMIN`) with legacy `USER` fallback if needed
 - `courses`, `classes`, `lessons`, `question-bank`, `assessments`: Full CRUD academic governance
 - `analytics`: Cross-platform class enrollment summary table + link to `/admin/classes` (no stale `/teacher` link)
 - `monitoring`: AI Attention Monitoring configuration & privacy policy summary (`/api/v1/monitoring/config`) + link to `/admin/ai-configuration` (no centralized student webcam wall, no stale `/teacher` link)

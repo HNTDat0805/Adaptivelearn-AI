@@ -1155,4 +1155,143 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     ).toHaveCount(0)
     await expect(page.getByText("Không thể đóng thông báo.")).toHaveCount(0)
   })
+
+  test("Host can mute and unmute attention alert notifications during an active online session", async ({
+    page,
+  }) => {
+    const notice1 = {
+      alert_id: "99999999-9999-9999-9999-999999999991",
+      classroom_session_id: SESSION_ID,
+      student_id: STUDENT_USER.id,
+      student_name: STUDENT_USER.full_name,
+      alert_type: "MONITORING_ANOMALY",
+      signal_type: "ANOMALY_SUSTAINED_ABSENCE",
+      severity: "MEDIUM",
+      status: "ACTIVE",
+      title: "Cảnh báo ban đầu",
+      message: "Tín hiệu quan sát ban đầu.",
+      occurred_at: new Date().toISOString(),
+    }
+    const notice2 = {
+      ...notice1,
+      alert_id: "99999999-9999-9999-9999-999999999992",
+      title: "Cảnh báo khi đang tắt thông báo",
+      message: "Sinh viên có dấu hiệu mất tập trung lúc tắt thông báo.",
+    }
+    const notice3 = {
+      ...notice1,
+      alert_id: "99999999-9999-9999-9999-999999999993",
+      title: "Cảnh báo sau khi bật lại thông báo",
+      message: "Tín hiệu sau khi bật lại thông báo.",
+    }
+
+    const currentNotices = [notice1]
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "mock-host-jwt")
+    })
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ json: TEACHER_USER })
+    })
+    await page.route("**/api/v1/classrooms/sessions**", async (route) => {
+      await route.fulfill({
+        json: {
+          id: SESSION_ID,
+          class_id: CLASS_ID,
+          class_name: "Toán Rời rạc - K24",
+          course_id: COURSE_ID,
+          course_title: "Toán Rời rạc",
+          host_id: TEACHER_USER.id,
+          host_name: TEACHER_USER.full_name,
+          title: "Phòng học kiểm thử Mute Thông báo",
+          description: null,
+          room_code: "RM-MUTE01",
+          room_mode: "WEBRTC_P2P_MESH",
+          status: "LIVE",
+          scheduled_start_at: null,
+          started_at: new Date().toISOString(),
+          ended_at: null,
+          allow_student_mic: true,
+          allow_student_camera: true,
+          allow_screen_share: false,
+          active_participants_count: 2,
+          caller_can_manage: true,
+          ice_servers: [],
+          media_capabilities: {
+            signaling_available: true,
+            transport_mode: "WEBRTC_P2P_MESH",
+            has_stun_turn: false,
+            has_sfu: false,
+            recommended_max_participants: 6,
+          },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          participants: [],
+          messages: [],
+          attention_notices: [...currentNotices],
+          monitoring_summary: null,
+        },
+      })
+    })
+
+    await page.goto(`/classroom/${SESSION_ID}`)
+    await page.getByRole("button", { name: /Vào phòng học ngay/i }).click()
+    await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
+
+    const toggleBtn = page.getByTestId("host-toggle-attention-alerts")
+    const triggerBtn = page.getByTestId("host-attention-notices-trigger")
+    await expect(toggleBtn).toBeVisible()
+    await expect(toggleBtn).toHaveAttribute("aria-pressed", "false")
+    await expect(toggleBtn).toContainText("Tắt thông báo")
+
+    // Open panel manually, then mute -> panel auto-collapses and state switches
+    await triggerBtn.click()
+    await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
+    await toggleBtn.click()
+    await expect(toggleBtn).toHaveAttribute("aria-pressed", "true")
+    await expect(toggleBtn).toContainText("Bật thông báo")
+    await expect(page.getByTestId("host-attention-notices-panel")).toHaveCount(
+      0,
+    )
+
+    // New alert arrives on subsequent poll while muted -> count increments but no popup or auto-open
+    currentNotices.unshift(notice2)
+    await expect(triggerBtn).toContainText("Thông báo chú ý (2)", {
+      timeout: 8000,
+    })
+    await expect(page.getByTestId("host-attention-notices-panel")).toHaveCount(
+      0,
+    )
+    await expect(page.getByText("Cảnh báo khi đang tắt thông báo")).toHaveCount(
+      0,
+    )
+
+    // Teacher can still inspect notices manually while muted and sees muted indicator badge
+    await triggerBtn.click()
+    const panel = page.getByTestId("host-attention-notices-panel")
+    await expect(panel).toBeVisible()
+    await expect(panel.getByText("Đang tắt tự động thông báo")).toBeVisible()
+    await expect(
+      panel.getByText("Cảnh báo khi đang tắt thông báo"),
+    ).toBeVisible()
+    await panel.getByRole("button", { name: "Thu gọn" }).click()
+    await expect(panel).toHaveCount(0)
+
+    // Unmute -> subsequent new alert auto-opens the panel again
+    await toggleBtn.click()
+    await expect(toggleBtn).toHaveAttribute("aria-pressed", "false")
+    currentNotices.unshift(notice3)
+    await expect(triggerBtn).toContainText("Thông báo chú ý (3)", {
+      timeout: 8000,
+    })
+    await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
+    await expect(
+      page
+        .getByTestId("host-attention-notices-panel")
+        .getByText("Cảnh báo sau khi bật lại thông báo"),
+    ).toBeVisible()
+  })
 })

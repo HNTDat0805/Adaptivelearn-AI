@@ -10,6 +10,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Bell,
+  BellOff,
   Calendar,
   Check,
   CheckCircle2,
@@ -37,6 +38,7 @@ import {
   ClassroomService,
 } from "@/client/classroomService"
 import { TeacherService } from "@/client/teacherService"
+import { BACK_NAV_CLASSNAME } from "@/components/DesignSystem/AdaptivePrimitives"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -121,7 +123,7 @@ function ClassroomRoomPage() {
   }
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { user, isUserLoading } = useAuth()
+  const { user, isUserLoading, isAdmin, isTeacher, isStudent } = useAuth()
 
   const [inMeeting, setInMeeting] = useState(false)
   const [sidePanel, setSidePanel] = useState<"none" | "participants" | "chat">(
@@ -139,12 +141,47 @@ function ClassroomRoomPage() {
     ClassroomAttentionNoticeItem[]
   >([])
   const [noticesPanelOpen, setNoticesPanelOpen] = useState(false)
+  const [attentionAlertsMuted, setAttentionAlertsMuted] = useState(() => {
+    try {
+      return (
+        window.sessionStorage.getItem(`classroom_mute_alerts:${sessionId}`) ===
+        "1"
+      )
+    } catch {
+      return false
+    }
+  })
   const [selectedNotice, setSelectedNotice] =
     useState<ClassroomAttentionNoticeItem | null>(null)
   const [studentAiConsent, setStudentAiConsent] = useState(true)
   const lobbyEnteredRef = useRef(false)
   const seenNoticeIdsRef = useRef<Set<string>>(new Set())
   const noticesHydratedRef = useRef(false)
+  const attentionAlertsMutedRef = useRef(attentionAlertsMuted)
+
+  useEffect(() => {
+    attentionAlertsMutedRef.current = attentionAlertsMuted
+    try {
+      window.sessionStorage.setItem(
+        `classroom_mute_alerts:${sessionId}`,
+        attentionAlertsMuted ? "1" : "0",
+      )
+    } catch {
+      // Ignore storage access errors in restricted browsers
+    }
+  }, [attentionAlertsMuted, sessionId])
+
+  const handleToggleAttentionAlertsMuted = () => {
+    const next = !attentionAlertsMuted
+    attentionAlertsMutedRef.current = next
+    setAttentionAlertsMuted(next)
+    if (next) {
+      setNoticesPanelOpen(false)
+      toast.info("Đã tắt thông báo cảnh báo tập trung trong buổi học.")
+    } else {
+      toast.info("Đã bật lại thông báo cảnh báo tập trung.")
+    }
+  }
 
   const {
     data: sessionDetail,
@@ -183,10 +220,12 @@ function ClassroomRoomPage() {
               !seenNoticeIdsRef.current.has(notice.alert_id)
             ) {
               seenNoticeIdsRef.current.add(notice.alert_id)
-              setNoticesPanelOpen(true)
-              toast.warning(notice.title, {
-                description: notice.message,
-              })
+              if (!attentionAlertsMutedRef.current) {
+                setNoticesPanelOpen(true)
+                toast.warning(notice.title, {
+                  description: notice.message,
+                })
+              }
             }
           }
         }
@@ -283,7 +322,11 @@ function ClassroomRoomPage() {
         )
         return [notice, ...filtered]
       })
-      if (notice.status === "ACTIVE" && !notice.recovered) {
+      if (
+        notice.status === "ACTIVE" &&
+        !notice.recovered &&
+        !attentionAlertsMutedRef.current
+      ) {
         setNoticesPanelOpen(true)
         toast.warning(notice.title, {
           description: notice.message,
@@ -487,31 +530,59 @@ function ClassroomRoomPage() {
   if (isError || !sessionDetail) {
     const status = (error as { response?: { status?: number } })?.response
       ?.status
+    const errorBackTarget: {
+      to: string
+      params?: Record<string, string>
+      search?: Record<string, string>
+      label: string
+    } =
+      isTeacher && !isStudent
+        ? {
+            to: "/teacher",
+            search: { tab: "classroom" },
+            label: "Quay lại Lớp học của tôi",
+          }
+        : isAdmin && !isStudent
+          ? {
+              to: "/admin/$section",
+              params: { section: "classes" },
+              label: "Quay lại Quản lý Lớp học",
+            }
+          : {
+              to: "/courses",
+              label: "Quay lại Khóa học & Lớp học",
+            }
+
     return (
-      <Card
-        data-testid="classroom-error"
-        className="max-w-lg mx-auto my-10 p-6 text-center space-y-4 bg-surface"
-      >
-        <AlertCircle className="size-10 text-destructive mx-auto" />
-        <h1 className="text-xl font-bold text-foreground">
-          {status === 403
-            ? "Bạn chưa có quyền tham gia phòng học này"
-            : "Không tìm thấy phòng học"}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {status === 403
-            ? "Chỉ giảng viên tạo phòng hoặc học viên của lớp học này mới có thể tham gia buổi học."
-            : "Liên kết phòng học không tồn tại hoặc đã bị xóa."}
-        </p>
-        <div className="flex justify-center gap-2 pt-2">
-          <Link to="/courses">
-            <Button variant="outline" size="sm" className="gap-1.5">
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              Về Khóa học &amp; Lớp học
-            </Button>
+      <div className="max-w-lg mx-auto my-10 space-y-4">
+        <div>
+          <Link
+            to={errorBackTarget.to as never}
+            params={errorBackTarget.params as never}
+            search={errorBackTarget.search as never}
+            className={BACK_NAV_CLASSNAME}
+          >
+            <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+            {errorBackTarget.label}
           </Link>
         </div>
-      </Card>
+        <Card
+          data-testid="classroom-error"
+          className="p-6 text-center space-y-4 bg-surface"
+        >
+          <AlertCircle className="size-10 text-destructive mx-auto" />
+          <h1 className="text-xl font-bold text-foreground">
+            {status === 403
+              ? "Bạn chưa có quyền tham gia phòng học này"
+              : "Không tìm thấy phòng học"}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {status === 403
+              ? "Chỉ giảng viên tạo phòng hoặc học viên của lớp học này mới có thể tham gia buổi học."
+              : "Liên kết phòng học không tồn tại hoặc đã bị xóa."}
+          </p>
+        </Card>
+      </div>
     )
   }
 
@@ -539,36 +610,36 @@ function ClassroomRoomPage() {
     return (
       <div
         data-testid="classroom-ended-view"
-        className="max-w-3xl mx-auto space-y-6 py-4"
+        className="max-w-3xl mx-auto space-y-4 py-4"
       >
+        <div>
+          <Link
+            to={isHost ? "/teacher" : "/courses/$courseId"}
+            params={isHost ? {} : { courseId: sessionDetail.course_id }}
+            className={BACK_NAV_CLASSNAME}
+          >
+            <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+            {isHost ? "Quay lại Lớp học của tôi" : "Quay lại khóa học"}
+          </Link>
+        </div>
+
         <Card className="p-6 space-y-5 bg-surface">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <Badge
-                variant={
-                  sessionDetail.status === "ENDED" ? "outline" : "destructive"
-                }
-              >
-                {sessionDetail.status === "ENDED"
-                  ? "Buổi học đã kết thúc"
-                  : "Buổi học đã bị hủy"}
-              </Badge>
-              <h1 className="text-2xl font-bold text-foreground">
-                {sessionDetail.title}
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                {sessionDetail.class_name} · {sessionDetail.course_title}
-              </p>
-            </div>
-            <Link
-              to={isHost ? "/teacher" : "/courses/$courseId"}
-              params={isHost ? {} : { courseId: sessionDetail.course_id }}
+          <div className="space-y-1">
+            <Badge
+              variant={
+                sessionDetail.status === "ENDED" ? "outline" : "destructive"
+              }
             >
-              <Button variant="outline" className="gap-1.5">
-                <ArrowLeft className="size-4" aria-hidden="true" />
-                {isHost ? "Quay lại Lớp học của tôi" : "Quay lại khóa học"}
-              </Button>
-            </Link>
+              {sessionDetail.status === "ENDED"
+                ? "Buổi học đã kết thúc"
+                : "Buổi học đã bị hủy"}
+            </Badge>
+            <h1 className="text-2xl font-bold text-foreground">
+              {sessionDetail.title}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {sessionDetail.class_name} · {sessionDetail.course_title}
+            </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-border/80 bg-muted/35 p-4 text-xs">
@@ -670,9 +741,9 @@ function ClassroomRoomPage() {
           <Link
             to={isHost ? "/teacher" : "/courses/$courseId"}
             params={isHost ? {} : { courseId: sessionDetail.course_id }}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            className={BACK_NAV_CLASSNAME}
           >
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
+            <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
             {isHost ? "Quay lại Lớp học của tôi" : "Quay lại khóa học"}
           </Link>
         </div>
@@ -929,12 +1000,52 @@ function ClassroomRoomPage() {
             <Button
               type="button"
               size="sm"
-              variant={unacknowledgedCount > 0 ? "default" : "outline"}
+              variant={attentionAlertsMuted ? "secondary" : "outline"}
+              data-testid="host-toggle-attention-alerts"
+              aria-pressed={attentionAlertsMuted}
+              aria-label={
+                attentionAlertsMuted
+                  ? "Bật lại thông báo cảnh báo tập trung"
+                  : "Tắt thông báo cảnh báo tập trung"
+              }
+              title={
+                attentionAlertsMuted
+                  ? "Đang tắt tự động hiện cảnh báo — nhấn để bật lại"
+                  : "Tắt tự động hiện cảnh báo khi đang giảng dạy"
+              }
+              className="h-8 px-2.5 text-xs gap-1.5"
+              onClick={handleToggleAttentionAlertsMuted}
+            >
+              {attentionAlertsMuted ? (
+                <Bell className="size-3.5" aria-hidden="true" />
+              ) : (
+                <BellOff className="size-3.5" aria-hidden="true" />
+              )}
+              <span>
+                {attentionAlertsMuted ? "Bật thông báo" : "Tắt thông báo"}
+              </span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant={
+                !attentionAlertsMuted && unacknowledgedCount > 0
+                  ? "default"
+                  : "outline"
+              }
               data-testid="host-attention-notices-trigger"
               className="h-8 px-2.5 text-xs gap-1.5"
               onClick={() => setNoticesPanelOpen((v) => !v)}
             >
-              <Bell className="size-3.5" aria-hidden="true" />
+              {attentionAlertsMuted ? (
+                <BellOff
+                  className="size-3.5 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Bell className="size-3.5" aria-hidden="true" />
+              )}
               <span>Thông báo chú ý ({activeNotices.length})</span>
             </Button>
           </div>
@@ -948,9 +1059,19 @@ function ClassroomRoomPage() {
           className="p-3 bg-surface border-border space-y-2"
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-foreground">
-              Thông báo quan sát theo ngữ cảnh ({activeNotices.length})
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-semibold text-foreground">
+                Thông báo quan sát theo ngữ cảnh ({activeNotices.length})
+              </p>
+              {attentionAlertsMuted && (
+                <Badge
+                  variant="secondary"
+                  className="text-[10px] font-medium text-muted-foreground"
+                >
+                  Đang tắt tự động thông báo
+                </Badge>
+              )}
+            </div>
             <Button
               type="button"
               size="sm"

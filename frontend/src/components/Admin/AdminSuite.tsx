@@ -51,6 +51,7 @@ import {
   PageHeader,
   StatusBadge,
 } from "@/components/DesignSystem/AdaptivePrimitives"
+import { getAssessmentTypeLabel } from "@/components/Student/StudentAssessmentCard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -125,8 +126,23 @@ export const VALID_ADMIN_SECTIONS = new Set([
 /* MAIN ADMIN SUITE SHELL                                                    */
 /* ========================================================================= */
 
+export function formatAdminRoleLabel(role: string): string {
+  switch (normalizeRole(role)) {
+    case SystemRole.ADMIN:
+      return "Quản trị viên"
+    case SystemRole.TEACHER:
+      return "Giảng viên"
+    case SystemRole.STUDENT:
+      return "Học viên"
+    case SystemRole.USER:
+      return "Người dùng (cũ)"
+    default:
+      return role
+  }
+}
+
 export function AdminSuite({ section = "dashboard" }: { section?: string }) {
-  const { user: currentUser, isUserLoading, isAdmin } = useAuth()
+  const { user: currentUser, isUserLoading, isAdmin, isTeacher } = useAuth()
   const activeSection = VALID_ADMIN_SECTIONS.has(section)
     ? section
     : "dashboard"
@@ -163,9 +179,15 @@ export function AdminSuite({ section = "dashboard" }: { section?: string }) {
           </span>
           .
         </p>
-        <Link to="/user/dashboard">
-          <Button variant="outline">Quay lại Bảng điều khiển Học tập</Button>
-        </Link>
+        {isTeacher ? (
+          <Link to="/teacher">
+            <Button variant="outline">Quay lại Không gian Giảng dạy</Button>
+          </Link>
+        ) : (
+          <Link to="/user/dashboard">
+            <Button variant="outline">Quay lại Bảng điều khiển Học tập</Button>
+          </Link>
+        )}
       </div>
     )
   }
@@ -224,6 +246,40 @@ function AdminOverviewDashboard() {
     queryKey: ["adminUsers", 1, "", "ALL"],
     queryFn: () => AdminService.getUsers({ page: 1, pageSize: 6 }),
   })
+
+  const { data: studentUsersSummary, refetch: refetchStudentSummary } =
+    useQuery({
+      queryKey: ["adminUsers", "count", SystemRole.STUDENT],
+      retry: false,
+      queryFn: async () => {
+        try {
+          return await AdminService.getUsers({
+            page: 1,
+            pageSize: 1,
+            role: SystemRole.STUDENT,
+          })
+        } catch {
+          return null
+        }
+      },
+    })
+
+  const { data: teacherUsersSummary, refetch: refetchTeacherSummary } =
+    useQuery({
+      queryKey: ["adminUsers", "count", SystemRole.TEACHER],
+      retry: false,
+      queryFn: async () => {
+        try {
+          return await AdminService.getUsers({
+            page: 1,
+            pageSize: 1,
+            role: SystemRole.TEACHER,
+          })
+        } catch {
+          return null
+        }
+      },
+    })
 
   const {
     data: coursesData,
@@ -338,12 +394,21 @@ function AdminOverviewDashboard() {
 
   const handleRefreshAll = () => {
     refetchUsers()
+    refetchStudentSummary()
+    refetchTeacherSummary()
     refetchCourses()
     refetchClasses()
     refetchHealth()
     refetchReady()
     toast.success("Đã làm mới dữ liệu bảng điều khiển")
   }
+
+  const studentRoleTotal = studentUsersSummary?.total
+  const teacherRoleTotal = teacherUsersSummary?.total
+  const usersRoleSubtext =
+    typeof studentRoleTotal === "number" && typeof teacherRoleTotal === "number"
+      ? `${studentRoleTotal} Học viên · ${teacherRoleTotal} Giảng viên`
+      : "Tài khoản Học viên, Giảng viên & Quản trị viên"
 
   return (
     <div className="space-y-8">
@@ -377,7 +442,7 @@ function AdminOverviewDashboard() {
           <KpiMetricCard
             label="Người dùng đã đăng ký"
             value={totalUsers}
-            subtext="Tài khoản USER & ADMIN đang hoạt động"
+            subtext={usersRoleSubtext}
             icon={Users}
             tone="default"
             isLoading={isUsersLoading}
@@ -1886,9 +1951,16 @@ function UserManagementSection() {
   const [roleFilter, setRoleFilter] = useState<string>("ALL")
   const [page, setPage] = useState<number>(1)
   const [selectedUser, setSelectedUser] = useState<AdminUserItem | null>(null)
-  const [editRole, setEditRole] = useState<string>(SystemRole.USER)
+  const [editRole, setEditRole] = useState<string>(SystemRole.STUDENT)
   const [editActive, setEditActive] = useState<boolean>(true)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
+
+  const resolveEditableRole = (u: AdminUserItem): string => {
+    if (hasRole(u, SystemRole.ADMIN)) return SystemRole.ADMIN
+    if (hasRole(u, SystemRole.TEACHER)) return SystemRole.TEACHER
+    if (hasRole(u, SystemRole.STUDENT)) return SystemRole.STUDENT
+    return SystemRole.STUDENT
+  }
 
   const {
     data: usersResponse,
@@ -1978,15 +2050,23 @@ function UserManagementSection() {
               setPage(1)
             }}
           >
-            <SelectTrigger className="w-[150px] text-xs h-9">
+            <SelectTrigger
+              aria-label="Lọc theo vai trò"
+              className="w-[175px] text-xs h-9"
+            >
               <SelectValue placeholder="Lọc theo vai trò" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Tất cả Vai trò</SelectItem>
-              <SelectItem value={SystemRole.ADMIN}>
-                {SystemRole.ADMIN}
+              <SelectItem value={SystemRole.STUDENT}>
+                Học viên ({SystemRole.STUDENT})
               </SelectItem>
-              <SelectItem value={SystemRole.USER}>{SystemRole.USER}</SelectItem>
+              <SelectItem value={SystemRole.TEACHER}>
+                Giảng viên ({SystemRole.TEACHER})
+              </SelectItem>
+              <SelectItem value={SystemRole.ADMIN}>
+                Quản trị viên ({SystemRole.ADMIN})
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -2057,11 +2137,13 @@ function UserManagementSection() {
                           variant={
                             normalizeRole(r) === SystemRole.ADMIN
                               ? "default"
-                              : "secondary"
+                              : normalizeRole(r) === SystemRole.TEACHER
+                                ? "outline"
+                                : "secondary"
                           }
-                          className="text-[10px] font-mono"
+                          className="text-[10px]"
                         >
-                          {r}
+                          {formatAdminRoleLabel(r)}
                         </Badge>
                       ))}
                       <span className="text-muted-foreground font-mono">
@@ -2077,11 +2159,7 @@ function UserManagementSection() {
                     size="sm"
                     onClick={() => {
                       setSelectedUser(u)
-                      setEditRole(
-                        hasRole(u, SystemRole.ADMIN)
-                          ? SystemRole.ADMIN
-                          : SystemRole.USER,
-                      )
+                      setEditRole(resolveEditableRole(u))
                       setEditActive(u.is_active)
                       setIsDetailOpen(true)
                     }}
@@ -2123,11 +2201,13 @@ function UserManagementSection() {
                             variant={
                               normalizeRole(r) === SystemRole.ADMIN
                                 ? "default"
-                                : "secondary"
+                                : normalizeRole(r) === SystemRole.TEACHER
+                                  ? "outline"
+                                  : "secondary"
                             }
-                            className="text-[10px] font-mono"
+                            className="text-[10px]"
                           >
-                            {r}
+                            {formatAdminRoleLabel(r)}
                           </Badge>
                         ))}
                       </div>
@@ -2151,11 +2231,7 @@ function UserManagementSection() {
                         size="sm"
                         onClick={() => {
                           setSelectedUser(u)
-                          setEditRole(
-                            hasRole(u, SystemRole.ADMIN)
-                              ? SystemRole.ADMIN
-                              : SystemRole.USER,
-                          )
+                          setEditRole(resolveEditableRole(u))
                           setEditActive(u.is_active)
                           setIsDetailOpen(true)
                         }}
@@ -2203,7 +2279,8 @@ function UserManagementSection() {
           <DialogHeader>
             <DialogTitle>Quản lý Tài khoản Người dùng</DialogTitle>
             <DialogDescription className="text-xs">
-              Cập nhật vai trò hệ thống (USER / ADMIN) hoặc trạng thái tài khoản
+              Cập nhật vai trò hệ thống (STUDENT / TEACHER / ADMIN) hoặc trạng
+              thái tài khoản
             </DialogDescription>
           </DialogHeader>
           {selectedUser && (
@@ -2226,15 +2303,21 @@ function UserManagementSection() {
               <div className="space-y-2">
                 <Label className="text-xs">Vai trò Hệ thống được gán</Label>
                 <Select value={editRole} onValueChange={setEditRole}>
-                  <SelectTrigger className="text-xs">
+                  <SelectTrigger
+                    aria-label="Vai trò Hệ thống được gán"
+                    className="text-xs"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={SystemRole.USER}>
-                      {SystemRole.USER} (Người dùng tiêu chuẩn)
+                    <SelectItem value={SystemRole.STUDENT}>
+                      Học viên ({SystemRole.STUDENT})
+                    </SelectItem>
+                    <SelectItem value={SystemRole.TEACHER}>
+                      Giảng viên ({SystemRole.TEACHER})
                     </SelectItem>
                     <SelectItem value={SystemRole.ADMIN}>
-                      {SystemRole.ADMIN} (Quản trị viên hệ thống)
+                      Quản trị viên ({SystemRole.ADMIN})
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -2312,23 +2395,65 @@ function RoleMatrixSection() {
     },
   })
 
-  const roles = rolesData?.roles ?? []
+  const rawRoles =
+    rolesData?.roles ??
+    (rolesData as { items?: AdminRolesListResponse["roles"] } | undefined)
+      ?.items ??
+    []
   const availablePermissions = rolesData?.available_permissions ?? []
-  const userRole = roles.find((r) => normalizeRole(r.name) === SystemRole.USER)
-  const adminRole = roles.find(
+  const studentRole = rawRoles.find(
+    (r) => normalizeRole(r.name) === SystemRole.STUDENT,
+  )
+  const teacherRole = rawRoles.find(
+    (r) => normalizeRole(r.name) === SystemRole.TEACHER,
+  )
+  const userRole = rawRoles.find(
+    (r) => normalizeRole(r.name) === SystemRole.USER,
+  )
+  const adminRole = rawRoles.find(
     (r) => normalizeRole(r.name) === SystemRole.ADMIN,
   )
 
-  const toggleUserPermission = (perm: string, checked: boolean) => {
-    if (!userRole) return
-    const current = new Set(userRole.permissions)
+  const editableRoles =
+    studentRole || teacherRole
+      ? [
+          {
+            roleName: SystemRole.STUDENT,
+            label: "Học viên (STUDENT)",
+            shortLabel: "STUDENT",
+            role: studentRole,
+          },
+          {
+            roleName: SystemRole.TEACHER,
+            label: "Giảng viên (TEACHER)",
+            shortLabel: "TEACHER",
+            role: teacherRole,
+          },
+        ]
+      : [
+          {
+            roleName: SystemRole.USER,
+            label: "Người dùng (USER)",
+            shortLabel: "USER",
+            role: userRole,
+          },
+        ]
+
+  const toggleRolePermission = (
+    roleName: string,
+    targetRole: { permissions: string[] } | undefined,
+    perm: string,
+    checked: boolean,
+  ) => {
+    if (!targetRole) return
+    const current = new Set(targetRole.permissions)
     if (checked) {
       current.add(perm)
     } else {
       current.delete(perm)
     }
     updatePermsMutation.mutate({
-      roleName: SystemRole.USER,
+      roleName,
       permissions: Array.from(current),
     })
   }
@@ -2337,7 +2462,7 @@ function RoleMatrixSection() {
     <div className="space-y-6">
       <PageHeader
         title="Vai trò & Phân quyền"
-        meta="2 Vai trò Hệ thống"
+        meta={`${editableRoles.length + 1} Vai trò Hệ thống`}
         actions={
           <Button
             variant="outline"
@@ -2373,35 +2498,49 @@ function RoleMatrixSection() {
           ) : isCompactViewport ? (
             <div className="divide-y divide-border">
               {availablePermissions.map((perm) => {
-                const hasUserPerm =
-                  userRole?.permissions.includes(perm) ?? false
                 const hasAdminPerm =
                   adminRole?.permissions.includes(perm) ?? true
                 return (
-                  <div
-                    key={perm}
-                    className="flex items-center justify-between gap-3 px-4 py-2.5"
-                  >
-                    <div className="min-w-0">
+                  <div key={perm} className="space-y-2.5 px-4 py-3">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="font-mono text-xs font-medium text-foreground break-all">
                         {perm}
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <span className="text-[11px] text-muted-foreground shrink-0">
                         ADMIN: {hasAdminPerm ? "Toàn quyền" : "—"}
-                      </div>
+                      </span>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={hasUserPerm ? "default" : "outline"}
-                      className="h-8 min-w-[84px] text-xs shrink-0"
-                      disabled={updatePermsMutation.isPending}
-                      aria-pressed={hasUserPerm}
-                      aria-label={`Cấp quyền ${perm} cho vai trò USER`}
-                      onClick={() => toggleUserPermission(perm, !hasUserPerm)}
-                    >
-                      {hasUserPerm ? "Đã cấp" : "Chưa cấp"}
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      {editableRoles.map((entry) => {
+                        const hasPerm =
+                          entry.role?.permissions.includes(perm) ?? false
+                        return (
+                          <Button
+                            key={entry.roleName}
+                            type="button"
+                            size="sm"
+                            variant={hasPerm ? "default" : "outline"}
+                            className="h-8 text-xs"
+                            disabled={
+                              !entry.role || updatePermsMutation.isPending
+                            }
+                            aria-pressed={hasPerm}
+                            aria-label={`Cấp quyền ${perm} cho vai trò ${entry.roleName}`}
+                            onClick={() =>
+                              toggleRolePermission(
+                                entry.roleName,
+                                entry.role,
+                                perm,
+                                !hasPerm,
+                              )
+                            }
+                          >
+                            {entry.shortLabel}:{" "}
+                            {hasPerm ? "Đã cấp" : "Chưa cấp"}
+                          </Button>
+                        )
+                      })}
+                    </div>
                   </div>
                 )
               })}
@@ -2411,18 +2550,18 @@ function RoleMatrixSection() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Mã Quyền hạn</TableHead>
+                  {editableRoles.map((entry) => (
+                    <TableHead key={entry.roleName} className="text-center">
+                      {entry.label}
+                    </TableHead>
+                  ))}
                   <TableHead className="text-center">
-                    Vai trò USER (Cấu hình linh hoạt)
-                  </TableHead>
-                  <TableHead className="text-center">
-                    Vai trò ADMIN (Toàn quyền)
+                    Quản trị viên (ADMIN)
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {availablePermissions.map((perm) => {
-                  const hasUserPerm =
-                    userRole?.permissions.includes(perm) ?? false
                   const hasAdminPerm =
                     adminRole?.permissions.includes(perm) ?? true
                   return (
@@ -2430,16 +2569,32 @@ function RoleMatrixSection() {
                       <TableCell className="font-mono text-xs font-medium">
                         {perm}
                       </TableCell>
-                      <TableCell className="text-center">
-                        <Checkbox
-                          checked={hasUserPerm}
-                          disabled={updatePermsMutation.isPending}
-                          onCheckedChange={(checked) =>
-                            toggleUserPermission(perm, Boolean(checked))
-                          }
-                          aria-label={`Cấp quyền ${perm} cho vai trò USER`}
-                        />
-                      </TableCell>
+                      {editableRoles.map((entry) => {
+                        const hasPerm =
+                          entry.role?.permissions.includes(perm) ?? false
+                        return (
+                          <TableCell
+                            key={entry.roleName}
+                            className="text-center"
+                          >
+                            <Checkbox
+                              checked={hasPerm}
+                              disabled={
+                                !entry.role || updatePermsMutation.isPending
+                              }
+                              onCheckedChange={(checked) =>
+                                toggleRolePermission(
+                                  entry.roleName,
+                                  entry.role,
+                                  perm,
+                                  Boolean(checked),
+                                )
+                              }
+                              aria-label={`Cấp quyền ${perm} cho vai trò ${entry.roleName}`}
+                            />
+                          </TableCell>
+                        )
+                      })}
                       <TableCell className="text-center">
                         {hasAdminPerm ? (
                           <CheckCircle2
@@ -3063,11 +3218,8 @@ function AdminAssessmentsSection() {
                       {a.title}
                     </TableCell>
                     <TableCell>
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] font-mono"
-                      >
-                        {a.assessment_type}
+                      <Badge variant="outline" className="text-[10px]">
+                        {getAssessmentTypeLabel(a.assessment_type)}
                       </Badge>
                     </TableCell>
                     <TableCell>

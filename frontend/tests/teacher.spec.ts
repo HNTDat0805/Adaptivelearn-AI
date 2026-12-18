@@ -587,6 +587,8 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     }
     let lastScanCourseId = ""
     let lastBulkCourseId = ""
+    let lastAssessmentPatchedStatus = ""
+    const assessmentsStore: Array<Record<string, unknown>> = []
 
     await page.addInitScript(() => {
       window.localStorage.setItem("access_token", "mock-teacher-jwt")
@@ -776,6 +778,58 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
         },
       })
     })
+    await page.route("**/api/v1/assessments**", async (route) => {
+      const url = route.request().url()
+      const method = route.request().method()
+      if (url.endsWith("/questions") && method === "POST") {
+        await route.fulfill({
+          status: 201,
+          json: {
+            id: "aq-imported-1",
+            assessment_id: "ass-csdl-1",
+            question_id: "q-imported-1",
+            position: 1,
+            points: 1.0,
+          },
+        })
+        return
+      }
+      if (method === "POST" && url.endsWith("/assessments")) {
+        const body = route.request().postDataJSON() as Record<string, unknown>
+        const created = {
+          id: "ass-csdl-1",
+          course_id: body.course_id,
+          class_id: body.class_id,
+          creator_id: TEACHER_USER.id,
+          title: String(body.title),
+          assessment_type: String(body.assessment_type ?? "QUIZ"),
+          status: "DRAFT",
+          time_limit_minutes: body.time_limit_minutes ?? 30,
+          max_attempts: 1,
+          passing_score_percentage: body.passing_score_percentage ?? 60,
+          require_camera: Boolean(body.require_camera),
+          prevent_tab_switch: Boolean(body.prevent_tab_switch),
+        }
+        assessmentsStore.unshift(created)
+        await route.fulfill({ status: 201, json: created })
+        return
+      }
+      if (method === "PATCH" && url.includes("/assessments/ass-csdl-1")) {
+        const body = route.request().postDataJSON() as { status?: string }
+        lastAssessmentPatchedStatus = body.status ?? ""
+        if (assessmentsStore[0] && body.status) {
+          assessmentsStore[0].status = body.status
+        }
+        await route.fulfill({ status: 200, json: assessmentsStore[0] })
+        return
+      }
+      await route.fulfill({
+        json: {
+          items: assessmentsStore,
+          total: assessmentsStore.length,
+        },
+      })
+    })
 
     await page.goto("/teacher")
 
@@ -807,7 +861,10 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     ).toBeVisible()
     await expect(page.getByText("Trần Thị An")).toBeVisible()
 
-    // 3. Question Bank section has zero Sparkles icons, selects course/subject, scans & bulk imports questions
+    // Switch back to Lớp CSDL B1 (courseBId) before opening Đánh giá
+    await switcher.getByRole("button", { name: /Lớp CSDL B1/i }).click()
+
+    // 3. Simplified Assessment Creator has zero Sparkles icons, zero Draft/Publish buttons, imports bold-answered file & creates assessment
     const qbLink = page
       .getByTestId("top-navbar")
       .getByRole("link", { name: "Đánh giá" })
@@ -816,45 +873,46 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
 
     await expect(
       page
-        .getByRole("heading", { name: /Ngân hàng Câu hỏi/i })
+        .getByRole("heading", { name: /Tạo bài kiểm tra/i })
         .locator("svg.lucide-sparkles"),
     ).toHaveCount(0)
-
-    await page.getByLabel("Chọn khóa học cho ngân hàng câu hỏi").click()
-    await page.getByRole("option", { name: "Cơ sở Dữ liệu" }).click()
-
-    await page.getByRole("button", { name: /Nhập từ PDF \/ Word/i }).click()
-    const importDialog = page.getByRole("dialog")
+    await expect(page.getByRole("button", { name: /Xuất bản/i })).toHaveCount(0)
     await expect(
-      importDialog.getByText(/Quét câu hỏi từ PDF \/ Word/i),
-    ).toBeVisible()
+      page.getByRole("button", { name: /Chuyển nháp/i }),
+    ).toHaveCount(0)
 
-    await importDialog.getByTestId("question-import-file-input").setInputFiles({
+    await page.locator("#assessment-title-input").fill("Kiểm tra CSDL #1")
+    await page.getByRole("tab", { name: /Import từ file câu hỏi/i }).click()
+
+    await page.getByTestId("question-import-file-input").setInputFiles({
       name: "ngan-hang-csdl.txt",
       mimeType: "text/plain",
       buffer: Buffer.from(
-        "1. Khóa chính (Primary Key) có tính chất nào?\nA. Duy nhất và không NULL\nB. Cho phép trùng lặp\nĐáp án: A",
+        "1. Khóa chính (Primary Key) có tính chất nào?\n**A. Duy nhất và không NULL**\nB. Cho phép trùng lặp",
       ),
     })
-    await importDialog.getByRole("button", { name: "Quét câu hỏi" }).click()
     await expect.poll(() => lastScanCourseId).toBe(courseBId)
 
-    const previewList = importDialog.getByTestId("scanned-questions-preview")
+    const previewList = page.getByTestId("scanned-questions-preview")
     await expect(previewList).toBeVisible()
     await expect(
       previewList.getByTestId("scanned-question-1").getByRole("textbox"),
     ).toHaveValue("Khóa chính (Primary Key) có tính chất nào?")
 
-    await importDialog
-      .getByRole("button", { name: /Lưu 2 câu hỏi vào ngân hàng/i })
-      .click()
+    await page.getByTestId("add-scanned-questions-btn").click()
+    await expect(page.getByTestId("staged-questions-list")).toContainText(
+      "Khóa chính (Primary Key) có tính chất nào?",
+    )
+    await expect(page.getByTestId("staged-questions-list")).toContainText(
+      "Lệnh SQL nào dùng để truy vấn dữ liệu?",
+    )
+
+    await page.getByTestId("create-assessment-submit-btn").click()
     await expect.poll(() => lastBulkCourseId).toBe(courseBId)
+    await expect.poll(() => lastAssessmentPatchedStatus).toBe("PUBLISHED")
     await expect(
-      page.getByText("Khóa chính (Primary Key) có tính chất nào?"),
-    ).toBeVisible()
-    await expect(
-      page.getByText("Lệnh SQL nào dùng để truy vấn dữ liệu?"),
-    ).toBeVisible()
+      page.getByTestId("class-assessment-card-ass-csdl-1"),
+    ).toContainText("Kiểm tra CSDL #1")
   })
 
   test("Teacher can delete a class and delete a course with confirmation dialogs", async ({
@@ -1142,5 +1200,70 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await expect(
       algGroup.getByRole("button", { name: "Mở lớp cho khóa này" }),
     ).toBeVisible()
+  })
+
+  test("Course syllabus back navigation returns Teacher to Courses list or course detail instead of Dashboard", async ({
+    page,
+  }) => {
+    const courseId = "aaaa1111-1111-4111-8111-111111111111"
+    const courseItem = {
+      id: courseId,
+      creator_id: TEACHER_USER.id,
+      title: "Giải tích",
+      description: "Giải tích hàm một biến",
+      status: "PUBLISHED",
+      created_at: "2026-12-01T00:00:00Z",
+      updated_at: "2026-12-01T00:00:00Z",
+    }
+
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({ json: [] })
+    })
+    await page.route(`**/api/v1/courses/${courseId}`, async (route) => {
+      await route.fulfill({ json: courseItem })
+    })
+    await page.route(`**/api/v1/courses/${courseId}/classes`, async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route(
+      `**/api/v1/courses/${courseId}/lessons**`,
+      async (route) => {
+        await route.fulfill({ json: { items: [], total: 0 } })
+      },
+    )
+    await page.route("**/api/v1/courses**", async (route) => {
+      if (route.request().url().endsWith(`/courses/${courseId}`)) {
+        await route.fulfill({ json: courseItem })
+        return
+      }
+      await route.fulfill({
+        json: {
+          items: [courseItem],
+          pagination: { page: 1, page_size: 100, total: 1, pages: 1 },
+        },
+      })
+    })
+
+    // 1. Visiting syllabus directly as TEACHER returns to /teacher?tab=courses
+    await page.goto(`/courses/${courseId}`)
+    const backToCourses = page.getByRole("link", {
+      name: "Quay lại khóa học & lớp học",
+    })
+    await expect(backToCourses).toBeVisible()
+    await backToCourses.click()
+    await expect(page).toHaveURL(/\/teacher\?tab=courses/)
+    await expect(page.getByTestId("teacher-course-list")).toBeVisible()
+
+    // 2. Visiting syllabus from course detail returns to /teacher?tab=courses&view=detail
+    await page.goto(`/courses/${courseId}?from=teacher-detail`)
+    const backToDetail = page.getByRole("link", {
+      name: "Quay lại chi tiết khóa học",
+    })
+    await expect(backToDetail).toBeVisible()
+    await backToDetail.click()
+    await expect(page).toHaveURL(
+      new RegExp(`/teacher\\?tab=courses&view=detail&courseId=${courseId}`),
+    )
+    await expect(page.getByTestId("teacher-course-detail")).toBeVisible()
   })
 })

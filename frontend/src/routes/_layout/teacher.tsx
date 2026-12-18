@@ -13,14 +13,11 @@ import {
   ArrowUp,
   BookOpen,
   CheckCircle2,
-  ClipboardList,
   Copy,
   Edit3,
   ExternalLink,
   Eye,
-  FileCheck2,
   FileText,
-  FileUp,
   GraduationCap,
   Layers,
   Loader2,
@@ -37,7 +34,6 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import {
-  type AssessmentResponse,
   AssessmentsService,
   ClassesService,
   ContentService,
@@ -46,8 +42,6 @@ import {
   type LessonListResponse,
   type LessonResponse,
   LessonsService,
-  type QuestionResponse,
-  QuestionsService,
 } from "@/client"
 import { client } from "@/client/client.gen"
 import {
@@ -55,10 +49,14 @@ import {
   TeacherService,
   type TeacherStudentDetailResponse,
 } from "@/client/teacherService"
+import {
+  BackNavButton,
+  ErrorStateCard,
+} from "@/components/DesignSystem/AdaptivePrimitives"
 import { MonitoringIntelligencePanel } from "@/components/monitoring/MonitoringIntelligencePanel"
+import { AssessmentCreatorPanel } from "@/components/Teacher/AssessmentCreatorPanel"
 import { LiveExamProctoringTab } from "@/components/Teacher/LiveExamProctoringTab"
 import { OnlineClassroomHub } from "@/components/Teacher/OnlineClassroomHub"
-import { QuestionImportDialog } from "@/components/Teacher/QuestionImportDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -69,7 +67,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -252,19 +249,6 @@ function TeacherDashboardPage() {
   const [newClassDesc, setNewClassDesc] = useState("")
   const [newClassPublish, setNewClassPublish] = useState(true)
 
-  // Question Bank State
-  const [newQuestionDialogOpen, setNewQuestionDialogOpen] = useState(false)
-  const [newQuestionText, setNewQuestionText] = useState("")
-  const [newQuestionDifficulty, setNewQuestionDifficulty] = useState("MEDIUM")
-  const [newQuestionType, setNewQuestionType] = useState("SINGLE_CHOICE")
-  const [opt1, setOpt1] = useState("")
-  const [opt2, setOpt2] = useState("")
-  const [opt3, setOpt3] = useState("")
-  const [opt4, setOpt4] = useState("")
-  const [correctOpts, setCorrectOpts] = useState<number[]>([1])
-  const [questionDifficultyFilter, setQuestionDifficultyFilter] =
-    useState("ALL")
-
   // Lesson & Media Authoring State (Phase 04)
   const [authorCourseId, setAuthorCourseId] = useState(() =>
     searchTab === "courses" &&
@@ -282,28 +266,9 @@ function TeacherDashboardPage() {
   const [uploadDocFile, setUploadDocFile] = useState<File | null>(null)
   const uploadDocInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Assessment Question Attachment State (Phase 05)
-  const [managingAssessmentId, setManagingAssessmentId] = useState("")
-  const [questionBankCourseId, setQuestionBankCourseId] = useState("")
-  const [importQuestionsDialogOpen, setImportQuestionsDialogOpen] =
-    useState(false)
   const [deletingCourse, setDeletingCourse] = useState<CourseResponse | null>(
     null,
   )
-
-  // Assessment Creation State
-  const [newAssessmentDialogOpen, setNewAssessmentDialogOpen] = useState(false)
-  const [newAssessmentTitle, setNewAssessmentTitle] = useState("")
-  const [newAssessmentType, setNewAssessmentType] = useState("QUIZ")
-  const [newAssessmentMinutes, setNewAssessmentMinutes] = useState("30")
-  const [newAssessmentPassingScore, setNewAssessmentPassingScore] =
-    useState("60")
-  const [newAssessmentRequireCamera, setNewAssessmentRequireCamera] =
-    useState(false)
-  const [newAssessmentPreventTabSwitch, setNewAssessmentPreventTabSwitch] =
-    useState(false)
-  const [newAssessmentMaxViolations, setNewAssessmentMaxViolations] =
-    useState("3")
 
   // 1. Fetch Teacher Classes
   const {
@@ -417,7 +382,11 @@ function TeacherDashboardPage() {
   }, [selectedClassId, canTeach, queryClient])
 
   // 2. Fetch Student Roster
-  const { data: studentsData } = useQuery({
+  const {
+    data: studentsData,
+    isError: isStudentsError,
+    refetch: refetchStudents,
+  } = useQuery({
     queryKey: ["teacherStudents", selectedClassId, studentPage, studentSearch],
     queryFn: () =>
       TeacherService.getClassStudents(
@@ -471,12 +440,6 @@ function TeacherDashboardPage() {
   )
   const editingCourse =
     manageableCourses.find((c) => c.id === editingCourseId) ?? null
-  const activeQuestionCourseId =
-    questionBankCourseId || currentCourseId || manageableCourses[0]?.id || ""
-  const activeQuestionCourse =
-    manageableCourses.find((c) => c.id === activeQuestionCourseId) ??
-    availableCourses.find((c) => c.id === activeQuestionCourseId) ??
-    null
 
   useEffect(() => {
     if (courseView === "edit" && editingCourse) {
@@ -487,23 +450,6 @@ function TeacherDashboardPage() {
       )
     }
   }, [courseView, editingCourse])
-
-  // 9. Fetch Question Bank for Selected Subject/Course
-  const { data: questionsData, refetch: refetchQuestions } = useQuery({
-    queryKey: ["teacherCourseQuestions", activeQuestionCourseId],
-    queryFn: async () => {
-      if (!activeQuestionCourseId) return null
-      const res =
-        await QuestionsService.listCourseQuestionsApiV1QuestionsCourseCourseIdGet(
-          {
-            path: { course_id: activeQuestionCourseId },
-            query: { page: 1, page_size: 100 },
-          },
-        )
-      return res.data
-    },
-    enabled: !!activeQuestionCourseId && activeTab === "assessments",
-  })
 
   // 10. Fetch Assessments for Current Class Cohort
   const { data: classAssessmentsData, refetch: refetchAssessments } = useQuery({
@@ -569,31 +515,6 @@ function TeacherDashboardPage() {
       },
       enabled: !!effectiveAuthorLessonId && activeTab === "courses",
     })
-
-  // 13. Fetch Selected Assessment Details (Attached Questions)
-  const {
-    data: managingAssessmentDetail,
-    refetch: refetchManagingAssessmentDetail,
-  } = useQuery({
-    queryKey: ["teacherManagingAssessment", managingAssessmentId],
-    queryFn: async (): Promise<AssessmentResponse | null> => {
-      if (!managingAssessmentId) return null
-      const res =
-        await AssessmentsService.getAssessmentApiV1AssessmentsAssessmentIdGet({
-          path: { assessment_id: managingAssessmentId },
-        })
-      if (res.data && "assessment_questions" in res.data) {
-        return res.data
-      }
-      return res.data
-        ? ({
-            ...res.data,
-            assessment_questions: [],
-          } as unknown as AssessmentResponse)
-        : null
-    },
-    enabled: !!managingAssessmentId && activeTab === "assessments",
-  })
 
   const selectWorkspaceTab = (nextTab: string) => {
     setActiveTab(nextTab)
@@ -908,9 +829,6 @@ function TeacherDashboardPage() {
       if (editingCourseId === deletedCourseId) {
         setEditingCourseId("")
       }
-      if (questionBankCourseId === deletedCourseId) {
-        setQuestionBankCourseId("")
-      }
       if (createdCourseForActions?.id === deletedCourseId) {
         setCreatedCourseForActions(null)
       }
@@ -927,78 +845,6 @@ function TeacherDashboardPage() {
     },
     onError: (err: unknown) => {
       toast.error(getApiErrorMessage(err, "Không thể xóa khóa học"))
-    },
-  })
-
-  const toggleCorrectOpt = (optNum: number) => {
-    if (newQuestionType === "MULTIPLE_CHOICE") {
-      setCorrectOpts((prev) => {
-        if (prev.includes(optNum)) {
-          return prev.length > 1 ? prev.filter((item) => item !== optNum) : prev
-        }
-        return [...prev, optNum]
-      })
-    } else {
-      setCorrectOpts([optNum])
-    }
-  }
-
-  const createQuestionMutation = useMutation({
-    mutationFn: async () => {
-      if (!activeQuestionCourseId) throw new Error("Chưa chọn khóa/môn học")
-      return await QuestionsService.createQuestionApiV1QuestionsPost({
-        body: {
-          course_id: activeQuestionCourseId,
-          question_text: newQuestionText,
-          difficulty: newQuestionDifficulty as any,
-          question_type: newQuestionType as any,
-          points: 1.0,
-          options: [
-            {
-              option_text: opt1,
-              position: 1,
-              is_correct: correctOpts.includes(1),
-            },
-            {
-              option_text: opt2,
-              position: 2,
-              is_correct: correctOpts.includes(2),
-            },
-            ...(opt3
-              ? [
-                  {
-                    option_text: opt3,
-                    position: 3,
-                    is_correct: correctOpts.includes(3),
-                  },
-                ]
-              : []),
-            ...(opt4
-              ? [
-                  {
-                    option_text: opt4,
-                    position: 4,
-                    is_correct: correctOpts.includes(4),
-                  },
-                ]
-              : []),
-          ],
-        },
-      })
-    },
-    onSuccess: () => {
-      toast.success("Đã thêm câu hỏi vào Ngân hàng Câu hỏi")
-      setNewQuestionDialogOpen(false)
-      setNewQuestionText("")
-      setOpt1("")
-      setOpt2("")
-      setOpt3("")
-      setOpt4("")
-      setCorrectOpts([1])
-      refetchQuestions()
-    },
-    onError: () => {
-      toast.error("Không thể thêm câu hỏi vào ngân hàng")
     },
   })
 
@@ -1328,114 +1174,6 @@ function TeacherDashboardPage() {
     },
   })
 
-  const addQuestionToAssessmentMutation = useMutation({
-    mutationFn: async (params: {
-      assessmentId: string
-      questionId: string
-      position: number
-    }) => {
-      const res =
-        await AssessmentsService.addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPost(
-          {
-            path: { assessment_id: params.assessmentId },
-            body: {
-              question_id: params.questionId,
-              position: params.position,
-            },
-          },
-        )
-      return res.data
-    },
-    onSuccess: () => {
-      toast.success("Đã gắn câu hỏi vào bài kiểm tra")
-      void refetchManagingAssessmentDetail()
-    },
-    onError: () => toast.error("Không thể gắn câu hỏi (có thể đã tồn tại)"),
-  })
-
-  const removeQuestionFromAssessmentMutation = useMutation({
-    mutationFn: async (params: {
-      assessmentId: string
-      questionId: string
-    }) => {
-      await AssessmentsService.removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDelete(
-        {
-          path: {
-            assessment_id: params.assessmentId,
-            question_id: params.questionId,
-          },
-        },
-      )
-    },
-    onSuccess: () => {
-      toast.success("Đã gỡ câu hỏi khỏi bài kiểm tra")
-      void refetchManagingAssessmentDetail()
-    },
-    onError: () => toast.error("Không thể gỡ câu hỏi"),
-  })
-
-  const toggleAssessmentStatusMutation = useMutation({
-    mutationFn: async (params: {
-      assessmentId: string
-      status: "PUBLISHED" | "DRAFT"
-    }) => {
-      const res =
-        await AssessmentsService.updateAssessmentApiV1AssessmentsAssessmentIdPatch(
-          {
-            path: { assessment_id: params.assessmentId },
-            body: { status: params.status },
-          },
-        )
-      return res.data
-    },
-    onSuccess: (updated) => {
-      toast.success(
-        updated.status === "PUBLISHED"
-          ? `Đã mở bài kiểm tra "${updated.title}"`
-          : `Đã chuyển bài kiểm tra "${updated.title}" về bản nháp`,
-      )
-      void refetchAssessments()
-      void refetchManagingAssessmentDetail()
-    },
-    onError: () => toast.error("Không thể cập nhật trạng thái bài kiểm tra"),
-  })
-
-  const createAssessmentMutation = useMutation({
-    mutationFn: async () => {
-      if (!currentCourseId) throw new Error("Chưa liên kết khóa học")
-      return await AssessmentsService.createAssessmentApiV1AssessmentsPost({
-        body: {
-          course_id: currentCourseId,
-          class_id: selectedClassId || null,
-          title: newAssessmentTitle,
-          assessment_type: newAssessmentType as any,
-          time_limit_minutes: newAssessmentMinutes
-            ? Number(newAssessmentMinutes)
-            : null,
-          passing_score_percentage: Number(newAssessmentPassingScore) || 60,
-          max_attempts: 1,
-          require_camera: newAssessmentRequireCamera,
-          prevent_tab_switch: newAssessmentPreventTabSwitch,
-          max_violations: Math.max(
-            1,
-            Math.min(10, Number(newAssessmentMaxViolations) || 3),
-          ),
-        },
-      })
-    },
-    onSuccess: () => {
-      toast.success(
-        "Đã tạo bản nháp bài kiểm tra. Hãy gắn câu hỏi và bấm Xuất bản để sinh viên thấy.",
-      )
-      setNewAssessmentDialogOpen(false)
-      setNewAssessmentTitle("")
-      refetchAssessments()
-    },
-    onError: () => {
-      toast.error("Không thể tạo bài kiểm tra")
-    },
-  })
-
   const handleOpenStudentDetail = async (studentId: string) => {
     try {
       const detail = await TeacherService.getStudentDetail(
@@ -1662,23 +1400,108 @@ function TeacherDashboardPage() {
       HIGH: "CAO",
       MEDIUM: "TRUNG BÌNH",
       LOW: "THẤP",
-      LEARNING: "ĐANG HỌC",
-      IDLE: "TẠM NGHỈ",
-      AT_RISK: "CÓ NGUY CƠ",
-      STRUGGLING: "GẶP KHÓ KHĂN",
-      COMPLETED: "HOÀN THÀNH",
-      BEGINNER: "CƠ BẢN",
-      INTERMEDIATE: "TRUNG BÌNH",
-      ADVANCED: "NÂNG CAO",
-      EASY: "DỄ",
-      HARD: "KHÓ",
-      QUIZ: "BÀI KIỂM TRA",
-      EXAM: "BÀI THI",
+      LEARNING: "Đang học",
+      IDLE: "Tạm nghỉ",
+      INACTIVE: "Chưa hoạt động",
+      NORMAL: "Ổn định",
+      REVIEW_SUGGESTED: "Cần xem xét",
+      AT_RISK: "Cần hỗ trợ",
+      STRUGGLING: "Cần hỗ trợ",
+      COMPLETED: "Hoàn thành",
+      BEGINNER: "Cơ bản",
+      INTERMEDIATE: "Trung bình",
+      ADVANCED: "Nâng cao",
+      EASY: "Dễ",
+      HARD: "Khó",
+      QUIZ: "Bài kiểm tra",
+      EXAM: "Bài thi",
       PUBLISHED: "ĐÃ XUẤT BẢN",
       DRAFT: "BẢN NHÁP",
     }
     if (!code) return "—"
     return map[code.toUpperCase()] || code
+  }
+
+  const formatMonitoringSummary = (summary?: string | null) => {
+    if (!summary) return null
+    const normalized = summary.trim().toLowerCase()
+    const summaryMap: Record<string, string> = {
+      "review suggested": "Cần giáo viên xem xét",
+      review_suggested: "Cần giáo viên xem xét",
+      normal: "Ổn định",
+      "no signals": "Chưa có tín hiệu",
+      no_signals: "Chưa có tín hiệu",
+      insufficient: "Chưa đủ dữ liệu",
+    }
+    return summaryMap[normalized] || summary
+  }
+
+  const renderClassContextBar = () => {
+    if (classList.length === 0) return null
+    return (
+      <div
+        data-testid="teacher-class-context-bar"
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-surface px-4 py-3"
+      >
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-[11px] font-medium text-muted-foreground">
+            Lớp đang làm việc
+          </p>
+          <p className="text-sm font-semibold text-foreground truncate">
+            {selectedClass?.name || "Chưa chọn lớp"}
+            {selectedClass?.course_title
+              ? ` · ${selectedClass.course_title}`
+              : ""}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {classList.length > 1 && (
+            <Select
+              value={selectedClassId}
+              onValueChange={(id) => {
+                setSelectedClassId(id)
+                setStudentPage(1)
+              }}
+            >
+              <SelectTrigger
+                aria-label="Chọn lớp học đang làm việc"
+                className="h-8 w-full sm:w-52 text-xs"
+              >
+                <SelectValue placeholder="Chọn lớp học" />
+              </SelectTrigger>
+              <SelectContent>
+                {classList.map((cls) => (
+                  <SelectItem key={cls.id} value={cls.id}>
+                    {cls.name} ({cls.student_count} HV)
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {selectedClass?.id && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(selectedClass.id)
+                  .then(() => {
+                    toast.success("Đã sao chép mã lớp học")
+                  })
+                  .catch(() => {
+                    toast.error("Không thể sao chép mã lớp")
+                  })
+              }}
+            >
+              <Copy className="size-3.5" aria-hidden="true" />
+              Sao chép mã lớp
+            </Button>
+          )}
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -1984,7 +1807,8 @@ function TeacherDashboardPage() {
         {/* ============================================================== */}
         {/* TAB: LIVE EXAM PROCTORING & INDIVIDUAL STUDENT INSPECTOR       */}
         {/* ============================================================== */}
-        <TabsContent value="proctoring" className="mt-6">
+        <TabsContent value="proctoring" className="mt-6 space-y-4">
+          {renderClassContextBar()}
           {!selectedClassId ? (
             <Card className="border-dashed p-8 text-center space-y-2">
               <ShieldAlert className="size-8 mx-auto text-muted-foreground" />
@@ -2124,7 +1948,16 @@ function TeacherDashboardPage() {
                 </div>
               </div>
 
-              {isCompactRoster ? (
+              {isStudentsError ? (
+                <Card className="border-border">
+                  <ErrorStateCard
+                    title="Không thể tải danh sách học viên"
+                    message="Đã xảy ra lỗi khi tải tiến độ và kết quả của lớp học này."
+                    onRetry={() => void refetchStudents()}
+                    testId="teacher-roster-error"
+                  />
+                </Card>
+              ) : isCompactRoster ? (
                 <div className="space-y-2.5">
                   {studentsData && studentsData.items.length > 0 ? (
                     studentsData.items.map((student) => (
@@ -2180,10 +2013,14 @@ function TeacherDashboardPage() {
                             </span>
                           </div>
                         </div>
-                        {student.monitoring_signal_summary && (
+                        {formatMonitoringSummary(
+                          student.monitoring_signal_summary,
+                        ) && (
                           <div className="text-xs">
                             <Badge variant="secondary" className="text-xs">
-                              {student.monitoring_signal_summary}
+                              {formatMonitoringSummary(
+                                student.monitoring_signal_summary,
+                              )}
                             </Badge>
                           </div>
                         )}
@@ -2267,9 +2104,13 @@ function TeacherDashboardPage() {
                               )}
                             </TableCell>
                             <TableCell>
-                              {student.monitoring_signal_summary ? (
+                              {formatMonitoringSummary(
+                                student.monitoring_signal_summary,
+                              ) ? (
                                 <Badge variant="secondary" className="text-xs">
-                                  {student.monitoring_signal_summary}
+                                  {formatMonitoringSummary(
+                                    student.monitoring_signal_summary,
+                                  )}
                                 </Badge>
                               ) : (
                                 <span className="text-muted-foreground text-xs">
@@ -2345,6 +2186,14 @@ function TeacherDashboardPage() {
         <TabsContent value="courses" className="flex flex-col gap-6 mt-6">
           {courseView === "create" && (
             <div data-testid="teacher-course-create" className="space-y-4">
+              {!createdCourseForActions && (
+                <div>
+                  <BackNavButton
+                    label="Quay lại danh sách khóa học"
+                    onClick={openCourseListView}
+                  />
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
                 <div className="space-y-1">
                   <div className="text-xs text-muted-foreground">
@@ -2356,17 +2205,6 @@ function TeacherDashboardPage() {
                     mới
                   </h2>
                 </div>
-                {!createdCourseForActions && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5 text-xs bg-surface"
-                    onClick={openCourseListView}
-                  >
-                    <ArrowLeft className="size-3.5" aria-hidden="true" />
-                    Quay lại danh sách khóa học
-                  </Button>
-                )}
               </div>
 
               {createdCourseForActions ? (
@@ -2508,34 +2346,43 @@ function TeacherDashboardPage() {
           )}
 
           {courseView === "edit" && !isCoursesLoading && !editingCourse && (
-            <Card
+            <div
               data-testid="teacher-course-edit-unavailable"
-              className="border-dashed p-8 text-center space-y-3"
+              className="space-y-4"
             >
-              <AlertTriangle className="size-8 mx-auto text-muted-foreground" />
-              <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-foreground">
-                  Không tìm thấy khóa học hoặc bạn không có quyền chỉnh sửa
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Khóa học không tồn tại hoặc thuộc quyền sở hữu của người dùng
-                  khác.
-                </p>
+              <div>
+                <BackNavButton
+                  label="Quay lại danh sách khóa học"
+                  onClick={openCourseListView}
+                />
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="text-xs gap-1.5"
-                onClick={openCourseListView}
-              >
-                <ArrowLeft className="size-3.5" aria-hidden="true" />
-                Quay lại danh sách khóa học
-              </Button>
-            </Card>
+              <Card className="border-dashed p-8 text-center space-y-3">
+                <AlertTriangle className="size-8 mx-auto text-muted-foreground" />
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Không tìm thấy khóa học hoặc bạn không có quyền chỉnh sửa
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Khóa học không tồn tại hoặc thuộc quyền sở hữu của người
+                    dùng khác.
+                  </p>
+                </div>
+              </Card>
+            </div>
           )}
 
           {courseView === "edit" && editingCourse && (
             <div data-testid="teacher-course-edit" className="space-y-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <BackNavButton
+                  label="Quay lại chi tiết khóa học"
+                  onClick={() => openCourseDetailView(editingCourse.id)}
+                />
+                <BackNavButton
+                  label="Quay lại danh sách khóa học"
+                  onClick={openCourseListView}
+                />
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
                 <div className="space-y-1">
                   <div className="text-xs text-muted-foreground">
@@ -2544,25 +2391,6 @@ function TeacherDashboardPage() {
                   <h2 className="text-lg font-semibold flex items-center gap-2">
                     <Edit3 className="size-5 text-primary" /> Chỉnh sửa Khóa học
                   </h2>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5 text-xs bg-surface"
-                    onClick={() => openCourseDetailView(editingCourse.id)}
-                  >
-                    <ArrowLeft className="size-3.5" aria-hidden="true" />
-                    Quay lại chi tiết khóa học
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-xs"
-                    onClick={openCourseListView}
-                  >
-                    Quay lại danh sách khóa học
-                  </Button>
                 </div>
               </div>
 
@@ -2657,22 +2485,17 @@ function TeacherDashboardPage() {
 
           {courseView === "list" && (
             <div data-testid="teacher-course-list" className="space-y-5">
+              <div>
+                <BackNavButton
+                  label="Quay lại Teacher Workspace"
+                  onClick={() => selectWorkspaceTab("classroom")}
+                />
+              </div>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2.5 -ml-2.5 gap-1 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={() => selectWorkspaceTab("classroom")}
-                  >
-                    <ArrowLeft className="size-3.5" aria-hidden="true" />
-                    Quay lại Teacher Workspace
-                  </Button>
-                  <h2 className="text-lg font-semibold flex items-center gap-2">
-                    <BookOpen className="size-5 text-primary" /> Quản lý Khóa
-                    học &amp; Nội dung ({manageableCourses.length})
-                  </h2>
-                </div>
+                <h2 className="text-lg font-semibold flex items-center gap-2">
+                  <BookOpen className="size-5 text-primary" /> Quản lý Khóa học
+                  &amp; Nội dung ({manageableCourses.length})
+                </h2>
                 <Button
                   onClick={openCreateCourseView}
                   className="gap-1.5 text-xs shrink-0"
@@ -2947,6 +2770,12 @@ function TeacherDashboardPage() {
 
           {courseView === "detail" && authorCourseId && (
             <div data-testid="teacher-course-detail" className="space-y-4">
+              <div>
+                <BackNavButton
+                  label="Quay lại danh sách khóa học"
+                  onClick={openCourseListView}
+                />
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
                 <div className="space-y-1 min-w-0">
                   <div className="text-xs text-muted-foreground">
@@ -2977,15 +2806,6 @@ function TeacherDashboardPage() {
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5 text-xs bg-surface"
-                    onClick={openCourseListView}
-                  >
-                    <ArrowLeft className="size-3.5" aria-hidden="true" />
-                    Quay lại danh sách khóa học
-                  </Button>
                   {selectedAuthorCourse &&
                     (isAdmin ||
                       selectedAuthorCourse.creator_id === currentUser?.id) && (
@@ -3019,6 +2839,7 @@ function TeacherDashboardPage() {
                   <Link
                     to="/courses/$courseId"
                     params={{ courseId: authorCourseId }}
+                    search={{ from: "teacher-detail" } as never}
                   >
                     <Button size="sm" variant="ghost" className="text-xs gap-1">
                       Xem Đề cương <ExternalLink className="size-3" />
@@ -3448,361 +3269,25 @@ function TeacherDashboardPage() {
         </TabsContent>
 
         {/* ============================================================== */}
-        {/* TAB 6: QUESTION BANK & ASSESSMENTS                             */}
+        {/* TAB 6: SIMPLIFIED ASSESSMENT CREATOR                           */}
         {/* ============================================================== */}
         <TabsContent value="assessments" className="flex flex-col gap-6 mt-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-lg font-semibold flex items-center gap-2">
-                <ClipboardList
-                  className="size-5 text-primary"
-                  aria-hidden="true"
-                />{" "}
-                Ngân hàng Câu hỏi &amp; Đánh giá
-              </h2>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setImportQuestionsDialogOpen(true)}
-                disabled={!activeQuestionCourseId}
-                className="gap-1.5 text-xs"
-              >
-                <FileUp className="size-3.5" aria-hidden="true" /> Nhập từ PDF /
-                Word
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setNewQuestionDialogOpen(true)}
-                disabled={!activeQuestionCourseId}
-                className="gap-1.5 text-xs"
-              >
-                <Plus className="size-3.5" /> Câu hỏi mới
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => setNewAssessmentDialogOpen(true)}
-                disabled={!currentCourseId}
-                className="gap-1.5 text-xs"
-              >
-                <Plus className="size-3.5" /> Tạo Bài kiểm tra
-              </Button>
-            </div>
-          </div>
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            {/* Question Bank Items */}
-            <Card>
-              <CardHeader className="pb-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="text-base font-semibold flex items-center gap-2">
-                    <Layers className="size-4 text-primary" /> Ngân hàng Câu hỏi
-                  </CardTitle>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {manageableCourses.length > 0 && (
-                      <Select
-                        value={activeQuestionCourseId}
-                        onValueChange={setQuestionBankCourseId}
-                      >
-                        <SelectTrigger
-                          aria-label="Chọn khóa học cho ngân hàng câu hỏi"
-                          className="w-[180px] h-8 text-xs"
-                        >
-                          <SelectValue placeholder="Chọn khóa/môn học" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {manageableCourses.map((c) => (
-                            <SelectItem key={c.id} value={c.id}>
-                              {c.title}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                    <Select
-                      value={questionDifficultyFilter}
-                      onValueChange={setQuestionDifficultyFilter}
-                    >
-                      <SelectTrigger className="w-[120px] h-8 text-xs">
-                        <SelectValue placeholder="Độ khó" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ALL">Tất cả Mức</SelectItem>
-                        <SelectItem value="EASY">Dễ</SelectItem>
-                        <SelectItem value="MEDIUM">Trung bình</SelectItem>
-                        <SelectItem value="HARD">Khó</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <CardDescription className="text-xs">
-                  Bộ câu hỏi của môn{" "}
-                  <span className="font-medium text-foreground">
-                    {activeQuestionCourse?.title || "chưa chọn"}
-                  </span>{" "}
-                  ({questionsData?.items?.length ?? 0} câu hỏi)
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="divide-y divide-border/40 max-h-[400px] overflow-y-auto">
-                  {questionsData?.items && questionsData.items.length > 0 ? (
-                    questionsData.items
-                      .filter(
-                        (q: QuestionResponse) =>
-                          questionDifficultyFilter === "ALL" ||
-                          q.difficulty === questionDifficultyFilter,
-                      )
-                      .map((q: QuestionResponse) => (
-                        <div key={q.id} className="p-3 text-xs space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-foreground line-clamp-1">
-                              {q.question_text}
-                            </span>
-                            <Badge
-                              variant={
-                                q.difficulty === "HARD"
-                                  ? "destructive"
-                                  : q.difficulty === "MEDIUM"
-                                    ? "secondary"
-                                    : "outline"
-                              }
-                              className="text-[10px]"
-                            >
-                              {labelStatus(q.difficulty)}
-                            </Badge>
-                          </div>
-                          <div className="flex items-center justify-between text-muted-foreground text-[11px]">
-                            <span>Loại: {q.question_type}</span>
-                            <div className="flex items-center gap-2">
-                              <span>
-                                {q.options?.length || 0} lựa chọn • {q.points}{" "}
-                                điểm
-                              </span>
-                              {managingAssessmentId && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-6 px-2 text-[10px]"
-                                  disabled={
-                                    addQuestionToAssessmentMutation.isPending ||
-                                    managingAssessmentDetail?.assessment_questions?.some(
-                                      (aq) => aq.question_id === q.id,
-                                    )
-                                  }
-                                  onClick={() =>
-                                    addQuestionToAssessmentMutation.mutate({
-                                      assessmentId: managingAssessmentId,
-                                      questionId: q.id,
-                                      position:
-                                        (managingAssessmentDetail
-                                          ?.assessment_questions?.length ?? 0) +
-                                        1,
-                                    })
-                                  }
-                                >
-                                  {managingAssessmentDetail?.assessment_questions?.some(
-                                    (aq) => aq.question_id === q.id,
-                                  )
-                                    ? "Đã gắn"
-                                    : "+ Gắn vào Đề"}
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))
-                  ) : (
-                    <div className="p-8 text-center text-xs text-muted-foreground">
-                      Chưa có câu hỏi nào cho khóa học này. Nhấn &quot;Câu hỏi
-                      mới&quot; để tạo.
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Class Published Assessments */}
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base font-semibold flex items-center gap-2">
-                  <FileCheck2
-                    className="size-4 text-success"
-                    aria-hidden="true"
-                  />{" "}
-                  Bài kiểm tra &amp; Đề thi Đang mở
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Bài tập và kỳ thi được giao cho{" "}
-                  {selectedClass?.name || "lớp học hiện tại"}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="divide-y divide-border/40 max-h-[400px] overflow-y-auto">
-                  {classAssessmentsData?.items &&
-                  classAssessmentsData.items.length > 0 ? (
-                    classAssessmentsData.items.map((a) => (
-                      <div key={a.id} className="p-3 text-xs space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-foreground">
-                            {a.title}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <Badge variant="outline" className="text-[10px]">
-                              {labelStatus(a.assessment_type)}
-                            </Badge>
-                            <Badge
-                              variant={
-                                a.status === "PUBLISHED"
-                                  ? "default"
-                                  : "secondary"
-                              }
-                              className="text-[10px]"
-                            >
-                              {labelStatus(a.status)}
-                            </Badge>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between text-muted-foreground text-[11px]">
-                          <span>
-                            Thời lượng:{" "}
-                            {a.time_limit_minutes
-                              ? `${a.time_limit_minutes} phút`
-                              : "Không giới hạn"}
-                          </span>
-                          <span>Điểm đạt: {a.passing_score_percentage}%</span>
-                        </div>
-                        {a.status !== "PUBLISHED" && (
-                          <p className="text-[11px] text-warning bg-warning/10 border border-warning/25 rounded px-2 py-1">
-                            Đang ở Bản nháp — sinh viên chưa nhìn thấy. Hãy gắn
-                            câu hỏi rồi bấm &quot;Xuất bản&quot;.
-                          </p>
-                        )}
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <Button
-                            size="sm"
-                            variant={
-                              managingAssessmentId === a.id
-                                ? "secondary"
-                                : "outline"
-                            }
-                            className="h-8 text-xs"
-                            onClick={() =>
-                              setManagingAssessmentId(
-                                managingAssessmentId === a.id ? "" : a.id,
-                              )
-                            }
-                          >
-                            Gắn Câu hỏi
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant={
-                              a.status === "PUBLISHED" ? "ghost" : "default"
-                            }
-                            className="h-8 text-xs"
-                            disabled={toggleAssessmentStatusMutation.isPending}
-                            onClick={() =>
-                              toggleAssessmentStatusMutation.mutate({
-                                assessmentId: a.id,
-                                status:
-                                  a.status === "PUBLISHED"
-                                    ? "DRAFT"
-                                    : "PUBLISHED",
-                              })
-                            }
-                          >
-                            {a.status === "PUBLISHED"
-                              ? "Chuyển nháp"
-                              : "Xuất bản"}
-                          </Button>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="p-8 text-center text-xs text-muted-foreground">
-                      Chưa có bài kiểm tra nào cho lớp này. Nhấn &quot;Tạo Bài
-                      kiểm tra&quot; để giao bài.
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {managingAssessmentId && managingAssessmentDetail && (
-            <Card className="border-primary/30 bg-card">
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-sm font-semibold">
-                    Câu hỏi đã gắn vào: {managingAssessmentDetail.title} (
-                    {managingAssessmentDetail.assessment_questions?.length ?? 0}
-                    )
-                  </CardTitle>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-xs"
-                    onClick={() => setManagingAssessmentId("")}
-                  >
-                    Đóng
-                  </Button>
-                </div>
-                <CardDescription className="text-xs">
-                  Nhấn &quot;+ Gắn vào Đề&quot; ở Ngân hàng Câu hỏi bên trên để
-                  thêm câu hỏi vào bài kiểm tra này.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-4 space-y-2">
-                {managingAssessmentDetail.assessment_questions &&
-                managingAssessmentDetail.assessment_questions.length > 0 ? (
-                  managingAssessmentDetail.assessment_questions.map(
-                    (aq, idx) => {
-                      const bankItem = questionsData?.items?.find(
-                        (q) => q.id === aq.question_id,
-                      )
-                      return (
-                        <div
-                          key={aq.id}
-                          className="flex items-center justify-between gap-2 rounded border p-2.5 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <span className="font-mono text-muted-foreground mr-2">
-                              #{idx + 1}
-                            </span>
-                            <span className="font-medium">
-                              {bankItem?.question_text || aq.question_id}
-                            </span>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 text-destructive text-[11px] shrink-0"
-                            disabled={
-                              removeQuestionFromAssessmentMutation.isPending
-                            }
-                            onClick={() =>
-                              removeQuestionFromAssessmentMutation.mutate({
-                                assessmentId: managingAssessmentId,
-                                questionId: aq.question_id,
-                              })
-                            }
-                          >
-                            <Trash2 className="size-3.5 mr-1" /> Gỡ
-                          </Button>
-                        </div>
-                      )
-                    },
-                  )
-                ) : (
-                  <p className="text-xs text-muted-foreground text-center py-4">
-                    Chưa có câu hỏi nào được gắn vào đề này.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          )}
+          {renderClassContextBar()}
+          <AssessmentCreatorPanel
+            courseId={currentCourseId || manageableCourses[0]?.id || ""}
+            courseTitle={
+              selectedClass?.course_title || manageableCourses[0]?.title || ""
+            }
+            classId={selectedClassId}
+            className={selectedClass?.name || ""}
+            assessments={classAssessmentsData?.items ?? []}
+            onAssessmentCreated={() => {
+              void refetchAssessments()
+            }}
+            onAssessmentDeleted={() => {
+              void refetchAssessments()
+            }}
+          />
         </TabsContent>
       </Tabs>
 
@@ -4004,345 +3489,6 @@ function TeacherDashboardPage() {
       </Sheet>
 
       {sharedCourseAndClassDialogs}
-
-      {/* ============================================================== */}
-      {/* CREATE QUESTION BANK ITEM DIALOG                               */}
-      {/* ============================================================== */}
-      <Dialog
-        open={newQuestionDialogOpen}
-        onOpenChange={setNewQuestionDialogOpen}
-      >
-        <DialogContent
-          className="sm:max-w-lg max-h-[90vh] overflow-y-auto"
-          aria-describedby={undefined}
-        >
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ClipboardList
-                className="size-5 text-primary"
-                aria-hidden="true"
-              />{" "}
-              Thêm Câu hỏi vào Ngân hàng
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-3 text-xs">
-            <div className="space-y-1.5">
-              <Label htmlFor="qText">Nội dung Câu hỏi</Label>
-              <Input
-                id="qText"
-                placeholder="Đạo hàm của sin(x) theo x là gì?"
-                value={newQuestionText}
-                onChange={(e) => setNewQuestionText(e.target.value)}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Mức độ Khó</Label>
-                <Select
-                  value={newQuestionDifficulty}
-                  onValueChange={setNewQuestionDifficulty}
-                >
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="EASY">Dễ</SelectItem>
-                    <SelectItem value="MEDIUM">Trung bình</SelectItem>
-                    <SelectItem value="HARD">Khó</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Loại Câu hỏi</Label>
-                <Select
-                  value={newQuestionType}
-                  onValueChange={(val) => {
-                    setNewQuestionType(val)
-                    if (val !== "MULTIPLE_CHOICE") {
-                      setCorrectOpts((prev) => [prev[0] ?? 1])
-                    }
-                  }}
-                >
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="SINGLE_CHOICE">
-                      Chọn một đáp án
-                    </SelectItem>
-                    <SelectItem value="MULTIPLE_CHOICE">
-                      Chọn nhiều đáp án
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-2 border-t">
-              <Label className="font-semibold text-foreground">
-                Các phương án Trả lời{" "}
-                {newQuestionType === "MULTIPLE_CHOICE" &&
-                  "(Có thể chọn nhiều đáp án đúng)"}
-              </Label>
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <Input
-                    placeholder="Phương án 1 (VD: cos(x))"
-                    value={opt1}
-                    onChange={(e) => setOpt1(e.target.value)}
-                    className="text-xs"
-                  />
-                  <Button
-                    type="button"
-                    variant={correctOpts.includes(1) ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => toggleCorrectOpt(1)}
-                    className="text-xs shrink-0"
-                  >
-                    {correctOpts.includes(1) ? "Đáp án đúng" : "Đánh dấu đúng"}
-                  </Button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Input
-                    placeholder="Phương án 2 (VD: -cos(x))"
-                    value={opt2}
-                    onChange={(e) => setOpt2(e.target.value)}
-                    className="text-xs"
-                  />
-                  <Button
-                    type="button"
-                    variant={correctOpts.includes(2) ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => toggleCorrectOpt(2)}
-                    className="text-xs shrink-0"
-                  >
-                    {correctOpts.includes(2) ? "Đáp án đúng" : "Đánh dấu đúng"}
-                  </Button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Input
-                    placeholder="Phương án 3 (tùy chọn)"
-                    value={opt3}
-                    onChange={(e) => setOpt3(e.target.value)}
-                    className="text-xs"
-                  />
-                  <Button
-                    type="button"
-                    variant={correctOpts.includes(3) ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => toggleCorrectOpt(3)}
-                    className="text-xs shrink-0"
-                  >
-                    {correctOpts.includes(3) ? "Đáp án đúng" : "Đánh dấu đúng"}
-                  </Button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Input
-                    placeholder="Phương án 4 (tùy chọn)"
-                    value={opt4}
-                    onChange={(e) => setOpt4(e.target.value)}
-                    className="text-xs"
-                  />
-                  <Button
-                    type="button"
-                    variant={correctOpts.includes(4) ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => toggleCorrectOpt(4)}
-                    className="text-xs shrink-0"
-                  >
-                    {correctOpts.includes(4) ? "Đáp án đúng" : "Đánh dấu đúng"}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setNewQuestionDialogOpen(false)}
-            >
-              Hủy
-            </Button>
-            <Button
-              onClick={() => {
-                if (!newQuestionText.trim() || !opt1.trim() || !opt2.trim()) {
-                  toast.error(
-                    "Vui lòng nhập nội dung câu hỏi và ít nhất 2 lựa chọn",
-                  )
-                  return
-                }
-                createQuestionMutation.mutate()
-              }}
-              disabled={createQuestionMutation.isPending}
-            >
-              Lưu Câu hỏi
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ============================================================== */}
-      {/* PUBLISH ASSESSMENT DIALOG                                      */}
-      {/* ============================================================== */}
-      <Dialog
-        open={newAssessmentDialogOpen}
-        onOpenChange={setNewAssessmentDialogOpen}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <FileCheck2 className="size-5 text-primary" /> Xuất bản Bài kiểm
-              tra
-            </DialogTitle>
-            <DialogDescription>
-              Giao bài kiểm tra hoặc kỳ thi cho{" "}
-              {selectedClass?.name || "lớp học hiện tại"}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-3 text-xs">
-            <div className="space-y-1.5">
-              <Label htmlFor="assTitle">Tiêu đề Bài kiểm tra</Label>
-              <Input
-                id="assTitle"
-                placeholder="VD: Kiểm tra Tổng hợp Giữa kỳ"
-                value={newAssessmentTitle}
-                onChange={(e) => setNewAssessmentTitle(e.target.value)}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Loại hình</Label>
-                <Select
-                  value={newAssessmentType}
-                  onValueChange={(val) => {
-                    setNewAssessmentType(val)
-                    const isExam = val === "EXAM"
-                    setNewAssessmentRequireCamera(isExam)
-                    setNewAssessmentPreventTabSwitch(isExam)
-                  }}
-                >
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="QUIZ">Bài kiểm tra ngắn</SelectItem>
-                    <SelectItem value="ASSIGNMENT">Bài tập</SelectItem>
-                    <SelectItem value="EXAM">Bài thi có giám sát</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="assDuration">Thời lượng (phút)</Label>
-                <Input
-                  id="assDuration"
-                  type="number"
-                  placeholder="30"
-                  value={newAssessmentMinutes}
-                  onChange={(e) => setNewAssessmentMinutes(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="assPassing">Điểm đạt (%)</Label>
-              <Input
-                id="assPassing"
-                type="number"
-                placeholder="60"
-                value={newAssessmentPassingScore}
-                onChange={(e) => setNewAssessmentPassingScore(e.target.value)}
-              />
-            </div>
-
-            <div className="rounded-lg border p-3 space-y-2.5 bg-muted/30">
-              <p className="font-semibold text-foreground">
-                Quy chế Giám sát Phòng thi
-              </p>
-              <label
-                htmlFor="assRequireCamera"
-                className="flex items-center gap-2 cursor-pointer"
-              >
-                <Checkbox
-                  id="assRequireCamera"
-                  checked={newAssessmentRequireCamera}
-                  onCheckedChange={(checked) =>
-                    setNewAssessmentRequireCamera(Boolean(checked))
-                  }
-                />
-                <span>Bắt buộc mở camera trong suốt bài thi</span>
-              </label>
-              <label
-                htmlFor="assPreventTabSwitch"
-                className="flex items-center gap-2 cursor-pointer"
-              >
-                <Checkbox
-                  id="assPreventTabSwitch"
-                  checked={newAssessmentPreventTabSwitch}
-                  onCheckedChange={(checked) =>
-                    setNewAssessmentPreventTabSwitch(Boolean(checked))
-                  }
-                />
-                <span>
-                  Cảnh báo chuyển tab / rời màn hình &amp; tự động nộp bài
-                </span>
-              </label>
-              {(newAssessmentRequireCamera ||
-                newAssessmentPreventTabSwitch) && (
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <Label htmlFor="assMaxViolations">
-                    Số lần cảnh báo tối đa
-                  </Label>
-                  <Input
-                    id="assMaxViolations"
-                    type="number"
-                    min={1}
-                    max={10}
-                    className="h-7 w-20 text-xs"
-                    value={newAssessmentMaxViolations}
-                    onChange={(e) =>
-                      setNewAssessmentMaxViolations(e.target.value)
-                    }
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setNewAssessmentDialogOpen(false)}
-            >
-              Hủy
-            </Button>
-            <Button
-              onClick={() => {
-                if (!newAssessmentTitle.trim()) {
-                  toast.error("Vui lòng nhập tiêu đề bài kiểm tra")
-                  return
-                }
-                createAssessmentMutation.mutate()
-              }}
-              disabled={createAssessmentMutation.isPending}
-            >
-              Xuất bản tới Lớp học
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <QuestionImportDialog
-        open={importQuestionsDialogOpen}
-        onOpenChange={setImportQuestionsDialogOpen}
-        courseId={activeQuestionCourseId}
-        courseTitle={activeQuestionCourse?.title || ""}
-        onImported={() => {
-          void refetchQuestions()
-        }}
-      />
 
       {/* ============================================================== */}
       {/* DELETE COURSE CONFIRMATION DIALOG                              */}
