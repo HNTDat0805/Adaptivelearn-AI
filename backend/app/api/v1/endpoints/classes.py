@@ -31,6 +31,7 @@ router = APIRouter()
     response_model=AvailableClassListResponse,
     status_code=status.HTTP_200_OK,
     summary="List open published classes available for enrollment",
+    dependencies=[Depends(require_teacher)],
 )
 async def list_available_classes(
     current_user: Annotated[User, Depends(get_current_user)],

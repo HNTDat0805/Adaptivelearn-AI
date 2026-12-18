@@ -206,7 +206,7 @@ function LearningDashboardPageContent() {
                 </Button>
               </Link>
             )}
-            <Link to="/user/courses" search={{ tab: "classes" } as never}>
+            <Link to="/user/courses" search={{ join: "1" } as never}>
               <Button
                 size="sm"
                 variant={courses.length > 0 ? "outline" : "default"}
@@ -396,7 +396,7 @@ function LearningDashboardPageContent() {
             <EmptyStateCard
               icon={BookOpen}
               title="Chưa tham gia lớp học nào"
-              description="Duyệt các lớp đang mở hoặc nhập mã lớp để bắt đầu."
+              description="Nhấn Tham gia lớp học và nhập mã lớp do giảng viên cung cấp để bắt đầu."
             />
           </Card>
         ) : (

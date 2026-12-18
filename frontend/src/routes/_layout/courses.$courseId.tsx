@@ -17,12 +17,15 @@ import {
   Clock,
   FileText,
   GraduationCap,
+  KeyRound,
   Lock,
   PlayCircle,
   ShieldAlert,
   Users,
   Video,
 } from "lucide-react"
+import type { FormEvent } from "react"
+import { useState } from "react"
 
 import {
   AssessmentsService,
@@ -42,9 +45,22 @@ import { getAssessmentTypeLabel } from "@/components/Student/StudentAssessmentCa
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function CourseRouteShell() {
   const childMatches = useChildMatches()
@@ -70,8 +86,11 @@ export function CourseOverviewPage() {
     courseId?: string
   }
   const queryClient = useQueryClient()
-  const { user, isAdmin } = useAuth()
+  const { user, isAdmin, isTeacher } = useAuth()
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  const [joinDialogOpen, setJoinDialogOpen] = useState(false)
+  const [joinClassCode, setJoinClassCode] = useState("")
+  const [joinCodeError, setJoinCodeError] = useState<string | null>(null)
 
   // 1. Fetch Course details
   const {
@@ -119,9 +138,6 @@ export function CourseOverviewPage() {
   )
 
   const availableClasses: ClassResponse[] = classesData?.items || []
-  const openClasses = availableClasses.filter(
-    (c: ClassResponse) => c.status === "PUBLISHED",
-  )
   const myEnrollments: EnrollmentResponse[] = myEnrollmentsData?.items || []
 
   const classIdsInCourse = new Set(
@@ -132,6 +148,12 @@ export function CourseOverviewPage() {
   )
   const isEnrolled = !!activeEnrollment
   const isCreator = Boolean(user?.id && course?.creator_id === user.id)
+  const canViewAllClasses = isAdmin || isTeacher || isCreator
+  const visibleClasses = canViewAllClasses
+    ? availableClasses
+    : availableClasses.filter((c: ClassResponse) =>
+        myEnrollments.some((e: EnrollmentResponse) => e.class_id === c.id),
+      )
   const canViewSyllabus =
     Boolean(course) && (isAdmin || isCreator || isEnrolled)
 
@@ -209,7 +231,9 @@ export function CourseOverviewPage() {
     },
     onSuccess: () => {
       showSuccessToast("Tham gia lớp học thành công!")
-      queryClient.invalidateQueries({ queryKey: ["availableClasses"] })
+      setJoinDialogOpen(false)
+      setJoinClassCode("")
+      setJoinCodeError(null)
       queryClient.invalidateQueries({ queryKey: ["courseClasses", courseId] })
       queryClient.invalidateQueries({ queryKey: ["myEnrollments"] })
       queryClient.invalidateQueries({ queryKey: ["studentCourses"] })
@@ -218,14 +242,45 @@ export function CourseOverviewPage() {
       queryClient.invalidateQueries({ queryKey: ["courseProgress", courseId] })
     },
     onError: (err: any) => {
-      showErrorToast(
-        err?.body?.error?.message ||
-          err?.response?.data?.error?.message ||
-          err?.response?.data?.detail ||
-          "Không thể đăng ký vào lớp học.",
-      )
+      const status = err?.response?.status
+      if (status === 409) {
+        showErrorToast("Bạn đã tham gia lớp học này rồi.")
+      } else if (status === 404) {
+        showErrorToast("Không tìm thấy lớp học với mã này.")
+      } else if (status === 403) {
+        showErrorToast("Lớp học này hiện chưa mở cho phép tự tham gia.")
+      } else {
+        showErrorToast(
+          err?.body?.error?.message ||
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.detail ||
+            "Không thể đăng ký vào lớp học.",
+        )
+      }
     },
   })
+
+  const openJoinDialog = () => {
+    setJoinCodeError(null)
+    setJoinDialogOpen(true)
+  }
+
+  const handleJoinByCodeSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const trimmed = joinClassCode.trim()
+    if (!trimmed) {
+      setJoinCodeError("Vui lòng nhập mã lớp học.")
+      return
+    }
+    if (!UUID_PATTERN.test(trimmed)) {
+      const msg = "Mã lớp học chưa đúng định dạng."
+      setJoinCodeError(msg)
+      showErrorToast(msg)
+      return
+    }
+    setJoinCodeError(null)
+    enrollMutation.mutate(trimmed)
+  }
 
   if (isLoadingCourse) {
     return (
@@ -359,20 +414,13 @@ export function CourseOverviewPage() {
                   Chưa có bài học
                 </Button>
               )
-            ) : openClasses.length > 0 ? (
+            ) : (
               <Button
-                onClick={() => enrollMutation.mutate(openClasses[0].id)}
-                disabled={enrollMutation.isPending}
+                onClick={openJoinDialog}
                 className="w-full gap-2 font-medium"
               >
-                <GraduationCap className="size-4" aria-hidden="true" />
-                {enrollMutation.isPending
-                  ? "Đang tham gia..."
-                  : `Tham gia: ${openClasses[0].name}`}
-              </Button>
-            ) : (
-              <Button disabled variant="outline" className="w-full">
-                Chưa có lớp học mở
+                <KeyRound className="size-4" aria-hidden="true" />
+                Tham gia bằng mã lớp
               </Button>
             )}
             {assessments.length > 0 && (
@@ -477,21 +525,16 @@ export function CourseOverviewPage() {
                 <EmptyStateCard
                   icon={Lock}
                   title="Tham gia lớp học để mở khóa đề cương và bài giảng"
-                  description="Ghi danh một lớp đang mở để học toàn bộ giáo trình, tải tài liệu và theo dõi tiến độ."
+                  description="Cách duy nhất để tham gia lớp học là nhập mã lớp do giảng viên cung cấp."
                   action={
-                    openClasses.length > 0 && (
-                      <Button
-                        size="sm"
-                        className="gap-1.5"
-                        disabled={enrollMutation.isPending}
-                        onClick={() => enrollMutation.mutate(openClasses[0].id)}
-                      >
-                        <GraduationCap className="size-4" aria-hidden="true" />
-                        {enrollMutation.isPending
-                          ? "Đang tham gia..."
-                          : `Tham gia ngay: ${openClasses[0].name}`}
-                      </Button>
-                    )
+                    <Button
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={openJoinDialog}
+                    >
+                      <KeyRound className="size-4" aria-hidden="true" />
+                      Nhập mã lớp học
+                    </Button>
                   }
                 />
               </Card>
@@ -678,22 +721,41 @@ export function CourseOverviewPage() {
             </CardContent>
           </Card>
 
-          {/* Classes for this Course */}
+          {/* Classes for this Course (visible strictly after enrollment for students) */}
           <Card className="py-0 gap-0 overflow-hidden">
             <CardHeader className="px-4 py-3.5 border-b border-border/70">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
                 <Users className="size-4 text-primary" aria-hidden="true" />
-                Danh sách Lớp học ({availableClasses.length})
+                {canViewAllClasses
+                  ? `Danh sách Lớp học (${visibleClasses.length})`
+                  : isEnrolled
+                    ? `Lớp đã tham gia (${visibleClasses.length})`
+                    : "Tham gia bằng mã lớp"}
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0 text-xs">
-              {availableClasses.length === 0 ? (
-                <p className="text-muted-foreground py-6 px-4 text-center">
-                  Khóa học chưa có lớp học đang mở.
-                </p>
+              {visibleClasses.length === 0 ? (
+                <div className="py-5 px-4 text-center space-y-3">
+                  <p className="text-muted-foreground">
+                    {canViewAllClasses
+                      ? "Khóa học chưa có lớp học nào."
+                      : "Bạn chưa tham gia lớp học nào của khóa này. Nhập mã lớp do giảng viên cung cấp để tham gia."}
+                  </p>
+                  {!canViewAllClasses && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="w-full h-8 text-xs gap-1.5"
+                      onClick={openJoinDialog}
+                    >
+                      <KeyRound className="size-3.5" aria-hidden="true" />
+                      Nhập mã lớp học
+                    </Button>
+                  )}
+                </div>
               ) : (
                 <div className="divide-y divide-border">
-                  {availableClasses.map((cls: ClassResponse) => {
+                  {visibleClasses.map((cls: ClassResponse) => {
                     const isMember = myEnrollments.some(
                       (e: EnrollmentResponse) => e.class_id === cls.id,
                     )
@@ -704,7 +766,11 @@ export function CourseOverviewPage() {
                             {cls.name}
                           </span>
                           {isMember ? (
-                            <span className="text-[11px] font-medium text-success">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
+                              <GraduationCap
+                                className="size-3"
+                                aria-hidden="true"
+                              />
                               Đã tham gia
                             </span>
                           ) : (
@@ -720,20 +786,6 @@ export function CourseOverviewPage() {
                             {cls.description}
                           </p>
                         )}
-                        {!isMember && cls.status === "PUBLISHED" && (
-                          <Button
-                            size="sm"
-                            className="w-full h-8 text-xs gap-1.5"
-                            disabled={enrollMutation.isPending}
-                            onClick={() => enrollMutation.mutate(cls.id)}
-                          >
-                            <GraduationCap
-                              className="size-3.5"
-                              aria-hidden="true"
-                            />
-                            Tham gia lớp học
-                          </Button>
-                        )}
                       </div>
                     )
                   })}
@@ -743,6 +795,71 @@ export function CourseOverviewPage() {
           </Card>
         </div>
       </div>
+
+      <Dialog
+        open={joinDialogOpen}
+        onOpenChange={(open) => {
+          setJoinDialogOpen(open)
+          if (!open) setJoinCodeError(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Tham gia lớp học</DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              Nhập mã lớp học được giảng viên chia sẻ để đăng ký tham gia.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleJoinByCodeSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="course-join-class-code"
+                className="text-xs font-medium"
+              >
+                Mã lớp học
+              </Label>
+              <Input
+                id="course-join-class-code"
+                placeholder="Dán mã lớp học (UUID) vào đây..."
+                value={joinClassCode}
+                onChange={(e) => {
+                  setJoinClassCode(e.target.value)
+                  if (joinCodeError) setJoinCodeError(null)
+                }}
+                aria-invalid={Boolean(joinCodeError)}
+                className="h-10 font-mono text-xs"
+              />
+              {joinCodeError && (
+                <p
+                  className="text-xs font-medium text-destructive"
+                  role="alert"
+                >
+                  {joinCodeError}
+                </p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setJoinDialogOpen(false)}
+              >
+                Hủy
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!joinClassCode.trim() || enrollMutation.isPending}
+              >
+                {enrollMutation.isPending
+                  ? "Đang tham gia..."
+                  : "Xác nhận tham gia"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

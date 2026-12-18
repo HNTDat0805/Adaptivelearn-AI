@@ -21,23 +21,6 @@ const USER_PROFILE = {
 const COURSE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const CLASS_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 
-const AVAILABLE_CLASS = {
-  id: CLASS_ID,
-  course_id: COURSE_ID,
-  course_title: "Lập trình Python Thực chiến",
-  course_slug: "lap-trinh-python-thuc-chien",
-  course_description: "Khóa học Python cho người mới bắt đầu",
-  teacher_id: "22222222-2222-4222-8222-222222222222",
-  teacher_name: "Giảng viên Minh",
-  name: "Lớp PY-101 Sáng thứ 7",
-  description: "Nhóm học trực tuyến cuối tuần",
-  status: "PUBLISHED",
-  student_count: 12,
-  is_enrolled: false,
-  created_at: "2026-10-01T00:00:00Z",
-  updated_at: "2026-10-01T00:00:00Z",
-}
-
 test.describe("Class Management & Learner Join Flow", () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -63,35 +46,31 @@ test.describe("Class Management & Learner Join Flow", () => {
     })
   })
 
-  test("USER sees Join Class CTA on dashboard, browses open classes, and enrolls", async ({
+  test("USER sees Join Class CTA on dashboard, hides open classes, and enrolls strictly via class code", async ({
     page,
   }) => {
     let enrolled = false
+    let listedOpenClasses = false
 
     await page.route("**/api/v1/student/courses**", async (route) => {
       await route.fulfill({
-        json: {
-          items: enrolled
-            ? [
-                {
-                  id: COURSE_ID,
-                  title: "Lập trình Python Thực chiến",
-                  slug: "lap-trinh-python-thuc-chien",
-                  description: "Khóa học Python cho người mới bắt đầu",
-                  status: "PUBLISHED",
-                  progress_percentage: 0,
-                  completed_lessons: 0,
-                  total_lessons: 3,
-                },
-              ]
-            : [],
-          pagination: {
-            page: 1,
-            page_size: 20,
-            total: enrolled ? 1 : 0,
-            pages: enrolled ? 1 : 0,
-          },
-        },
+        json: enrolled
+          ? [
+              {
+                course_id: COURSE_ID,
+                class_id: CLASS_ID,
+                course_title: "Lập trình Python Thực chiến",
+                course_slug: "lap-trinh-python-thuc-chien",
+                course_description: "Khóa học Python cho người mới bắt đầu",
+                class_name: "Lớp PY-101 Sáng thứ 7",
+                teacher_name: "TS. Trần Minh",
+                enrolled_at: "2026-10-02T00:00:00Z",
+                progress_percentage: 0,
+                completed_lessons: 0,
+                total_lessons: 3,
+              },
+            ]
+          : [],
       })
     })
 
@@ -159,11 +138,10 @@ test.describe("Class Management & Learner Join Flow", () => {
         })
         return
       }
+      listedOpenClasses = true
       await route.fulfill({
-        json: {
-          items: [{ ...AVAILABLE_CLASS, is_enrolled: enrolled }],
-          pagination: { page: 1, page_size: 20, total: 1, pages: 1 },
-        },
+        status: 403,
+        json: { error: { code: "FORBIDDEN" } },
       })
     })
 
@@ -177,22 +155,22 @@ test.describe("Class Management & Learner Join Flow", () => {
     await expect(page).toHaveURL(/\/user\/courses/)
     await expect(
       page.getByRole("tab", { name: /Lớp học đang mở/i }),
-    ).toBeVisible()
-    await expect(page.getByText("Lớp PY-101 Sáng thứ 7")).toBeVisible()
+    ).toHaveCount(0)
+    await expect(page.getByTestId("discovery-open-classes")).toHaveCount(0)
+    await expect(page.getByText("Lớp PY-101 Sáng thứ 7")).toHaveCount(0)
+    expect(listedOpenClasses).toBe(false)
 
-    // Join-by-code dialog opens and closes cleanly
-    await page.getByRole("button", { name: /Tham gia bằng mã lớp/i }).click()
-    await expect(page.getByRole("dialog")).toBeVisible()
-    await page.keyboard.press("Escape")
-
-    // Join open class card
-    await page.getByRole("button", { name: /^Tham gia lớp học$/i }).click()
+    // Join-by-code dialog opens automatically from ?join=1; join solely by entering class code
+    const dialog = page.getByRole("dialog")
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel("Mã lớp học").fill(CLASS_ID)
+    await dialog.getByRole("button", { name: /Xác nhận tham gia/i }).click()
     await expect(
       page.getByRole("link", { name: /Vào học ngay/i }).first(),
     ).toBeVisible()
   })
 
-  test("Course detail hides locked syllabus calls until enrolled and displays open class list", async ({
+  test("Course detail hides locked syllabus calls and open classes until enrolled via class code", async ({
     page,
   }) => {
     let calledLessons = false
@@ -272,7 +250,10 @@ test.describe("Class Management & Learner Join Flow", () => {
     )
 
     await page.goto(`/user/courses/${COURSE_ID}`)
-    await expect(page.getByText(/Danh sách Lớp học \(1\)/i)).toBeVisible()
+    await expect(page.getByText("Lớp PY-101 Sáng thứ 7")).toHaveCount(0)
+    await expect(
+      page.getByRole("button", { name: /Tham gia bằng mã lớp/i }),
+    ).toBeVisible()
     await expect(
       page.getByText(/Tham gia lớp học để mở khóa đề cương và bài giảng/i),
     ).toBeVisible()

@@ -299,10 +299,7 @@ function UserAssessmentsPageContent() {
                 description="Hãy ghi danh vào một lớp học để nhận đề thi và bài kiểm tra từ giảng viên."
                 action={
                   <Button size="sm" asChild>
-                    <Link
-                      to="/user/courses"
-                      search={{ tab: "classes" } as never}
-                    >
+                    <Link to="/user/courses" search={{ join: "1" } as never}>
                       Tham gia lớp học
                     </Link>
                   </Button>

@@ -3,6 +3,7 @@ import {
   createFileRoute,
   Outlet,
   useChildMatches,
+  useRouterState,
 } from "@tanstack/react-router"
 import {
   BookOpen,
@@ -10,8 +11,6 @@ import {
   KeyRound,
   Layers,
   Search,
-  UserPlus,
-  Users,
   X,
 } from "lucide-react"
 import type { FormEvent } from "react"
@@ -24,16 +23,11 @@ import {
   type StudentEnrolledCourseItem,
   StudentService,
 } from "@/client"
-import {
-  type AvailableClassItem,
-  TeacherService,
-} from "@/client/teacherService"
 import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   CardGridSkeleton,
   CatalogCourseCard,
   EnrolledCourseCard,
-  OpenClassCard,
 } from "@/components/Courses/CourseDiscoveryCards"
 import {
   EmptyStateCard,
@@ -81,9 +75,9 @@ const UUID_PATTERN =
 const DISCOVERY_PREVIEW_LIMIT = 6
 
 function CompactNoEnrollmentBanner({
-  onBrowseClasses,
+  onOpenJoinDialog,
 }: {
-  onBrowseClasses: () => void
+  onOpenJoinDialog: () => void
 }) {
   return (
     <Card
@@ -100,8 +94,8 @@ function CompactNoEnrollmentBanner({
               Bạn chưa tham gia lớp học nào
             </h2>
             <p className="max-w-xl text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Khám phá các lớp học đang mở và thư mục khóa học bên dưới, hoặc
-              nhập mã lớp được giảng viên chia sẻ để bắt đầu học tập.
+              Cách duy nhất để tham gia lớp học là nhập mã lớp được giảng viên
+              chia sẻ để bắt đầu học tập.
             </p>
           </div>
         </div>
@@ -109,12 +103,12 @@ function CompactNoEnrollmentBanner({
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <Button
             size="sm"
-            variant="outline"
+            variant="default"
             className="h-9 gap-1.5"
-            onClick={onBrowseClasses}
+            onClick={onOpenJoinDialog}
           >
-            <UserPlus className="size-4" aria-hidden="true" />
-            Xem lớp học đang mở
+            <KeyRound className="size-4" aria-hidden="true" />
+            Nhập mã lớp học
           </Button>
         </div>
       </div>
@@ -125,22 +119,30 @@ function CompactNoEnrollmentBanner({
 function CoursesPageContent() {
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  const routerState = useRouterState()
+  const routerSearch = routerState.location.search as
+    | { tab?: string; join?: string | number }
+    | undefined
+  const searchTab = routerSearch?.tab
+  const shouldOpenJoinFromQuery =
+    routerSearch?.join === "1" ||
+    routerSearch?.join === 1 ||
+    searchTab === "classes"
+
   const [searchTerm, setSearchTerm] = useState("")
   const [activeTab, setActiveTab] = useState<string>("enrolled")
-  const [joinDialogOpen, setJoinDialogOpen] = useState(false)
+  const [joinDialogOpen, setJoinDialogOpen] = useState(shouldOpenJoinFromQuery)
   const [joinClassCode, setJoinClassCode] = useState("")
   const [joinCodeError, setJoinCodeError] = useState<string | null>(null)
-  const [joiningClassId, setJoiningClassId] = useState<string | null>(null)
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search)
-      const tab = params.get("tab")
-      if (tab === "classes" || tab === "catalog" || tab === "enrolled") {
-        setActiveTab(tab)
-      }
+    if (searchTab === "catalog" || searchTab === "enrolled") {
+      setActiveTab(searchTab)
     }
-  }, [])
+    if (shouldOpenJoinFromQuery) {
+      setJoinDialogOpen(true)
+    }
+  }, [searchTab, shouldOpenJoinFromQuery])
 
   const {
     data: enrolledData,
@@ -154,16 +156,6 @@ function CoursesPageContent() {
         await StudentService.listStudentCoursesApiV1StudentCoursesGet()
       return res.data
     },
-  })
-
-  const {
-    data: availableClassesData,
-    isLoading: isLoadingClasses,
-    isError: isErrorClasses,
-    refetch: refetchClasses,
-  } = useQuery({
-    queryKey: ["availableClasses"],
-    queryFn: () => TeacherService.listAvailableClasses({ pageSize: 100 }),
   })
 
   const {
@@ -183,7 +175,6 @@ function CoursesPageContent() {
 
   const joinClassMutation = useMutation({
     mutationFn: async (classId: string) => {
-      setJoiningClassId(classId)
       return await ClassesService.enrollStudentApiV1ClassesClassIdEnrollmentsPost(
         {
           path: { class_id: classId },
@@ -196,7 +187,6 @@ function CoursesPageContent() {
       setJoinDialogOpen(false)
       setJoinClassCode("")
       setJoinCodeError(null)
-      queryClient.invalidateQueries({ queryKey: ["availableClasses"] })
       queryClient.invalidateQueries({ queryKey: ["myEnrollments"] })
       queryClient.invalidateQueries({ queryKey: ["studentCourses"] })
       queryClient.invalidateQueries({ queryKey: ["studentDashboard"] })
@@ -223,9 +213,6 @@ function CoursesPageContent() {
         )
       }
     },
-    onSettled: () => {
-      setJoiningClassId(null)
-    },
   })
 
   const enrolledCourses: StudentEnrolledCourseItem[] = Array.isArray(
@@ -233,8 +220,6 @@ function CoursesPageContent() {
   )
     ? enrolledData
     : []
-  const availableClasses: AvailableClassItem[] =
-    availableClassesData?.items || []
   const catalogCourses: CourseResponse[] = catalogData?.items || []
 
   const enrolledCourseIds = new Set(
@@ -249,14 +234,6 @@ function CoursesPageContent() {
       c.class_name.toLowerCase().includes(normalizedSearch) ||
       c.course_description?.toLowerCase().includes(normalizedSearch) ||
       c.teacher_name?.toLowerCase().includes(normalizedSearch),
-  )
-  const filteredClasses = availableClasses.filter(
-    (cls: AvailableClassItem) =>
-      !normalizedSearch ||
-      cls.name.toLowerCase().includes(normalizedSearch) ||
-      cls.course_title.toLowerCase().includes(normalizedSearch) ||
-      cls.description?.toLowerCase().includes(normalizedSearch) ||
-      cls.teacher_name?.toLowerCase().includes(normalizedSearch),
   )
   const filteredCatalog = catalogCourses.filter(
     (c: CourseResponse) =>
@@ -298,20 +275,6 @@ function CoursesPageContent() {
       Xóa từ khóa tìm kiếm
     </Button>
   ) : undefined
-
-  const renderOpenClassesGrid = (classes: AvailableClassItem[]) => (
-    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-      {classes.map((cls: AvailableClassItem) => (
-        <OpenClassCard
-          key={cls.id}
-          cls={cls}
-          isJoining={joinClassMutation.isPending && joiningClassId === cls.id}
-          isMutating={joinClassMutation.isPending}
-          onJoin={(id) => joinClassMutation.mutate(id)}
-        />
-      ))}
-    </div>
-  )
 
   const renderCatalogGrid = (courses: CourseResponse[]) => (
     <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
@@ -382,12 +345,6 @@ function CoursesPageContent() {
               icon: BookOpen,
             },
             {
-              value: "classes",
-              label: "Lớp học đang mở",
-              count: availableClasses.length,
-              icon: Users,
-            },
-            {
               value: "catalog",
               label: "Danh mục khóa học",
               count: catalogCourses.length,
@@ -419,69 +376,9 @@ function CoursesPageContent() {
             </Card>
           ) : enrolledCourses.length === 0 && !normalizedSearch ? (
             <div className="space-y-8">
-              <CompactNoEnrollmentBanner
-                onBrowseClasses={() => setActiveTab("classes")}
-              />
+              <CompactNoEnrollmentBanner onOpenJoinDialog={openJoinDialog} />
 
-              {/* Discovery Section 1: Open Classes */}
-              <section
-                aria-label="Lớp học đang mở"
-                className="space-y-4"
-                data-testid="discovery-open-classes"
-              >
-                <SectionHeader
-                  title="Lớp học đang mở"
-                  action={
-                    availableClasses.length > 0 && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-xs text-primary hover:text-primary-hover"
-                        onClick={() => setActiveTab("classes")}
-                      >
-                        Xem tất cả ({availableClasses.length})
-                      </Button>
-                    )
-                  }
-                />
-
-                {isLoadingClasses ? (
-                  <CardGridSkeleton count={3} />
-                ) : isErrorClasses ? (
-                  <Card className="rounded-2xl border-border/80">
-                    <ErrorStateCard
-                      title="Không thể tải lớp học đang mở"
-                      message="Vui lòng thử tải lại danh sách lớp học."
-                      onRetry={() => refetchClasses()}
-                    />
-                  </Card>
-                ) : availableClasses.length === 0 ? (
-                  <Card className="rounded-2xl border-dashed border-border/80">
-                    <EmptyStateCard
-                      icon={Users}
-                      title="Hiện chưa có lớp học công khai"
-                      description="Bạn vẫn có thể nhập mã lớp được giảng viên hoặc quản trị viên cung cấp."
-                      action={
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="gap-1.5"
-                          onClick={openJoinDialog}
-                        >
-                          <KeyRound className="size-4" aria-hidden="true" />
-                          Nhập mã lớp học
-                        </Button>
-                      }
-                    />
-                  </Card>
-                ) : (
-                  renderOpenClassesGrid(
-                    availableClasses.slice(0, DISCOVERY_PREVIEW_LIMIT),
-                  )
-                )}
-              </section>
-
-              {/* Discovery Section 2: Course Catalog */}
+              {/* Discovery Section: Course Catalog */}
               <section
                 aria-label="Danh mục khóa học"
                 className="space-y-4"
@@ -553,57 +450,7 @@ function CoursesPageContent() {
           )}
         </TabsContent>
 
-        {/* Tab 2: Open Classes */}
-        <TabsContent value="classes">
-          {isLoadingClasses ? (
-            <CardGridSkeleton />
-          ) : isErrorClasses ? (
-            <Card className="rounded-2xl border-border/80">
-              <ErrorStateCard
-                title="Không thể tải danh sách lớp học"
-                message="Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại."
-                onRetry={() => refetchClasses()}
-                testId="classes-error-state"
-              />
-            </Card>
-          ) : filteredClasses.length === 0 ? (
-            <Card className="rounded-2xl border-dashed border-border/80">
-              <EmptyStateCard
-                icon={normalizedSearch ? Search : Users}
-                title={
-                  normalizedSearch
-                    ? "Không tìm thấy lớp học phù hợp"
-                    : "Chưa có lớp học nào đang mở"
-                }
-                description={
-                  normalizedSearch
-                    ? "Không có lớp học nào khớp với từ khóa tìm kiếm."
-                    : "Hiện chưa có lớp học công khai. Bạn có thể nhập mã lớp được giảng viên chia sẻ."
-                }
-                action={
-                  normalizedSearch ? (
-                    clearSearchAction
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5"
-                      onClick={openJoinDialog}
-                    >
-                      <KeyRound className="size-4" aria-hidden="true" />
-                      Nhập mã lớp học
-                    </Button>
-                  )
-                }
-                testId="classes-empty-state"
-              />
-            </Card>
-          ) : (
-            renderOpenClassesGrid(filteredClasses)
-          )}
-        </TabsContent>
-
-        {/* Tab 3: Course Catalog */}
+        {/* Tab 2: Course Catalog */}
         <TabsContent value="catalog">
           {isLoadingCatalog ? (
             <CardGridSkeleton />

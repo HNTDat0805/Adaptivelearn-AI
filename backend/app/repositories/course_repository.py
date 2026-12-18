@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -167,6 +167,7 @@ class CourseRepository:
         course_id: uuid.UUID,
         *,
         status: ClassStatus | str | None = None,
+        enrolled_student_id: uuid.UUID | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[Class], int]:
@@ -180,6 +181,17 @@ class CourseRepository:
             )
             query = query.where(Class.status == status_val)
             count_query = count_query.where(Class.status == status_val)
+
+        if enrolled_student_id is not None:
+            enrolled_filter = exists(
+                select(Enrollment.id).where(
+                    Enrollment.class_id == Class.id,
+                    Enrollment.student_id == enrolled_student_id,
+                    Enrollment.status == EnrollmentStatus.ACTIVE.value,
+                )
+            )
+            query = query.where(enrolled_filter)
+            count_query = count_query.where(enrolled_filter)
 
         total = await self._session.scalar(count_query) or 0
         query = (

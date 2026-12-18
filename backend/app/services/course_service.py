@@ -13,6 +13,7 @@ from backend.app.core.authorization import (
     assert_class_ownership,
     assert_course_ownership,
     is_admin,
+    is_teacher,
 )
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
@@ -339,13 +340,25 @@ class CourseService:
         if course is None:
             raise NotFoundError(f"Course with ID {course_id} not found")
 
-        # Filter draft classes for students
+        # Students can only view classes they already joined (must use class code)
+        can_view_all_course_classes = (
+            self._is_admin(current_user)
+            or is_teacher(current_user)
+            or course.creator_id == current_user.id
+        )
         status_filter = None
+        enrolled_student_id = None
         if not self._is_admin(current_user) and course.creator_id != current_user.id:
             status_filter = ClassStatus.PUBLISHED
+        if not can_view_all_course_classes:
+            enrolled_student_id = current_user.id
 
         items, total = await self._repo.list_classes_by_course(
-            course_id, status=status_filter, page=page, page_size=page_size
+            course_id,
+            status=status_filter,
+            enrolled_student_id=enrolled_student_id,
+            page=page,
+            page_size=page_size,
         )
         pages = math.ceil(total / page_size) if total > 0 else 0
         pagination = PaginationMeta(

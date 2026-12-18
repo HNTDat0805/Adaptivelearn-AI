@@ -954,7 +954,7 @@ async def test_list_available_classes_for_enrollment(
         AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
     ],
 ) -> None:
-    """Verify GET /api/v1/classes returns only published classes of active courses."""
+    """Verify students cannot browse open classes and must join via class code."""
     client, _, _, tokens = course_client
     t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
     s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
@@ -996,29 +996,47 @@ async def test_list_available_classes_for_enrollment(
     ).json()
     assert open_cls["status"] == "PUBLISHED"
 
-    list_res = await client.get(
+    # Students are strictly forbidden from browsing open classes (must use class code)
+    student_list_res = await client.get(
         "/api/v1/classes", headers=s1_headers, params={"search": "Open Python"}
     )
-    assert list_res.status_code == 200
-    items = list_res.json()["items"]
+    assert student_list_res.status_code == 403
+
+    # Course-scoped class list hides unjoined classes from students
+    before_join_cls = await client.get(
+        f"/api/v1/courses/{pub_c['id']}/classes", headers=s1_headers
+    )
+    assert before_join_cls.status_code == 200
+    assert before_join_cls.json()["items"] == []
+
+    # Teacher still sees published open classes via GET /api/v1/classes
+    teacher_list_res = await client.get(
+        "/api/v1/classes", headers=t1_headers, params={"search": "Open Python"}
+    )
+    assert teacher_list_res.status_code == 200
+    items = teacher_list_res.json()["items"]
     assert len(items) == 1
     assert items[0]["id"] == open_cls["id"]
     assert items[0]["course_title"] == "Open Python Course"
-    assert items[0]["is_enrolled"] is False
 
-    # Enroll student1 and verify is_enrolled & student_count update
+    # Student joins solely via class code (open_cls['id']) and sees their joined class
     enroll_res = await client.post(
         f"/api/v1/classes/{open_cls['id']}/enrollments", headers=s1_headers, json={}
     )
     assert enroll_res.status_code == 201
 
-    list_after = await client.get(
-        "/api/v1/classes", headers=s1_headers, params={"course_id": pub_c["id"]}
+    after_join_cls = await client.get(
+        f"/api/v1/courses/{pub_c['id']}/classes", headers=s1_headers
     )
-    assert list_after.status_code == 200
-    updated_items = list_after.json()["items"]
+    assert after_join_cls.status_code == 200
+    assert [c["id"] for c in after_join_cls.json()["items"]] == [open_cls["id"]]
+
+    teacher_after = await client.get(
+        "/api/v1/classes", headers=t1_headers, params={"course_id": pub_c["id"]}
+    )
+    assert teacher_after.status_code == 200
+    updated_items = teacher_after.json()["items"]
     assert len(updated_items) == 1
-    assert updated_items[0]["is_enrolled"] is True
     assert updated_items[0]["student_count"] == 1
 
 

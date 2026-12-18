@@ -68,25 +68,6 @@ const MOCK_ENROLLED_COURSES = [
   },
 ]
 
-const MOCK_AVAILABLE_CLASSES = [
-  {
-    id: CLASS_1_ID,
-    course_id: COURSE_1_ID,
-    course_title: "Cấu trúc Dữ liệu & Giải thuật",
-    course_slug: "cau-truc-du-lieu",
-    course_description: "Phân tích độ phức tạp và cấu trúc dữ liệu cốt lõi.",
-    teacher_id: "22222222-2222-4222-8222-222222222222",
-    teacher_name: "TS. Trần Minh",
-    name: "DSA-2026-Sáng",
-    description: "Lớp thực hành giải thuật hàng tuần",
-    status: "PUBLISHED",
-    student_count: 24,
-    is_enrolled: false,
-    created_at: "2026-10-01T00:00:00Z",
-    updated_at: "2026-10-01T00:00:00Z",
-  },
-]
-
 const MOCK_CATALOG_COURSES = [
   {
     id: COURSE_1_ID,
@@ -123,19 +104,19 @@ async function setupBaseAuth(page: Page) {
 }
 
 test.describe("Course & Class Page Redesign", () => {
-  test("USER with zero enrollments sees compact banner and prominent open classes & catalog discovery", async ({
+  test("USER with zero enrollments sees compact invite-code banner and catalog discovery without open classes", async ({
     page,
   }) => {
+    let calledOpenClasses = false
     await setupBaseAuth(page)
     await page.route("**/api/v1/student/courses**", async (route) => {
       await route.fulfill({ json: [] })
     })
     await page.route("**/api/v1/classes**", async (route) => {
+      calledOpenClasses = true
       await route.fulfill({
-        json: {
-          items: MOCK_AVAILABLE_CLASSES,
-          pagination: { page: 1, page_size: 100, total: 1, pages: 1 },
-        },
+        status: 403,
+        json: { error: { code: "FORBIDDEN" } },
       })
     })
     await page.route("**/api/v1/courses**", async (route) => {
@@ -175,14 +156,17 @@ test.describe("Course & Class Page Redesign", () => {
       expect(bannerBox.height).toBeLessThan(260)
     }
 
-    // Discovery sections promoted directly below
-    const openSection = page.getByTestId("discovery-open-classes")
-    const catalogSection = page.getByTestId("discovery-course-catalog")
-    await expect(openSection).toBeVisible()
-    await expect(openSection.getByText("DSA-2026-Sáng")).toBeVisible()
-    await expect(openSection.getByText("TS. Trần Minh")).toBeVisible()
-    await expect(openSection.getByText("24 học viên")).toBeVisible()
+    // Open classes tab & discovery section are hidden; invite-code CTA & course catalog are visible
+    await expect(
+      page.getByRole("tab", { name: /Lớp học đang mở/i }),
+    ).toHaveCount(0)
+    await expect(page.getByTestId("discovery-open-classes")).toHaveCount(0)
+    await expect(
+      banner.getByRole("button", { name: "Nhập mã lớp học" }),
+    ).toBeVisible()
+    expect(calledOpenClasses).toBe(false)
 
+    const catalogSection = page.getByTestId("discovery-course-catalog")
     await expect(catalogSection).toBeVisible()
     await expect(
       catalogSection.getByText("Cơ sở Dữ liệu Quan hệ"),
@@ -269,7 +253,7 @@ test.describe("Course & Class Page Redesign", () => {
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1)
   })
 
-  test("handles empty open classes, catalog browsing, and search no-results with reset", async ({
+  test("handles catalog browsing and search no-results with reset", async ({
     page,
   }) => {
     await setupBaseAuth(page)
@@ -302,10 +286,10 @@ test.describe("Course & Class Page Redesign", () => {
     await page.getByRole("button", { name: "Xóa từ khóa tìm kiếm" }).click()
     await expect(page.getByTestId("enrolled-courses-grid")).toBeVisible()
 
-    // Open classes empty state
-    await page.getByRole("tab", { name: /Lớp học đang mở/i }).click()
-    await expect(page.getByTestId("classes-empty-state")).toBeVisible()
-    await expect(page.getByText("Chưa có lớp học nào đang mở")).toBeVisible()
+    // Open classes tab does not exist for students
+    await expect(
+      page.getByRole("tab", { name: /Lớp học đang mở/i }),
+    ).toHaveCount(0)
 
     // Catalog tab renders published courses
     await page.getByRole("tab", { name: /Danh mục khóa học/i }).click()
