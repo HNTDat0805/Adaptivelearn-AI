@@ -6,7 +6,7 @@
 # installed strictly from frontend/bun.lock (`--frozen-lockfile`, no fallback).
 
 # Stage 1: build the single-page application
-FROM oven/bun:1.3.14-alpine@sha256:5acc90a93e91ff07bf72aa90a7c9f0fa189765aec90b47bdbf2152d2196383c0 AS build
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS build
 
 WORKDIR /src/frontend
 
