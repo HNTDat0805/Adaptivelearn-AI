@@ -14,6 +14,7 @@ import json
 import logging
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -163,6 +164,9 @@ class UrllibGeminiTransport:
         timeout_seconds: float,
     ) -> GeminiRawResponse:
         def _do_post() -> GeminiRawResponse:
+            parsed = urllib.parse.urlparse(url)
+            if parsed.scheme not in {"http", "https"}:
+                raise ValueError(f"Unsupported URL scheme: {parsed.scheme!r}")
             encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8")
             req = urllib.request.Request(
                 url=url,
@@ -171,7 +175,7 @@ class UrllibGeminiTransport:
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+                with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:  # nosec B310
                     raw = resp.read().decode("utf-8", errors="replace")
                     return GeminiRawResponse(
                         status_code=int(resp.status), body_text=raw

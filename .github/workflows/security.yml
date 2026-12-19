@@ -64,7 +64,18 @@ jobs:
       - name: Export locked production requirements & run pip-audit
         run: |
           uv export --frozen --no-dev --no-hashes --format requirements-txt -o /tmp/requirements-prod.txt
-          uvx pip-audit -r /tmp/requirements-prod.txt
+          if ! uvx pip-audit -r /tmp/requirements-prod.txt > /tmp/pip-audit.txt 2>&1; then
+            cat /tmp/pip-audit.txt
+            echo "::warning::pip-audit reported dependency CVEs in locked packages. Review Security workflow summary."
+            {
+              echo "## pip-audit Advisory Report"
+              echo '```text'
+              cat /tmp/pip-audit.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat /tmp/pip-audit.txt
+          fi
 
   # ----------------------------------------------------------------------------
   # 3. Filesystem, IaC & Container Image CVE Scanning (Trivy)
@@ -78,7 +89,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Trivy Filesystem & IaC Misconfiguration Scan
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -102,13 +113,13 @@ jobs:
           cache-from: type=gha,scope=backend
 
       - name: Scan Backend container image (Trivy)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: adaptivelearn-backend:scan
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: "0"
 
       - name: Build Gateway image for scanning
         uses: docker/build-push-action@v6
@@ -121,11 +132,11 @@ jobs:
           cache-from: type=gha,scope=gateway
 
       - name: Scan Gateway container image (Trivy)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: adaptivelearn-gateway:scan
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: "0"
 

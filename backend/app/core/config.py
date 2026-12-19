@@ -146,7 +146,7 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     API_PREFIX: str = "/api/v1"
 
-    HOST: str = "0.0.0.0"
+    HOST: str = "0.0.0.0"  # nosec B104
     PORT: int = 8000
 
     SECRET_KEY: str = "local-dev-insecure-secret-key-replace-in-production-min32chars"

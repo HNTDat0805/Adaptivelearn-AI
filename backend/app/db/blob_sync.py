@@ -72,10 +72,18 @@ def _build_sqlite_snapshot_pathname() -> str:
     return f"{_SQLITE_BLOB_PREFIX}-{ts_ms}-{uuid.uuid4().hex[:8]}.db"
 
 
+def _ensure_http_url(url: str) -> str:
+    """Validate that an outbound URL uses HTTP or HTTPS scheme."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError(f"Unsupported URL scheme: {parsed.scheme!r}")
+    return url
+
+
 def _list_blobs_sync(token: str, prefix: str, limit: int = 100) -> list[dict[str, Any]]:
     """List Vercel Blob entries matching `prefix`."""
     query = urllib.parse.urlencode({"prefix": prefix, "limit": str(limit)})
-    url = f"{_BLOB_API_BASE}?{query}"
+    url = _ensure_http_url(f"{_BLOB_API_BASE}?{query}")
     req = urllib.request.Request(
         url,
         method="GET",
@@ -85,7 +93,7 @@ def _list_blobs_sync(token: str, prefix: str, limit: int = 100) -> list[dict[str
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=8.0) as resp:
+        with urllib.request.urlopen(req, timeout=8.0) as resp:  # nosec B310
             if resp.status != 200:
                 return []
             payload = json.loads(resp.read().decode("utf-8"))
@@ -170,7 +178,7 @@ def _delete_blob_urls_sync(token: str, urls: list[str]) -> None:
     if not clean_urls:
         return
     req = urllib.request.Request(
-        f"{_BLOB_API_BASE}/delete",
+        _ensure_http_url(f"{_BLOB_API_BASE}/delete"),
         data=json.dumps({"urls": clean_urls}).encode("utf-8"),
         method="POST",
         headers={
@@ -180,7 +188,7 @@ def _delete_blob_urls_sync(token: str, urls: list[str]) -> None:
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=8.0) as resp:
+        with urllib.request.urlopen(req, timeout=8.0) as resp:  # nosec B310
             _ = resp.read()
     except Exception as exc:
         logger.debug("Failed pruning old SQLite snapshots: %s", exc)
@@ -189,7 +197,7 @@ def _delete_blob_urls_sync(token: str, urls: list[str]) -> None:
 def _download_blob_bytes_sync(token: str, download_url: str) -> bytes | None:
     """Download raw bytes from a Vercel Blob URL bypassing CDN cache."""
     sep = "&" if "?" in download_url else "?"
-    uncached_url = f"{download_url}{sep}ts={int(time.time() * 1000)}"
+    uncached_url = _ensure_http_url(f"{download_url}{sep}ts={int(time.time() * 1000)}")
     req = urllib.request.Request(
         uncached_url,
         method="GET",
@@ -200,7 +208,7 @@ def _download_blob_bytes_sync(token: str, download_url: str) -> bytes | None:
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=10.0) as resp:
+        with urllib.request.urlopen(req, timeout=10.0) as resp:  # nosec B310
             if resp.status != 200:
                 return None
             raw_bytes: bytes = resp.read()
@@ -218,7 +226,7 @@ def _upload_blob_bytes_sync(
 ) -> dict[str, Any] | None:
     """Upload or overwrite a blob at `pathname` in Vercel Blob storage."""
     clean_path = pathname.lstrip("/")
-    url = f"{_BLOB_API_BASE}/{clean_path}"
+    url = _ensure_http_url(f"{_BLOB_API_BASE}/{clean_path}")
     req = urllib.request.Request(
         url,
         data=data,
@@ -234,7 +242,7 @@ def _upload_blob_bytes_sync(
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=12.0) as resp:
+        with urllib.request.urlopen(req, timeout=12.0) as resp:  # nosec B310
             if resp.status not in (200, 201):
                 return None
             parsed = json.loads(resp.read().decode("utf-8"))

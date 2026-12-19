@@ -117,6 +117,14 @@ def _eval_rpr_bold(rpr: ET.Element | None) -> bool | None:
     return None
 
 
+def _parse_xml_safely(xml_bytes: bytes) -> ET.Element:
+    """Parse OpenXML bytes while rejecting DTD/entity declarations."""
+    head = xml_bytes.lower()
+    if b"<!doctype" in head or b"<!entity" in head:
+        raise ET.ParseError("Unsafe XML declaration rejected.")
+    return ET.fromstring(xml_bytes)  # nosec B314
+
+
 def _parse_docx_styles(
     archive: zipfile.ZipFile,
 ) -> tuple[bool, dict[str, bool | None]]:
@@ -124,7 +132,7 @@ def _parse_docx_styles(
     if "word/styles.xml" not in archive.namelist():
         return False, {}
     try:
-        styles_root = ET.fromstring(archive.read("word/styles.xml"))
+        styles_root = _parse_xml_safely(archive.read("word/styles.xml"))
     except ET.ParseError:
         return False, {}
 
@@ -225,7 +233,7 @@ def _extract_docx_text(raw_bytes: bytes, *, preserve_bold: bool = False) -> str:
         raise ValidationError("Tệp .docx bị hỏng hoặc không đúng định dạng.") from exc
 
     try:
-        root = ET.fromstring(xml_bytes)
+        root = _parse_xml_safely(xml_bytes)
     except ET.ParseError as exc:
         raise ValidationError("Không thể đọc nội dung XML từ tệp .docx.") from exc
 

@@ -268,7 +268,14 @@ jobs:
 
       - name: Validate Backend image import smoke check
         run: |
-          docker run --rm --entrypoint python3 adaptivelearn-backend:ci \
+          docker run --rm \
+            -e APP_ENV=production \
+            -e DEBUG=false \
+            -e SECRET_KEY=ci-smoke-test-secret-key-at-least-32-chars-long \
+            -e DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/adaptivelearn_ci \
+            -e REDIS_URL=redis://localhost:6379/0 \
+            -e ALLOWED_ORIGINS=https://example.com \
+            --entrypoint python3 adaptivelearn-backend:ci \
             -c "import backend.app.main; print('Backend container import OK')"
 
       - name: Validate Docker Compose configurations
