@@ -280,6 +280,10 @@ jobs:
 
       - name: Validate Docker Compose configurations
         run: |
+          if [ ! -f .env ]; then
+            cp .env.example .env
+            trap 'rm -f .env' EXIT
+          fi
           docker compose -f docker-compose.yml config > /dev/null
           DEPLOY_ENV=staging \
           RELEASE_TAG=ci-test \
