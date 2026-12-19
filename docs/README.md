@@ -21,7 +21,6 @@ The documentation is organized into focused, authoritative core documents withou
 ```text
 docs/
 ├── README.md                      # Central documentation entry point & index (this file)
-├── PROJECT_STATUS.md              # Project status, 12-phase roadmap progress, UX/UI redesign log, and verification matrix
 │
 ├── architecture/
 │   └── ARCHITECTURE.md            # System architecture, layering, schemas, APIs, and ADRs
@@ -116,13 +115,10 @@ When modifying documentation or resolving architectural questions, refer to the 
 | **Security, RBAC & Privacy** | [SECURITY.md](security/SECURITY.md) |
 | **Docker & Deployment** | [DEPLOYMENT.md](deployment/DEPLOYMENT.md) |
 | **Operations, Backups & Observability** | [OPERATIONS.md](operations/OPERATIONS.md) |
-| **Project Status & Verification** | [PROJECT_STATUS.md](PROJECT_STATUS.md) |
 
 ---
 
 ## Current Status
-
-The authoritative project status ledger, 12-phase roadmap verification (`Phase 01`–`Phase 12`, with Phase 08 retired/removed), 3-role UX/UI redesign log (`STUDENT`, `TEACHER`, `ADMIN`), test execution matrix, and remaining open items are maintained in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 - **Core Platform (Phases 01–07, 10)**: `VERIFIED`
 - **AI Attention Monitoring (Phase 09)** & **Hardening / Release (Phases 11–12)**: `PARTIALLY VERIFIED` / remote SSH deployment `BLOCKED`

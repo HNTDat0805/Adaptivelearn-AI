@@ -1244,20 +1244,23 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     const toggleBtn = page.getByTestId("host-toggle-attention-alerts")
     const triggerBtn = page.getByTestId("host-attention-notices-trigger")
     await expect(toggleBtn).toBeVisible()
-    await expect(toggleBtn).toHaveAttribute("aria-pressed", "false")
-    await expect(toggleBtn).toContainText("Tắt thông báo")
+    await expect(toggleBtn).toHaveRole("switch")
+    await expect(toggleBtn).toHaveAttribute("aria-checked", "true")
+    await expect(toggleBtn).toHaveText("")
 
-    // Open panel manually, then mute -> panel auto-collapses and state switches
+    // Open panel manually, then toggle switch OFF -> panel auto-collapses without extra toasts
     await triggerBtn.click()
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
     await toggleBtn.click()
-    await expect(toggleBtn).toHaveAttribute("aria-pressed", "true")
-    await expect(toggleBtn).toContainText("Bật thông báo")
+    await expect(toggleBtn).toHaveAttribute("aria-checked", "false")
     await expect(page.getByTestId("host-attention-notices-panel")).toHaveCount(
       0,
     )
+    await expect(
+      page.getByText("Đã tắt thông báo cảnh báo tập trung trong buổi học."),
+    ).toHaveCount(0)
 
-    // New alert arrives on subsequent poll while muted -> count increments but no popup or auto-open
+    // New alert arrives on subsequent poll while OFF -> count increments but no popup or auto-open
     currentNotices.unshift(notice2)
     await expect(triggerBtn).toContainText("Thông báo chú ý (2)", {
       timeout: 8000,
@@ -1269,20 +1272,23 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       0,
     )
 
-    // Teacher can still inspect notices manually while muted and sees muted indicator badge
+    // Teacher can still inspect notices manually while OFF with no extra status badge
     await triggerBtn.click()
     const panel = page.getByTestId("host-attention-notices-panel")
     await expect(panel).toBeVisible()
-    await expect(panel.getByText("Đang tắt tự động thông báo")).toBeVisible()
+    await expect(panel.getByText("Đang tắt tự động thông báo")).toHaveCount(0)
     await expect(
       panel.getByText("Cảnh báo khi đang tắt thông báo"),
     ).toBeVisible()
     await panel.getByRole("button", { name: "Thu gọn" }).click()
     await expect(panel).toHaveCount(0)
 
-    // Unmute -> subsequent new alert auto-opens the panel again
+    // Toggle switch back ON -> no extra toast, subsequent new alert auto-opens panel again
     await toggleBtn.click()
-    await expect(toggleBtn).toHaveAttribute("aria-pressed", "false")
+    await expect(toggleBtn).toHaveAttribute("aria-checked", "true")
+    await expect(
+      page.getByText("Đã bật lại thông báo cảnh báo tập trung."),
+    ).toHaveCount(0)
     currentNotices.unshift(notice3)
     await expect(triggerBtn).toContainText("Thông báo chú ý (3)", {
       timeout: 8000,

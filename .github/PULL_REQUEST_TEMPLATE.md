@@ -17,5 +17,5 @@
 - [ ] Bảo toàn nguyên tắc **AI Attention Monitoring Only** (`Tín hiệu quan sát ≠ Kết luận gian lận`, không khôi phục Adaptive Learning)
 
 ### Tài liệu
-- [ ] Đã cập nhật [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) và tài liệu liên quan nếu hành vi/kiến trúc thay đổi
+- [ ] Đã cập nhật [docs/README.md](docs/README.md) và tài liệu liên quan nếu hành vi/kiến trúc thay đổi
 

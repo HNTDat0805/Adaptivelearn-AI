@@ -10,7 +10,6 @@ import {
   AlertCircle,
   ArrowLeft,
   Bell,
-  BellOff,
   Calendar,
   Check,
   CheckCircle2,
@@ -177,9 +176,6 @@ function ClassroomRoomPage() {
     setAttentionAlertsMuted(next)
     if (next) {
       setNoticesPanelOpen(false)
-      toast.info("Đã tắt thông báo cảnh báo tập trung trong buổi học.")
-    } else {
-      toast.info("Đã bật lại thông báo cảnh báo tập trung.")
     }
   }
 
@@ -997,34 +993,24 @@ function ClassroomRoomPage() {
 
         {isHost && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
+            <button
               type="button"
-              size="sm"
-              variant={attentionAlertsMuted ? "secondary" : "outline"}
+              role="switch"
+              aria-checked={!attentionAlertsMuted}
+              aria-label="Bật hoặc tắt thông báo chú ý"
               data-testid="host-toggle-attention-alerts"
-              aria-pressed={attentionAlertsMuted}
-              aria-label={
-                attentionAlertsMuted
-                  ? "Bật lại thông báo cảnh báo tập trung"
-                  : "Tắt thông báo cảnh báo tập trung"
-              }
-              title={
-                attentionAlertsMuted
-                  ? "Đang tắt tự động hiện cảnh báo — nhấn để bật lại"
-                  : "Tắt tự động hiện cảnh báo khi đang giảng dạy"
-              }
-              className="h-8 px-2.5 text-xs gap-1.5"
               onClick={handleToggleAttentionAlertsMuted}
+              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                attentionAlertsMuted ? "bg-muted-foreground/30" : "bg-primary"
+              }`}
             >
-              {attentionAlertsMuted ? (
-                <Bell className="size-3.5" aria-hidden="true" />
-              ) : (
-                <BellOff className="size-3.5" aria-hidden="true" />
-              )}
-              <span>
-                {attentionAlertsMuted ? "Bật thông báo" : "Tắt thông báo"}
-              </span>
-            </Button>
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none block size-4 rounded-full bg-white shadow-sm transition-transform ${
+                  attentionAlertsMuted ? "translate-x-0" : "translate-x-4"
+                }`}
+              />
+            </button>
 
             <Button
               type="button"
@@ -1038,14 +1024,7 @@ function ClassroomRoomPage() {
               className="h-8 px-2.5 text-xs gap-1.5"
               onClick={() => setNoticesPanelOpen((v) => !v)}
             >
-              {attentionAlertsMuted ? (
-                <BellOff
-                  className="size-3.5 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              ) : (
-                <Bell className="size-3.5" aria-hidden="true" />
-              )}
+              <Bell className="size-3.5" aria-hidden="true" />
               <span>Thông báo chú ý ({activeNotices.length})</span>
             </Button>
           </div>
@@ -1059,19 +1038,9 @@ function ClassroomRoomPage() {
           className="p-3 bg-surface border-border space-y-2"
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-xs font-semibold text-foreground">
-                Thông báo quan sát theo ngữ cảnh ({activeNotices.length})
-              </p>
-              {attentionAlertsMuted && (
-                <Badge
-                  variant="secondary"
-                  className="text-[10px] font-medium text-muted-foreground"
-                >
-                  Đang tắt tự động thông báo
-                </Badge>
-              )}
-            </div>
+            <p className="text-xs font-semibold text-foreground">
+              Thông báo quan sát theo ngữ cảnh ({activeNotices.length})
+            </p>
             <Button
               type="button"
               size="sm"
