@@ -211,7 +211,7 @@ export function AssessmentLaunchPage() {
               className={BACK_NAV_CLASSNAME}
             >
               <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
-              Quay lại Khóa học
+              Quay lại lớp học
             </Link>
           </>
         )}

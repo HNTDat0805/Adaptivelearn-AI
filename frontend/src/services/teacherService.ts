@@ -4,7 +4,7 @@
  * class analytics, live exam telemetry, alert management, and interventions.
  */
 
-import { client } from "./client.gen"
+import { client } from "@/client/client.gen"
 
 export interface TeacherClassSessionBrief {
   id: string
@@ -372,7 +372,8 @@ export const TeacherService = {
       page_size: params?.pageSize ?? 50,
     }
     if (params?.courseId) query.course_id = params.courseId
-    if (params?.search && params.search.trim()) query.search = params.search.trim()
+    if (params?.search && params.search.trim())
+      query.search = params.search.trim()
     const res = await client.instance.get<AvailableClassListResponse>(
       "/api/v1/classes",
       { params: query },
@@ -381,7 +382,9 @@ export const TeacherService = {
   },
 
   async getClassDashboard(classId: string): Promise<TeacherDashboardSummary> {
-    const res = await client.instance.get(`/api/v1/teacher/classes/${classId}/dashboard`)
+    const res = await client.instance.get(
+      `/api/v1/teacher/classes/${classId}/dashboard`,
+    )
     return res.data
   },
 
@@ -389,33 +392,42 @@ export const TeacherService = {
     classId: string,
     page = 1,
     pageSize = 20,
-    search?: string
+    search?: string,
   ): Promise<StudentStatusListResponse> {
     const params: Record<string, any> = { page, page_size: pageSize }
     if (search) params.search = search
-    const res = await client.instance.get(`/api/v1/teacher/classes/${classId}/students`, {
-      params,
-    })
+    const res = await client.instance.get(
+      `/api/v1/teacher/classes/${classId}/students`,
+      {
+        params,
+      },
+    )
     return res.data
   },
 
   async getStudentDetail(
     classId: string,
-    studentId: string
+    studentId: string,
   ): Promise<TeacherStudentDetailResponse> {
     const res = await client.instance.get(
-      `/api/v1/teacher/classes/${classId}/students/${studentId}`
+      `/api/v1/teacher/classes/${classId}/students/${studentId}`,
     )
     return res.data
   },
 
   async getClassAnalytics(classId: string): Promise<ClassAnalyticsResponse> {
-    const res = await client.instance.get(`/api/v1/teacher/classes/${classId}/analytics`)
+    const res = await client.instance.get(
+      `/api/v1/teacher/classes/${classId}/analytics`,
+    )
     return res.data
   },
 
-  async getLiveMonitoring(classId: string): Promise<LiveSessionMonitoringItem[]> {
-    const res = await client.instance.get(`/api/v1/teacher/classes/${classId}/live`)
+  async getLiveMonitoring(
+    classId: string,
+  ): Promise<LiveSessionMonitoringItem[]> {
+    const res = await client.instance.get(
+      `/api/v1/teacher/classes/${classId}/live`,
+    )
     return res.data
   },
 
@@ -435,7 +447,7 @@ export const TeacherService = {
     status?: string,
     severity?: string,
     page = 1,
-    pageSize = 20
+    pageSize = 20,
   ): Promise<TeacherAlertsListResponse> {
     const params: Record<string, any> = { page, page_size: pageSize }
     if (classId) params.class_id = classId
@@ -447,23 +459,29 @@ export const TeacherService = {
 
   async evaluateAlerts(classId: string): Promise<TeacherAlertItem[]> {
     const res = await client.instance.post(
-      `/api/v1/teacher/classes/${classId}/alerts/evaluate`
+      `/api/v1/teacher/classes/${classId}/alerts/evaluate`,
     )
     return res.data
   },
 
-  async acknowledgeAlert(alertId: string, notes?: string): Promise<TeacherAlertItem> {
+  async acknowledgeAlert(
+    alertId: string,
+    notes?: string,
+  ): Promise<TeacherAlertItem> {
     const res = await client.instance.post(
       `/api/v1/teacher/alerts/${alertId}/acknowledge`,
-      notes ? { notes } : {}
+      notes ? { notes } : {},
     )
     return res.data
   },
 
-  async resolveAlert(alertId: string, resolutionNotes?: string): Promise<TeacherAlertItem> {
+  async resolveAlert(
+    alertId: string,
+    resolutionNotes?: string,
+  ): Promise<TeacherAlertItem> {
     const res = await client.instance.post(
       `/api/v1/teacher/alerts/${alertId}/resolve`,
-      { resolution_notes: resolutionNotes || "Resolved by teacher" }
+      { resolution_notes: resolutionNotes || "Resolved by teacher" },
     )
     return res.data
   },
@@ -476,19 +494,22 @@ export const TeacherService = {
     alert_id?: string | null
     action_taken?: string | null
   }): Promise<TeacherInterventionItem> {
-    const res = await client.instance.post("/api/v1/teacher/interventions", payload)
+    const res = await client.instance.post(
+      "/api/v1/teacher/interventions",
+      payload,
+    )
     return res.data
   },
 
   async getInterventions(
     classId: string,
-    studentId?: string
+    studentId?: string,
   ): Promise<TeacherInterventionItem[]> {
     const params: Record<string, any> = {}
     if (studentId) params.student_id = studentId
     const res = await client.instance.get(
       `/api/v1/teacher/classes/${classId}/interventions`,
-      { params }
+      { params },
     )
     return res.data
   },
@@ -528,10 +549,14 @@ export const TeacherService = {
       /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(rawEnvUrl)
     const baseUrl =
       (!isRemoteHost || !isLocalEnvUrl ? rawEnvUrl : "") ||
-      (typeof window !== "undefined" ? window.location.origin : "http://localhost:8000")
+      (typeof window !== "undefined"
+        ? window.location.origin
+        : "http://localhost:8000")
     const wsBase = baseUrl.replace(/^http/, "ws")
     const token =
-      typeof localStorage !== "undefined" ? localStorage.getItem("access_token") : ""
+      typeof localStorage !== "undefined"
+        ? localStorage.getItem("access_token")
+        : ""
     return `${wsBase}/api/v1/teacher/ws/classes/${classId}?token=${encodeURIComponent(token || "")}`
   },
 }

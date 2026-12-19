@@ -13,18 +13,18 @@ import {
   Wifi,
 } from "lucide-react"
 import { useState } from "react"
-import {
-  type ClassMonitoringSessionItem,
-  type LiveSessionMonitoringItem,
-  type TeacherAlertItem,
-  TeacherService,
-} from "@/client/teacherService"
 import { ErrorStateCard } from "@/components/DesignSystem/AdaptivePrimitives"
 import { LiveStudentInspectorSheet } from "@/components/Teacher/LiveStudentInspectorSheet"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  type ClassMonitoringSessionItem,
+  type LiveSessionMonitoringItem,
+  type TeacherAlertItem,
+  TeacherService,
+} from "@/services/teacherService"
 
 interface LiveExamProctoringTabProps {
   classId: string

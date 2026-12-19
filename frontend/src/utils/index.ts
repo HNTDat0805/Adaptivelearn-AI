@@ -94,4 +94,4 @@ export const getInitials = (name: string): string => {
     .toUpperCase()
 }
 
-export * from "./utils/roles"
+export * from "./roles"

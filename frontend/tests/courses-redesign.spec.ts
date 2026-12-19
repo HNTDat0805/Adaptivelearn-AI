@@ -108,6 +108,7 @@ test.describe("Course & Class Page Redesign", () => {
     page,
   }) => {
     let calledOpenClasses = false
+    let calledCatalog = false
     await setupBaseAuth(page)
     await page.route("**/api/v1/student/courses**", async (route) => {
       await route.fulfill({ json: [] })
@@ -120,6 +121,7 @@ test.describe("Course & Class Page Redesign", () => {
       })
     })
     await page.route("**/api/v1/courses**", async (route) => {
+      calledCatalog = true
       await route.fulfill({
         json: {
           items: MOCK_CATALOG_COURSES,
@@ -132,11 +134,11 @@ test.describe("Course & Class Page Redesign", () => {
     await page.goto("/courses")
 
     await expect(
-      page.getByRole("heading", { name: "Khóa học & Lớp học" }),
+      page.getByRole("heading", { name: "Lớp học của tôi" }),
     ).toBeVisible()
     await expect(
       page.getByText(
-        "Khám phá khóa học, tham gia lớp học và tiếp tục hành trình học tập.",
+        "Các lớp học bạn đã tham gia. Nhập mã lớp từ giảng viên để tham gia lớp mới.",
       ),
     ).toBeVisible()
 
@@ -156,21 +158,20 @@ test.describe("Course & Class Page Redesign", () => {
       expect(bannerBox.height).toBeLessThan(260)
     }
 
-    // Open classes tab & discovery section are hidden; invite-code CTA & course catalog are visible
+    // Class-only UX: no open classes tab, no course catalog tab or section, invite-code CTA only
     await expect(
       page.getByRole("tab", { name: /Lớp học đang mở/i }),
     ).toHaveCount(0)
+    await expect(
+      page.getByRole("tab", { name: /Danh mục khóa học/i }),
+    ).toHaveCount(0)
     await expect(page.getByTestId("discovery-open-classes")).toHaveCount(0)
+    await expect(page.getByTestId("discovery-course-catalog")).toHaveCount(0)
     await expect(
       banner.getByRole("button", { name: "Nhập mã lớp học" }),
     ).toBeVisible()
     expect(calledOpenClasses).toBe(false)
-
-    const catalogSection = page.getByTestId("discovery-course-catalog")
-    await expect(catalogSection).toBeVisible()
-    await expect(
-      catalogSection.getByText("Cơ sở Dữ liệu Quan hệ"),
-    ).toBeVisible()
+    expect(calledCatalog).toBe(false)
   })
 
   test("USER with enrolled courses sees responsive 3/2/1-column Course Card Grid with real backend progress", async ({
@@ -279,26 +280,20 @@ test.describe("Course & Class Page Redesign", () => {
 
     await page.goto("/courses")
 
-    // Search with no match in enrolled tab
-    const searchInput = page.getByLabel("Tìm kiếm khóa học hoặc lớp học")
+    // Search with no match in enrolled classes
+    const searchInput = page.getByLabel("Tìm kiếm lớp học")
     await searchInput.fill("KhongTonTaiXYZ")
     await expect(page.getByTestId("enrolled-search-empty")).toBeVisible()
     await page.getByRole("button", { name: "Xóa từ khóa tìm kiếm" }).click()
     await expect(page.getByTestId("enrolled-courses-grid")).toBeVisible()
 
-    // Open classes tab does not exist for students
+    // Open classes and course catalog tabs do not exist for students
     await expect(
       page.getByRole("tab", { name: /Lớp học đang mở/i }),
     ).toHaveCount(0)
-
-    // Catalog tab renders published courses
-    await page.getByRole("tab", { name: /Danh mục khóa học/i }).click()
     await expect(
-      page.getByTestId(`catalog-course-card-${COURSE_1_ID}`),
-    ).toBeVisible()
-    await expect(
-      page.getByTestId(`catalog-course-card-${COURSE_2_ID}`),
-    ).toBeVisible()
+      page.getByRole("tab", { name: /Danh mục khóa học/i }),
+    ).toHaveCount(0)
   })
 
   test("validates invalid class code and joins valid class code successfully", async ({
@@ -424,7 +419,7 @@ test.describe("Course & Class Page Redesign", () => {
     const errorState = page.getByTestId("enrolled-error-state")
     await expect(errorState).toBeVisible({ timeout: 20000 })
     await expect(
-      errorState.getByText("Không thể tải khóa học đã tham gia"),
+      errorState.getByText("Không thể tải danh sách lớp học đã tham gia"),
     ).toBeVisible()
 
     // Retry recovers cleanly to loaded grid

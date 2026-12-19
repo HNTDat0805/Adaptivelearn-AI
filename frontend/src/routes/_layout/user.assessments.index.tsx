@@ -205,7 +205,7 @@ function UserAssessmentsPageContent() {
               aria-hidden="true"
             />
             <Input
-              placeholder="Tìm tên bài thi, khóa học..."
+              placeholder="Tìm tên bài thi, lớp học..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-9 pr-8 h-9 text-xs bg-surface"
@@ -313,18 +313,18 @@ function UserAssessmentsPageContent() {
             {enrolledCourses.length > 1 && (
               <Select value={courseFilter} onValueChange={setCourseFilter}>
                 <SelectTrigger
-                  aria-label="Lọc theo khóa học"
+                  aria-label="Lọc theo lớp học"
                   className="h-8 w-full sm:w-56 text-xs bg-surface"
                 >
-                  <SelectValue placeholder="Tất cả khóa học" />
+                  <SelectValue placeholder="Tất cả lớp học" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="ALL">
-                    Tất cả khóa học đã tham gia
+                    Tất cả lớp học đã tham gia
                   </SelectItem>
                   {enrolledCourses.map((c) => (
                     <SelectItem key={c.course_id} value={c.course_id}>
-                      {c.course_title}
+                      {c.class_name}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -355,7 +355,7 @@ function UserAssessmentsPageContent() {
                 description="Giảng viên chưa giao bài kiểm tra nào cho các lớp bạn đang học. Bài kiểm tra mới sẽ tự động hiển thị ngay tại đây."
                 action={
                   <Button variant="outline" size="sm" asChild>
-                    <Link to="/user/courses">Xem các khóa học của tôi</Link>
+                    <Link to="/user/courses">Xem các lớp học của tôi</Link>
                   </Button>
                 }
               />

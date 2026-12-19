@@ -2,7 +2,7 @@
  * Online Classroom Sessions & WebRTC Signaling API client.
  */
 
-import { client } from "./client.gen"
+import { client } from "@/client/client.gen"
 
 export type ClassroomRoomMode = "WEBRTC_P2P_MESH"
 export type ClassroomSessionStatus =
@@ -292,4 +292,3 @@ export const ClassroomService = {
     return `${wsBase}/api/v1/classrooms/ws/${sessionId}?token=${encodeURIComponent(token || "")}`
   },
 }
-

@@ -14,17 +14,17 @@ import {
   Users,
 } from "lucide-react"
 import { useEffect, useRef } from "react"
-import {
-  type GeminiAnalysisDTO,
-  type MonitoringAggregateDTO,
-  MonitoringService,
-  type MonitoringSessionDetailDTO,
-} from "@/client/monitoringService"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import useCustomToast from "@/hooks/useCustomToast"
+import {
+  type GeminiAnalysisDTO,
+  type MonitoringAggregateDTO,
+  MonitoringService,
+  type MonitoringSessionDetailDTO,
+} from "@/services/monitoringService"
 
 interface MonitoringIntelligencePanelProps {
   sessionId: string

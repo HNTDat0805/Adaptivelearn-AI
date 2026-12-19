@@ -4,7 +4,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from "axios"
 
-import type { TokenResponse } from "./types.gen"
+import type { TokenResponse } from "@/client/types.gen"
 
 const ACCESS_TOKEN_KEY = "access_token"
 const REFRESH_TOKEN_KEY = "refresh_token"
@@ -202,9 +202,7 @@ export function installAuthInterceptors(
   instance.interceptors.response.use(
     (response) => response,
     async (error: AxiosError) => {
-      const originalRequest = error.config as
-        | RetryableRequestConfig
-        | undefined
+      const originalRequest = error.config as RetryableRequestConfig | undefined
       if (
         error.response?.status !== 401 ||
         !originalRequest ||

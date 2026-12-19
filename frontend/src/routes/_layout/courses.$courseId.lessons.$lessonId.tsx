@@ -14,7 +14,6 @@ import {
 import { useState } from "react"
 
 import { CoursesService, LessonsService } from "@/client"
-import { downloadDocumentFile } from "@/client/documentService"
 import {
   BACK_NAV_CLASSNAME,
   EmptyStateCard,
@@ -25,6 +24,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import useCustomToast from "@/hooks/useCustomToast"
 import { cn } from "@/lib/utils"
+import { downloadDocumentFile } from "@/services/documentService"
 
 export const Route = createFileRoute(
   "/_layout/courses/$courseId/lessons/$lessonId",
@@ -160,7 +160,7 @@ export function LessonLearningPage() {
             className={BACK_NAV_CLASSNAME}
           >
             <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
-            Quay lại đề cương khóa học
+            Quay lại lớp học
           </Link>
         </div>
         <Card>
@@ -248,7 +248,7 @@ export function LessonLearningPage() {
           className={BACK_NAV_CLASSNAME}
         >
           <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
-          Đề cương khóa học
+          Quay lại lớp học
         </Link>
 
         <Button
@@ -466,7 +466,7 @@ export function LessonLearningPage() {
               <Link to="/courses/$courseId" params={{ courseId }}>
                 <Button size="sm" className="gap-1.5">
                   <CheckCircle2 className="size-4" aria-hidden="true" />
-                  Về đề cương khóa học
+                  Về lớp học
                 </Button>
               </Link>
             )}

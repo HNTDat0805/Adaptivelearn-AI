@@ -4,7 +4,7 @@ import {
   type ClassroomChatMessageItem,
   type ClassroomParticipantItem,
   ClassroomService,
-} from "@/client/classroomService"
+} from "@/services/classroomService"
 import { safeCloseWebSocket } from "@/utils"
 
 export type SignalingStatus =

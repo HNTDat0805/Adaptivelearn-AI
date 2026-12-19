@@ -1,6 +1,6 @@
 import { type LucideIcon, Monitor, Moon, Sun } from "lucide-react"
 
-import { type Theme, useTheme } from "@/components/theme-provider"
+import { type Theme, useTheme } from "@/components/Common/ThemeProvider"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,

@@ -96,7 +96,7 @@ test.describe("Frontend Refresh Token Lifecycle & Concurrency", () => {
 
     await page.goto("/courses")
     await expect(
-      page.getByRole("heading", { name: "Khóa học & Lớp học" }),
+      page.getByRole("heading", { name: "Lớp học của tôi" }),
     ).toBeVisible()
     await expect(page.getByTestId("user-menu")).toBeVisible()
 

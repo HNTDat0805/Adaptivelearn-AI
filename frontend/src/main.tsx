@@ -8,14 +8,14 @@ import { createRouter, RouterProvider } from "@tanstack/react-router"
 import { AxiosError } from "axios"
 import { StrictMode } from "react"
 import ReactDOM from "react-dom/client"
+import { client } from "./client/client.gen"
+import { ThemeProvider } from "./components/Common/ThemeProvider"
+import { Toaster } from "./components/ui/sonner"
 import {
   clearSessionTokens,
   getAccessToken,
   installAuthInterceptors,
-} from "./client/authSession"
-import { client } from "./client/client.gen"
-import { ThemeProvider } from "./components/theme-provider"
-import { Toaster } from "./components/ui/sonner"
+} from "./services/authSession"
 import "./index.css"
 import { routeTree } from "./routeTree.gen"
 

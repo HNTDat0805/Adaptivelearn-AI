@@ -34,14 +34,6 @@ import {
   type StudentAssessmentResponse,
 } from "@/client"
 import {
-  type AdminAiPolicyConfigResponse,
-  type AdminRolesListResponse,
-  AdminService,
-  type AdminUserItem,
-} from "@/client/adminService"
-import { MonitoringService } from "@/client/monitoringService"
-import { type TeacherClassItem, TeacherService } from "@/client/teacherService"
-import {
   AiInsightCard,
   EmptyStateCard,
   ErrorStateCard,
@@ -90,6 +82,17 @@ import {
 } from "@/components/ui/table"
 import useAuth from "@/hooks/useAuth"
 import { useMediaBelow } from "@/hooks/useMobile"
+import {
+  type AdminAiPolicyConfigResponse,
+  type AdminRolesListResponse,
+  AdminService,
+  type AdminUserItem,
+} from "@/services/adminService"
+import { MonitoringService } from "@/services/monitoringService"
+import {
+  type TeacherClassItem,
+  TeacherService,
+} from "@/services/teacherService"
 import { getApiErrorMessage, hasRole, normalizeRole, SystemRole } from "@/utils"
 
 interface ReadyStatusResponse {

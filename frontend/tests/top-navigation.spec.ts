@@ -127,7 +127,7 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
       desktopNav.getByRole("link", { name: "Tổng quan" }),
     ).toBeVisible()
     await expect(
-      desktopNav.getByRole("link", { name: "Khóa học" }),
+      desktopNav.getByRole("link", { name: "Lớp học" }),
     ).toBeVisible()
     await expect(
       desktopNav.getByRole("button", { name: "Đánh giá" }),
@@ -189,14 +189,14 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
       .getByTestId("top-navbar")
       .getByRole("navigation", { name: "Điều hướng chính" })
     await expect(
-      desktopNav.getByRole("link", { name: "Tổng quan giảng dạy" }),
+      desktopNav.getByRole("link", { name: "Lớp học của tôi" }),
     ).toBeVisible()
     await expect(
       desktopNav.getByRole("link", { name: "Giám sát thi" }),
     ).toBeVisible()
     await expect(
       desktopNav.getByRole("link", { name: "Khóa học" }),
-    ).toBeVisible()
+    ).toHaveCount(0)
     await expect(
       desktopNav.getByRole("link", { name: "Đánh giá" }),
     ).toBeVisible()
@@ -283,7 +283,7 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
 
     await menuBtn.click()
     await expect(mobileNav).toBeVisible()
-    await mobileNav.getByRole("link", { name: "Khóa học" }).click()
+    await mobileNav.getByRole("link", { name: "Lớp học" }).click()
     await expect(page).toHaveURL(/\/user\/courses$/)
     await expect(mobileNav).toBeHidden()
     await assertNoHorizontalOverflow(page)

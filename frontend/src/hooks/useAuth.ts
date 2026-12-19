@@ -7,13 +7,13 @@ import {
   type RegisterRequest,
   type UserResponse,
 } from "@/client"
+import { client } from "@/client/client.gen"
 import {
   clearSessionTokens,
   getRefreshToken,
   hasActiveSession,
   setSessionTokens,
-} from "@/client/authSession"
-import { client } from "@/client/client.gen"
+} from "@/services/authSession"
 import {
   hasAllPermissions as checkHasAllPermissions,
   hasAnyPermission as checkHasAnyPermission,

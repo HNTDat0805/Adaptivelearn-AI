@@ -84,7 +84,7 @@ const STUDENT_PRIMARY_NAV: NavNode[] = [
   {
     type: "link",
     id: "user-courses",
-    label: "Khóa học",
+    label: "Lớp học",
     to: "/user/courses",
     icon: BookOpen,
     matchPaths: ["/courses", "/user/courses", "/user/learn"],
@@ -131,7 +131,7 @@ const TEACHER_PRIMARY_NAV: NavNode[] = [
   {
     type: "link",
     id: "teacher-classroom",
-    label: "Tổng quan giảng dạy",
+    label: "Lớp học của tôi",
     to: "/teacher",
     search: { tab: "classroom" },
     icon: GraduationCap,
@@ -144,15 +144,6 @@ const TEACHER_PRIMARY_NAV: NavNode[] = [
     to: "/teacher",
     search: { tab: "proctoring" },
     icon: Eye,
-    matchPaths: ["/teacher"],
-  },
-  {
-    type: "link",
-    id: "teacher-courses",
-    label: "Khóa học",
-    to: "/teacher",
-    search: { tab: "courses" },
-    icon: BookOpen,
     matchPaths: ["/teacher"],
   },
   {

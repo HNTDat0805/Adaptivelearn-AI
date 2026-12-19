@@ -15,8 +15,6 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { MonitoringService } from "@/client/monitoringService"
-import type { LiveSessionMonitoringItem } from "@/client/teacherService"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -28,6 +26,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { MonitoringService } from "@/services/monitoringService"
+import type { LiveSessionMonitoringItem } from "@/services/teacherService"
 import { safeCloseWebSocket } from "@/utils"
 
 interface LiveStudentInspectorSheetProps {

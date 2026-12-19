@@ -20,7 +20,6 @@ import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
 import { Route as LayoutAnalyticsRouteImport } from './routes/_layout/analytics'
 import { Route as LayoutCoursesRouteImport } from './routes/_layout/courses'
 import { Route as LayoutHistoryRouteImport } from './routes/_layout/history'
-import { Route as LayoutItemsRouteImport } from './routes/_layout/items'
 import { Route as LayoutSettingsRouteImport } from './routes/_layout/settings'
 import { Route as LayoutTeacherRouteImport } from './routes/_layout/teacher'
 import { Route as LayoutAdminIndexRouteImport } from './routes/_layout/admin.index'
@@ -93,11 +92,6 @@ const LayoutCoursesRoute = LayoutCoursesRouteImport.update({
 const LayoutHistoryRoute = LayoutHistoryRouteImport.update({
   id: '/history',
   path: '/history',
-  getParentRoute: () => LayoutRoute,
-} as any)
-const LayoutItemsRoute = LayoutItemsRouteImport.update({
-  id: '/items',
-  path: '/items',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutSettingsRoute = LayoutSettingsRouteImport.update({
@@ -215,7 +209,6 @@ export interface FileRoutesByFullPath {
   '/analytics': typeof LayoutAnalyticsRoute
   '/courses': typeof LayoutCoursesRouteWithChildren
   '/history': typeof LayoutHistoryRoute
-  '/items': typeof LayoutItemsRoute
   '/settings': typeof LayoutSettingsRoute
   '/teacher': typeof LayoutTeacherRoute
   '/admin/$section': typeof LayoutAdminSectionRoute
@@ -246,7 +239,6 @@ export interface FileRoutesByTo {
   '/analytics': typeof LayoutAnalyticsRoute
   '/courses': typeof LayoutCoursesRouteWithChildren
   '/history': typeof LayoutHistoryRoute
-  '/items': typeof LayoutItemsRoute
   '/settings': typeof LayoutSettingsRoute
   '/teacher': typeof LayoutTeacherRoute
   '/': typeof LayoutIndexRoute
@@ -280,7 +272,6 @@ export interface FileRoutesById {
   '/_layout/analytics': typeof LayoutAnalyticsRoute
   '/_layout/courses': typeof LayoutCoursesRouteWithChildren
   '/_layout/history': typeof LayoutHistoryRoute
-  '/_layout/items': typeof LayoutItemsRoute
   '/_layout/settings': typeof LayoutSettingsRoute
   '/_layout/teacher': typeof LayoutTeacherRoute
   '/_layout/': typeof LayoutIndexRoute
@@ -315,7 +306,6 @@ export interface FileRouteTypes {
     | '/analytics'
     | '/courses'
     | '/history'
-    | '/items'
     | '/settings'
     | '/teacher'
     | '/admin/$section'
@@ -346,7 +336,6 @@ export interface FileRouteTypes {
     | '/analytics'
     | '/courses'
     | '/history'
-    | '/items'
     | '/settings'
     | '/teacher'
     | '/'
@@ -379,7 +368,6 @@ export interface FileRouteTypes {
     | '/_layout/analytics'
     | '/_layout/courses'
     | '/_layout/history'
-    | '/_layout/items'
     | '/_layout/settings'
     | '/_layout/teacher'
     | '/_layout/'
@@ -489,13 +477,6 @@ declare module '@tanstack/react-router' {
       path: '/history'
       fullPath: '/history'
       preLoaderRoute: typeof LayoutHistoryRouteImport
-      parentRoute: typeof LayoutRoute
-    }
-    '/_layout/items': {
-      id: '/_layout/items'
-      path: '/items'
-      fullPath: '/items'
-      preLoaderRoute: typeof LayoutItemsRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/settings': {
@@ -682,7 +663,6 @@ interface LayoutRouteChildren {
   LayoutAnalyticsRoute: typeof LayoutAnalyticsRoute
   LayoutCoursesRoute: typeof LayoutCoursesRouteWithChildren
   LayoutHistoryRoute: typeof LayoutHistoryRoute
-  LayoutItemsRoute: typeof LayoutItemsRoute
   LayoutSettingsRoute: typeof LayoutSettingsRoute
   LayoutTeacherRoute: typeof LayoutTeacherRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
@@ -705,7 +685,6 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutAnalyticsRoute: LayoutAnalyticsRoute,
   LayoutCoursesRoute: LayoutCoursesRouteWithChildren,
   LayoutHistoryRoute: LayoutHistoryRoute,
-  LayoutItemsRoute: LayoutItemsRoute,
   LayoutSettingsRoute: LayoutSettingsRoute,
   LayoutTeacherRoute: LayoutTeacherRoute,
   LayoutIndexRoute: LayoutIndexRoute,

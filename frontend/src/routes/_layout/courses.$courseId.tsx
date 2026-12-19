@@ -37,7 +37,6 @@ import {
   type LessonResponse,
   type StudentAssessmentResponse,
 } from "@/client"
-import { ClassroomService } from "@/client/classroomService"
 import {
   BACK_NAV_CLASSNAME,
   EmptyStateCard,
@@ -60,6 +59,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
+import { ClassroomService } from "@/services/classroomService"
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -103,13 +103,13 @@ export function CourseOverviewPage() {
       ? fromSource === "teacher-detail" && courseId
         ? {
             to: "/teacher",
-            search: { tab: "courses", view: "detail", courseId },
-            label: "Quay lại chi tiết khóa học",
+            search: { tab: "syllabus" },
+            label: "Quay lại lớp học của tôi",
           }
         : {
             to: "/teacher",
-            search: { tab: "courses" },
-            label: "Quay lại khóa học & lớp học",
+            search: { tab: "classroom" },
+            label: "Quay lại lớp học của tôi",
           }
       : isAdmin && !isStudent
         ? {
@@ -119,7 +119,7 @@ export function CourseOverviewPage() {
           }
         : {
             to: "/courses",
-            label: "Quay lại khóa học & lớp học",
+            label: "Quay lại lớp học của tôi",
           }
   const [joinDialogOpen, setJoinDialogOpen] = useState(false)
   const [joinClassCode, setJoinClassCode] = useState("")
@@ -370,7 +370,13 @@ export function CourseOverviewPage() {
   }
 
   const lessons: LessonResponse[] = lessonsData?.items || []
-  const assessments: StudentAssessmentResponse[] = assessmentsData?.items || []
+  const rawAssessments: StudentAssessmentResponse[] =
+    assessmentsData?.items || []
+  const assessments: StudentAssessmentResponse[] = activeEnrollment
+    ? rawAssessments.filter(
+        (a) => !a.class_id || a.class_id === activeEnrollment.class_id,
+      )
+    : rawAssessments
   const completedLessonIds = new Set(progress?.completed_lesson_ids ?? [])
   const progressPercent = progress?.progress_percentage ?? 0
   const completedCount = progress?.completed_lessons ?? completedLessonIds.size
@@ -431,7 +437,7 @@ export function CourseOverviewPage() {
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-              {course.title}
+              {enrolledClassName || course.title}
             </h1>
 
             {course.description && (
@@ -497,7 +503,7 @@ export function CourseOverviewPage() {
         {isEnrolled && (
           <div className="mt-5 pt-4 border-t border-border/70">
             <MasteryIndicator
-              label="Tiến độ hoàn thành khóa học"
+              label="Tiến độ hoàn thành lớp học"
               value={progressPercent}
               tone={progressPercent === 100 ? "success" : "learning"}
               meta={`${completedCount}/${totalLessons} bài học`}
@@ -693,8 +699,8 @@ export function CourseOverviewPage() {
               {assessments.length === 0 ? (
                 <p className="text-xs text-muted-foreground text-center py-6 px-4">
                   {isEnrolled
-                    ? "Chưa có bài kiểm tra nào được giảng viên xuất bản cho khóa học này."
-                    : "Chưa có bài kiểm tra cho khóa học này."}
+                    ? "Chưa có bài kiểm tra nào được giảng viên giao cho lớp học này."
+                    : "Chưa có bài kiểm tra cho lớp học này."}
                 </p>
               ) : (
                 <div className="divide-y divide-border">
@@ -773,78 +779,78 @@ export function CourseOverviewPage() {
             </CardContent>
           </Card>
 
-          {/* Classes for this Course (visible strictly after enrollment for students) */}
-          <Card className="py-0 gap-0 overflow-hidden">
-            <CardHeader className="px-4 py-3.5 border-b border-border/70">
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <Users className="size-4 text-primary" aria-hidden="true" />
-                {canViewAllClasses
-                  ? `Danh sách Lớp học (${visibleClasses.length})`
-                  : isEnrolled
-                    ? `Lớp đã tham gia (${visibleClasses.length})`
+          {/* Join gate strictly when not enrolled (or class overview for teachers/admins) */}
+          {(!isEnrolled || canViewAllClasses) && (
+            <Card className="py-0 gap-0 overflow-hidden">
+              <CardHeader className="px-4 py-3.5 border-b border-border/70">
+                <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                  <Users className="size-4 text-primary" aria-hidden="true" />
+                  {canViewAllClasses
+                    ? `Danh sách Lớp học (${visibleClasses.length})`
                     : "Tham gia bằng mã lớp"}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0 text-xs">
-              {visibleClasses.length === 0 ? (
-                <div className="py-5 px-4 text-center space-y-3">
-                  <p className="text-muted-foreground">
-                    {canViewAllClasses
-                      ? "Khóa học chưa có lớp học nào."
-                      : "Bạn chưa tham gia lớp học nào của khóa này. Nhập mã lớp do giảng viên cung cấp để tham gia."}
-                  </p>
-                  {!canViewAllClasses && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="w-full h-8 text-xs gap-1.5"
-                      onClick={openJoinDialog}
-                    >
-                      <KeyRound className="size-3.5" aria-hidden="true" />
-                      Nhập mã lớp học
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <div className="divide-y divide-border">
-                  {visibleClasses.map((cls: ClassResponse) => {
-                    const isMember = myEnrollments.some(
-                      (e: EnrollmentResponse) => e.class_id === cls.id,
-                    )
-                    return (
-                      <div key={cls.id} className="p-3.5 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-foreground">
-                            {cls.name}
-                          </span>
-                          {isMember ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
-                              <GraduationCap
-                                className="size-3"
-                                aria-hidden="true"
-                              />
-                              Đã tham gia
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0 text-xs">
+                {visibleClasses.length === 0 ? (
+                  <div className="py-5 px-4 text-center space-y-3">
+                    <p className="text-muted-foreground">
+                      {canViewAllClasses
+                        ? "Chưa có lớp học nào."
+                        : "Bạn chưa tham gia lớp học này. Nhập mã lớp do giảng viên cung cấp để tham gia."}
+                    </p>
+                    {!canViewAllClasses && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full h-8 text-xs gap-1.5"
+                        onClick={openJoinDialog}
+                      >
+                        <KeyRound className="size-3.5" aria-hidden="true" />
+                        Nhập mã lớp học
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {visibleClasses.map((cls: ClassResponse) => {
+                      const isMember = myEnrollments.some(
+                        (e: EnrollmentResponse) => e.class_id === cls.id,
+                      )
+                      return (
+                        <div key={cls.id} className="p-3.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-foreground">
+                              {cls.name}
                             </span>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground">
-                              {cls.status === "PUBLISHED"
-                                ? "Đang mở"
-                                : cls.status}
-                            </span>
+                            {isMember ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
+                                <GraduationCap
+                                  className="size-3"
+                                  aria-hidden="true"
+                                />
+                                Đã tham gia
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground">
+                                {cls.status === "PUBLISHED"
+                                  ? "Đang mở"
+                                  : cls.status}
+                              </span>
+                            )}
+                          </div>
+                          {cls.description && (
+                            <p className="text-xs text-muted-foreground line-clamp-2">
+                              {cls.description}
+                            </p>
                           )}
                         </div>
-                        {cls.description && (
-                          <p className="text-xs text-muted-foreground line-clamp-2">
-                            {cls.description}
-                          </p>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                      )
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
       </div>
 

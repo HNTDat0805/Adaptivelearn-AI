@@ -3,8 +3,12 @@
  * Gemini AI Analysis, Configuration, and Audit Logs).
  */
 
-import { client } from "./client.gen"
-import type { AssessmentResultResponse, AttemptStatus, SubmitAnswerItem } from "./types.gen"
+import { client } from "@/client/client.gen"
+import type {
+  AssessmentResultResponse,
+  AttemptStatus,
+  SubmitAnswerItem,
+} from "@/client/types.gen"
 import type { ServerMonitoringConfigDTO } from "@/lib/monitoring/config"
 
 export interface ObservationSignalDTO {
@@ -260,14 +264,18 @@ export const MonitoringService = {
     return res.data
   },
 
-  async getSessionDetail(sessionId: string): Promise<MonitoringSessionDetailDTO> {
+  async getSessionDetail(
+    sessionId: string,
+  ): Promise<MonitoringSessionDetailDTO> {
     const res = await client.instance.get<MonitoringSessionDetailDTO>(
       `/api/v1/monitoring/sessions/${sessionId}`,
     )
     return res.data
   },
 
-  async getSessionAggregate(sessionId: string): Promise<MonitoringAggregateDTO> {
+  async getSessionAggregate(
+    sessionId: string,
+  ): Promise<MonitoringAggregateDTO> {
     const res = await client.instance.get<MonitoringAggregateDTO>(
       `/api/v1/monitoring/sessions/${sessionId}/aggregate`,
     )
@@ -312,7 +320,9 @@ export const MonitoringService = {
   getProctorInspectWsUrl(sessionId: string): string {
     const apiBase =
       (client.instance.defaults.baseURL || "").trim() ||
-      (typeof window !== "undefined" ? window.location.origin : "http://localhost:8000")
+      (typeof window !== "undefined"
+        ? window.location.origin
+        : "http://localhost:8000")
     const wsBase = apiBase.startsWith("http")
       ? apiBase.replace(/^http/, "ws")
       : (typeof window !== "undefined"
@@ -320,8 +330,9 @@ export const MonitoringService = {
           : "http://localhost:8000"
         ).replace(/^http/, "ws")
     const token =
-      typeof localStorage !== "undefined" ? localStorage.getItem("access_token") || "" : ""
+      typeof localStorage !== "undefined"
+        ? localStorage.getItem("access_token") || ""
+        : ""
     return `${wsBase.replace(/\/$/, "")}/api/v1/monitoring/ws/${sessionId}/inspect?token=${encodeURIComponent(token)}`
   },
 }
-

@@ -4,7 +4,7 @@
  * and read-only AI policy inspection.
  */
 
-import { client } from "./client.gen"
+import { client } from "@/client/client.gen"
 
 export interface AdminUserItem {
   id: string

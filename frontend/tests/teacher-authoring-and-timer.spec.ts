@@ -357,12 +357,11 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
 
     await page.goto("/teacher")
 
-    // Switch to Khóa học & Nội dung via TopNavbar and open Lesson Authoring
+    // Open class syllabus directly from class card
     await page
-      .getByTestId("top-navbar")
-      .getByRole("link", { name: "Khóa học" })
+      .getByTestId(`teacher-class-card-${CLASS_ID}`)
+      .getByRole("button", { name: "Đề cương" })
       .click()
-    await page.getByRole("button", { name: /Biên soạn Bài học/i }).click()
 
     await page
       .getByPlaceholder("Tiêu đề bài học (VD: Chương 1 - Hàm số)")
@@ -592,11 +591,25 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
       localStorage.setItem("access_token", "fake-teacher-token")
     })
 
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
     await page.route("**/api/v1/auth/me", async (route) => {
       await route.fulfill({ json: TEACHER_USER })
     })
     await page.route("**/api/v1/teacher/classes", async (route) => {
-      await route.fulfill({ json: { items: [], total: 0 } })
+      await route.fulfill({
+        json: [
+          {
+            id: CLASS_ID,
+            course_id: COURSE_ID,
+            course_title: "Giải tích",
+            name: "Lớp GT1",
+            status: "PUBLISHED",
+            student_count: 10,
+          },
+        ],
+      })
     })
     await page.route("**/api/v1/teacher/courses", async (route) => {
       await route.fulfill({ json: { items: [], total: 0 } })
@@ -676,7 +689,7 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
       })
     })
 
-    await page.goto(`/teacher?tab=courses&view=detail&courseId=${COURSE_ID}`)
+    await page.goto("/teacher?tab=syllabus")
 
     await expect(page.getByText("Danh sách Bài học (1)")).toBeVisible()
     await expect(page.getByText("Tài nguyên cho: Báo cáo tuần 7")).toBeVisible()
@@ -686,7 +699,7 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
 
     await expect(page.getByText("Danh sách Bài học (0)")).toBeVisible()
     await expect(
-      page.getByText("Khóa học này chưa có bài học nào."),
+      page.getByText("Lớp học này chưa có bài học nào."),
     ).toBeVisible()
     await expect(page.getByText(/Tài nguyên cho:/)).toHaveCount(0)
     await expect(page.getByText(/Báo cáo tuần 7\.docx/)).toHaveCount(0)
@@ -703,11 +716,25 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
       localStorage.setItem("access_token", "fake-teacher-token")
     })
 
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
     await page.route("**/api/v1/auth/me", async (route) => {
       await route.fulfill({ json: TEACHER_USER })
     })
     await page.route("**/api/v1/teacher/classes", async (route) => {
-      await route.fulfill({ json: { items: [], total: 0 } })
+      await route.fulfill({
+        json: [
+          {
+            id: CLASS_ID,
+            course_id: COURSE_ID,
+            course_title: "Giải tích",
+            name: "Lớp GT1",
+            status: "PUBLISHED",
+            student_count: 10,
+          },
+        ],
+      })
     })
     await page.route("**/api/v1/teacher/courses", async (route) => {
       await route.fulfill({ json: { items: [], total: 0 } })
@@ -800,7 +827,7 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
       })
     })
 
-    await page.goto(`/teacher?tab=courses&view=detail&courseId=${COURSE_ID}`)
+    await page.goto("/teacher?tab=syllabus")
     await expect(page.getByText("Danh sách Bài học (0)")).toBeVisible()
 
     // Teacher selects document file FIRST on empty course, then types lesson title & creates lesson

@@ -9,7 +9,6 @@ import {
 import {
   AlertCircle,
   ArrowLeft,
-  Bell,
   Calendar,
   Check,
   CheckCircle2,
@@ -30,13 +29,6 @@ import {
 } from "lucide-react"
 import { type FormEvent, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import {
-  type ClassroomAttentionNoticeItem,
-  type ClassroomChatMessageItem,
-  type ClassroomParticipantItem,
-  ClassroomService,
-} from "@/client/classroomService"
-import { TeacherService } from "@/client/teacherService"
 import { BACK_NAV_CLASSNAME } from "@/components/DesignSystem/AdaptivePrimitives"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -53,6 +45,13 @@ import { Input } from "@/components/ui/input"
 import useAuth from "@/hooks/useAuth"
 import { useCameraMonitoring } from "@/hooks/useCameraMonitoring"
 import { useClassroomWebRTC } from "@/hooks/useClassroomWebRTC"
+import {
+  type ClassroomAttentionNoticeItem,
+  type ClassroomChatMessageItem,
+  type ClassroomParticipantItem,
+  ClassroomService,
+} from "@/services/classroomService"
+import { TeacherService } from "@/services/teacherService"
 import { getInitials } from "@/utils"
 
 export const Route = createFileRoute("/_layout/classroom/$sessionId")({
@@ -208,6 +207,14 @@ function ClassroomRoomPage() {
             seenNoticeIdsRef.current.add(notice.alert_id)
           }
           noticesHydratedRef.current = true
+          if (
+            !attentionAlertsMutedRef.current &&
+            sessionDetail.attention_notices.some(
+              (n) => n.status === "ACTIVE" && !n.recovered,
+            )
+          ) {
+            setNoticesPanelOpen(true)
+          }
         } else {
           for (const notice of sessionDetail.attention_notices) {
             if (
@@ -949,9 +956,6 @@ function ClassroomRoomPage() {
   const activeNotices = attentionNotices.filter(
     (n) => n.status === "ACTIVE" || n.status === "ACKNOWLEDGED",
   )
-  const unacknowledgedCount = attentionNotices.filter(
-    (n) => n.status === "ACTIVE",
-  ).length
 
   return (
     <div
@@ -971,62 +975,34 @@ function ClassroomRoomPage() {
       )}
 
       {/* Top Meeting Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-2.5">
-        <div className="min-w-0 flex items-center gap-3">
-          <span className="inline-flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shrink-0">
-            <Video className="size-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-semibold text-sm sm:text-base text-foreground truncate">
-                {sessionDetail.title}
-              </h1>
-              <Badge variant="outline" className="text-[11px] font-mono">
-                {sessionDetail.room_code}
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground truncate">
-              {sessionDetail.class_name} · {sessionDetail.course_title}
-            </p>
-          </div>
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="font-semibold text-base sm:text-lg text-foreground truncate">
+          {sessionDetail.class_name}
+        </h1>
 
         {isHost && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-sm text-muted-foreground select-none">
+              Tắt thông báo
+            </span>
             <button
               type="button"
               role="switch"
-              aria-checked={!attentionAlertsMuted}
-              aria-label="Bật hoặc tắt thông báo chú ý"
+              aria-checked={attentionAlertsMuted}
+              aria-label="Tắt thông báo"
               data-testid="host-toggle-attention-alerts"
               onClick={handleToggleAttentionAlertsMuted}
               className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-                attentionAlertsMuted ? "bg-muted-foreground/30" : "bg-primary"
+                attentionAlertsMuted ? "bg-primary" : "bg-muted-foreground/30"
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`pointer-events-none block size-4 rounded-full bg-white shadow-sm transition-transform ${
-                  attentionAlertsMuted ? "translate-x-0" : "translate-x-4"
+                  attentionAlertsMuted ? "translate-x-4" : "translate-x-0"
                 }`}
               />
             </button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant={
-                !attentionAlertsMuted && unacknowledgedCount > 0
-                  ? "default"
-                  : "outline"
-              }
-              data-testid="host-attention-notices-trigger"
-              className="h-8 px-2.5 text-xs gap-1.5"
-              onClick={() => setNoticesPanelOpen((v) => !v)}
-            >
-              <Bell className="size-3.5" aria-hidden="true" />
-              <span>Thông báo chú ý ({activeNotices.length})</span>
-            </Button>
           </div>
         )}
       </div>

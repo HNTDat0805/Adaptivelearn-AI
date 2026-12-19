@@ -1,15 +1,24 @@
-import { client } from "./client.gen"
-import type { DocumentResponse } from "./types.gen"
+import { client } from "@/client/client.gen"
+import type { DocumentResponse } from "@/client/types.gen"
 
-function normalizeDownloadUrl(doc: Pick<DocumentResponse, "id" | "access_url">): string {
+function normalizeDownloadUrl(
+  doc: Pick<DocumentResponse, "id" | "access_url">,
+): string {
   const rawUrl = doc.access_url?.trim()
-  if (rawUrl && (rawUrl.startsWith("/api/") || rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))) {
+  if (
+    rawUrl &&
+    (rawUrl.startsWith("/api/") ||
+      rawUrl.startsWith("http://") ||
+      rawUrl.startsWith("https://"))
+  ) {
     return rawUrl
   }
   return `/api/v1/documents/${doc.id}/download`
 }
 
-function parseFilenameFromHeader(headerValue: string | undefined): string | null {
+function parseFilenameFromHeader(
+  headerValue: string | undefined,
+): string | null {
   if (!headerValue) return null
   const utf8Match = /filename\*=UTF-8''([^;\n]+)/i.exec(headerValue)
   if (utf8Match?.[1]) {
@@ -49,4 +58,3 @@ export async function downloadDocumentFile(
     URL.revokeObjectURL(blobUrl)
   }
 }
-

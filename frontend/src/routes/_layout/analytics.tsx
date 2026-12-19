@@ -181,7 +181,7 @@ function LearningAnalyticsPageContent() {
         <EmptyStateCard
           icon={AlertCircle}
           title="Chưa có dữ liệu phân tích"
-          description="Hoàn thành khóa học, bài học và bài kiểm tra để tạo báo cáo phân tích học tập chi tiết."
+          description="Hoàn thành lớp học, bài học và bài kiểm tra để tạo báo cáo phân tích học tập chi tiết."
         />
       </Card>
     )
@@ -284,7 +284,7 @@ function LearningAnalyticsPageContent() {
           }
           subtext={
             courseBreakdownList.length > 0
-              ? `${courseBreakdownList.length} khóa học đã tham gia`
+              ? `${courseBreakdownList.length} lớp học đã tham gia`
               : "Chưa đủ dữ liệu"
           }
           icon={GraduationCap}
@@ -665,7 +665,7 @@ function LearningAnalyticsPageContent() {
                   className="w-5 h-5 text-primary"
                   aria-hidden="true"
                 />
-                Tổng quan Thành thạo Khóa học
+                Tổng quan Thành thạo Lớp học
               </CardTitle>
               <CardDescription>
                 Điểm thành thạo kết hợp tỷ lệ hoàn thành bài học (50%) và tỷ lệ
@@ -679,7 +679,7 @@ function LearningAnalyticsPageContent() {
                     Chưa đủ dữ liệu đánh giá thành thạo.
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Hãy đăng ký khóa học và bắt đầu hoàn thành bài học để theo
+                    Hãy tham gia lớp học và bắt đầu hoàn thành bài học để theo
                     dõi mức độ thành thạo giáo trình.
                   </p>
                 </div>
@@ -756,7 +756,7 @@ function LearningAnalyticsPageContent() {
                             to="/courses/$courseId"
                             params={{ courseId: item.course_id }}
                           >
-                            Đi tới Khóa học{" "}
+                            Đi tới Lớp học{" "}
                             <ExternalLink
                               className="w-3 h-3"
                               aria-hidden="true"

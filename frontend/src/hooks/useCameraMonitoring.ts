@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { client } from "@/client/client.gen"
-import { MonitoringService } from "@/client/monitoringService"
 import {
   getDefaultMediaPipeConfig,
   type MediaPipeMonitoringConfig,
@@ -17,6 +16,7 @@ import {
   type LensOcclusionStateAxis,
   MediaPipeFaceMonitor,
 } from "@/lib/monitoring/mediapipeEngine"
+import { MonitoringService } from "@/services/monitoringService"
 import { safeCloseWebSocket } from "@/utils"
 
 export type CameraMonitoringState =

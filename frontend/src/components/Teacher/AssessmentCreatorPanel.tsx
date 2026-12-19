@@ -19,11 +19,6 @@ import {
   QuestionsService,
   type StudentAssessmentResponse,
 } from "@/client"
-import {
-  type QuestionBulkItemInput,
-  type ScannedQuestionItem,
-  TeacherService,
-} from "@/client/teacherService"
 import { getAssessmentTypeLabel } from "@/components/Student/StudentAssessmentCard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -45,6 +40,11 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  type QuestionBulkItemInput,
+  type ScannedQuestionItem,
+  TeacherService,
+} from "@/services/teacherService"
 import { getApiErrorMessage } from "@/utils"
 
 interface StagedQuestionOption {
@@ -113,7 +113,6 @@ function createInitialManualOptions(): StagedQuestionOption[] {
 
 export function AssessmentCreatorPanel({
   courseId,
-  courseTitle,
   classId,
   className,
   assessments,
@@ -536,9 +535,8 @@ export function AssessmentCreatorPanel({
             Giao bài cho lớp{" "}
             <span className="font-medium text-foreground">
               {className || "chưa chọn"}
-            </span>
-            {courseTitle ? ` (${courseTitle})` : ""} bằng cách nhập câu hỏi trực
-            tiếp hoặc import từ file.
+            </span>{" "}
+            bằng cách nhập câu hỏi trực tiếp hoặc import từ file.
           </p>
         </div>
       </div>

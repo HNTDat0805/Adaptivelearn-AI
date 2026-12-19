@@ -312,11 +312,11 @@ test.describe("Class Management & Learner Join Flow", () => {
     await page.goto("/teacher")
     await expect(page.getByTestId("teacher-empty-classes")).toBeVisible()
     await expect(
-      page.getByRole("button", { name: /Tạo Lớp học mới/i }),
+      page.getByRole("button", { name: /Tạo lớp học/i }),
     ).toBeVisible()
     await expect(
       page.getByRole("button", { name: /Tạo Khóa học mới/i }),
-    ).toBeVisible()
+    ).toHaveCount(0)
     expect(pageErrors).toEqual([])
   })
 })

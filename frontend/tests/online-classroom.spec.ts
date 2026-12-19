@@ -551,8 +551,13 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
     await expect(page.getByTestId("classroom-ai-status")).toHaveCount(0)
     await expect(page.getByTestId("classroom-connection-status")).toHaveCount(0)
+    await expect(
+      page.getByTestId("host-attention-notices-trigger"),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole("heading", { name: "Toán Rời rạc - K24" }),
+    ).toBeVisible()
 
-    await page.getByTestId("host-attention-notices-trigger").click()
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
     await expect(page.getByText("Tín hiệu vắng mặt kéo dài")).toBeVisible()
 
@@ -807,6 +812,9 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await expect(
       page.getByTestId("host-attention-notices-trigger"),
     ).toHaveCount(0)
+    await expect(page.getByTestId("host-toggle-attention-alerts")).toHaveCount(
+      0,
+    )
     await expect(
       page.getByRole("button", { name: /Kết thúc buổi học/i }),
     ).toHaveCount(0)
@@ -1139,7 +1147,6 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await page.getByRole("button", { name: /Vào phòng học ngay/i }).click()
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
 
-    await page.getByTestId("host-attention-notices-trigger").click()
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
     await expect(
       page.getByText("First User 2: chuyển cửa sổ / tab trình duyệt"),
@@ -1242,17 +1249,25 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
 
     const toggleBtn = page.getByTestId("host-toggle-attention-alerts")
-    const triggerBtn = page.getByTestId("host-attention-notices-trigger")
+    await expect(
+      page.getByTestId("host-attention-notices-trigger"),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole("heading", { name: "Toán Rời rạc - K24" }),
+    ).toBeVisible()
+    await expect(page.getByText("RM-MUTE01")).toHaveCount(0)
+    await expect(page.getByText("Tắt thông báo", { exact: true })).toBeVisible()
     await expect(toggleBtn).toBeVisible()
     await expect(toggleBtn).toHaveRole("switch")
-    await expect(toggleBtn).toHaveAttribute("aria-checked", "true")
+    await expect(toggleBtn).toHaveAttribute("aria-checked", "false")
     await expect(toggleBtn).toHaveText("")
 
-    // Open panel manually, then toggle switch OFF -> panel auto-collapses without extra toasts
-    await triggerBtn.click()
+    // Active initial notice opens panel automatically while not muted
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
+
+    // Toggle "Tắt thông báo" ON -> panel auto-collapses without extra toasts
     await toggleBtn.click()
-    await expect(toggleBtn).toHaveAttribute("aria-checked", "false")
+    await expect(toggleBtn).toHaveAttribute("aria-checked", "true")
     await expect(page.getByTestId("host-attention-notices-panel")).toHaveCount(
       0,
     )
@@ -1260,11 +1275,9 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       page.getByText("Đã tắt thông báo cảnh báo tập trung trong buổi học."),
     ).toHaveCount(0)
 
-    // New alert arrives on subsequent poll while OFF -> count increments but no popup or auto-open
+    // New alert arrives on subsequent poll while muted -> stays hidden
     currentNotices.unshift(notice2)
-    await expect(triggerBtn).toContainText("Thông báo chú ý (2)", {
-      timeout: 8000,
-    })
+    await page.waitForTimeout(3500)
     await expect(page.getByTestId("host-attention-notices-panel")).toHaveCount(
       0,
     )
@@ -1272,28 +1285,16 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       0,
     )
 
-    // Teacher can still inspect notices manually while OFF with no extra status badge
-    await triggerBtn.click()
-    const panel = page.getByTestId("host-attention-notices-panel")
-    await expect(panel).toBeVisible()
-    await expect(panel.getByText("Đang tắt tự động thông báo")).toHaveCount(0)
-    await expect(
-      panel.getByText("Cảnh báo khi đang tắt thông báo"),
-    ).toBeVisible()
-    await panel.getByRole("button", { name: "Thu gọn" }).click()
-    await expect(panel).toHaveCount(0)
-
-    // Toggle switch back ON -> no extra toast, subsequent new alert auto-opens panel again
+    // Toggle "Tắt thông báo" OFF -> no extra toast, subsequent new alert auto-opens panel again
     await toggleBtn.click()
-    await expect(toggleBtn).toHaveAttribute("aria-checked", "true")
+    await expect(toggleBtn).toHaveAttribute("aria-checked", "false")
     await expect(
       page.getByText("Đã bật lại thông báo cảnh báo tập trung."),
     ).toHaveCount(0)
     currentNotices.unshift(notice3)
-    await expect(triggerBtn).toContainText("Thông báo chú ý (3)", {
+    await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible({
       timeout: 8000,
     })
-    await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
     await expect(
       page
         .getByTestId("host-attention-notices-panel")

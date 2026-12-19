@@ -224,14 +224,12 @@ test.describe("Nested Courses Routing, Progress & Document Download", () => {
     // 1. Navigate from /courses list to /courses/$courseId
     await page.goto("/courses")
     await expect(
-      page.getByRole("heading", { name: "Khóa học & Lớp học" }),
+      page.getByRole("heading", { name: "Lớp học của tôi" }),
     ).toBeVisible()
     await page.getByRole("link", { name: "Vào học ngay" }).click()
 
     await expect(page).toHaveURL(new RegExp(`/courses/${COURSE_ID}$`))
-    await expect(
-      page.getByRole("heading", { name: "Toán Rời Rạc Ứng Dụng" }),
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Lớp K1" })).toBeVisible()
 
     // 2. Verify completed_lesson_ids mapped LESSON_2_ID ("Ôn lại") rather than slicing LESSON_1_ID
     const lesson1Card = page.locator("div", { hasText: "Bài 1: Logic Mệnh Đề" })
@@ -245,9 +243,7 @@ test.describe("Nested Courses Routing, Progress & Document Download", () => {
 
     // 3. Refresh deep-linked course page and verify persistence
     await page.reload()
-    await expect(
-      page.getByRole("heading", { name: "Toán Rời Rạc Ứng Dụng" }),
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Lớp K1" })).toBeVisible()
 
     // 4. Navigate to nested lesson detail URL & refresh
     await page.getByRole("link", { name: "Bài 1: Logic Mệnh Đề" }).click()

@@ -252,7 +252,7 @@ function AssessmentResultPage() {
             >
               <Button className="gap-2 font-medium">
                 <BookOpen className="size-4" />
-                Quay lại Đề cương Khóa học
+                Quay lại lớp học
               </Button>
             </Link>
           )}

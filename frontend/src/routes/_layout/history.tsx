@@ -158,11 +158,11 @@ function LearningHistoryPageContent() {
                 description={
                   searchTerm
                     ? "Không có kết quả nào khớp với tiêu chí lọc."
-                    : "Bạn chưa mở bài học nào. Hãy vào một khóa học để bắt đầu."
+                    : "Bạn chưa mở bài học nào. Hãy vào một lớp học để bắt đầu."
                 }
                 action={
                   <Link to="/courses">
-                    <Button size="sm">Khám phá Khóa học</Button>
+                    <Button size="sm">Xem Lớp học của tôi</Button>
                   </Link>
                 }
               />

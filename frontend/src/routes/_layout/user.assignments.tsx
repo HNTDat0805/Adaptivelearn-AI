@@ -138,7 +138,7 @@ function UserAssignmentsPageContent() {
             <Button variant="outline" size="sm" asChild className="bg-surface">
               <Link to="/user/courses" className="gap-1.5">
                 <BookOpen className="size-4" aria-hidden="true" />
-                Khám phá Khóa học
+                Xem Lớp học của tôi
               </Link>
             </Button>
           </div>
@@ -232,7 +232,7 @@ function UserAssignmentsPageContent() {
               description="Hãy tham gia một lớp học để nhận danh sách bài học và nhiệm vụ theo lộ trình."
               action={
                 <Button size="sm" asChild>
-                  <Link to="/user/courses">Mở Danh mục Khóa học</Link>
+                  <Link to="/user/courses">Mở danh sách Lớp học</Link>
                 </Button>
               }
             />

@@ -17,12 +17,8 @@ import {
   type StudentQuestionResponse,
   type SubmitAnswerItem,
 } from "@/client"
-import {
-  type AttemptViolationType,
-  MonitoringService,
-} from "@/client/monitoringService"
 import { StudentRouteGuard } from "@/components/Common/RoleGuard"
-import { CameraMonitoringBadge } from "@/components/monitoring/CameraMonitoringBadge"
+import { CameraMonitoringBadge } from "@/components/Monitoring/CameraMonitoringBadge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -38,6 +34,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { useCameraMonitoring } from "@/hooks/useCameraMonitoring"
 import useCustomToast from "@/hooks/useCustomToast"
+import {
+  type AttemptViolationType,
+  MonitoringService,
+} from "@/services/monitoringService"
 
 export const Route = createFileRoute(
   "/_layout/assessments/$assessmentId/attempt/$attemptId",

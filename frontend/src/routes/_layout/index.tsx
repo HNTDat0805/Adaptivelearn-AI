@@ -11,7 +11,6 @@ import {
 } from "lucide-react"
 
 import { AssessmentsService, StudentService } from "@/client"
-import { ClassroomService } from "@/client/classroomService"
 import { StudentRouteGuard } from "@/components/Common/RoleGuard"
 import {
   EmptyStateCard,
@@ -33,6 +32,7 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import useAuth from "@/hooks/useAuth"
+import { ClassroomService } from "@/services/classroomService"
 
 export const Route = createFileRoute("/_layout/")({
   component: LearningDashboardPage,
@@ -338,13 +338,13 @@ function LearningDashboardPageContent() {
                 >
                   <Button className="w-full gap-2 sm:w-auto">
                     <PlayCircle className="size-4" aria-hidden="true" />
-                    Mở khóa học
+                    Mở lớp học
                   </Button>
                 </Link>
               )}
             </div>
             <MasteryIndicator
-              label="Tiến độ khóa học"
+              label="Tiến độ lớp học"
               value={continueCandidate.progress_percentage ?? 0}
               tone={
                 (continueCandidate.progress_percentage ?? 0) === 100
@@ -430,14 +430,14 @@ function LearningDashboardPageContent() {
       <section className="space-y-3" aria-label="Lớp đang học">
         <SectionHeader
           title="Lớp đang học"
-          description="Mở khóa học để xem đề cương bài giảng và tất cả bài kiểm tra của lớp."
+          description="Mở lớp học để xem đề cương bài giảng và tất cả bài kiểm tra của lớp."
           action={
             courses.length > 0 ? (
               <Link
                 to="/courses"
                 className="text-xs font-medium text-primary hover:underline"
               >
-                Tất cả khóa học
+                Tất cả lớp học
               </Link>
             ) : undefined
           }
