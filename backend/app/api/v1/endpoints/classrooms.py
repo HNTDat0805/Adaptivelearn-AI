@@ -479,6 +479,7 @@ async def classroom_signaling_websocket(
 
             msg_type = str(data.get("type") or data.get("event") or "")
             if msg_type == "ping":
+                await classroom_realtime_manager.refresh_presence(session_id, user_id)
                 await websocket.send_json({"event": "pong"})
                 continue
 

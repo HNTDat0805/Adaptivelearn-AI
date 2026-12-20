@@ -5,6 +5,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import ClassVar
+from urllib.parse import urlsplit
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -104,6 +105,29 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                 settings.CONTENT_SECURITY_POLICY
             )
         else:
+            extra_connect: list[str] = []
+            if settings is not None:
+                for raw_ep in (
+                    settings.STORAGE_S3_PUBLIC_ENDPOINT_URL,
+                    settings.STORAGE_S3_ENDPOINT_URL,
+                ):
+                    if not raw_ep:
+                        continue
+                    parsed_ep = urlsplit(raw_ep.strip())
+                    if parsed_ep.scheme in ("http", "https") and parsed_ep.netloc:
+                        origin = f"{parsed_ep.scheme}://{parsed_ep.netloc}"
+                        if origin not in extra_connect:
+                            extra_connect.append(origin)
+            connect_sources = " ".join(
+                [
+                    "'self'",
+                    "ws:",
+                    "wss:",
+                    "https://cdn.jsdelivr.net",
+                    "https://storage.googleapis.com",
+                    *extra_connect,
+                ]
+            )
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; "
                 "img-src 'self' data: https:; "
@@ -111,8 +135,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                 "worker-src 'self' blob:; "
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                 "font-src 'self' data: https://fonts.gstatic.com; "
-                "connect-src 'self' ws: wss: "
-                "https://cdn.jsdelivr.net https://storage.googleapis.com; "
+                f"connect-src {connect_sources}; "
                 "frame-ancestors 'none'; "
                 "object-src 'none'"
             )

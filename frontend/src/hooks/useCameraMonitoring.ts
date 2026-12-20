@@ -39,6 +39,8 @@ export type MediaPipeRuntimeStatus =
 
 export type MonitoringLifecycleStatus = "IDLE" | "ACTIVE" | "PAUSED" | "STOPPED"
 
+export type MonitoringTransportMode = "realtime_ws" | "delayed_rest" | "offline"
+
 export interface ObservationSignalPayload {
   signal_type: string
   signal_value?: string
@@ -102,6 +104,9 @@ export function useCameraMonitoring({
   const [wsStatus, setWsStatus] = useState<
     "disconnected" | "connecting" | "connected" | "error"
   >("disconnected")
+  const [isBrowserOffline, setIsBrowserOffline] = useState<boolean>(
+    () => typeof navigator !== "undefined" && navigator.onLine === false,
+  )
   const [cameraState, setCameraState] =
     useState<CameraMonitoringState>("camera_available")
   const [isStreaming, setIsStreaming] = useState<boolean>(false)
@@ -633,6 +638,107 @@ export function useCameraMonitoring({
     }
 
     let isSubscribed = true
+    let wsPingTimer: ReturnType<typeof setInterval> | null = null
+    let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let wsReconnectAttempt = 0
+    const MAX_WS_RECONNECT_ATTEMPTS = 8
+
+    const clearWsTimers = () => {
+      if (wsPingTimer) {
+        clearInterval(wsPingTimer)
+        wsPingTimer = null
+      }
+      if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer)
+        wsReconnectTimer = null
+      }
+    }
+
+    const connectMonitoringWs = (targetSessionId: string, token: string) => {
+      if (!isSubscribed || typeof WebSocket === "undefined") return
+      try {
+        setWsStatus("connecting")
+        const ws = new WebSocket(buildMonitoringWsUrl(targetSessionId, token))
+        wsRef.current = ws
+        ws.onopen = () => {
+          if (!isSubscribed) {
+            safeCloseWebSocket(ws)
+            return
+          }
+          wsReconnectAttempt = 0
+          setWsStatus("connected")
+          if (wsPingTimer) clearInterval(wsPingTimer)
+          wsPingTimer = setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "ping" }))
+            }
+          }, 25000)
+        }
+        ws.onmessage = (evt) => {
+          if (!isSubscribed) return
+          try {
+            const msg = JSON.parse(evt.data) as {
+              type?: string
+              watching?: boolean
+              message?: string
+              sent_at?: string
+            }
+            if (msg.type === "proctor_watch_state") {
+              setIsTeacherWatching(Boolean(msg.watching))
+            } else if (msg.type === "request_snapshot") {
+              sendLiveFrameSnapshot()
+            } else if (msg.type === "proctor_message" && msg.message) {
+              setLastProctorMessage({
+                message: String(msg.message),
+                sentAt: String(msg.sent_at || new Date().toISOString()),
+              })
+            }
+          } catch {
+            // Ignore non-JSON or malformed WS frames
+          }
+        }
+        ws.onclose = (evt) => {
+          if (wsPingTimer) {
+            clearInterval(wsPingTimer)
+            wsPingTimer = null
+          }
+          if (wsRef.current === ws) {
+            wsRef.current = null
+          }
+          setIsTeacherWatching(false)
+          if (!isSubscribed) return
+          setWsStatus("disconnected")
+          if (
+            evt.code !== 1008 &&
+            wsReconnectAttempt < MAX_WS_RECONNECT_ATTEMPTS &&
+            sessionIdRef.current === targetSessionId
+          ) {
+            const delay = Math.min(15000, 1000 * 2 ** wsReconnectAttempt)
+            const jitter = Math.floor(Math.random() * 400)
+            wsReconnectAttempt += 1
+            wsReconnectTimer = setTimeout(() => {
+              const latestToken =
+                typeof window !== "undefined"
+                  ? window.localStorage.getItem("access_token")
+                  : null
+              if (isSubscribed && latestToken) {
+                connectMonitoringWs(targetSessionId, latestToken)
+              }
+            }, delay + jitter)
+          }
+        }
+        ws.onerror = () => {
+          // Silent fallback to REST batch transport until reconnect succeeds
+          if (isSubscribed) {
+            setWsStatus("error")
+            setIsTeacherWatching(false)
+          }
+        }
+      } catch {
+        setWsStatus("error")
+        wsRef.current = null
+      }
+    }
     void cameraRetryNonce
 
     async function initMonitoring() {
@@ -757,53 +863,7 @@ export function useCameraMonitoring({
               ? window.localStorage.getItem("access_token")
               : null
           if (token && typeof WebSocket !== "undefined") {
-            try {
-              setWsStatus("connecting")
-              const ws = new WebSocket(
-                buildMonitoringWsUrl(newSessionId, token),
-              )
-              wsRef.current = ws
-              ws.onopen = () => {
-                setWsStatus("connected")
-              }
-              ws.onmessage = (evt) => {
-                if (!isSubscribed) return
-                try {
-                  const msg = JSON.parse(evt.data) as {
-                    type?: string
-                    watching?: boolean
-                    message?: string
-                    sent_at?: string
-                  }
-                  if (msg.type === "proctor_watch_state") {
-                    setIsTeacherWatching(Boolean(msg.watching))
-                  } else if (msg.type === "request_snapshot") {
-                    sendLiveFrameSnapshot()
-                  } else if (msg.type === "proctor_message" && msg.message) {
-                    setLastProctorMessage({
-                      message: String(msg.message),
-                      sentAt: String(msg.sent_at || new Date().toISOString()),
-                    })
-                  }
-                } catch {
-                  // Ignore non-JSON or malformed WS frames
-                }
-              }
-              ws.onclose = () => {
-                setWsStatus("disconnected")
-                setIsTeacherWatching(false)
-                wsRef.current = null
-              }
-              ws.onerror = () => {
-                // Silent fallback to REST batch transport
-                setWsStatus("error")
-                setIsTeacherWatching(false)
-                wsRef.current = null
-              }
-            } catch {
-              setWsStatus("error")
-              wsRef.current = null
-            }
+            connectMonitoringWs(newSessionId, token)
           }
 
           queueSignal({
@@ -885,6 +945,7 @@ export function useCameraMonitoring({
     }
 
     const handlePageHide = () => {
+      clearWsTimers()
       releaseMediaAndCv()
       closeWebSocket()
     }
@@ -911,6 +972,7 @@ export function useCameraMonitoring({
         flushTimerRef.current = null
       }
 
+      clearWsTimers()
       releaseMediaAndCv()
       closeWebSocket()
       setCameraState("camera_stream_stopped")
@@ -1166,10 +1228,34 @@ export function useCameraMonitoring({
     }
   }, [flushSignals, releaseMediaAndCv, closeWebSocket])
 
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const handleOnline = () => {
+      setIsBrowserOffline(false)
+      void flushSignals()
+    }
+    const handleOffline = () => {
+      setIsBrowserOffline(true)
+    }
+    window.addEventListener("online", handleOnline)
+    window.addEventListener("offline", handleOffline)
+    return () => {
+      window.removeEventListener("online", handleOnline)
+      window.removeEventListener("offline", handleOffline)
+    }
+  }, [flushSignals])
+
+  const transportMode: MonitoringTransportMode = isBrowserOffline
+    ? "offline"
+    : wsStatus === "connected"
+      ? "realtime_ws"
+      : "delayed_rest"
+
   return {
     sessionId,
     sessionStatus,
     wsStatus,
+    transportMode,
     cameraState,
     isStreaming,
     isPaused,

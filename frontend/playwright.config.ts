@@ -39,7 +39,7 @@ export default defineConfig({
   projects: [
     {
       name: 'unit',
-      testMatch: /.*(rbac|monitoring-unit).*\.ts/,
+      testMatch: /.*(rbac|monitoring-unit|document-service).*\.ts/,
     },
     {
       name: 'chromium-mocked',

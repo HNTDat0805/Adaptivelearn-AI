@@ -2,7 +2,7 @@
 
 Maintains class-scoped WebSocket subscriptions with pre-handshake authorization,
 broadcasting alerts, live telemetry updates, and intervention events to
-authorized teachers.
+authorized teachers locally and across workers via Redis Pub/Sub.
 """
 
 from __future__ import annotations
@@ -14,15 +14,41 @@ from typing import Any
 
 from fastapi import WebSocket
 
+from backend.app.infrastructure.redis_pubsub import PubSubBroker, redis_pubsub_broker
+
 logger = logging.getLogger(__name__)
+
+_TEACHER_CHANNEL_PREFIX = "rt:teacher:class:"
+_TEACHER_CHANNEL_PATTERN = "rt:teacher:class:*"
+
+
+def _teacher_channel(class_id: uuid.UUID) -> str:
+    return f"{_TEACHER_CHANNEL_PREFIX}{class_id}"
 
 
 class TeacherRealtimeManager:
     """Class-scoped WebSocket connection broker for Teacher Intelligence."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, broker: PubSubBroker | None = None) -> None:
         self._active_connections: dict[uuid.UUID, set[WebSocket]] = {}
         self._lock = asyncio.Lock()
+        self._broker: PubSubBroker = broker or redis_pubsub_broker
+        self._broker.register_pattern_handler(
+            _TEACHER_CHANNEL_PATTERN, self._handle_remote_event
+        )
+
+    async def _handle_remote_event(self, channel: str, payload: dict[str, Any]) -> None:
+        """Deliver class broadcast published by another worker locally."""
+        if not channel.startswith(_TEACHER_CHANNEL_PREFIX):
+            return
+        raw_cid = channel[len(_TEACHER_CHANNEL_PREFIX) :]
+        try:
+            class_id = uuid.UUID(raw_cid)
+        except ValueError:
+            return
+        message = payload.get("message")
+        if isinstance(message, dict):
+            await self._broadcast_local(class_id, message)
 
     async def connect(self, class_id: uuid.UUID, websocket: WebSocket) -> None:
         """Register an authorized WebSocket client under a specific class room."""
@@ -50,12 +76,11 @@ class TeacherRealtimeManager:
             extra={"class_id": str(class_id)},
         )
 
-    async def broadcast_to_class(
+    async def _broadcast_local(
         self,
         class_id: uuid.UUID,
         message: dict[str, Any],
     ) -> None:
-        """Broadcast an event payload to active teacher connections for the class."""
         async with self._lock:
             sockets = list(self._active_connections.get(class_id, set()))
 
@@ -81,8 +106,20 @@ class TeacherRealtimeManager:
                     if not self._active_connections[class_id]:
                         del self._active_connections[class_id]
 
+    async def broadcast_to_class(
+        self,
+        class_id: uuid.UUID,
+        message: dict[str, Any],
+    ) -> None:
+        """Broadcast an event payload locally and to peer workers via Redis Pub/Sub."""
+        await self._broadcast_local(class_id, message)
+        await self._broker.publish(
+            _teacher_channel(class_id),
+            {"message": message},
+        )
+
     def get_subscriber_count(self, class_id: uuid.UUID) -> int:
-        """Return count of active teacher subscribers for this class."""
+        """Return count of local active teacher subscribers for this class."""
         return len(self._active_connections.get(class_id, set()))
 
 

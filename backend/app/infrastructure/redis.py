@@ -1,6 +1,7 @@
 """Redis connection pool management, service abstraction, and graceful degradation."""
 
 import asyncio
+import json
 import time
 from enum import StrEnum
 from typing import Annotated, Any
@@ -36,6 +37,8 @@ class InMemoryRedisClient:
 
     def __init__(self) -> None:
         self._store: dict[str, tuple[str, float | None]] = {}
+        self._hashes: dict[str, tuple[dict[str, str], float | None]] = {}
+        self.published: list[tuple[str, str]] = []
 
     def _purge_if_expired(self, key: str) -> None:
         entry = self._store.get(key)
@@ -43,6 +46,13 @@ class InMemoryRedisClient:
             _, expires_at = entry
             if expires_at is not None and time.monotonic() >= expires_at:
                 del self._store[key]
+
+    def _purge_hash_if_expired(self, key: str) -> None:
+        entry = self._hashes.get(key)
+        if entry is not None:
+            _, expires_at = entry
+            if expires_at is not None and time.monotonic() >= expires_at:
+                del self._hashes[key]
 
     async def get(self, key: str) -> str | None:
         self._purge_if_expired(key)
@@ -71,8 +81,12 @@ class InMemoryRedisClient:
         deleted = 0
         for key in keys:
             self._purge_if_expired(key)
+            self._purge_hash_if_expired(key)
             if key in self._store:
                 del self._store[key]
+                deleted += 1
+            elif key in self._hashes:
+                del self._hashes[key]
                 deleted += 1
         return deleted
 
@@ -86,14 +100,22 @@ class InMemoryRedisClient:
 
     async def expire(self, key: str, time_sec: int) -> bool:
         self._purge_if_expired(key)
+        self._purge_hash_if_expired(key)
         entry = self._store.get(key)
-        if entry is None:
-            return False
-        if time_sec <= 0:
-            del self._store[key]
+        if entry is not None:
+            if time_sec <= 0:
+                del self._store[key]
+                return True
+            self._store[key] = (entry[0], time.monotonic() + time_sec)
             return True
-        self._store[key] = (entry[0], time.monotonic() + time_sec)
-        return True
+        hentry = self._hashes.get(key)
+        if hentry is not None:
+            if time_sec <= 0:
+                del self._hashes[key]
+                return True
+            self._hashes[key] = (hentry[0], time.monotonic() + time_sec)
+            return True
+        return False
 
     async def ttl(self, key: str) -> int:
         self._purge_if_expired(key)
@@ -125,14 +147,56 @@ class InMemoryRedisClient:
         self._store[key] = (str(next_val), expires_at)
         return next_val
 
+    async def hset(self, key: str, field: str, value: str) -> int:
+        self._purge_hash_if_expired(key)
+        entry = self._hashes.get(key)
+        if entry is None:
+            self._hashes[key] = ({field: str(value)}, None)
+            return 1
+        mapping, expires_at = entry
+        is_new = 1 if field not in mapping else 0
+        mapping[field] = str(value)
+        self._hashes[key] = (mapping, expires_at)
+        return is_new
+
+    async def hdel(self, key: str, *fields: str) -> int:
+        self._purge_hash_if_expired(key)
+        entry = self._hashes.get(key)
+        if entry is None:
+            return 0
+        mapping, expires_at = entry
+        removed = 0
+        for field in fields:
+            if field in mapping:
+                del mapping[field]
+                removed += 1
+        if not mapping:
+            del self._hashes[key]
+        else:
+            self._hashes[key] = (mapping, expires_at)
+        return removed
+
+    async def hgetall(self, key: str) -> dict[str, str]:
+        self._purge_hash_if_expired(key)
+        entry = self._hashes.get(key)
+        return dict(entry[0]) if entry is not None else {}
+
+    async def publish(self, channel: str, message: str) -> int:
+        self.published.append((channel, str(message)))
+        return 1
+
     async def ping(self) -> bool:
         return True
 
     async def aclose(self) -> None:
         self._store.clear()
+        self._hashes.clear()
+        self.published.clear()
 
     def clear(self) -> None:
         self._store.clear()
+        self._hashes.clear()
+        self.published.clear()
 
 
 _in_memory_test_client = InMemoryRedisClient()
@@ -339,6 +403,107 @@ class RedisService:
         """Set a key-value pair with an explicit TTL expiry in seconds."""
         return await self.set(key, value, ex=time_sec)
 
+    async def get_json(self, key: str) -> Any | None:
+        """Retrieve and JSON-decode a cached value with graceful fallback."""
+        raw = await self.get(key)
+        if raw is None:
+            return None
+        try:
+            return json.loads(raw)
+        except (TypeError, ValueError) as exc:
+            logger.warning("Redis GET_JSON decode failed for key=%s: %s", key, exc)
+            return None
+
+    async def set_json(
+        self,
+        key: str,
+        value: Any,
+        ex: int,
+        *,
+        raise_on_error: bool = False,
+    ) -> bool:
+        """JSON-encode and store a value with mandatory positive TTL."""
+        if ex <= 0:
+            raise ValueError("set_json requires a positive TTL (ex > 0).")
+        payload = json.dumps(value)
+        return await self.set(key, payload, ex=ex, raise_on_error=raise_on_error)
+
+    async def publish(
+        self,
+        channel: str,
+        message: str,
+        *,
+        raise_on_error: bool = False,
+    ) -> int:
+        """Publish a message to a Redis Pub/Sub channel with graceful fallback."""
+        try:
+            res = await self.client.publish(channel, message)
+            return int(res)
+        except (RedisError, TimeoutError, OSError) as exc:
+            cat = classify_redis_error(exc)
+            logger.warning(
+                "Redis PUBLISH failed (%s) channel=%s: %s",
+                cat.value,
+                channel,
+                exc,
+            )
+            if self.fallback_on_error and not raise_on_error:
+                return 0
+            raise
+
+    async def hset_with_expiry(
+        self,
+        key: str,
+        field: str,
+        value: str,
+        ttl_seconds: int,
+    ) -> bool:
+        """Set a hash field and refresh the hash TTL with graceful fallback."""
+        try:
+            await self.client.hset(key, field, str(value))
+            if ttl_seconds > 0:
+                await self.client.expire(key, ttl_seconds)
+            return True
+        except (RedisError, TimeoutError, OSError) as exc:
+            cat = classify_redis_error(exc)
+            logger.warning(
+                "Redis HSET_WITH_EXPIRY failed (%s) key=%s: %s",
+                cat.value,
+                key,
+                exc,
+            )
+            if self.fallback_on_error:
+                return False
+            raise
+
+    async def hdel(self, key: str, *fields: str) -> int:
+        """Delete one or more fields from a Redis hash with graceful fallback."""
+        if not fields:
+            return 0
+        try:
+            res = await self.client.hdel(key, *fields)
+            return int(res)
+        except (RedisError, TimeoutError, OSError) as exc:
+            cat = classify_redis_error(exc)
+            logger.warning("Redis HDEL failed (%s) key=%s: %s", cat.value, key, exc)
+            if self.fallback_on_error:
+                return 0
+            raise
+
+    async def hgetall(self, key: str) -> dict[str, str]:
+        """Fetch all fields and values from a Redis hash with graceful fallback."""
+        try:
+            raw = await self.client.hgetall(key)
+            if not isinstance(raw, dict):
+                return {}
+            return {str(k): str(v) for k, v in raw.items()}
+        except (RedisError, TimeoutError, OSError) as exc:
+            cat = classify_redis_error(exc)
+            logger.warning("Redis HGETALL failed (%s) key=%s: %s", cat.value, key, exc)
+            if self.fallback_on_error:
+                return {}
+            raise
+
     async def delete(self, *keys: str) -> int:
         """Delete one or more keys from Redis."""
         if not keys:
@@ -489,8 +654,10 @@ def get_redis_service(
 ) -> RedisService:
     """FastAPI dependency providing a resilient RedisService."""
     cfg = settings if isinstance(settings, Settings) else get_settings()
-    if (
-        cfg.APP_ENV == "test" or cfg.uses_vercel_inmemory_redis_fallback
-    ) and _redis_client is None:
+    allow_in_memory = cfg.APP_ENV == "test" or (
+        cfg.uses_vercel_inmemory_redis_fallback
+        and cfg.APP_ENV not in ("production", "staging")
+    )
+    if allow_in_memory and _redis_client is None:
         return RedisService(client=_in_memory_test_client)
     return RedisService(client=get_raw_redis_client(cfg))

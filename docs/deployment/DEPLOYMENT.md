@@ -208,3 +208,121 @@ When a deployment fails post-deploy smoke tests or reveals critical production r
   - Builds and publishes immutable OCI images to GitHub Container Registry (`ghcr.io`).
   - Automated deployment to staging environment with smoke verification.
   - Gated manual approval before production deployment.
+
+---
+
+## 9. BACKBLAZE B2 OBJECT STORAGE (S3-COMPATIBLE, PHASE 11 PREP)
+
+> **Status:** Code & unit tests implemented; no bucket or production routing has been created or switched yet.
+
+When moving uploaded lesson documents off local disk / backend RAM, configure a private Backblaze B2 bucket via its S3-compatible endpoint:
+
+```env
+STORAGE_BACKEND=s3
+STORAGE_S3_BUCKET=<your-private-b2-bucket>
+STORAGE_S3_ENDPOINT_URL=https://s3.<region>.backblazeb2.com
+STORAGE_S3_PUBLIC_ENDPOINT_URL=https://s3.<region>.backblazeb2.com
+STORAGE_S3_ACCESS_KEY=<b2-application-key-id>
+STORAGE_S3_SECRET_KEY=<b2-application-key>
+STORAGE_S3_REGION=<region>
+STORAGE_S3_ADDRESSING_STYLE=path
+STORAGE_PRESIGNED_UPLOAD_EXPIRE_SECONDS=900
+STORAGE_PRESIGNED_DOWNLOAD_EXPIRE_SECONDS=300
+```
+
+- **CORS rule (required for browser presigned `PUT` / `GET`):** allow your frontend origin (`https://<vercel-app>` / `http://localhost:5173`) with `s3_put`, `s3_get`, `s3_head` operations, `allowedHeaders: ["content-type"]`, and `exposeHeaders: ["etag", "content-disposition"]`.
+- **Application key scope:** restrict the B2 application key to the single private bucket with read/write/delete permissions (never use a master key).
+- **Lifecycle rule:** configure an automated rule to delete orphaned objects not referenced by PostgreSQL or incomplete multipart uploads (e.g. after 1–7 days).
+- **Security invariant:** the frontend uses `credentials: "omit"` and never sends `Authorization: Bearer <jwt>` to Backblaze B2 presigned URLs. Server-side `complete_document_upload` verifies object existence and size via `head_object` using a single-use Redis upload intent.
+
+---
+
+## 10. WEBRTC P2P MESH & STUN/TURN REQUIREMENTS
+
+Online classrooms keep the existing **WebRTC P2P Mesh** architecture (no SFU). For WAN/NAT traversal across school networks or mobile 4G, set `WEBRTC_ICE_SERVERS` as a JSON array in runtime environment variables (never hardcoded in source code):
+
+```env
+WEBRTC_ICE_SERVERS=[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:<turn-host>:3478","username":"<user>","credential":"<secret>"}]
+```
+
+Empty `WEBRTC_ICE_SERVERS=[]` works only for localhost/LAN testing.
+
+---
+
+## 11. FREE-TIER DEPLOYMENT ARCHITECTURE & STAGING RUNBOOK (PHASE 12)
+
+> **Status:** Templates, fail-fast checks, and graceful degradation are implemented in the repository. **No external cloud account, database, Redis instance, Backblaze B2 bucket, DNS change, or production cutover has been executed yet.**
+
+### 11.1. Recommended Free-Tier Topology
+
+```text
+Users
+  |
+  v
+Vercel Hobby (Static React + TypeScript SPA, non-commercial use only)
+  |  HTTPS / WSS
+  v
+Render Free Web Service (FastAPI + WebSocket, docker/Dockerfile, 512 MB RAM)
+  |  (WEB_CONCURRENCY=1, APP_EXPECTED_WORKERS=1, REDIS_PUBSUB_ENABLED=false)
+  +---- Neon Free PostgreSQL (pooled URL `-pooler` + TLS `?sslmode=require`)
+  +---- Redis Cloud Free (30 MB RAM, 30 max connections, TLS `rediss://`)
+  +---- Backblaze B2 Free (10 GB private S3-compatible bucket, 3x egress)
+  +---- Provider logs + optional Sentry Developer / Grafana Cloud Free
+```
+
+### 11.2. Free-Tier Limits, Sleep Behavior & Rationale
+
+| Component | Recommended Free Tier | Key Limits & Caveats |
+| :--- | :--- | :--- |
+| **Frontend** | Vercel Hobby | Static SPA + CDN; **strictly non-commercial**; Serverless Functions have 300s max duration on Hobby (unsuitable for long-lived exam WebSockets without client reconnects). |
+| **Backend (API + WS)** | Render Free Web Service | **512 MB RAM, < 1 shared CPU, 750 free hrs/mo**; sleeps after **15 min idle (~60s cold start)**; supports WebSockets (inbound messages reset idle timer). Do **not** use artificial keep-alive pings. |
+| **Backend (Alt)** | Koyeb Free / Railway Free | Koyeb Free: 1 service (0.1 vCPU, 512 MB RAM, 2 GB SSD, sleeps after 1 hr idle, card verification hold). Railway Free: \$5/mo usage credit (1 project / 3 services, 0.5 GB RAM, sleeps after 5–10 min outbound idle; stops when credit runs out). |
+| **PostgreSQL** | Neon Free | **1 GB/project, 100 CU-hrs/mo, ~105 direct / 10,000 pooled connections**, scales to zero after **5 min idle**, 6-hour Instant Restore WAL history (capped at 1 GB). *(Avoid Render Free Postgres: expires after 30 days.)* |
+| **Redis** | Redis Cloud Free | **30 MB RAM, 30 max connections, 100 ops/sec, 5 GB/mo bandwidth**, native TCP Pub/Sub, no command metering. *(Upstash Free: 500k commands/mo, REST-first — persistent `PSUBSCRIBE` is awkward and risks burning quota.)* |
+| **Object Storage** | Backblaze B2 Free *(selected)* | **10 GB free storage, free egress up to 3x average stored volume/mo** (free partner egress via Cloudflare), overage \$0.005/GB-mo storage & \$0.01/GB egress. |
+| **Observability** | Sentry Dev / Grafana Cloud Free | Sentry Developer: 1 user, 5k errors/mo, 30d retention. Grafana Cloud Free: 3 users, 10k active metric series, 50 GB logs/traces/profiles per month, 14d retention. |
+
+### 11.3. Single-Worker Mode vs. Multi-Worker Upgrade Path
+
+- **Free-tier single-worker (`WEB_CONCURRENCY=1`, `APP_EXPECTED_WORKERS=1`, `APP_EXPECTED_INSTANCES=1`):**
+  - Fits safely inside 512 MB RAM.
+  - Allows `REDIS_PUBSUB_ENABLED=false` without split-brain realtime state, keeping Redis Cloud connection usage minimal (`REDIS_MAX_CONNECTIONS=10` out of `30`).
+- **Fail-fast guardrails enforced in `staging` / `production`:**
+  - `SQLite` URLs and Vercel SQLite fallback are rejected at startup.
+  - Vercel in-memory Redis fallback is rejected at startup and in `get_redis_service()`.
+  - `APP_EXPECTED_WORKERS > 1` or `APP_EXPECTED_INSTANCES > 1` with `REDIS_PUBSUB_ENABLED=false` is rejected at startup.
+- **Upgrade path:** When running `WEB_CONCURRENCY >= 2` or multiple replicas, upgrade backend RAM (> 512 MB) and set `REDIS_PUBSUB_ENABLED=true` on a Redis tier with sufficient persistent TCP connection capacity.
+
+### 11.4. Optional Cloudflare Free Proxy & WebSocket Caveats
+
+- Cloudflare Free supports DNS, TLS, CDN, and basic DDoS protection.
+- **WebSocket proxy caveats:** Cloudflare enables WebSockets on Free zones with a **"low" concurrent connection allowance** and standard ~**100-second idle timeout** (keep-alive ping every 25s is already implemented in `useClassroomWebRTC.ts` and `useCameraMonitoring.ts`).
+- Do **not** change existing DNS records or proxy backend WebSockets through Cloudflare unless verified on staging with real client load.
+
+### 11.5. Monitoring & PII Scrubbing Rules
+
+- Backend `SensitiveDataFilter` (`backend/app/core/logging.py`) redacts `password`, `secret`, `token`, `authorization`, `access_token`, `refresh_token`, `api_key`, `private_key`, `x-goog-api-key`, `x-amz-signature`, `x-amz-credential`, `x-amz-security-token`, `aws_secret_access_key`, `storage_s3_secret_key`, `signature`, opaque `Bearer` tokens, JWTs, and URL credentials.
+- If Sentry or Grafana Cloud is later enabled, configure `send_default_pii=False`, strip query strings (`?token=...`), headers (`Authorization`), cookies, presigned URLs, and student biometric/monitoring payloads before transmission.
+
+### 11.6. Encrypted PostgreSQL Backup & Restore Strategy (Free Tier)
+
+Because Neon Free retains only **6 hours** of WAL Instant Restore history (and Supabase Free has no automated backups), supplement it with scheduled off-provider encrypted dumps:
+
+- **Backup script:** `deploy/free-tier/backup_managed_pg.sh` (uses `BACKUP_DATABASE_URL` = **direct** non-pooler URL, encrypts with AES-256-CBC PBKDF2 200k iterations, writes `.sha256` + metadata JSON, optionally uploads to a separate private Backblaze B2 backup bucket).
+- **Restore/verify script:** `deploy/free-tier/restore_managed_pg.sh` (`--verify-only` checks SHA-256 + `pg_restore -l`, and restores into `VERIFY_DATABASE_URL` when provided; `--live-restore-confirmed` requires explicit flag).
+- **Target RPO / RTO:**
+  - **RPO:** 6 hours (via Neon Instant Restore WAL window) / 24 hours (with daily scheduled `backup_managed_pg.sh`).
+  - **RTO:** ~30–60 minutes (manual decrypt + `pg_restore` + Render env switch + `/ready` check).
+- **3-2-1 honesty note:** A single free Neon DB + optional B2 backup bucket gives **2 copies across 2 providers** — not full immutable 3-2-1 compliance unless a third offline/air-gapped copy is maintained manually.
+
+### 11.7. Free-Tier Staging Deployment & Rollback Steps (Manual Approval Required)
+
+1. Provision Neon Free (region closest to users), Redis Cloud Free (TLS enabled), and private Backblaze B2 bucket with CORS (`s3_put`, `s3_get`, `s3_head`) and bucket-scoped application key.
+2. Fill secrets from `deploy/env/free-tier.env.example` directly into the Render Dashboard (never commit secrets to Git).
+3. Create the Render Free Web Service from `deploy/free-tier/render.yaml` (`autoDeploy: false`).
+4. Verify `GET /health`, `GET /ready` (confirm `database=ready`, `redis=ready`, `storage=ready`), auth login/refresh, classroom WS reconnect, monitoring delayed-REST fallback, and B2 presigned PUT/GET.
+5. Set Vercel Preview/Production `VITE_API_URL` to the Render HTTPS URL and redeploy frontend.
+6. **Rollback:** Revert `VITE_API_URL` on Vercel and/or roll back the Render deploy to the previous Docker image digest; run `restore_managed_pg.sh` only if a schema/data regression occurred.
+
+> [!NOTE]
+> Connection drops, WS outages, or sleeping-backend `503` responses are displayed explicitly as delayed/offline transport states (`Đồng bộ trễ (REST)` / `Ngoại tuyến · lưu tạm cục bộ`). They **never** trigger camera violations, cheating verdicts, score deductions, or account locks.

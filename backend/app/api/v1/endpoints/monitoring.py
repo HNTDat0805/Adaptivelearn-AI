@@ -554,6 +554,7 @@ async def monitoring_websocket_stream(
             try:
                 packet = json.loads(data)
                 if isinstance(packet, dict) and packet.get("type") == "ping":
+                    await exam_proctor_relay.refresh_student_presence(session_id)
                     await websocket.send_json({"type": "pong"})
                     continue
                 if isinstance(packet, dict) and packet.get("type") == "live_frame":
@@ -792,6 +793,7 @@ async def teacher_proctor_inspect_websocket(
                 continue
             msg_type = msg.get("type")
             if msg_type == "ping":
+                await exam_proctor_relay.refresh_watcher_presence(session_id)
                 await websocket.send_json({"type": "pong"})
             elif msg_type == "request_snapshot":
                 await exam_proctor_relay.send_to_student(

@@ -10,7 +10,10 @@ from typing import BinaryIO
 
 from backend.app.core.errors import StorageError
 from backend.app.core.logging import get_logger
-from backend.app.infrastructure.storage.base import StorageService
+from backend.app.infrastructure.storage.base import (
+    StorageService,
+    StoredObjectMetadata,
+)
 
 logger = get_logger(__name__)
 
@@ -232,10 +235,40 @@ class LocalStorageService(StorageService):
         except StorageError:
             return False
 
+    async def head_object(self, path: str) -> StoredObjectMetadata:
+        """Return verified metadata for a local file or raise 404 StorageError."""
+        target, canonical_path = self._resolve_safe_path(path)
+
+        def _stat() -> int:
+            if not target.is_file():
+                raise FileNotFoundError(f"File not found: '{canonical_path}'")
+            return target.stat().st_size
+
+        try:
+            size_bytes = await asyncio.to_thread(_stat)
+            return StoredObjectMetadata(size_bytes=size_bytes)
+        except FileNotFoundError as err:
+            raise StorageError(
+                message=f"File not found in storage: '{canonical_path}'",
+                status_code=404,
+            ) from err
+        except StorageError:
+            raise
+        except Exception as exc:
+            logger.error(
+                "Failed to stat local storage file '%s': %s", canonical_path, exc
+            )
+            raise StorageError(
+                message=f"Failed to inspect file '{canonical_path}'"
+            ) from exc
+
     async def generate_access_url(
         self,
         path: str,
         expires_in: int = 3600,  # noqa: ARG002
+        *,
+        filename: str | None = None,  # noqa: ARG002
+        content_type: str | None = None,  # noqa: ARG002
     ) -> str:
         """Return canonical URL path for accessing locally stored resource."""
         _, canonical_path = self._resolve_safe_path(path)

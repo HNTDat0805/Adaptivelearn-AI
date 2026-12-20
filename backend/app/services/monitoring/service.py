@@ -198,7 +198,8 @@ class MonitoringService:
         self._anomaly_aggregator = AnomalyAggregator(self._settings)
         self._event_aggregator = EventAggregationService(self._settings)
         self._gemini_analyzer = gemini_analyzer or GeminiMonitoringAnalyzer(
-            settings=self._settings
+            settings=self._settings,
+            redis_svc=self._redis,
         )
 
     # ==========================================================================
@@ -3589,14 +3590,75 @@ class MonitoringService:
             ),
         )
 
+    _CONFIG_CACHE_VERSION_KEY = "cache:monitoring:config:ver"
+
+    async def _get_config_cache_version(self) -> str:
+        if self._redis is None:
+            return "1"
+        raw = await self._redis.get(self._CONFIG_CACHE_VERSION_KEY)
+        if raw and raw.strip():
+            return raw.strip()
+        return "1"
+
+    def _config_cache_key(self, version: str, class_id: uuid.UUID | None) -> str:
+        suffix = str(class_id) if class_id is not None else "global"
+        return f"cache:monitoring:config:v{version}:{suffix}"
+
+    async def _invalidate_config_cache(self, class_id: uuid.UUID | None) -> None:
+        if self._redis is None:
+            return
+        ver = await self._get_config_cache_version()
+        if class_id is None:
+            # Bumping the version invalidates all GLOBAL and inherited CLASS entries
+            # in O(1) without scanning Redis keys.
+            await self._redis.incr(self._CONFIG_CACHE_VERSION_KEY)
+            await self._redis.delete(self._config_cache_key(ver, None))
+        else:
+            await self._redis.delete(self._config_cache_key(ver, class_id))
+
     async def get_effective_config_with_provenance(
         self,
         class_id: uuid.UUID | None = None,
     ) -> tuple[MonitoringConfigurationResponse, datetime | None, dict[str, str]]:
         """Resolve effective monitoring thresholds, effective timestamp, and provenance.
 
-        Class overrides keep their own `config_effective_at` unaffected by GLOBAL edits.
+        Uses versioned Redis read caching (TTL = MONITORING_CONFIG_CACHE_TTL_SECONDS)
+        with explicit invalidation on updates and safe fallback to PostgreSQL.
         """
+        cache_ttl = int(self._settings.MONITORING_CONFIG_CACHE_TTL_SECONDS)
+        cache_key: str | None = None
+        if self._redis is not None and cache_ttl > 0:
+            ver = await self._get_config_cache_version()
+            cache_key = self._config_cache_key(ver, class_id)
+            cached = await self._redis.get_json(cache_key)
+            if isinstance(cached, dict) and isinstance(cached.get("config"), dict):
+                try:
+                    cached_resp = MonitoringConfigurationResponse.model_validate(
+                        cached["config"]
+                    )
+                    # Re-apply runtime Gemini gate dynamically in case env changed.
+                    effective_gemini = bool(
+                        cached_resp.gemini_analysis_enabled
+                        and self._settings.is_gemini_monitoring_enabled
+                    )
+                    cached_resp = cached_resp.model_copy(
+                        update={"gemini_analysis_enabled": effective_gemini}
+                    )
+                    cached_eff_raw = cached.get("effective_at")
+                    cached_eff = (
+                        _parse_optional_iso_utc(cached_eff_raw)
+                        if cached_eff_raw
+                        else None
+                    )
+                    cached_prov = (
+                        dict(cached["provenance"])
+                        if isinstance(cached.get("provenance"), dict)
+                        else {}
+                    )
+                    return cached_resp, cached_eff, cached_prov
+                except Exception as exc:
+                    logger.debug("monitoring_config_cache_decode_skip: %s", exc)
+
         versions = self.get_supported_versions()
         class_cfg, global_cfg = await self._repo.get_configuration_layers(
             class_id=class_id
@@ -3608,7 +3670,10 @@ class MonitoringService:
             else ("GLOBAL" if global_cfg is not None else "SETTINGS_DEFAULT")
         )
         if db_cfg is not None:
-            effective_at = _as_utc(db_cfg.updated_at or db_cfg.created_at)
+            effective_at: datetime | None = _as_utc(
+                db_cfg.updated_at or db_cfg.created_at
+            )
+            assert effective_at is not None
             resp = MonitoringConfigurationResponse(
                 scope_type=db_cfg.scope_type,
                 class_id=db_cfg.class_id,
@@ -3628,6 +3693,22 @@ class MonitoringService:
                 **versions.model_dump(),
             )
             prov = dict.fromkeys(_build_config_snapshot(resp, effective_at), layer)
+            if self._redis is not None and cache_key is not None and cache_ttl > 0:
+                await self._redis.set_json(
+                    cache_key,
+                    {
+                        "config": resp.model_copy(
+                            update={
+                                "gemini_analysis_enabled": (
+                                    db_cfg.gemini_analysis_enabled
+                                )
+                            }
+                        ).model_dump(mode="json"),
+                        "effective_at": effective_at.isoformat(),
+                        "provenance": prov,
+                    },
+                    ex=cache_ttl,
+                )
             return resp, effective_at, prov
 
         resp = MonitoringConfigurationResponse(
@@ -3650,6 +3731,18 @@ class MonitoringService:
         prov = dict.fromkeys(
             _build_config_snapshot(resp, datetime.now(UTC)), "SETTINGS_DEFAULT"
         )
+        if self._redis is not None and cache_key is not None and cache_ttl > 0:
+            await self._redis.set_json(
+                cache_key,
+                {
+                    "config": resp.model_copy(
+                        update={"gemini_analysis_enabled": True}
+                    ).model_dump(mode="json"),
+                    "effective_at": None,
+                    "provenance": prov,
+                },
+                ex=cache_ttl,
+            )
         return resp, None, prov
 
     async def get_effective_config(
@@ -3727,6 +3820,7 @@ class MonitoringService:
             values=values,
             updated_by=actor_user_id,
         )
+        await self._invalidate_config_cache(payload.class_id)
         await self._record_audit(
             actor_user_id=actor_user_id,
             session_id=None,

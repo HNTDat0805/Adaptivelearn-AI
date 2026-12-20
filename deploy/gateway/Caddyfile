@@ -25,7 +25,7 @@
 	servers {
 		timeouts {
 			read_header 10s
-			idle 120s
+			idle 300s
 		}
 	}
 }
@@ -55,6 +55,17 @@
 				request>uri query {
 					replace token REDACTED
 				}
+			}
+		}
+	}
+
+	# WebSocket upgrades: flush immediately without buffering for low-latency realtime.
+	@ws path /api/v1/*/ws/*
+	handle @ws {
+		reverse_proxy backend:8000 {
+			flush_interval -1
+			transport http {
+				dial_timeout 5s
 			}
 		}
 	}

@@ -30,10 +30,10 @@ from backend.app.core.security import (
     JWTService,
     TokenType,
     consume_token_jti,
-    hash_password,
-    needs_rehash,
+    hash_password_async,
+    needs_rehash_async,
     revoke_token_jti,
-    verify_password,
+    verify_password_async,
 )
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
@@ -94,8 +94,8 @@ async def register(
             code="USER_ALREADY_EXISTS",
         )
 
-    # Securely hash password
-    hashed = hash_password(payload.password)
+    # Securely hash password off the event loop
+    hashed = await hash_password_async(payload.password)
 
     # Fetch requested self-registration role (STUDENT or TEACHER)
     requested_role_name = (
@@ -235,7 +235,7 @@ async def login(
 
     if user is None:
         # Constant-time check to mitigate timing-based account enumeration
-        verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        await verify_password_async(payload.password, DUMMY_PASSWORD_HASH)
         await record_audit_event(
             db,
             actor_user_id=None,
@@ -249,7 +249,7 @@ async def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
 
-    if not verify_password(payload.password, user.password_hash):
+    if not await verify_password_async(payload.password, user.password_hash):
         await record_audit_event(
             db,
             actor_user_id=user.id,
@@ -280,8 +280,8 @@ async def login(
         )
 
     # Check for Argon2 parameter upgrade
-    if needs_rehash(user.password_hash):
-        user.password_hash = hash_password(payload.password)
+    if await needs_rehash_async(user.password_hash):
+        user.password_hash = await hash_password_async(payload.password)
 
     user.last_login_at = datetime.now(UTC)
     await db.commit()

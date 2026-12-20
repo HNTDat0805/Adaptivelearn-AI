@@ -25,7 +25,7 @@ from sqlalchemy.pool import NullPool
 from backend.app.core.config import Settings
 from backend.app.core.errors import ValidationError
 from backend.app.core.logging import SensitiveDataFilter
-from backend.app.core.security import DUMMY_PASSWORD_HASH, verify_password
+from backend.app.core.security import DUMMY_PASSWORD_HASH, verify_password_async
 from backend.app.db.base import Base
 from backend.app.db.session import get_db_session
 from backend.app.main import create_app
@@ -162,8 +162,8 @@ async def test_timing_attack_protection_on_nonexistent_login(
     transport = ASGITransport(app=app, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         with patch(
-            "backend.app.api.v1.endpoints.auth.verify_password",
-            wraps=verify_password,
+            "backend.app.api.v1.endpoints.auth.verify_password_async",
+            wraps=verify_password_async,
         ) as mock_verify:
             resp = await client.post(
                 "/api/v1/auth/login",

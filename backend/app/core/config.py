@@ -66,6 +66,30 @@ def _is_local_database_url(url: str) -> bool:
     return "@localhost" in url or "@127.0.0.1" in url
 
 
+def _is_pooled_database_url(raw: str) -> bool:
+    """Return True when a non-SQLite database URL targets a transaction pooler."""
+    if not raw or "sqlite" in raw.lower():
+        return False
+    parts = urlsplit(raw)
+    hostname = (parts.hostname or "").lower()
+    if "-pooler" in hostname or "pooler." in hostname:
+        return True
+    try:
+        if parts.port == 6543:
+            return True
+    except ValueError:
+        pass
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key.lower() == "pgbouncer" and value.strip().lower() in (
+            "",
+            "1",
+            "true",
+            "yes",
+        ):
+            return True
+    return False
+
+
 def parse_asyncpg_url_and_connect_args(
     raw_url: str, *, is_vercel_serverless: bool = False
 ) -> tuple[str, dict[str, Any]]:
@@ -161,6 +185,7 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://postgres:postgres@localhost:5432/adaptivelearn"
     )
     DATABASE_URL_POOLED: str | None = None
+    DATABASE_URL_DIRECT: str | None = None
     POSTGRES_URL: str | None = None
     POSTGRES_PRISMA_URL: str | None = None
     NEON_DATABASE_URL: str | None = None
@@ -172,6 +197,10 @@ class Settings(BaseSettings):
     DATABASE_POOL_RECYCLE: int = 1800
     DATABASE_POOL_PRE_PING: bool = True
     DATABASE_POOL_PRE_PING_IDLE_SECONDS: float = 30.0
+    DATABASE_COMMAND_TIMEOUT_SECONDS: float = 30.0
+    DATABASE_STATEMENT_TIMEOUT_MS: int = 30000
+    DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: int = 60000
+    DATABASE_APPLICATION_NAME: str = "adaptivelearn-api"
     DATABASE_ECHO: bool = False
     POSTGRES_MAX_CONNECTIONS_BUDGET: int = 100
     POSTGRES_RESERVED_CONNECTIONS: int = 15
@@ -183,10 +212,17 @@ class Settings(BaseSettings):
     REDIS_MAX_CONNECTIONS: int = 50
     REDIS_POOL_TIMEOUT: float = 2.0
     REDIS_SERVER_MAXCLIENTS: int = 10000
+    REDIS_PUBSUB_ENABLED: bool = True
+    REDIS_PUBSUB_RECONNECT_BASE_SECONDS: float = 0.5
+    REDIS_PUBSUB_RECONNECT_MAX_SECONDS: float = 15.0
+    REDIS_PRESENCE_TTL_SECONDS: int = 90
+    MONITORING_CONFIG_CACHE_TTL_SECONDS: int = 60
 
     # Multi-worker / multi-instance capacity budget metadata
+    WEB_CONCURRENCY: int | None = None
     APP_EXPECTED_WORKERS: int = 2
     APP_EXPECTED_INSTANCES: int = 1
+    AUTH_PASSWORD_HASH_CONCURRENCY: int = 8
 
     # Object Storage Configuration
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
@@ -196,6 +232,10 @@ class Settings(BaseSettings):
     STORAGE_S3_ACCESS_KEY: str | None = None
     STORAGE_S3_SECRET_KEY: str | None = None
     STORAGE_S3_REGION: str = "us-east-1"
+    STORAGE_S3_PUBLIC_ENDPOINT_URL: str | None = None
+    STORAGE_S3_ADDRESSING_STYLE: Literal["auto", "path", "virtual"] = "auto"
+    STORAGE_PRESIGNED_UPLOAD_EXPIRE_SECONDS: int = 900
+    STORAGE_PRESIGNED_DOWNLOAD_EXPIRE_SECONDS: int = 300
 
     # JWT Security Configuration
     JWT_SECRET_KEY: str | None = None
@@ -531,6 +571,26 @@ class Settings(BaseSettings):
         )
         return sanitized_url
 
+    def migration_database_url_and_connect_args(self) -> tuple[str, dict[str, Any]]:
+        """Resolve database URL and connect_args for Alembic migrations.
+
+        Prefers DATABASE_URL_DIRECT when configured so DDL migrations bypass
+        transaction poolers (Neon -pooler / PgBouncer).
+        """
+        if self.DATABASE_URL_DIRECT and self.DATABASE_URL_DIRECT.strip():
+            return parse_asyncpg_url_and_connect_args(
+                self.DATABASE_URL_DIRECT.strip(),
+                is_vercel_serverless=False,
+            )
+        return self.async_database_url, dict(self.async_database_connect_args)
+
+    @property
+    def is_pooled_database_url(self) -> bool:
+        """Return True when database URL targets PgBouncer/Neon transaction pooler."""
+        if self.is_vercel_serverless:
+            return True
+        return _is_pooled_database_url(self.effective_database_url)
+
     @property
     def async_database_connect_args(self) -> dict[str, Any]:
         """Return driver-specific keyword arguments for asyncpg connections."""
@@ -542,6 +602,34 @@ class Settings(BaseSettings):
         )
         return connect_args
 
+    def build_asyncpg_connect_args(self) -> dict[str, Any]:
+        """Build runtime asyncpg connect_args including safe timeouts.
+
+        Direct PostgreSQL connections receive startup ``server_settings`` for
+        ``application_name``, ``statement_timeout``, and
+        ``idle_in_transaction_session_timeout``. Pooled connections (Neon
+        ``-pooler`` / PgBouncer transaction mode) omit startup ``server_settings``
+        because transaction poolers reject or ignore unsupported startup options.
+        """
+        if "sqlite" in self.async_database_url:
+            return {}
+        args = dict(self.async_database_connect_args)
+        args["command_timeout"] = self.DATABASE_COMMAND_TIMEOUT_SECONDS
+        if not self.is_pooled_database_url:
+            server_settings: dict[str, str] = {
+                "application_name": self.DATABASE_APPLICATION_NAME,
+            }
+            if self.DATABASE_STATEMENT_TIMEOUT_MS > 0:
+                server_settings["statement_timeout"] = str(
+                    self.DATABASE_STATEMENT_TIMEOUT_MS
+                )
+            if self.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS > 0:
+                server_settings["idle_in_transaction_session_timeout"] = str(
+                    self.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS
+                )
+            args["server_settings"] = server_settings
+        return args
+
     @property
     def jwt_secret_key_resolved(self) -> str:
         """Resolve effective JWT signing secret key, falling back to SECRET_KEY."""
@@ -552,6 +640,13 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
         """Enforce strict security requirements for production and staging."""
+        if (
+            self.WEB_CONCURRENCY is not None
+            and self.WEB_CONCURRENCY >= 1
+            and "APP_EXPECTED_WORKERS" not in self.model_fields_set
+        ):
+            self.APP_EXPECTED_WORKERS = self.WEB_CONCURRENCY
+
         if self.APP_ENV in ("production", "staging"):
             if _is_weak_secret(self.SECRET_KEY):
                 raise ValueError(
@@ -601,6 +696,51 @@ class Settings(BaseSettings):
                         f"APP_ENV='{self.APP_ENV}' (no development default is used)."
                     )
 
+            if not self.ALLOWED_ORIGINS or any(
+                origin.strip() == "*" for origin in self.ALLOWED_ORIGINS
+            ):
+                raise ValueError(
+                    "Wildcard or empty ALLOWED_ORIGINS is not permitted when "
+                    f"APP_ENV='{self.APP_ENV}'."
+                )
+
+            if (
+                "sqlite" in self.effective_database_url.lower()
+                or (
+                    self.DATABASE_URL_DIRECT is not None
+                    and "sqlite" in self.DATABASE_URL_DIRECT.lower()
+                )
+                or self.uses_vercel_sqlite_fallback
+            ):
+                raise ValueError(
+                    f"SQLite is not permitted when APP_ENV='{self.APP_ENV}'. "
+                    "Configure a remote PostgreSQL DATABASE_URL."
+                )
+
+            if self.DATABASE_URL_DIRECT is not None and _is_pooled_database_url(
+                self.DATABASE_URL_DIRECT
+            ):
+                raise ValueError(
+                    "DATABASE_URL_DIRECT must use a direct (non-pooler) PostgreSQL "
+                    f"URL when APP_ENV='{self.APP_ENV}'."
+                )
+
+            if self.uses_vercel_inmemory_redis_fallback:
+                raise ValueError(
+                    "In-memory Redis fallback is not permitted when "
+                    f"APP_ENV='{self.APP_ENV}'. Configure a remote REDIS_URL."
+                )
+
+            if (
+                self.APP_EXPECTED_WORKERS > 1 or self.APP_EXPECTED_INSTANCES > 1
+            ) and not self.REDIS_PUBSUB_ENABLED:
+                raise ValueError(
+                    "REDIS_PUBSUB_ENABLED must be true when running multiple "
+                    f"workers/instances (workers={self.APP_EXPECTED_WORKERS}, "
+                    f"instances={self.APP_EXPECTED_INSTANCES}) in "
+                    f"APP_ENV='{self.APP_ENV}'."
+                )
+
             if self.FIRST_SUPERUSER_PASSWORD is not None and (
                 _is_placeholder(self.FIRST_SUPERUSER_PASSWORD)
                 or len(self.FIRST_SUPERUSER_PASSWORD) < 12
@@ -642,6 +782,15 @@ class Settings(BaseSettings):
         if self.STORAGE_BACKEND == "s3" and not self.STORAGE_S3_BUCKET:
             raise ValueError(
                 "STORAGE_S3_BUCKET is required when STORAGE_BACKEND is set to 's3'."
+            )
+
+        if not (60 <= self.STORAGE_PRESIGNED_UPLOAD_EXPIRE_SECONDS <= 3600):
+            raise ValueError(
+                "STORAGE_PRESIGNED_UPLOAD_EXPIRE_SECONDS must be between 60 and 3600."
+            )
+        if not (30 <= self.STORAGE_PRESIGNED_DOWNLOAD_EXPIRE_SECONDS <= 3600):
+            raise ValueError(
+                "STORAGE_PRESIGNED_DOWNLOAD_EXPIRE_SECONDS must be between 30 and 3600."
             )
 
         if self.JWT_ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
@@ -801,18 +950,70 @@ class Settings(BaseSettings):
             raise ValueError("Redis socket timeouts must be greater than 0.")
         if self.REDIS_SERVER_MAXCLIENTS < 1:
             raise ValueError("REDIS_SERVER_MAXCLIENTS must be at least 1.")
+        if self.REDIS_PUBSUB_RECONNECT_BASE_SECONDS <= 0:
+            raise ValueError("REDIS_PUBSUB_RECONNECT_BASE_SECONDS must be > 0.")
+        if (
+            self.REDIS_PUBSUB_RECONNECT_MAX_SECONDS
+            < self.REDIS_PUBSUB_RECONNECT_BASE_SECONDS
+        ):
+            raise ValueError(
+                "REDIS_PUBSUB_RECONNECT_MAX_SECONDS must be >= "
+                "REDIS_PUBSUB_RECONNECT_BASE_SECONDS."
+            )
+        if self.REDIS_PRESENCE_TTL_SECONDS < 10:
+            raise ValueError("REDIS_PRESENCE_TTL_SECONDS must be >= 10.")
+        if self.MONITORING_CONFIG_CACHE_TTL_SECONDS < 0:
+            raise ValueError("MONITORING_CONFIG_CACHE_TTL_SECONDS must be >= 0.")
         if self.APP_EXPECTED_WORKERS < 1 or self.APP_EXPECTED_INSTANCES < 1:
             raise ValueError(
                 "APP_EXPECTED_WORKERS and APP_EXPECTED_INSTANCES must be >= 1."
             )
+        if self.AUTH_PASSWORD_HASH_CONCURRENCY < 1:
+            raise ValueError("AUTH_PASSWORD_HASH_CONCURRENCY must be >= 1.")
         if self.DATABASE_POOL_SIZE < 1 or self.DATABASE_MAX_OVERFLOW < 0:
             raise ValueError(
                 "DATABASE_POOL_SIZE must be >= 1 and DATABASE_MAX_OVERFLOW >= 0."
             )
         if self.DATABASE_POOL_TIMEOUT <= 0:
             raise ValueError("DATABASE_POOL_TIMEOUT must be greater than 0.")
+        if self.DATABASE_COMMAND_TIMEOUT_SECONDS <= 0:
+            raise ValueError("DATABASE_COMMAND_TIMEOUT_SECONDS must be > 0.")
+        if self.DATABASE_STATEMENT_TIMEOUT_MS < 0:
+            raise ValueError("DATABASE_STATEMENT_TIMEOUT_MS must be >= 0.")
+        if self.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS < 0:
+            raise ValueError("DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS must be >= 0.")
         if self.POSTGRES_MAX_CONNECTIONS_BUDGET < 1:
             raise ValueError("POSTGRES_MAX_CONNECTIONS_BUDGET must be at least 1.")
+
+        if self.APP_ENV in ("production", "staging"):
+            redis_budget = self.redis_capacity_budget()
+            if redis_budget["redis_headroom"] < 0:
+                raise ValueError(
+                    "Redis connection budget exceeded: "
+                    f"{redis_budget['instances']} instances x "
+                    f"{redis_budget['workers']} workers x "
+                    f"{redis_budget['per_worker_max']} = "
+                    f"{redis_budget['app_connections']} > "
+                    f"REDIS_SERVER_MAXCLIENTS={redis_budget['server_maxclients']}."
+                )
+
+        if (
+            self.APP_ENV in ("production", "staging")
+            and not self.is_vercel_serverless
+            and not self.is_pooled_database_url
+            and "sqlite" not in self.async_database_url
+        ):
+            budget = self.db_capacity_budget()
+            if budget["pg_headroom"] < 0:
+                raise ValueError(
+                    "PostgreSQL connection budget exceeded: "
+                    f"{budget['instances']} instances x {budget['workers']} workers x "
+                    f"({self.DATABASE_POOL_SIZE} + {self.DATABASE_MAX_OVERFLOW}) "
+                    f"+ {budget['reserved_connections']} reserved = "
+                    f"{budget['total_pg_budget']} > "
+                    f"POSTGRES_MAX_CONNECTIONS_BUDGET="
+                    f"{budget['pg_max_connections']}."
+                )
 
         return self
 

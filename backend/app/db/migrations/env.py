@@ -30,7 +30,7 @@ def get_url_and_connect_args() -> tuple[str, dict[str, object]]:
         return parse_asyncpg_url_and_connect_args(custom_url)
 
     settings = get_settings()
-    return settings.async_database_url, dict(settings.async_database_connect_args)
+    return settings.migration_database_url_and_connect_args()
 
 
 def get_url() -> str:

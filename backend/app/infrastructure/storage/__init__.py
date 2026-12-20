@@ -2,7 +2,11 @@
 
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import ConfigurationError
-from backend.app.infrastructure.storage.base import StorageService
+from backend.app.infrastructure.storage.base import (
+    PresignedUploadTarget,
+    StorageService,
+    StoredObjectMetadata,
+)
 from backend.app.infrastructure.storage.local import LocalStorageService
 from backend.app.infrastructure.storage.s3 import S3StorageService
 
@@ -31,6 +35,8 @@ def get_storage_service(settings: Settings | None = None) -> StorageService:
             access_key=cfg.STORAGE_S3_ACCESS_KEY,
             secret_key=cfg.STORAGE_S3_SECRET_KEY,
             region_name=cfg.STORAGE_S3_REGION,
+            public_endpoint_url=cfg.STORAGE_S3_PUBLIC_ENDPOINT_URL,
+            addressing_style=cfg.STORAGE_S3_ADDRESSING_STYLE,
         )
     else:
         raise ConfigurationError(
@@ -44,7 +50,9 @@ def get_storage_service(settings: Settings | None = None) -> StorageService:
 
 __all__ = [
     "LocalStorageService",
+    "PresignedUploadTarget",
     "S3StorageService",
     "StorageService",
+    "StoredObjectMetadata",
     "get_storage_service",
 ]

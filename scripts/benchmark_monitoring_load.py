@@ -310,6 +310,7 @@ def _worker_server_entrypoint(
 
     async def _serve() -> None:
         settings_kwargs: dict[str, Any] = {
+            "_env_file": None,
             "APP_NAME": "AdaptiveLearn AI (Phase 09 Benchmark Worker)",
             "APP_ENV": "test",
             "SECRET_KEY": "bench-phase9-secret-key-min-32-characters-long",
@@ -319,6 +320,9 @@ def _worker_server_entrypoint(
             "DATABASE_MAX_OVERFLOW": max_overflow if max_overflow is not None else 20,
             "DATABASE_POOL_TIMEOUT": 30.0,
             "DATABASE_POOL_RECYCLE": 1800,
+            "GEMINI_ENABLED": False,
+            "GEMINI_ANALYSIS_ENABLED": False,
+            "MONITORING_AUTO_ANALYZE_ON_ANOMALY": False,
             "MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS": 4.0,
             "MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS": 5.0,
             "MONITORING_CONFIDENCE_THRESHOLD": 0.5,
@@ -723,6 +727,7 @@ async def _prepare_clean_scenario_db(
         await conn.run_sync(Base.metadata.create_all)
 
     settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
         APP_NAME="Benchmark Seeder",
         APP_ENV="test",
         SECRET_KEY="bench-phase9-secret-key-min-32-characters-long",
@@ -749,8 +754,9 @@ async def _prepare_clean_scenario_db(
         await db.execute(delete(Role))
         await db.commit()
 
-        r_user = Role(name=SystemRole.USER.value, description="User")
-        db.add(r_user)
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
+        db.add_all([r_teacher, r_student])
         await db.flush()
 
         teacher = User(
@@ -761,7 +767,7 @@ async def _prepare_clean_scenario_db(
         )
         db.add(teacher)
         await db.flush()
-        db.add(UserRole(user_id=teacher.id, role_id=r_user.id))
+        db.add(UserRole(user_id=teacher.id, role_id=r_teacher.id))
 
         course = Course(
             title=f"Bench Course {scenario_tag}",
@@ -794,7 +800,7 @@ async def _prepare_clean_scenario_db(
             )
         db.add_all(students)
         await db.flush()
-        db.add_all([UserRole(user_id=s.id, role_id=r_user.id) for s in students])
+        db.add_all([UserRole(user_id=s.id, role_id=r_student.id) for s in students])
 
         attempts: list[AssessmentAttempt] = [
             AssessmentAttempt(
@@ -826,7 +832,7 @@ async def _prepare_clean_scenario_db(
             tok = jwt_svc.create_access_token(
                 subject=s.id,
                 email=s.email,
-                roles=[SystemRole.USER.value],
+                roles=[SystemRole.STUDENT.value],
             )
             records.append(
                 {
@@ -895,6 +901,56 @@ def _stop_workers(procs: list[mp.Process], stop_events: list[Any]) -> None:
         p.join(timeout=10)
         if p.is_alive():
             p.terminate()
+
+
+def _build_benchmark_signal_metadata(signal_type: str) -> dict[str, str]:
+    """Build valid 4-axis camera metadata matching detectors.py invariants."""
+    if signal_type in (
+        SignalType.FACE_ABSENT.value,
+        SignalType.NO_FACE_DETECTED.value,
+    ):
+        return {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "NO_FACE",
+        }
+    if signal_type == SignalType.FACE_PRESENT.value:
+        return {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "FACE_PRESENT",
+        }
+    if signal_type == SignalType.LOW_VISIBILITY.value:
+        return {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "LOW_VISIBILITY",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "NOT_EVALUATED",
+        }
+    if signal_type == SignalType.CAMERA_OCCLUDED.value:
+        return {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "CAMERA_IMAGE_UNUSABLE",
+            "lens_occlusion_state": "SUSPECTED_LENS_OCCLUSION",
+            "face_detection_state": "NOT_EVALUATED",
+        }
+    return {}
+
+
+def _count_expected_event_anomalies(
+    items: list[dict[str, Any]], expected_type: str
+) -> tuple[int, int]:
+    """Return (duplicate_count, missing_count) for expected monitoring events.
+
+    Separates true duplicates (len > 1) from missing events (len == 0) so
+    absent events are never misreported as duplicates.
+    """
+    matched = [e for e in items if e.get("type") == expected_type]
+    if len(matched) == 0:
+        return 0, 1
+    return len(matched) - 1, 0
 
 
 async def _measure_event_visibility(
@@ -972,7 +1028,7 @@ async def _execute_load_scenario(
     timeouts = 0
     event_not_created = 0
     event_unmeasurable = 0
-    base_ts = datetime.now(UTC) - timedelta(seconds=120)
+    base_ts = datetime.now(UTC) - timedelta(seconds=10)
     probe_count = min(5, n_sessions)
 
     all_connected = asyncio.Event()
@@ -1013,6 +1069,8 @@ async def _execute_load_scenario(
                 ) as ws:
                     connected_count += 1
                     if connected_count >= n_sessions:
+                        nonlocal base_ts
+                        base_ts = datetime.now(UTC) - timedelta(seconds=10)
                         wall_start = time.perf_counter()
                         cpu_start = time.process_time()
                         if ingest_phase_flag is not None:
@@ -1052,6 +1110,9 @@ async def _execute_load_scenario(
                                         "quality": "HIGH",
                                         "captured_at": obs_ts,
                                         "observation_id": obs_id,
+                                        "signal_metadata": (
+                                            _build_benchmark_signal_metadata(sig_type)
+                                        ),
                                     }
                                 ],
                             }
@@ -1063,8 +1124,7 @@ async def _execute_load_scenario(
 
                         if ack.get("status") == "acknowledged":
                             success_count += 1
-                            if not is_probe:
-                                latencies_ms.append(rtt_ms)
+                            latencies_ms.append(rtt_ms)
                             if is_probe and w == 2:
                                 outcome = await _measure_event_visibility(
                                     http_client,
@@ -1140,8 +1200,9 @@ async def _execute_load_scenario(
         cpu_elapsed = max(0.0, time.process_time() - cpu_start)
         _, mem_peak = tracemalloc.get_traced_memory()
 
-        # Verify zero duplicate events & zero cross-session leakage across probes
+        # Verify zero duplicate events, zero missing probe events, & zero leakage
         dup_events = 0
+        missing_events = 0
         leak_count = 0
         for idx in range(probe_count):
             s_info = sessions[idx]
@@ -1152,11 +1213,11 @@ async def _execute_load_scenario(
             )
             if r_ev.status_code == 200:
                 items = r_ev.json().get("items", [])
-                abs_events = [
-                    e for e in items if e.get("type") == "PROLONGED_ABSENCE_SIGNAL"
-                ]
-                if len(abs_events) != 1:
-                    dup_events += abs(len(abs_events) - 1)
+                d_cnt, m_cnt = _count_expected_event_anomalies(
+                    items, "PROLONGED_ABSENCE_SIGNAL"
+                )
+                dup_events += d_cnt
+                missing_events += m_cnt
                 for ev in items:
                     if ev.get("session_id") != s_info["session_id"]:
                         leak_count += 1
@@ -1171,6 +1232,9 @@ async def _execute_load_scenario(
     p99 = _percentile(sorted_lat, 99)
     ev_p95: float | None = _percentile(sorted_ev, 95) if sorted_ev else None
     throughput = round(success_count / wall_elapsed, 2)
+    notes_parts: list[str] = []
+    if missing_events > 0:
+        notes_parts.append(f"missing_events={missing_events}")
 
     return ScenarioBenchmarkResult(
         scenario=scenario_code,
@@ -1202,10 +1266,13 @@ async def _execute_load_scenario(
         request_timeout_count=timeouts,
         event_not_created_count=event_not_created,
         event_unmeasurable_count=event_unmeasurable,
+        notes="; ".join(notes_parts),
         passed_sla=(
             fail_count == 0
             and failed_sessions == 0
             and dup_events == 0
+            and missing_events == 0
+            and event_not_created == 0
             and leak_count == 0
             and p95 <= 500.0
             and ev_p95 is not None
@@ -1221,7 +1288,7 @@ async def _execute_scenario_d(
 ) -> ScenarioBenchmarkResult:
     """Scenario D: Disconnect, reconnect across workers, and duplicate retry."""
     n_workers = len(worker_ports)
-    base_ts = datetime.now(UTC) - timedelta(seconds=60)
+    base_ts = datetime.now(UTC) - timedelta(seconds=10)
     latencies: list[float] = []
     event_latencies: list[float] = []
     success = 0
@@ -1235,6 +1302,7 @@ async def _execute_scenario_d(
     event_not_created = 0
     event_unmeasurable = 0
     dup = 0
+    missing = 0
     leak = 0
     mem_before, _ = tracemalloc.get_traced_memory()
     cpu_start = time.process_time()
@@ -1284,6 +1352,11 @@ async def _execute_scenario_d(
                                                 base_ts + timedelta(seconds=step_s)
                                             ).isoformat(),
                                             "observation_id": oid,
+                                            "signal_metadata": (
+                                                _build_benchmark_signal_metadata(
+                                                    SignalType.FACE_ABSENT.value
+                                                )
+                                            ),
                                         }
                                     ]
                                 }
@@ -1314,6 +1387,11 @@ async def _execute_scenario_d(
                                                 base_ts + timedelta(seconds=step_s)
                                             ).isoformat(),
                                             "observation_id": oid,
+                                            "signal_metadata": (
+                                                _build_benchmark_signal_metadata(
+                                                    SignalType.FACE_ABSENT.value
+                                                )
+                                            ),
                                         }
                                     ]
                                 }
@@ -1381,11 +1459,11 @@ async def _execute_scenario_d(
                 headers={"Authorization": f"Bearer {s['token']}"},
             )
             items = r_ev.json().get("items", [])
-            abs_items = [
-                e for e in items if e.get("type") == "PROLONGED_ABSENCE_SIGNAL"
-            ]
-            if len(abs_items) != 1:
-                dup += abs(len(abs_items) - 1)
+            d_cnt, m_cnt = _count_expected_event_anomalies(
+                items, "PROLONGED_ABSENCE_SIGNAL"
+            )
+            dup += d_cnt
+            missing += m_cnt
             for e in items:
                 if e.get("session_id") != s["session_id"]:
                     leak += 1
@@ -1422,10 +1500,13 @@ async def _execute_scenario_d(
         request_timeout_count=timeouts,
         event_not_created_count=event_not_created,
         event_unmeasurable_count=event_unmeasurable,
+        notes=f"missing_events={missing}" if missing > 0 else "",
         passed_sla=(
             fail == 0
             and failed_sessions == 0
             and dup == 0
+            and missing == 0
+            and event_not_created == 0
             and leak == 0
             and p95 <= 500.0
             and ev_p95 is not None
@@ -1447,7 +1528,7 @@ async def _execute_scenario_e_or_f(
 ) -> ScenarioBenchmarkResult:
     """Execute Scenario E (Constrained Client) or Scenario F (Redis Outage)."""
     n_workers = len(worker_ports)
-    base_ts = datetime.now(UTC) - timedelta(seconds=60)
+    base_ts = datetime.now(UTC) - timedelta(seconds=10)
     latencies: list[float] = []
     event_latencies: list[float] = []
     rejection_latencies: list[float] = []
@@ -1521,6 +1602,11 @@ async def _execute_scenario_e_or_f(
                                                 ).isoformat(),
                                                 "observation_id": (
                                                     f"{scenario_code}-s{idx}-{step_idx}"
+                                                ),
+                                                "signal_metadata": (
+                                                    _build_benchmark_signal_metadata(
+                                                        sig_t
+                                                    )
                                                 ),
                                             }
                                         ]
@@ -1963,8 +2049,9 @@ async def run_all_benchmarks(
     report_path: Path | None = None,
     pool_size: int | None = None,
     max_overflow: int | None = None,
+    ccu_levels: list[int] | None = None,
 ) -> list[ScenarioBenchmarkResult]:
-    """Run all isolated Scenarios A–F across separate client and server processes."""
+    """Run isolated Scenarios A–F or custom --ccu-levels across real processes."""
     tracemalloc.start(1)
     is_postgres = bool(database_url and "postgresql" in database_url.lower())
     has_external_redis = bool(redis_url)
@@ -1985,14 +2072,40 @@ async def run_all_benchmarks(
     ingest_phase_flag = mp.Value("b", 0)
 
     try:
-        scenario_specs: list[tuple[str, int, str]] = [
-            ("Scenario A", 100, "Normal Load (100 concurrent sessions @ 1 bundle/s)"),
-            ("Scenario B", 100, "Burst Load (Ramp 50 -> 100 concurrent sessions)"),
-            ("Scenario C", 150, "Stress Load (150 concurrent sessions)"),
-            ("Scenario D", 5, "Disconnect, cross-worker reconnect & duplicate retry"),
-            ("Scenario E", 3, "Constrained client fallback (occlusion & visibility)"),
-            ("Scenario F", 3, "Redis outage fallback to in-process buckets"),
-        ]
+        if ccu_levels:
+            scenario_specs: list[tuple[str, int, str]] = [
+                (
+                    f"CCU {level}",
+                    level,
+                    f"Concurrent WebSocket Load ({level} sessions @ 1 bundle/s)",
+                )
+                for level in ccu_levels
+            ]
+        else:
+            scenario_specs = [
+                (
+                    "Scenario A",
+                    100,
+                    "Normal Load (100 concurrent sessions @ 1 bundle/s)",
+                ),
+                (
+                    "Scenario B",
+                    100,
+                    "Burst Load (Ramp 50 -> 100 concurrent sessions)",
+                ),
+                ("Scenario C", 150, "Stress Load (150 concurrent sessions)"),
+                (
+                    "Scenario D",
+                    5,
+                    "Disconnect, cross-worker reconnect & duplicate retry",
+                ),
+                (
+                    "Scenario E",
+                    3,
+                    "Constrained client fallback (occlusion & visibility)",
+                ),
+                ("Scenario F", 3, "Redis outage fallback to in-process buckets"),
+            ]
 
         with tempfile.TemporaryDirectory() as tmp_root:
             for code, sess_count, desc in scenario_specs:
@@ -2046,7 +2159,7 @@ async def run_all_benchmarks(
                 redis_connected_clients = 0
                 redis_server_maxclients = 0
                 try:
-                    if code == "Scenario A":
+                    if code == "Scenario A" or code.startswith("CCU "):
                         res = await _execute_load_scenario(
                             scenario_code=code,
                             description=desc,
@@ -2316,11 +2429,22 @@ def main() -> int:
     parser.add_argument("--database-url", type=str, default=None)
     parser.add_argument("--redis-url", type=str, default=None)
     parser.add_argument(
+        "--ccu-levels",
+        type=str,
+        default=None,
+        help="Optional comma-separated CCU levels (e.g. 100,300,500) to benchmark.",
+    )
+    parser.add_argument(
         "--report-path",
         type=str,
         default=str(REPO_ROOT / "docs" / "ai" / "PHASE09_PERFORMANCE_BENCHMARK.md"),
     )
     args = parser.parse_args()
+    parsed_ccu_levels: list[int] | None = None
+    if args.ccu_levels:
+        parsed_ccu_levels = [
+            int(part.strip()) for part in args.ccu_levels.split(",") if part.strip()
+        ]
 
     results = asyncio.run(
         run_all_benchmarks(
@@ -2332,6 +2456,7 @@ def main() -> int:
             report_path=Path(args.report_path) if args.report_path else None,
             pool_size=args.pool_size,
             max_overflow=args.max_overflow,
+            ccu_levels=parsed_ccu_levels,
         )
     )
     sys.stdout.write(json.dumps([asdict(r) for r in results], indent=2) + "\n")

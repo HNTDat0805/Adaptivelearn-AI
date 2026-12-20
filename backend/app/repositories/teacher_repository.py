@@ -1813,7 +1813,9 @@ class TeacherRepository:
                     "latest_expression": latest_expression,
                     "latest_gaze_direction": latest_gaze_direction,
                     "latest_head_direction": latest_head_direction,
-                    "is_student_connected": exam_proctor_relay.is_student_online(s.id),
+                    "is_student_connected": (
+                        await exam_proctor_relay.is_student_online_async(s.id)
+                    ),
                 }
             )
 

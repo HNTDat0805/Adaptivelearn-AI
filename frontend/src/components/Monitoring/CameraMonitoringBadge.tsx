@@ -20,6 +20,7 @@ import type {
   CameraMonitoringState,
   MediaPipeRuntimeStatus,
   MonitoringLifecycleStatus,
+  MonitoringTransportMode,
 } from "@/hooks/useCameraMonitoring"
 import type {
   HeadDirection,
@@ -46,6 +47,8 @@ interface CameraMonitoringBadgeProps {
   confidence?: number
   currentFps?: number
   offlineQueueSize?: number
+  wsStatus?: "disconnected" | "connecting" | "connected" | "error"
+  transportMode?: MonitoringTransportMode
   userConsent?: boolean
   mandatoryCamera?: boolean
   gazeDirection?: string | null
@@ -99,6 +102,8 @@ export function CameraMonitoringBadge({
   confidence = 0,
   currentFps: _currentFps = 2,
   offlineQueueSize = 0,
+  wsStatus,
+  transportMode,
   userConsent = true,
   mandatoryCamera = false,
   gazeDirection = null,
@@ -247,6 +252,40 @@ export function CameraMonitoringBadge({
               <WifiOff className="size-3" aria-hidden="true" />
               Chờ đồng bộ: {offlineQueueSize}
             </Badge>
+          )}
+          {userConsent && sessionStatus === "ACTIVE" && transportMode && (
+            <>
+              {transportMode === "offline" && (
+                <Badge
+                  data-testid="monitoring-transport-badge"
+                  variant="outline"
+                  className="text-[11px] gap-1 border-transparent bg-warning-soft text-warning"
+                >
+                  <WifiOff className="size-3" aria-hidden="true" />
+                  Ngoại tuyến · lưu tạm cục bộ
+                </Badge>
+              )}
+              {transportMode !== "offline" && wsStatus === "connecting" && (
+                <Badge
+                  data-testid="monitoring-transport-badge"
+                  variant="outline"
+                  className="text-[11px] gap-1 border-transparent bg-surface-secondary text-muted-foreground"
+                >
+                  Đang kết nối realtime...
+                </Badge>
+              )}
+              {transportMode === "delayed_rest" &&
+                wsStatus !== "connecting" && (
+                  <Badge
+                    data-testid="monitoring-transport-badge"
+                    variant="outline"
+                    className="text-[11px] gap-1 border-transparent bg-warning-soft text-warning"
+                  >
+                    <WifiOff className="size-3" aria-hidden="true" />
+                    Đồng bộ trễ (REST)
+                  </Badge>
+                )}
+            </>
           )}
           {isTeacherWatching && (
             <Badge

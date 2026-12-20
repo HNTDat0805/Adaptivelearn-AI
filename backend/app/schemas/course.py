@@ -3,6 +3,7 @@
 import re
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -409,6 +410,56 @@ class DocumentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     access_url: str | None = None
+
+
+class DocumentPresignUploadRequest(BaseModel):
+    """Request payload to initiate a direct presigned upload to object storage."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    file_name: str = Field(min_length=1, max_length=255)
+    content_type: str = Field(min_length=1, max_length=100)
+    file_size: int = Field(gt=0)
+
+
+class DocumentPresignUploadResponse(BaseModel):
+    """Server-generated upload target (never accepts client object keys)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    upload_id: str | None = None
+    upload_strategy: Literal["presigned_put", "proxy_upload"]
+    upload_url: str
+    method: Literal["PUT", "POST"]
+    headers: dict[str, str] = Field(default_factory=dict)
+    expires_in: int
+    file_name: str
+    mime_type: str
+    max_size_bytes: int
+
+
+class DocumentCompleteUploadRequest(BaseModel):
+    """Finalize a verified presigned upload and register Document metadata."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None)
+    position: int | None = Field(default=None, ge=1)
+
+
+class DocumentDownloadUrlResponse(BaseModel):
+    """Authorized document download descriptor (presigned GET or proxy stream)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: uuid.UUID
+    download_url: str
+    strategy: Literal["presigned_get", "proxy_stream"]
+    expires_in: int | None = None
+    file_name: str
+    mime_type: str
+    file_size: int
 
 
 class LessonDetailResponse(LessonResponse):

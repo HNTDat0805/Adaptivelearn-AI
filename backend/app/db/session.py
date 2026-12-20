@@ -46,7 +46,7 @@ def get_async_engine(settings: Settings | None = None) -> AsyncEngine:
                 url,
                 echo=cfg.DATABASE_ECHO,
                 poolclass=NullPool,
-                connect_args=cfg.async_database_connect_args,
+                connect_args=cfg.build_asyncpg_connect_args(),
             )
         else:
             budget = cfg.db_capacity_budget()
@@ -76,7 +76,7 @@ def get_async_engine(settings: Settings | None = None) -> AsyncEngine:
                 pool_recycle=cfg.DATABASE_POOL_RECYCLE,
                 pool_pre_ping=cfg.DATABASE_POOL_PRE_PING,
                 pool_use_lifo=True,
-                connect_args=cfg.async_database_connect_args,
+                connect_args=cfg.build_asyncpg_connect_args(),
             )
             if (
                 cfg.DATABASE_POOL_PRE_PING
@@ -244,6 +244,49 @@ async def warm_db_pool(
         pool_size=target,
         database_url=cfg.async_database_url,
     )
+
+
+def get_db_pool_stats(engine: AsyncEngine | None = None) -> dict[str, Any]:
+    """Inspect current SQLAlchemy AsyncEngine connection pool utilization."""
+    target = engine if engine is not None else _async_engine
+    if target is None:
+        return {
+            "initialized": False,
+            "pool_class": None,
+            "pool_size": 0,
+            "max_overflow": 0,
+            "checked_out": 0,
+            "checked_in": 0,
+            "overflow": 0,
+            "capacity": 0,
+            "utilization_percent": 0.0,
+        }
+
+    pool: Any = target.sync_engine.pool
+    pool_class = type(pool).__name__
+    size_fn = getattr(pool, "size", None)
+    pool_size = int(size_fn()) if callable(size_fn) else 0
+    raw_max_overflow = getattr(pool, "_max_overflow", 0)
+    max_overflow = max(0, int(raw_max_overflow)) if raw_max_overflow is not None else 0
+    checkedout_fn = getattr(pool, "checkedout", None)
+    checked_out = int(checkedout_fn()) if callable(checkedout_fn) else 0
+    checkedin_fn = getattr(pool, "checkedin", None)
+    checked_in = int(checkedin_fn()) if callable(checkedin_fn) else 0
+    overflow_fn = getattr(pool, "overflow", None)
+    overflow = max(0, int(overflow_fn())) if callable(overflow_fn) else 0
+    capacity = pool_size + max_overflow
+    util = round((checked_out / capacity) * 100.0, 1) if capacity > 0 else 0.0
+    return {
+        "initialized": True,
+        "pool_class": pool_class,
+        "pool_size": pool_size,
+        "max_overflow": max_overflow,
+        "checked_out": checked_out,
+        "checked_in": checked_in,
+        "overflow": overflow,
+        "capacity": capacity,
+        "utilization_percent": util,
+    }
 
 
 async def close_db_engine() -> None:

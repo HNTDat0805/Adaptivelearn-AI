@@ -15,7 +15,10 @@ from backend.app.core.authorization import can_manage_course, is_admin
 from backend.app.core.rate_limit import build_ip_rate_limit_dependency
 from backend.app.models.auth import User
 from backend.app.schemas.course import (
+    DocumentCompleteUploadRequest,
     DocumentCreate,
+    DocumentPresignUploadRequest,
+    DocumentPresignUploadResponse,
     DocumentResponse,
     LessonDetailResponse,
     LessonResponse,
@@ -155,6 +158,71 @@ async def register_document_metadata(
     """Register document metadata referencing external or pre-uploaded storage."""
     document = await service.register_document_metadata(
         lesson_id, payload, current_user
+    )
+    return DocumentResponse.model_validate(document)
+
+
+@router.post(
+    "/{lesson_id}/documents/uploads/presign",
+    response_model=DocumentPresignUploadResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Create a presigned direct upload target for a lesson document",
+    dependencies=[
+        Depends(require_teacher),
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="document_upload",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        ),
+    ],
+)
+async def presign_document_upload(
+    lesson_id: uuid.UUID,
+    payload: DocumentPresignUploadRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> DocumentPresignUploadResponse:
+    """Validate metadata and return a short-lived presigned PUT URL (or proxy)."""
+    return await service.create_document_upload_presign(
+        lesson_id=lesson_id,
+        payload=payload,
+        current_user=current_user,
+    )
+
+
+@router.post(
+    "/{lesson_id}/documents/uploads/{upload_id}/complete",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Verify a presigned object upload and persist document metadata",
+    dependencies=[
+        Depends(require_teacher),
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="document_upload",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        ),
+    ],
+)
+async def complete_document_upload(
+    lesson_id: uuid.UUID,
+    upload_id: str,
+    payload: DocumentCompleteUploadRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+) -> DocumentResponse:
+    """Verify object via HEAD and register document metadata once (anti-replay)."""
+    document = await service.complete_document_upload(
+        lesson_id=lesson_id,
+        upload_id=upload_id,
+        payload=payload,
+        current_user=current_user,
     )
     return DocumentResponse.model_validate(document)
 

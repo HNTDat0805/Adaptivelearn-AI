@@ -11,8 +11,11 @@ request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 SENSITIVE_KEY_PATTERN = re.compile(
     r"(?i)\b(password|secret|token|authorization|access_token|refresh_token|"
-    r"api_key|private_key|x-goog-api-key)\b\s*[=:]\s*['\"]?([^'\"\s,;]+)",
+    r"api_key|private_key|x-goog-api-key|x-amz-signature|x-amz-credential|"
+    r"x-amz-security-token|aws_secret_access_key|storage_s3_secret_key|"
+    r"signature)\b\s*[=:]\s*['\"]?([^'\"\s,;&]+)",
 )
+BEARER_TOKEN_PATTERN = re.compile(r"(?i)\b(Bearer)\s+([A-Za-z0-9._~+/=-]{8,})")
 JWT_PATTERN = re.compile(
     r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
 )
@@ -31,6 +34,7 @@ class SensitiveDataFilter(logging.Filter):
     """Logging filter that sanitizes and masks passwords, tokens, and secrets."""
 
     def _sanitize_text(self, text: str) -> str:
+        text = BEARER_TOKEN_PATTERN.sub(r"\1 [REDACTED]", text)
         text = SENSITIVE_KEY_PATTERN.sub(r"\1=[REDACTED]", text)
         text = JWT_PATTERN.sub("[REDACTED_JWT]", text)
         text = URL_CREDENTIALS_PATTERN.sub(r"\g<1>[REDACTED]@", text)

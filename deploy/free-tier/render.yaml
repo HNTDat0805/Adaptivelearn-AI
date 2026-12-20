@@ -1,0 +1,124 @@
+# ==============================================================================
+# AdaptiveLearn AI — Free-Tier Render Blueprint (TEMPLATE — NOT YET DEPLOYED)
+# ==============================================================================
+# Target: Phase 12 Free-Tier staging / demo / small-class deployment
+# Runtime: Reuses existing docker/Dockerfile (Python 3.12, non-root, /ready probe)
+#
+# Free-tier operational constraints (official Render docs: render.com/docs/free):
+# - 512 MB RAM / < 1 shared CPU, 750 free instance-hours/month per workspace
+# - Spins down after 15 minutes of zero inbound HTTP/WebSocket traffic
+# - Cold start takes ~1 minute after wake-up
+# - Ephemeral local filesystem (use Backblaze B2 S3 storage for uploads)
+# - Do NOT configure artificial keep-alive pings to bypass provider sleep policies
+#
+# Single-worker free-tier sizing:
+# - WEB_CONCURRENCY=1 & APP_EXPECTED_WORKERS=1 keeps memory within 512 MB RAM
+#   and avoids multi-worker split-brain state, allowing REDIS_PUBSUB_ENABLED=false
+#   to conserve free Redis connection/command quotas.
+# - Scale to WEB_CONCURRENCY>=2 ONLY when Redis Pub/Sub is enabled on a tier
+#   supporting persistent TCP subscriptions (e.g. Redis Cloud) and RAM > 512 MB.
+# ==============================================================================
+
+services:
+  - type: web
+    name: adaptivelearn-ai-backend
+    runtime: docker
+    dockerfilePath: ./docker/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: APP_ENV
+        value: staging
+      - key: DEBUG
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: RUN_INITIAL_DATA
+        value: "true"
+
+      # Single-worker sizing for 512 MB RAM free container
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: APP_EXPECTED_WORKERS
+        value: "1"
+      - key: APP_EXPECTED_INSTANCES
+        value: "1"
+      - key: AUTH_PASSWORD_HASH_CONCURRENCY
+        value: "4"
+
+      # PostgreSQL pool sizing (Neon Free pooled endpoint recommended)
+      - key: DATABASE_POOL_SIZE
+        value: "5"
+      - key: DATABASE_MAX_OVERFLOW
+        value: "5"
+      - key: DATABASE_COMMAND_TIMEOUT_SECONDS
+        value: "30.0"
+      - key: POSTGRES_MAX_CONNECTIONS_BUDGET
+        value: "100"
+
+      # Redis sizing (Redis Cloud Free: 30 max connections, 30 MB RAM)
+      - key: REDIS_MAX_CONNECTIONS
+        value: "10"
+      - key: REDIS_SERVER_MAXCLIENTS
+        value: "30"
+      - key: REDIS_PUBSUB_ENABLED
+        value: "false"
+
+      # Object Storage (Backblaze B2 S3-compatible)
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: STORAGE_S3_ADDRESSING_STYLE
+        value: path
+      - key: STORAGE_PRESIGNED_UPLOAD_EXPIRE_SECONDS
+        value: "900"
+      - key: STORAGE_PRESIGNED_DOWNLOAD_EXPIRE_SECONDS
+        value: "300"
+
+      # WebRTC P2P Mesh public STUN (add TURN credentials via Dashboard if needed)
+      - key: WEBRTC_ICE_SERVERS
+        value: '[{"urls":"stun:stun.l.google.com:19302"}]'
+
+      # Disable inline Gemini calls on free-tier staging (~2.6-3.0s WS anomaly latency)
+      - key: GEMINI_ENABLED
+        value: "false"
+      - key: GEMINI_ANALYSIS_ENABLED
+        value: "false"
+      - key: MONITORING_AUTO_ANALYZE_ON_ANOMALY
+        value: "false"
+
+      # Required secrets & environment-specific values (configure in Render Dashboard)
+      - key: SECRET_KEY
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_DIRECT
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: STORAGE_S3_BUCKET
+        sync: false
+      - key: STORAGE_S3_ENDPOINT_URL
+        sync: false
+      - key: STORAGE_S3_PUBLIC_ENDPOINT_URL
+        sync: false
+      - key: STORAGE_S3_ACCESS_KEY
+        sync: false
+      - key: STORAGE_S3_SECRET_KEY
+        sync: false
+      - key: STORAGE_S3_REGION
+        sync: false
+      - key: FIRST_SUPERUSER
+        sync: false
+      - key: FIRST_SUPERUSER_PASSWORD
+        sync: false
+

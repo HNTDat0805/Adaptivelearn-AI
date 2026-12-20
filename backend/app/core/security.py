@@ -1,5 +1,6 @@
 """Security utilities: password hashing (Argon2id) and JWT lifecycle management."""
 
+import asyncio
 import logging
 import math
 import uuid
@@ -7,6 +8,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Final
+from weakref import WeakKeyDictionary
 
 import jwt
 from argon2.exceptions import Argon2Error
@@ -383,6 +385,24 @@ password_hasher = PasswordHasher()
 jwt_service = JWTService()
 
 
+# Per-event-loop bounded semaphore guarding CPU-heavy Argon2id threadpool work
+# so login bursts cannot exhaust asyncio's default executor threads.
+_PASSWORD_HASH_SEMAPHORES: WeakKeyDictionary[
+    asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]
+] = WeakKeyDictionary()
+
+
+def _get_password_hash_semaphore() -> asyncio.Semaphore:
+    limit = max(1, get_settings().AUTH_PASSWORD_HASH_CONCURRENCY)
+    loop = asyncio.get_running_loop()
+    entry = _PASSWORD_HASH_SEMAPHORES.get(loop)
+    if entry is None or entry[0] != limit:
+        sem = asyncio.Semaphore(limit)
+        _PASSWORD_HASH_SEMAPHORES[loop] = (limit, sem)
+        return sem
+    return entry[1]
+
+
 # Convenience password helpers
 def hash_password(password: str) -> str:
     """Convenience function to hash a password with default PasswordHasher."""
@@ -397,6 +417,24 @@ def verify_password(password: str, password_hash: str) -> bool:
 def needs_rehash(password_hash: str) -> bool:
     """Convenience function to check if a hash needs rehashing."""
     return password_hasher.needs_rehash(password_hash)
+
+
+async def hash_password_async(password: str) -> str:
+    """Hash a password off the asyncio event loop with bounded concurrency."""
+    async with _get_password_hash_semaphore():
+        return await asyncio.to_thread(hash_password, password)
+
+
+async def verify_password_async(password: str, password_hash: str) -> bool:
+    """Verify a password off the asyncio event loop with bounded concurrency."""
+    async with _get_password_hash_semaphore():
+        return await asyncio.to_thread(verify_password, password, password_hash)
+
+
+async def needs_rehash_async(password_hash: str) -> bool:
+    """Check if a password hash needs rehashing off the asyncio event loop."""
+    async with _get_password_hash_semaphore():
+        return await asyncio.to_thread(needs_rehash, password_hash)
 
 
 # Convenience JWT helpers
@@ -583,9 +621,12 @@ __all__ = [
     "MAX_PASSWORD_BYTES",
     "PasswordHasher",
     "hash_password",
+    "hash_password_async",
     "needs_rehash",
+    "needs_rehash_async",
     "password_hasher",
     "verify_password",
+    "verify_password_async",
     # JWT security
     "JWTPayload",
     "JWTService",
