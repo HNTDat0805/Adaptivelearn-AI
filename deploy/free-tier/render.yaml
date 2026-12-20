@@ -26,6 +26,7 @@ services:
     dockerfilePath: ./docker/Dockerfile
     dockerContext: .
     plan: free
+    region: virginia
     healthCheckPath: /health
     autoDeploy: false
     envVars:
