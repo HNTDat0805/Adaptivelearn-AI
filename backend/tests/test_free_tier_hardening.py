@@ -704,3 +704,77 @@ def test_benchmark_harness_catches_stale_and_missing_metadata_regressions() -> N
     fixed_res = evaluate_signal_eligibility(fixed_sig, settings=cfg, received_at=now)
     assert fixed_res["persistence_eligible"] is True
     assert fixed_res["persistence_exclusion_reason"] is None
+
+
+@pytest.mark.asyncio
+async def test_acquire_ingestion_locks_batches_pg_advisory_locks() -> None:
+    """PostgreSQL advisory locks execute in one sorted unnest query per packet."""
+    import uuid
+    from unittest.mock import AsyncMock, MagicMock
+
+    from backend.app.repositories.monitoring_repository import MonitoringRepository
+
+    session = MagicMock()
+    session.get_bind.return_value.dialect.name = "postgresql"
+    session.execute = AsyncMock()
+    repo = MonitoringRepository(session)
+
+    mon_sid = uuid.uuid4()
+    cid_b = uuid.UUID("00000000-0000-0000-0000-000000000002")
+    cid_a = uuid.UUID("00000000-0000-0000-0000-000000000001")
+    student_id = uuid.UUID("00000000-0000-0000-0000-000000000099")
+    keys = [
+        (cid_b, student_id, "tab_switch"),
+        (cid_a, student_id, "multi_face"),
+        (cid_a, student_id, "absence"),
+        (cid_a, student_id, "absence"),  # duplicate must be deduplicated
+    ]
+
+    await repo.acquire_ingestion_locks(session_id=mon_sid, coalescing_keys=keys)
+
+    assert session.execute.await_count == 2
+    first_stmt, first_params = session.execute.await_args_list[0].args
+    assert "FOR UPDATE" in str(first_stmt)
+    assert first_params == {"sid": mon_sid}
+
+    second_stmt, second_params = session.execute.await_args_list[1].args
+    sql_text = str(second_stmt)
+    assert "pg_advisory_xact_lock(hashtext(k))" in sql_text
+    assert "unnest(" in sql_text
+    assert "WITH ORDINALITY" in sql_text
+    assert "ORDER BY ord" in sql_text
+    assert second_params == {
+        "lock_keys": [
+            f"alert:{cid_a}:{student_id}:absence",
+            f"alert:{cid_a}:{student_id}:multi_face",
+            f"alert:{cid_b}:{student_id}:tab_switch",
+        ]
+    }
+
+
+def test_get_storage_service_reuses_default_settings_singleton() -> None:
+    """Passing get_settings() (as FastAPI Depends does) must reuse the singleton."""
+    from backend.app.core.config import get_settings
+    from backend.app.infrastructure.storage import (
+        get_storage_service,
+        reset_storage_service,
+    )
+
+    reset_storage_service()
+    try:
+        default_cfg = get_settings()
+        svc_a = get_storage_service()
+        svc_b = get_storage_service(settings=default_cfg)
+        assert svc_a is svc_b
+
+        custom_cfg = Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            APP_ENV="test",
+            STORAGE_BACKEND="local",
+            STORAGE_LOCAL_ROOT="./custom_test_storage",
+        )
+        svc_custom = get_storage_service(settings=custom_cfg)
+        assert svc_custom is not svc_a
+        assert get_storage_service(settings=default_cfg) is svc_a
+    finally:
+        reset_storage_service()

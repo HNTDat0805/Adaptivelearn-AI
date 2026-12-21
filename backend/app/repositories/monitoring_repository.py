@@ -5,7 +5,8 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy import String, and_, bindparam, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import ARRAY as PG_ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -450,12 +451,17 @@ class MonitoringRepository:
             {(cid, sid, cat) for cid, sid, cat in coalescing_keys},
             key=lambda item: (str(item[0]), str(item[1]), item[2]),
         )
-        for cid, sid, cat in unique_sorted_keys:
-            lock_key = f"alert:{cid}:{sid}:{cat}"
-            await self._session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
-                {"lock_key": lock_key},
-            )
+        if unique_sorted_keys:
+            lock_keys = [
+                f"alert:{cid}:{sid}:{cat}" for cid, sid, cat in unique_sorted_keys
+            ]
+            stmt = text(
+                "SELECT pg_advisory_xact_lock(hashtext(k)) "
+                "FROM unnest(CAST(:lock_keys AS text[])) "
+                "WITH ORDINALITY AS t(k, ord) "
+                "ORDER BY ord"
+            ).bindparams(bindparam("lock_keys", type_=PG_ARRAY(String)))
+            await self._session.execute(stmt, {"lock_keys": lock_keys})
 
     async def persist_ingestion_atomic(
         self,
