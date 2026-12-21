@@ -84,4 +84,4 @@ ENTRYPOINT ["/app/entrypoint.sh"]
 # Production server entrypoint. Worker count comes from $WEB_CONCURRENCY and the
 # trusted proxy list from $FORWARDED_ALLOW_IPS (both uvicorn-native settings).
 # SIGTERM triggers a bounded graceful shutdown.
-CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--timeout-graceful-shutdown", "20"]
+CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--proxy-headers", "--ws-ping-interval", "25", "--ws-ping-timeout", "20", "--timeout-graceful-shutdown", "20"]

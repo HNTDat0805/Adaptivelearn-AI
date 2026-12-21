@@ -6,6 +6,13 @@ from typing import Any
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import (
+    InterfaceError,
+    OperationalError,
+)
+from sqlalchemy.exc import (
+    TimeoutError as SQLAlchemyTimeoutError,
+)
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.app.core.logging import request_id_ctx
@@ -400,6 +407,22 @@ async def http_exception_handler(
     )
 
 
+async def database_unavailable_exception_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Return HTTP 503 when the database is unreachable without leaking internals."""
+    logger.warning(
+        "Database unavailable on %s (%s)",
+        request.url.path,
+        type(exc).__name__,
+    )
+    return _build_error_response(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        code="SERVICE_UNAVAILABLE",
+        message="Database temporarily unavailable. Please retry shortly.",
+    )
+
+
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Handle unexpected internal exceptions safely."""
     logger.exception(
@@ -419,4 +442,16 @@ def setup_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppException, app_exception_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore[arg-type]
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(
+        OperationalError,
+        database_unavailable_exception_handler,
+    )
+    app.add_exception_handler(
+        InterfaceError,
+        database_unavailable_exception_handler,
+    )
+    app.add_exception_handler(
+        SQLAlchemyTimeoutError,
+        database_unavailable_exception_handler,
+    )
     app.add_exception_handler(Exception, unhandled_exception_handler)

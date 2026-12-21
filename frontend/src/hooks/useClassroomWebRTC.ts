@@ -235,95 +235,108 @@ export function useClassroomWebRTC({
     }
   }, [])
 
-  // WebSocket signaling lifecycle
+  // WebSocket signaling lifecycle with bounded exponential backoff reconnect
   useEffect(() => {
     if (!enabled || !sessionId || !selfUserId) {
       setSignalingStatus("disconnected")
       return
     }
 
-    setSignalingStatus("connecting")
-    const wsUrl = ClassroomService.getSignalingWebSocketUrl(sessionId)
-    const ws = new WebSocket(wsUrl)
-    wsRef.current = ws
+    let isDisposed = false
+    let reconnectAttempt = 0
+    const maxReconnectAttempts = 8
     let pingTimer: ReturnType<typeof setInterval> | null = null
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let currentWs: WebSocket | null = null
 
-    ws.onopen = () => {
-      setSignalingStatus("connected")
-      pingTimer = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "ping" }))
-        }
-      }, 25000)
+    const clearPing = () => {
+      if (pingTimer) {
+        clearInterval(pingTimer)
+        pingTimer = null
+      }
     }
 
-    ws.onmessage = async (event) => {
-      try {
-        const data = JSON.parse(event.data) as {
-          event?: string
-          user_id?: string
-          peer_user_ids?: string[]
-          from_user_id?: string
-          payload?: unknown
-          participant?: ClassroomParticipantItem
-          message?: ClassroomChatMessageItem
-          notice?: ClassroomAttentionNoticeItem
+    const scheduleReconnect = (closeCode?: number) => {
+      if (isDisposed || closeCode === 1008) {
+        return
+      }
+      if (reconnectAttempt >= maxReconnectAttempts) {
+        setSignalingStatus("error")
+        return
+      }
+      const baseDelay = Math.min(15000, 1000 * 2 ** reconnectAttempt)
+      const jitter = Math.floor(Math.random() * 400)
+      reconnectAttempt += 1
+      setSignalingStatus("connecting")
+      reconnectTimer = setTimeout(() => {
+        if (!isDisposed) {
+          connectSocket()
         }
+      }, baseDelay + jitter)
+    }
 
-        const evtType = data.event
-        if (!evtType) return
+    const connectSocket = () => {
+      if (isDisposed) return
+      setSignalingStatus("connecting")
+      const wsUrl = ClassroomService.getSignalingWebSocketUrl(sessionId)
+      const ws = new WebSocket(wsUrl)
+      currentWs = ws
+      wsRef.current = ws
 
-        if (evtType === "connected" && Array.isArray(data.peer_user_ids)) {
-          for (const peerId of data.peer_user_ids) {
-            if (peerId !== selfUserId && selfUserId < peerId) {
-              await initiateOffer(peerId)
-            }
-          }
+      ws.onopen = () => {
+        if (isDisposed) {
+          safeCloseWebSocket(ws)
           return
         }
-
-        if (evtType === "peer_online" && data.user_id) {
-          if (data.user_id !== selfUserId && selfUserId < data.user_id) {
-            await initiateOffer(data.user_id)
-          }
-          return
-        }
-
-        if (evtType === "peer_offline" && data.user_id) {
-          removePeer(data.user_id)
-          return
-        }
-
-        if (evtType === "webrtc_offer" && data.from_user_id && data.payload) {
-          const pc = getOrCreatePeerConnection(data.from_user_id)
-          await pc.setRemoteDescription(
-            new RTCSessionDescription(
-              data.payload as RTCSessionDescriptionInit,
-            ),
-          )
-          const queued = pendingIceRef.current.get(data.from_user_id) || []
-          for (const cand of queued) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand))
-          }
-          pendingIceRef.current.delete(data.from_user_id)
-
-          const answer = await pc.createAnswer()
-          await pc.setLocalDescription(answer)
+        reconnectAttempt = 0
+        setSignalingStatus("connected")
+        clearPing()
+        pingTimer = setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) {
-            ws.send(
-              JSON.stringify({
-                type: "webrtc_answer",
-                target_user_id: data.from_user_id,
-                payload: answer,
-              }),
-            )
+            ws.send(JSON.stringify({ type: "ping" }))
           }
-          return
-        }
+        }, 25000)
+      }
 
-        if (evtType === "webrtc_answer" && data.from_user_id && data.payload) {
-          const pc = pcsRef.current.get(data.from_user_id)
-          if (pc) {
+      ws.onmessage = async (event) => {
+        try {
+          const data = JSON.parse(event.data) as {
+            event?: string
+            user_id?: string
+            peer_user_ids?: string[]
+            from_user_id?: string
+            payload?: unknown
+            participant?: ClassroomParticipantItem
+            message?: ClassroomChatMessageItem
+            notice?: ClassroomAttentionNoticeItem
+          }
+
+          const evtType = data.event
+          if (!evtType) return
+
+          if (evtType === "connected" && Array.isArray(data.peer_user_ids)) {
+            for (const peerId of data.peer_user_ids) {
+              if (peerId !== selfUserId && selfUserId < peerId) {
+                await initiateOffer(peerId)
+              }
+            }
+            return
+          }
+
+          if (evtType === "peer_online" && data.user_id) {
+            if (data.user_id !== selfUserId && selfUserId < data.user_id) {
+              await initiateOffer(data.user_id)
+            }
+            return
+          }
+
+          if (evtType === "peer_offline" && data.user_id) {
+            removePeer(data.user_id)
+            return
+          }
+
+          if (evtType === "webrtc_offer" && data.from_user_id && data.payload) {
+            const pc = getOrCreatePeerConnection(data.from_user_id)
             await pc.setRemoteDescription(
               new RTCSessionDescription(
                 data.payload as RTCSessionDescriptionInit,
@@ -334,71 +347,120 @@ export function useClassroomWebRTC({
               await pc.addIceCandidate(new RTCIceCandidate(cand))
             }
             pendingIceRef.current.delete(data.from_user_id)
+
+            const answer = await pc.createAnswer()
+            await pc.setLocalDescription(answer)
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  type: "webrtc_answer",
+                  target_user_id: data.from_user_id,
+                  payload: answer,
+                }),
+              )
+            }
+            return
           }
-          return
-        }
 
-        if (
-          evtType === "webrtc_ice_candidate" &&
-          data.from_user_id &&
-          data.payload
-        ) {
-          const cand = data.payload as RTCIceCandidateInit
-          const pc = pcsRef.current.get(data.from_user_id)
-          if (pc?.remoteDescription) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand))
-          } else {
-            const list = pendingIceRef.current.get(data.from_user_id) || []
-            list.push(cand)
-            pendingIceRef.current.set(data.from_user_id, list)
+          if (
+            evtType === "webrtc_answer" &&
+            data.from_user_id &&
+            data.payload
+          ) {
+            const pc = pcsRef.current.get(data.from_user_id)
+            if (pc) {
+              await pc.setRemoteDescription(
+                new RTCSessionDescription(
+                  data.payload as RTCSessionDescriptionInit,
+                ),
+              )
+              const queued = pendingIceRef.current.get(data.from_user_id) || []
+              for (const cand of queued) {
+                await pc.addIceCandidate(new RTCIceCandidate(cand))
+              }
+              pendingIceRef.current.delete(data.from_user_id)
+            }
+            return
           }
-          return
-        }
 
-        if (
-          (evtType === "participant_joined" ||
-            evtType === "participant_left" ||
-            evtType === "participant_media_updated") &&
-          data.participant
-        ) {
-          callbacksRef.current.onParticipantUpdate?.(data.participant)
-          return
-        }
+          if (
+            evtType === "webrtc_ice_candidate" &&
+            data.from_user_id &&
+            data.payload
+          ) {
+            const cand = data.payload as RTCIceCandidateInit
+            const pc = pcsRef.current.get(data.from_user_id)
+            if (pc?.remoteDescription) {
+              await pc.addIceCandidate(new RTCIceCandidate(cand))
+            } else {
+              const list = pendingIceRef.current.get(data.from_user_id) || []
+              list.push(cand)
+              pendingIceRef.current.set(data.from_user_id, list)
+            }
+            return
+          }
 
-        if (evtType === "chat_message" && data.message) {
-          callbacksRef.current.onChatMessage?.(data.message)
-          return
-        }
+          if (
+            (evtType === "participant_joined" ||
+              evtType === "participant_left" ||
+              evtType === "participant_media_updated") &&
+            data.participant
+          ) {
+            callbacksRef.current.onParticipantUpdate?.(data.participant)
+            return
+          }
 
-        if (evtType === "classroom_attention_notice" && data.notice) {
-          callbacksRef.current.onAttentionNotice?.(data.notice)
-          return
-        }
+          if (evtType === "chat_message" && data.message) {
+            callbacksRef.current.onChatMessage?.(data.message)
+            return
+          }
 
-        if (
-          evtType === "session_started" ||
-          evtType === "session_ended" ||
-          evtType === "session_cancelled"
-        ) {
-          callbacksRef.current.onSessionStateChange?.(evtType)
+          if (evtType === "classroom_attention_notice" && data.notice) {
+            callbacksRef.current.onAttentionNotice?.(data.notice)
+            return
+          }
+
+          if (
+            evtType === "session_started" ||
+            evtType === "session_ended" ||
+            evtType === "session_cancelled"
+          ) {
+            callbacksRef.current.onSessionStateChange?.(evtType)
+          }
+        } catch {
+          // Ignore malformed packets silently
         }
-      } catch {
-        // Ignore malformed packets silently
+      }
+
+      ws.onerror = () => {
+        if (!isDisposed) {
+          setSignalingStatus("error")
+        }
+      }
+
+      ws.onclose = (evt) => {
+        clearPing()
+        if (wsRef.current === ws) {
+          wsRef.current = null
+        }
+        if (isDisposed) return
+        setSignalingStatus("disconnected")
+        scheduleReconnect(evt.code)
       }
     }
 
-    ws.onerror = () => {
-      setSignalingStatus("error")
-    }
-
-    ws.onclose = () => {
-      setSignalingStatus("disconnected")
-      if (pingTimer) clearInterval(pingTimer)
-    }
+    connectSocket()
 
     return () => {
-      if (pingTimer) clearInterval(pingTimer)
-      safeCloseWebSocket(ws)
+      isDisposed = true
+      clearPing()
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
+      }
+      if (currentWs) {
+        safeCloseWebSocket(currentWs)
+      }
       wsRef.current = null
       for (const peerId of Array.from(pcsRef.current.keys())) {
         removePeer(peerId)

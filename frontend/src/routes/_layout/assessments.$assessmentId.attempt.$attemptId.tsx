@@ -122,6 +122,8 @@ function AssessmentRunnerPageContent() {
   // Camera & MediaPipe CV Observational Monitoring (requires explicit consent or strict EXAM policy)
   const {
     sessionStatus,
+    wsStatus,
+    transportMode,
     cameraState,
     isStreaming,
     isPaused,
@@ -668,6 +670,8 @@ function AssessmentRunnerPageContent() {
         confidence={confidence}
         currentFps={currentFps}
         offlineQueueSize={offlineQueueSize}
+        wsStatus={wsStatus}
+        transportMode={transportMode}
         userConsent={monitoringConsent}
         mandatoryCamera={requireCamera}
         onConsentChange={setMonitoringConsent}

@@ -614,4 +614,65 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
     ).toBeVisible()
     expect(sessionCreateCalled).toBe(false)
   })
+
+  test("shows delayed REST and offline badges on WS/network drop without triggering violations", async ({
+    page,
+    context,
+  }) => {
+    let violationPosts = 0
+    await page.route("**/api/v1/attempts/**/violations", async (route) => {
+      violationPosts += 1
+      await route.fulfill({ status: 200, json: {} })
+    })
+    await page.route("**/api/v1/monitoring/sessions", async (route) => {
+      await route.fulfill({
+        status: 201,
+        json: {
+          id: SESSION_ID,
+          attempt_id: ATTEMPT_ID,
+          student_id: STUDENT_ID,
+          status: "ACTIVE",
+          camera_state: "camera_permission_denied",
+          started_at: new Date().toISOString(),
+          stopped_at: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      })
+    })
+    await page.routeWebSocket("**/api/v1/monitoring/ws/**", (ws) => {
+      ws.close({ code: 1006, reason: "simulated outage" })
+    })
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          getUserMedia: async () => {
+            const err = new Error("Permission denied")
+            err.name = "NotAllowedError"
+            throw err
+          },
+        },
+      })
+    })
+
+    await page.goto(`/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`)
+    await page.getByRole("button", { name: /Bật camera/i }).click()
+    const transportBadge = page.getByTestId("monitoring-transport-badge")
+    await expect(transportBadge).toContainText(
+      /Đồng bộ trễ \(REST\)|Đang kết nối realtime/i,
+    )
+    await expect(transportBadge).toContainText(/Đồng bộ trễ \(REST\)/i, {
+      timeout: 5000,
+    })
+
+    await context.setOffline(true)
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")))
+    await expect(transportBadge).toContainText(/Ngoại tuyến · lưu tạm cục bộ/i)
+
+    await context.setOffline(false)
+    await page.evaluate(() => window.dispatchEvent(new Event("online")))
+    await expect(transportBadge).not.toContainText(/Ngoại tuyến/i)
+    expect(violationPosts).toBe(0)
+  })
 })

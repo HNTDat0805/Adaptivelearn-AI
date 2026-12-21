@@ -141,4 +141,72 @@ test.describe("Frontend Refresh Token Lifecycle & Concurrency", () => {
     expect(stored.access).toBeNull()
     expect(stored.refresh).toBeNull()
   })
+
+  test("transient 503 during refresh preserves tokens for sleeping free-tier backend", async ({
+    page,
+  }) => {
+    let refreshCalls = 0
+    await page.addInitScript(() => {
+      if (!window.sessionStorage.getItem("__seeded_503_session")) {
+        window.sessionStorage.setItem("__seeded_503_session", "1")
+        window.localStorage.setItem("access_token", "stale-access")
+        window.localStorage.setItem("refresh_token", "valid-refresh")
+      }
+    })
+
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ status: 401, json: { error: { code: "EXPIRED" } } })
+    })
+
+    await page.route("**/api/v1/auth/refresh", async (route) => {
+      refreshCalls += 1
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "SERVICE_UNAVAILABLE" } },
+      })
+    })
+
+    const refreshRespPromise = page.waitForResponse("**/api/v1/auth/refresh")
+    await page.goto("/courses")
+    const refreshResp = await refreshRespPromise
+    expect(refreshResp.status()).toBe(503)
+    await page.waitForTimeout(200)
+    expect(refreshCalls).toBeGreaterThanOrEqual(1)
+    expect(page.url()).not.toMatch(/\/login$/)
+
+    const stored = await page.evaluate(() => ({
+      access: window.localStorage.getItem("access_token"),
+      refresh: window.localStorage.getItem("refresh_token"),
+    }))
+    expect(stored.access).toBe("stale-access")
+    expect(stored.refresh).toBe("valid-refresh")
+  })
+
+  test("404 and 422 API errors are not retried by React Query", async ({
+    page,
+  }) => {
+    let coursesCalls = 0
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "valid-access-token")
+      window.localStorage.setItem("refresh_token", "valid-refresh-token")
+    })
+
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ status: 200, json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({ status: 200, json: USER_PROFILE })
+    })
+    await page.route("**/api/v1/student/courses**", async (route) => {
+      coursesCalls += 1
+      await route.fulfill({
+        status: 404,
+        json: { error: { code: "RESOURCE_NOT_FOUND", message: "Not found" } },
+      })
+    })
+
+    await page.goto("/courses")
+    await page.waitForTimeout(1500)
+    expect(coursesCalls).toBe(1)
+  })
 })

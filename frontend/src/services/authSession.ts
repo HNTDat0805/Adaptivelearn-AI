@@ -19,6 +19,7 @@ interface RefreshTokenResponse extends TokenResponse {
 }
 
 let inFlightRefresh: Promise<string | null> | null = null
+let lastRefreshWasTransientFailure = false
 let interceptorRegistered = false
 
 export function getAccessToken(): string | null {
@@ -104,6 +105,21 @@ export function clearSessionTokens(): void {
   window.localStorage.removeItem(REFRESH_TOKEN_KEY)
 }
 
+export function isTransientAuthError(err: unknown): boolean {
+  if (
+    err &&
+    typeof err === "object" &&
+    (err as { _transientRefreshFailure?: boolean })._transientRefreshFailure ===
+      true
+  ) {
+    return true
+  }
+  return (
+    axios.isAxiosError(err) &&
+    (!err.response || [429, 502, 503, 504].includes(err.response.status))
+  )
+}
+
 function isPublicAuthPath(url: string | undefined): boolean {
   if (!url) return false
   return (
@@ -133,6 +149,7 @@ export async function refreshAccessToken(
   }
 
   inFlightRefresh = (async () => {
+    lastRefreshWasTransientFailure = false
     try {
       const response = await axios.post<RefreshTokenResponse>(
         `${apiBaseUrl}/api/v1/auth/refresh`,
@@ -150,8 +167,14 @@ export async function refreshAccessToken(
       }
       setSessionTokens(access_token, refresh_token)
       return access_token
-    } catch {
-      clearSessionTokens()
+    } catch (err: unknown) {
+      const isTransientOutage =
+        axios.isAxiosError(err) &&
+        (!err.response || [429, 502, 503, 504].includes(err.response.status))
+      lastRefreshWasTransientFailure = isTransientOutage
+      if (!isTransientOutage) {
+        clearSessionTokens()
+      }
       return null
     } finally {
       inFlightRefresh = null
@@ -221,6 +244,11 @@ export function installAuthInterceptors(
       originalRequest._retry = true
       const newAccessToken = await refreshAccessToken(apiBaseUrl)
       if (!newAccessToken) {
+        if (lastRefreshWasTransientFailure) {
+          ;(
+            error as AxiosError & { _transientRefreshFailure?: boolean }
+          )._transientRefreshFailure = true
+        }
         return Promise.reject(error)
       }
 

@@ -12,6 +12,7 @@ import {
   clearSessionTokens,
   getRefreshToken,
   hasActiveSession,
+  isTransientAuthError,
   setSessionTokens,
 } from "@/services/authSession"
 import {
@@ -51,7 +52,10 @@ const useAuth = () => {
       try {
         const response = await AuthService.getMeApiV1AuthMeGet()
         return response.data
-      } catch (_err) {
+      } catch (err) {
+        if (isTransientAuthError(err)) {
+          return null
+        }
         clearSessionTokens()
         if (
           typeof window !== "undefined" &&

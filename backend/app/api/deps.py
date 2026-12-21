@@ -252,10 +252,13 @@ require_authenticated_role = require_roles(
 def get_course_service(
     db: Annotated[AsyncSession, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
+    redis_svc: Annotated[RedisService, Depends(get_redis_service)],
 ) -> CourseService:
-    """FastAPI dependency providing CourseService with active DB session and storage."""
+    """FastAPI dependency providing CourseService with DB, storage, and Redis."""
     storage = get_storage_service(settings=settings)
-    return CourseService(session=db, storage=storage, settings=settings)
+    return CourseService(
+        session=db, storage=storage, settings=settings, redis_svc=redis_svc
+    )
 
 
 def get_assessment_service(

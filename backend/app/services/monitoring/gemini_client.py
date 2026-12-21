@@ -22,6 +22,7 @@ from typing import Any, Protocol
 from pydantic import ValidationError as PydanticValidationError
 
 from backend.app.core.config import Settings, get_settings
+from backend.app.infrastructure.redis import RedisService
 from backend.app.models.monitoring import (
     GeminiAnalysisStatus,
     MonitoringAggregate,
@@ -202,15 +203,30 @@ class UrllibGeminiTransport:
 
 
 class GeminiCircuitBreaker:
-    """In-memory circuit breaker protecting LMS stability against Gemini outages."""
+    """Circuit breaker protecting LMS stability against Gemini outages.
+
+    Supports optional Redis synchronization so failures/cooldowns are shared
+    across worker processes, falling back cleanly to process-local state if
+    Redis is unavailable.
+    """
 
     def __init__(
-        self, failure_threshold: int = 5, cooldown_seconds: float = 60.0
+        self,
+        failure_threshold: int = 5,
+        cooldown_seconds: float = 60.0,
+        *,
+        redis_svc: RedisService | None = None,
     ) -> None:
         self._failure_threshold = max(1, failure_threshold)
         self._cooldown_seconds = max(1.0, cooldown_seconds)
         self._consecutive_failures = 0
         self._open_until_monotonic: float = 0.0
+        self._redis_svc = redis_svc
+        key_prefix = (
+            f"gemini:cb:{self._failure_threshold}:{int(self._cooldown_seconds)}"
+        )
+        self._failures_key = f"{key_prefix}:failures"
+        self._open_until_key = f"{key_prefix}:open_until"
 
     def is_open(self) -> bool:
         """Return True if upstream calls should currently short-circuit."""
@@ -229,6 +245,53 @@ class GeminiCircuitBreaker:
         self._consecutive_failures += 1
         if self._consecutive_failures >= self._failure_threshold:
             self._open_until_monotonic = time.monotonic() + self._cooldown_seconds
+
+    async def is_open_async(self, *, redis_svc: RedisService | None = None) -> bool:
+        """Check circuit state across workers via Redis, falling back locally."""
+        client = redis_svc if redis_svc is not None else self._redis_svc
+        if client is not None:
+            try:
+                raw_open_until = await client.client.get(self._open_until_key)
+                if raw_open_until is not None:
+                    try:
+                        return time.time() < float(raw_open_until)
+                    except ValueError:
+                        return False
+                # Redis responded definitively that no open circuit exists.
+                if self._consecutive_failures >= self._failure_threshold:
+                    self.record_success()
+                return False
+            except Exception:
+                # Redis unavailable -> degrade safely to local breaker state.
+                pass
+        return self.is_open()
+
+    async def record_success_async(
+        self, *, redis_svc: RedisService | None = None
+    ) -> None:
+        """Reset local and Redis-shared circuit breaker state."""
+        self.record_success()
+        client = redis_svc if redis_svc is not None else self._redis_svc
+        if client is not None:
+            await client.delete(self._failures_key, self._open_until_key)
+
+    async def record_failure_async(
+        self, *, redis_svc: RedisService | None = None
+    ) -> None:
+        """Record failure locally and synchronize threshold/cooldown in Redis."""
+        self.record_failure()
+        client = redis_svc if redis_svc is not None else self._redis_svc
+        if client is None:
+            return
+        ttl = max(10, int(self._cooldown_seconds) * 2)
+        count = await client.incr_with_expiry(self._failures_key, ttl)
+        if count is not None and count >= self._failure_threshold:
+            open_until_wall = time.time() + self._cooldown_seconds
+            await client.set(
+                self._open_until_key,
+                f"{open_until_wall:.3f}",
+                ex=max(1, int(self._cooldown_seconds)),
+            )
 
     @property
     def consecutive_failures(self) -> int:
@@ -309,9 +372,11 @@ class GeminiMonitoringAnalyzer:
         transport: BaseGeminiTransport | None = None,
         circuit_breaker: GeminiCircuitBreaker | None = None,
         backoff_base_seconds: float = 0.5,
+        redis_svc: RedisService | None = None,
     ) -> None:
         self._settings = settings or get_settings()
         self._transport: BaseGeminiTransport = transport or UrllibGeminiTransport()
+        self._redis_svc = redis_svc
         self._circuit_breaker = circuit_breaker or get_shared_gemini_circuit_breaker(
             self._settings
         )
@@ -531,7 +596,7 @@ class GeminiMonitoringAnalyzer:
                 ),
             )
 
-        if self._circuit_breaker.is_open():
+        if await self._circuit_breaker.is_open_async(redis_svc=self._redis_svc):
             return GeminiAnalysisOutcome(
                 status=GeminiAnalysisStatus.CIRCUIT_OPEN.value,
                 model_name=model_name,
@@ -639,7 +704,9 @@ class GeminiMonitoringAnalyzer:
                 latency_ms = round(
                     (time.perf_counter() - started_monotonic) * 1000.0, 2
                 )
-                self._circuit_breaker.record_success()
+                await self._circuit_breaker.record_success_async(
+                    redis_svc=self._redis_svc
+                )
                 return GeminiAnalysisOutcome(
                     status=GeminiAnalysisStatus.COMPLETED.value,
                     model_name=model_name,
@@ -676,7 +743,7 @@ class GeminiMonitoringAnalyzer:
                     await asyncio.sleep(self._backoff_base_seconds * (2**attempt))
 
         if last_code != "GEMINI_AUTH_OR_REQUEST_ERROR":
-            self._circuit_breaker.record_failure()
+            await self._circuit_breaker.record_failure_async(redis_svc=self._redis_svc)
 
         latency_ms = round((time.perf_counter() - started_monotonic) * 1000.0, 2)
         logger.warning(

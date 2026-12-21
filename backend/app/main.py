@@ -31,6 +31,7 @@ from backend.app.db.session import (
     warm_db_pool,
 )
 from backend.app.infrastructure.redis import close_redis_pool, get_redis_pool
+from backend.app.infrastructure.redis_pubsub import redis_pubsub_broker
 from backend.app.infrastructure.storage import get_storage_service
 
 logger = get_logger(__name__)
@@ -684,12 +685,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     elif not settings.is_vercel_serverless:
         await warm_db_pool(settings)
         get_redis_pool(settings)
+        if settings.APP_ENV != "test" and settings.REDIS_PUBSUB_ENABLED:
+            await redis_pubsub_broker.start(settings)
     get_storage_service(settings)
 
     yield
 
     logger.info("Shutting down %s gracefully", settings.APP_NAME)
-    # Dispose persistent connection pools
+    # Stop Pub/Sub listener and dispose persistent connection pools
+    await redis_pubsub_broker.stop()
     await close_redis_pool()
     await close_db_engine()
 

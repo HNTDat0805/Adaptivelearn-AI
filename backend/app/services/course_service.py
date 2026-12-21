@@ -20,9 +20,12 @@ from backend.app.core.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    ServiceUnavailableError,
+    StorageError,
     ValidationError,
 )
 from backend.app.core.logging import get_logger
+from backend.app.infrastructure.redis import RedisService
 from backend.app.infrastructure.storage.base import StorageService
 from backend.app.models.auth import User
 from backend.app.models.course import (
@@ -46,7 +49,11 @@ from backend.app.schemas.course import (
     ClassUpdate,
     CourseCreate,
     CourseUpdate,
+    DocumentCompleteUploadRequest,
     DocumentCreate,
+    DocumentDownloadUrlResponse,
+    DocumentPresignUploadRequest,
+    DocumentPresignUploadResponse,
     DocumentUpdate,
     EnrollmentCreate,
     LessonCreate,
@@ -82,10 +89,13 @@ class CourseService:
         session: AsyncSession,
         storage: StorageService,
         settings: Settings | None = None,
+        *,
+        redis_svc: RedisService | None = None,
     ) -> None:
         self._repo = CourseRepository(session)
         self._storage = storage
         self._settings = settings or get_settings()
+        self._redis = redis_svc
 
     def _is_admin(self, user: User) -> bool:
         """Check if user has system administrator privileges."""
@@ -1044,6 +1054,250 @@ class CourseService:
                 raise NotFoundError(f"Document with ID {document_id} not found")
 
         return document
+
+    _UPLOAD_INTENT_PREFIX = "upload_intent:doc:"
+    _UPLOAD_CLAIMED_PREFIX = "upload_intent:doc_claimed:"
+
+    async def create_document_upload_presign(
+        self,
+        lesson_id: uuid.UUID,
+        payload: DocumentPresignUploadRequest,
+        current_user: User,
+    ) -> DocumentPresignUploadResponse:
+        """Issue a short-lived presigned PUT upload target with server-owned key."""
+        lesson = await self._repo.get_lesson_by_id(lesson_id, include_content=False)
+        if lesson is None:
+            raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        self._check_course_ownership(lesson.course, current_user)
+        clean_ct = payload.content_type.lower().split(";")[0].strip()
+        safe_name = self._validate_uploaded_file(
+            payload.file_name, clean_ct, payload.file_size
+        )
+
+        if not self._storage.supports_presigned_urls:
+            return DocumentPresignUploadResponse(
+                upload_id=None,
+                upload_strategy="proxy_upload",
+                upload_url=(
+                    f"{self._settings.API_PREFIX}/lessons/{lesson_id}/documents/upload"
+                ),
+                method="POST",
+                headers={},
+                expires_in=self._settings.STORAGE_PRESIGNED_UPLOAD_EXPIRE_SECONDS,
+                file_name=safe_name,
+                mime_type=clean_ct,
+                max_size_bytes=self._settings.MAX_DOCUMENT_UPLOAD_SIZE_BYTES,
+            )
+
+        if self._redis is None:
+            raise ServiceUnavailableError(
+                message="Upload verification store is temporarily unavailable."
+            )
+
+        upload_id = uuid.uuid4().hex
+        storage_key = (
+            f"courses/{lesson.course_id}/lessons/{lesson_id}/"
+            f"{uuid.uuid4().hex}_{safe_name}"
+        )
+        expires_in = self._settings.STORAGE_PRESIGNED_UPLOAD_EXPIRE_SECONDS
+        target = await self._storage.generate_presigned_upload_url(
+            path=storage_key,
+            content_type=clean_ct,
+            expires_in=expires_in,
+        )
+
+        intent_payload = {
+            "user_id": str(current_user.id),
+            "lesson_id": str(lesson_id),
+            "course_id": str(lesson.course_id),
+            "storage_key": storage_key,
+            "file_name": safe_name,
+            "mime_type": clean_ct,
+            "expected_size": payload.file_size,
+        }
+        try:
+            stored = await self._redis.set_json(
+                f"{self._UPLOAD_INTENT_PREFIX}{upload_id}",
+                intent_payload,
+                ex=expires_in,
+                raise_on_error=True,
+            )
+            if not stored:
+                raise ServiceUnavailableError(
+                    message="Could not persist upload intent."
+                )
+        except ServiceUnavailableError:
+            raise
+        except Exception as exc:
+            logger.error("Failed to store presigned upload intent: %s", exc)
+            raise ServiceUnavailableError(
+                message="Upload verification store is temporarily unavailable."
+            ) from exc
+
+        return DocumentPresignUploadResponse(
+            upload_id=upload_id,
+            upload_strategy="presigned_put",
+            upload_url=target.url,
+            method="PUT",
+            headers=dict(target.headers),
+            expires_in=target.expires_in,
+            file_name=safe_name,
+            mime_type=clean_ct,
+            max_size_bytes=self._settings.MAX_DOCUMENT_UPLOAD_SIZE_BYTES,
+        )
+
+    async def complete_document_upload(
+        self,
+        lesson_id: uuid.UUID,
+        upload_id: str,
+        payload: DocumentCompleteUploadRequest,
+        current_user: User,
+    ) -> Document:
+        """Verify uploaded object in storage and register Document metadata."""
+        lesson = await self._repo.get_lesson_by_id(lesson_id, include_content=False)
+        if lesson is None:
+            raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        self._check_course_ownership(lesson.course, current_user)
+
+        clean_upload_id = upload_id.strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{16,64}", clean_upload_id):
+            raise ValidationError("Invalid upload identifier.")
+
+        if self._redis is None:
+            raise ServiceUnavailableError(
+                message="Upload verification store is temporarily unavailable."
+            )
+
+        intent_key = f"{self._UPLOAD_INTENT_PREFIX}{clean_upload_id}"
+        claimed_key = f"{self._UPLOAD_CLAIMED_PREFIX}{clean_upload_id}"
+        ttl = self._settings.STORAGE_PRESIGNED_UPLOAD_EXPIRE_SECONDS
+
+        intent = await self._redis.get_json(intent_key)
+        if not isinstance(intent, dict):
+            already_claimed = await self._redis.exists(claimed_key)
+            if already_claimed > 0:
+                raise ConflictError(
+                    "Upload intent has already been completed.",
+                    code="UPLOAD_ALREADY_COMPLETED",
+                )
+            raise NotFoundError("Upload intent not found or expired.")
+
+        if intent.get("user_id") != str(current_user.id) or intent.get(
+            "lesson_id"
+        ) != str(lesson_id):
+            raise ForbiddenError(
+                "You do not have permission to finalize this upload.",
+                code="UPLOAD_INTENT_FORBIDDEN",
+            )
+
+        try:
+            claimed = await self._redis.set(
+                claimed_key, "1", ex=ttl, nx=True, raise_on_error=True
+            )
+        except Exception as exc:
+            logger.error("Failed to claim upload intent: %s", exc)
+            raise ServiceUnavailableError(
+                message="Upload verification store is temporarily unavailable."
+            ) from exc
+
+        if not claimed:
+            raise ConflictError(
+                "Upload intent has already been completed.",
+                code="UPLOAD_ALREADY_COMPLETED",
+            )
+        await self._redis.delete(intent_key)
+
+        storage_key = str(intent.get("storage_key") or "")
+        safe_name = str(intent.get("file_name") or "document")
+        mime_type = str(intent.get("mime_type") or "application/octet-stream")
+
+        try:
+            obj_meta = await self._storage.head_object(storage_key)
+        except StorageError as exc:
+            if exc.status_code == 404:
+                raise ValidationError(
+                    "Uploaded object was not found in storage."
+                ) from exc
+            raise
+
+        if (
+            obj_meta.size_bytes <= 0
+            or obj_meta.size_bytes > self._settings.MAX_DOCUMENT_UPLOAD_SIZE_BYTES
+        ):
+            try:
+                await self._storage.delete(storage_key)
+            except Exception as del_exc:
+                logger.warning(
+                    "Failed cleaning invalid uploaded object %s: %s",
+                    storage_key,
+                    del_exc,
+                )
+            raise ValidationError(
+                "Uploaded file size is invalid or exceeds the permitted limit."
+            )
+
+        existing_docs = await self._repo.list_documents_by_lesson(lesson_id)
+        position = (
+            payload.position if payload.position is not None else len(existing_docs) + 1
+        )
+        document = Document(
+            lesson_id=lesson_id,
+            title=payload.title,
+            description=payload.description,
+            storage_path=storage_key,
+            file_name=safe_name,
+            mime_type=mime_type,
+            file_size=obj_meta.size_bytes,
+            position=position,
+            status=ContentStatus.PUBLISHED.value,
+        )
+        created = await self._repo.create_document(document)
+        logger.info(
+            "Presigned document upload completed: id=%s lesson_id=%s size=%d path=%s",
+            created.id,
+            lesson_id,
+            obj_meta.size_bytes,
+            storage_key,
+        )
+        return created
+
+    async def get_document_download_url(
+        self,
+        document_id: uuid.UUID,
+        current_user: User,
+    ) -> DocumentDownloadUrlResponse:
+        """Authorize access and issue presigned GET URL or proxy stream URL."""
+        document = await self._get_authorized_document(document_id, current_user)
+        if self._storage.supports_presigned_urls:
+            expires_in = self._settings.STORAGE_PRESIGNED_DOWNLOAD_EXPIRE_SECONDS
+            signed_url = await self._storage.generate_access_url(
+                document.storage_path,
+                expires_in=expires_in,
+                filename=document.file_name or document.title,
+                content_type=document.mime_type,
+            )
+            return DocumentDownloadUrlResponse(
+                document_id=document.id,
+                download_url=signed_url,
+                strategy="presigned_get",
+                expires_in=expires_in,
+                file_name=document.file_name,
+                mime_type=document.mime_type,
+                file_size=document.file_size,
+            )
+        return DocumentDownloadUrlResponse(
+            document_id=document.id,
+            download_url=(
+                f"{self._settings.API_PREFIX}/documents/{document.id}/download"
+            ),
+            strategy="proxy_stream",
+            expires_in=None,
+            file_name=document.file_name,
+            mime_type=document.mime_type,
+            file_size=document.file_size,
+        )
 
     async def get_document(
         self,

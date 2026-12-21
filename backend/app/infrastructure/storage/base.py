@@ -2,11 +2,36 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import BinaryIO
 
 
+@dataclass(frozen=True, slots=True)
+class StoredObjectMetadata:
+    """Metadata returned by object storage HEAD verification."""
+
+    size_bytes: int
+    content_type: str | None = None
+    etag: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PresignedUploadTarget:
+    """Server-signed direct upload instructions for S3-compatible storage."""
+
+    url: str
+    method: str
+    headers: dict[str, str]
+    expires_in: int
+
+
 class StorageService(ABC):
-    """Abstract interface for object storage providers (Local, S3, MinIO, R2)."""
+    """Abstract interface for object storage providers (Local, S3, B2, MinIO, R2)."""
+
+    @property
+    def supports_presigned_urls(self) -> bool:
+        """Return True when the backend supports direct presigned PUT/GET URLs."""
+        return False
 
     @abstractmethod
     async def upload(
@@ -49,7 +74,30 @@ class StorageService(ABC):
         ...
 
     @abstractmethod
-    async def generate_access_url(self, path: str, expires_in: int = 3600) -> str:
+    async def head_object(self, path: str) -> StoredObjectMetadata:
+        """Fetch verified metadata for an existing object or raise 404 StorageError."""
+        ...
+
+    async def generate_presigned_upload_url(
+        self,
+        path: str,  # noqa: ARG002
+        content_type: str,  # noqa: ARG002
+        expires_in: int = 900,  # noqa: ARG002
+    ) -> PresignedUploadTarget:
+        """Generate a short-lived presigned PUT upload target if supported."""
+        raise NotImplementedError(
+            f"{type(self).__name__} does not support presigned upload URLs."
+        )
+
+    @abstractmethod
+    async def generate_access_url(
+        self,
+        path: str,
+        expires_in: int = 3600,
+        *,
+        filename: str | None = None,
+        content_type: str | None = None,
+    ) -> str:
         """Generate a direct or presigned URL for accessing the object."""
         ...
 
