@@ -76,6 +76,7 @@ from backend.app.schemas.monitoring import (
 )
 from backend.app.services.exam_proctor_relay import exam_proctor_relay
 from backend.app.services.monitoring.service import MonitoringService
+from backend.app.services.webrtc_ice import resolve_webrtc_ice_servers
 
 logger = logging.getLogger(__name__)
 
@@ -528,10 +529,14 @@ async def monitoring_websocket_stream(
 
     # 3. Accept connection only after handshake DB session is cleanly closed
     await websocket.accept()
+    student_ice_servers = await resolve_webrtc_ice_servers(
+        settings,
+        user_id=str(student_uuid),
+    )
     await exam_proctor_relay.connect_student(
         session_id,
         websocket,
-        ice_servers=settings.webrtc_ice_servers_parsed,
+        ice_servers=student_ice_servers,
     )
 
     logger.info(
@@ -836,7 +841,10 @@ async def teacher_proctor_inspect_websocket(
 
     await websocket.accept()
     watcher_id = uuid.uuid4().hex
-    ice_servers = settings.webrtc_ice_servers_parsed
+    ice_servers = await resolve_webrtc_ice_servers(
+        settings,
+        user_id=str(user_id),
+    )
     student_online = await exam_proctor_relay.connect_watcher(
         session_id,
         websocket,

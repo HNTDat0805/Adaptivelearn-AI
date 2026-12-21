@@ -208,3 +208,31 @@ When a deployment fails post-deploy smoke tests or reveals critical production r
   - Builds and publishes immutable OCI images to GitHub Container Registry (`ghcr.io`).
   - Automated deployment to staging environment with smoke verification.
   - Gated manual approval before production deployment.
+
+---
+
+## 9. WEBRTC TURN CONFIGURATION (ONLINE CLASSROOM & EXAM PROCTORING)
+
+STUN-only WebRTC fails across mobile 4G/5G CGNAT, symmetric NAT, and strict university/corporate firewalls. Both **Online Classroom** and **Exam Proctoring** automatically use `resolve_webrtc_ice_servers()` (`backend/app/services/webrtc_ice.py`) and support any of these 4 configurations via environment variables (Vercel Dashboard or `deploy/env/<env>.env`):
+
+1. **Cloudflare Calls TURN (Recommended Free Tier — 1 TB/month)**:
+   - Create a TURN Key in Cloudflare Dashboard -> *Calls -> TURN Keys*.
+   - Set:
+     - `CLOUDFLARE_TURN_TOKEN_ID=<turn-token-id>`
+     - `CLOUDFLARE_TURN_API_TOKEN=<api-token>`
+     - `CLOUDFLARE_TURN_TTL_SECONDS=86400` *(optional, default 86400)*
+2. **Metered.ca / Generic TURN REST API (Free Tier — 50 GB/month)**:
+   - Set:
+     - `WEBRTC_TURN_API_URL=https://<app>.metered.live/api/v1/turn/credentials?apiKey=<apiKey>`
+3. **Self-Hosted coturn with HMAC-SHA1 (`use-auth-secret`)**:
+   - Set:
+     - `WEBRTC_TURN_URLS=turn:turn.yourdomain.com:3478,turns:turn.yourdomain.com:5349`
+     - `WEBRTC_TURN_SHARED_SECRET=<coturn-static-auth-secret>`
+     - `WEBRTC_TURN_CREDENTIAL_TTL_SECONDS=3600` *(optional)*
+4. **Static TURN Credentials**:
+   - Set:
+     - `WEBRTC_TURN_URLS=turn:turn.yourdomain.com:3478,turns:turn.yourdomain.com:5349`
+     - `WEBRTC_TURN_USERNAME=<username>`
+     - `WEBRTC_TURN_CREDENTIAL=<credential>`
+
+After updating Vercel environment variables, redeploy Production so serverless functions pick up the new secrets. Dynamic provider responses are cached in-memory (`WEBRTC_TURN_CACHE_TTL_SECONDS`, default `300s`) and gracefully fall back to static STUN/TURN on transient provider errors.

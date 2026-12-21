@@ -55,6 +55,10 @@ from backend.app.services.classroom_realtime import (
     classroom_realtime_manager,
 )
 from backend.app.services.monitoring.service import MonitoringService
+from backend.app.services.webrtc_ice import (
+    ice_servers_have_turn,
+    resolve_webrtc_ice_servers,
+)
 
 
 def _generate_room_code() -> str:
@@ -96,13 +100,25 @@ class ClassroomService:
         self._repo = ClassroomRepository(session)
         self._realtime = realtime
 
-    def _build_media_capabilities(self) -> ClassroomMediaCapabilities:
-        ice_servers = self._settings.webrtc_ice_servers_parsed
+    def _build_media_capabilities(
+        self,
+        *,
+        ice_servers: list[dict[str, Any]] | None = None,
+    ) -> ClassroomMediaCapabilities:
+        resolved = (
+            ice_servers
+            if ice_servers is not None
+            else self._settings.webrtc_ice_servers_parsed
+        )
         return ClassroomMediaCapabilities(
             signaling_available=True,
             transport_mode=ClassroomRoomMode.WEBRTC_P2P_MESH.value,
-            has_stun_turn=len(ice_servers) > 0,
-            has_turn=self._settings.webrtc_has_turn,
+            has_stun_turn=len(resolved) > 0,
+            has_turn=(
+                ice_servers_have_turn(resolved)
+                if ice_servers is not None
+                else self._settings.webrtc_has_turn
+            ),
             has_sfu=False,
             signaling_transport=self._settings.preferred_classroom_signaling_transport,
             recommended_max_participants=6,
@@ -113,6 +129,7 @@ class ClassroomService:
         session_obj: ClassroomSession,
         *,
         caller: User,
+        ice_servers: list[dict[str, Any]] | None = None,
     ) -> ClassroomSessionResponse:
         cls = session_obj.class_
         course = cls.course if cls else None
@@ -122,6 +139,11 @@ class ClassroomService:
             if p.participant_status == ClassroomParticipantStatus.JOINED.value
         )
         can_manage = session_obj.host_id == caller.id
+        resolved_ice = (
+            ice_servers
+            if ice_servers is not None
+            else self._settings.webrtc_ice_servers_parsed
+        )
         return ClassroomSessionResponse(
             id=session_obj.id,
             class_id=session_obj.class_id,
@@ -147,8 +169,8 @@ class ClassroomService:
             allow_screen_share=session_obj.allow_screen_share,
             active_participants_count=active_count,
             caller_can_manage=can_manage,
-            ice_servers=self._settings.webrtc_ice_servers_parsed,
-            media_capabilities=self._build_media_capabilities(),
+            ice_servers=resolved_ice,
+            media_capabilities=self._build_media_capabilities(ice_servers=resolved_ice),
             created_at=session_obj.created_at,
             updated_at=session_obj.updated_at,
         )
@@ -161,8 +183,13 @@ class ClassroomService:
         caller_monitoring_session_id: uuid.UUID | None = None,
         attention_notices: list[ClassroomAttentionNoticeResponse] | None = None,
         monitoring_summary: ClassroomMonitoringSummaryResponse | None = None,
+        ice_servers: list[dict[str, Any]] | None = None,
     ) -> ClassroomSessionDetailResponse:
-        base = self._serialize_session(session_obj, caller=caller)
+        base = self._serialize_session(
+            session_obj,
+            caller=caller,
+            ice_servers=ice_servers,
+        )
         return ClassroomSessionDetailResponse(
             **base.model_dump(),
             participants=[
@@ -212,12 +239,16 @@ class ClassroomService:
                 ),
             )
 
+        ice_servers = await resolve_webrtc_ice_servers(
+            self._settings, user_id=str(caller.id)
+        )
         return self._serialize_detail(
             session_obj,
             caller=caller,
             caller_monitoring_session_id=mon_id,
             attention_notices=notices,
             monitoring_summary=summary,
+            ice_servers=ice_servers,
         )
 
     async def _require_class_management(
@@ -354,7 +385,10 @@ class ClassroomService:
             )
         )
         await self._session.commit()
-        return self._serialize_session(created, caller=user)
+        ice_servers = await resolve_webrtc_ice_servers(
+            self._settings, user_id=str(user.id)
+        )
+        return self._serialize_session(created, caller=user, ice_servers=ice_servers)
 
     async def list_sessions(
         self,
@@ -400,7 +434,13 @@ class ClassroomService:
                 status_filter=status_filter.value if status_filter else None,
             )
 
-        items = [self._serialize_session(s, caller=user) for s in sessions]
+        ice_servers = await resolve_webrtc_ice_servers(
+            self._settings, user_id=str(user.id)
+        )
+        items = [
+            self._serialize_session(s, caller=user, ice_servers=ice_servers)
+            for s in sessions
+        ]
         return ClassroomSessionListResponse(items=items, total=len(items))
 
     async def get_session_detail(
@@ -479,7 +519,10 @@ class ClassroomService:
 
         updated = await self._repo.save_session(session_obj)
         await self._session.commit()
-        return self._serialize_session(updated, caller=user)
+        ice_servers = await resolve_webrtc_ice_servers(
+            self._settings, user_id=str(user.id)
+        )
+        return self._serialize_session(updated, caller=user, ice_servers=ice_servers)
 
     async def enter_lobby(
         self,
@@ -514,7 +557,10 @@ class ClassroomService:
         )
         refreshed = await self._repo.get_session_by_id(session_id) or session_obj
         await self._session.commit()
-        return self._serialize_detail(refreshed, caller=user)
+        ice_servers = await resolve_webrtc_ice_servers(
+            self._settings, user_id=str(user.id)
+        )
+        return self._serialize_detail(refreshed, caller=user, ice_servers=ice_servers)
 
     async def start_session(
         self,
@@ -552,7 +598,10 @@ class ClassroomService:
                 "status": ClassroomSessionStatus.LIVE.value,
             },
         )
-        return self._serialize_detail(session_obj, caller=user)
+        ice_servers = await resolve_webrtc_ice_servers(
+            self._settings, user_id=str(user.id)
+        )
+        return self._serialize_detail(session_obj, caller=user, ice_servers=ice_servers)
 
     async def join_session(
         self,
@@ -881,7 +930,12 @@ class ClassroomService:
                 code="CLASSROOM_CANNOT_CANCEL_ACTIVE",
             )
         if session_obj.status == ClassroomSessionStatus.CANCELLED.value:
-            return self._serialize_session(session_obj, caller=user)
+            ice_servers = await resolve_webrtc_ice_servers(
+                self._settings, user_id=str(user.id)
+            )
+            return self._serialize_session(
+                session_obj, caller=user, ice_servers=ice_servers
+            )
 
         session_obj.status = ClassroomSessionStatus.CANCELLED.value
         updated = await self._repo.save_session(session_obj)
@@ -902,7 +956,10 @@ class ClassroomService:
                 "session_id": str(session_id),
             },
         )
-        return self._serialize_session(updated, caller=user)
+        ice_servers = await resolve_webrtc_ice_servers(
+            self._settings, user_id=str(user.id)
+        )
+        return self._serialize_session(updated, caller=user, ice_servers=ice_servers)
 
     async def delete_session(
         self,

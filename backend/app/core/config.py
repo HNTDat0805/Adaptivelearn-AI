@@ -71,6 +71,22 @@ def _is_local_redis_url(url: str) -> bool:
     return "localhost" in url or "127.0.0.1" in url
 
 
+def _parse_turn_urls(raw: str | None) -> list[str]:
+    """Parse TURN server URLs from either a JSON array or comma-separated list."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return []
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError:
+            return []
+        if isinstance(parsed, list):
+            return [str(item).strip() for item in parsed if str(item).strip()]
+        return []
+    return [item.strip() for item in cleaned.split(",") if item.strip()]
+
+
 def parse_asyncpg_url_and_connect_args(
     raw_url: str, *, is_vercel_serverless: bool = False
 ) -> tuple[str, dict[str, Any]]:
@@ -381,13 +397,21 @@ class Settings(BaseSettings):
     TEACHER_DEFAULT_PAGE_SIZE: int = 20
     TEACHER_MAX_PAGE_SIZE: int = 100
 
-    # Online Classroom WebRTC Configuration (Zero-Hardcoding: ICE STUN/TURN from env)
+    # Online Classroom & Exam Proctoring WebRTC Configuration (STUN/TURN from env)
     WEBRTC_ICE_SERVERS: str = (
         '[{"urls":["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}]'
     )
     WEBRTC_TURN_URLS: str | None = None
     WEBRTC_TURN_USERNAME: str | None = None
     WEBRTC_TURN_CREDENTIAL: SecretStr | None = Field(default=None, repr=False)
+    WEBRTC_TURN_SHARED_SECRET: SecretStr | None = Field(default=None, repr=False)
+    WEBRTC_TURN_CREDENTIAL_TTL_SECONDS: int = 3600
+    WEBRTC_TURN_API_URL: SecretStr | None = Field(default=None, repr=False)
+    CLOUDFLARE_TURN_TOKEN_ID: str | None = None
+    CLOUDFLARE_TURN_API_TOKEN: SecretStr | None = Field(default=None, repr=False)
+    CLOUDFLARE_TURN_TTL_SECONDS: int = 86400
+    WEBRTC_TURN_CACHE_TTL_SECONDS: int = 300
+    WEBRTC_TURN_TIMEOUT_SECONDS: float = 4.0
 
     # Phase 11: Production Hardening Configuration
     MAX_REQUEST_BODY_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB limit
@@ -417,8 +441,13 @@ class Settings(BaseSettings):
     RATE_LIMIT_SENSITIVE_WINDOW_SECONDS: int = 60
 
     @property
+    def webrtc_turn_urls_parsed(self) -> list[str]:
+        """Parse configured TURN URLs from JSON array or comma-separated env."""
+        return _parse_turn_urls(self.WEBRTC_TURN_URLS)
+
+    @property
     def webrtc_ice_servers_parsed(self) -> list[dict[str, Any]]:
-        """Parse configured WebRTC ICE servers JSON list and optional TURN env."""
+        """Parse static WebRTC ICE servers JSON list and optional static TURN env."""
         valid: list[dict[str, Any]] = []
         raw = (self.WEBRTC_ICE_SERVERS or "").strip()
         if raw:
@@ -431,37 +460,33 @@ class Settings(BaseSettings):
                     if isinstance(entry, dict) and "urls" in entry:
                         valid.append(entry)
 
-        raw_turn = (self.WEBRTC_TURN_URLS or "").strip()
-        if raw_turn:
-            turn_urls: list[str] = []
-            if raw_turn.startswith("[") and raw_turn.endswith("]"):
-                try:
-                    parsed_turn = json.loads(raw_turn)
-                except json.JSONDecodeError:
-                    parsed_turn = []
-                if isinstance(parsed_turn, list):
-                    turn_urls = [
-                        str(item).strip() for item in parsed_turn if str(item).strip()
-                    ]
-            else:
-                turn_urls = [
-                    item.strip() for item in raw_turn.split(",") if item.strip()
-                ]
-            if turn_urls:
-                turn_entry: dict[str, Any] = {"urls": turn_urls}
-                if self.WEBRTC_TURN_USERNAME and self.WEBRTC_TURN_USERNAME.strip():
-                    turn_entry["username"] = self.WEBRTC_TURN_USERNAME.strip()
-                if self.WEBRTC_TURN_CREDENTIAL is not None:
-                    cred = self.WEBRTC_TURN_CREDENTIAL.get_secret_value().strip()
-                    if cred:
-                        turn_entry["credential"] = cred
-                valid.append(turn_entry)
+        turn_urls = self.webrtc_turn_urls_parsed
+        has_static_auth = bool(
+            (self.WEBRTC_TURN_USERNAME and self.WEBRTC_TURN_USERNAME.strip())
+            or (
+                self.WEBRTC_TURN_CREDENTIAL is not None
+                and self.WEBRTC_TURN_CREDENTIAL.get_secret_value().strip()
+            )
+        )
+        has_shared_secret = bool(
+            self.WEBRTC_TURN_SHARED_SECRET is not None
+            and self.WEBRTC_TURN_SHARED_SECRET.get_secret_value().strip()
+        )
+        if turn_urls and (not has_shared_secret or has_static_auth):
+            turn_entry: dict[str, Any] = {"urls": turn_urls}
+            if self.WEBRTC_TURN_USERNAME and self.WEBRTC_TURN_USERNAME.strip():
+                turn_entry["username"] = self.WEBRTC_TURN_USERNAME.strip()
+            if self.WEBRTC_TURN_CREDENTIAL is not None:
+                cred = self.WEBRTC_TURN_CREDENTIAL.get_secret_value().strip()
+                if cred:
+                    turn_entry["credential"] = cred
+            valid.append(turn_entry)
 
         return valid
 
     @property
     def webrtc_has_turn(self) -> bool:
-        """Return True when at least one configured ICE server uses turn:/turns:."""
+        """Return True when static or dynamic TURN credentials are configured."""
         for entry in self.webrtc_ice_servers_parsed:
             raw_urls = entry.get("urls")
             candidates = (
@@ -473,6 +498,23 @@ class Settings(BaseSettings):
                 lowered = str(item).strip().lower()
                 if lowered.startswith("turn:") or lowered.startswith("turns:"):
                     return True
+        if self.webrtc_turn_urls_parsed and (
+            self.WEBRTC_TURN_SHARED_SECRET is not None
+            and self.WEBRTC_TURN_SHARED_SECRET.get_secret_value().strip()
+        ):
+            return True
+        if (
+            self.CLOUDFLARE_TURN_TOKEN_ID
+            and self.CLOUDFLARE_TURN_TOKEN_ID.strip()
+            and self.CLOUDFLARE_TURN_API_TOKEN is not None
+            and self.CLOUDFLARE_TURN_API_TOKEN.get_secret_value().strip()
+        ):
+            return True
+        if (
+            self.WEBRTC_TURN_API_URL is not None
+            and self.WEBRTC_TURN_API_URL.get_secret_value().strip()
+        ):
+            return True
         return False
 
     @property
@@ -911,6 +953,16 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_POOL_TIMEOUT must be greater than 0.")
         if self.POSTGRES_MAX_CONNECTIONS_BUDGET < 1:
             raise ValueError("POSTGRES_MAX_CONNECTIONS_BUDGET must be at least 1.")
+        if self.WEBRTC_TURN_CREDENTIAL_TTL_SECONDS <= 0:
+            raise ValueError("WEBRTC_TURN_CREDENTIAL_TTL_SECONDS must be > 0.")
+        if not (60 <= self.CLOUDFLARE_TURN_TTL_SECONDS <= 172800):
+            raise ValueError(
+                "CLOUDFLARE_TURN_TTL_SECONDS must be between 60 and 172800."
+            )
+        if self.WEBRTC_TURN_CACHE_TTL_SECONDS < 0:
+            raise ValueError("WEBRTC_TURN_CACHE_TTL_SECONDS must be >= 0.")
+        if self.WEBRTC_TURN_TIMEOUT_SECONDS <= 0:
+            raise ValueError("WEBRTC_TURN_TIMEOUT_SECONDS must be > 0.")
 
         return self
 
