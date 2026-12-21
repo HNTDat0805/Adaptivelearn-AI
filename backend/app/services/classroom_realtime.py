@@ -102,7 +102,7 @@ class ClassroomRealtimeManager:
             return self._pubsub_client_factory()
         cfg = self._get_settings()
         return Redis.from_url(
-            cfg.REDIS_URL,
+            cfg.effective_redis_url,
             socket_connect_timeout=cfg.REDIS_SOCKET_CONNECT_TIMEOUT,
             socket_timeout=None,
             decode_responses=True,

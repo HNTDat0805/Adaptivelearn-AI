@@ -974,3 +974,249 @@ async def test_classroom_realtime_manager_multi_worker_redis_pubsub() -> None:
     finally:
         await worker_a.shutdown()
         await worker_b.shutdown()
+
+
+def test_settings_vercel_redis_aliases_turn_and_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Redis alias discovery, TURN parsing, and transport selection."""
+    from pydantic import SecretStr
+
+    monkeypatch.setenv("VERCEL", "1")
+    no_redis = Settings(
+        APP_ENV="test",
+        SECRET_KEY="test-vercel-settings-secret-key-min32",
+        JWT_SECRET_KEY="test-vercel-settings-jwt-key-min32",
+        WEBRTC_TURN_URLS="turn:turn.example.com:3478, turns:turn.example.com:5349",
+        WEBRTC_TURN_USERNAME="turn-user",
+        WEBRTC_TURN_CREDENTIAL=SecretStr("turn-pass"),
+    )
+    assert no_redis.uses_vercel_inmemory_redis_fallback is True
+    assert no_redis.preferred_classroom_signaling_transport == "http_polling"
+    assert no_redis.webrtc_has_turn is True
+    ice = no_redis.webrtc_ice_servers_parsed
+    assert any(
+        isinstance(entry.get("urls"), list)
+        and "turn:turn.example.com:3478" in entry["urls"]
+        and entry.get("username") == "turn-user"
+        and entry.get("credential") == "turn-pass"
+        for entry in ice
+    )
+
+    with_upstash = Settings(
+        APP_ENV="test",
+        SECRET_KEY="test-vercel-settings-secret-key-min32",
+        JWT_SECRET_KEY="test-vercel-settings-jwt-key-min32",
+        UPSTASH_REDIS_URL="rediss://default:secret@upstash.example.com:6379",
+    )
+    assert with_upstash.effective_redis_url.startswith("rediss://default:secret@")
+    assert with_upstash.uses_vercel_inmemory_redis_fallback is False
+    assert with_upstash.preferred_classroom_signaling_transport == "websocket"
+    assert with_upstash.webrtc_has_turn is False
+
+    with_kv = Settings(
+        APP_ENV="test",
+        SECRET_KEY="test-vercel-settings-secret-key-min32",
+        JWT_SECRET_KEY="test-vercel-settings-jwt-key-min32",
+        KV_URL="rediss://default:kv@kv.example.com:6379",
+    )
+    assert with_kv.effective_redis_url == "rediss://default:kv@kv.example.com:6379"
+    assert with_kv.preferred_classroom_signaling_transport == "websocket"
+
+    with_tls = Settings(
+        APP_ENV="test",
+        SECRET_KEY="test-vercel-settings-secret-key-min32",
+        JWT_SECRET_KEY="test-vercel-settings-jwt-key-min32",
+        REDIS_TLS_URL="rediss://default:tls@tls.example.com:6379",
+    )
+    assert with_tls.effective_redis_url == "rediss://default:tls@tls.example.com:6379"
+
+
+def test_migration_0014_upgrade_downgrade(tmp_path: Path) -> None:
+    """Verify migration 0014 upgrades cleanly to head and downgrades to 0013."""
+    db_file = tmp_path / "alembic_test_0014.db"
+    alembic_cfg = Config("alembic.ini")
+    alembic_cfg.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db_file}")
+
+    command.upgrade(alembic_cfg, "head")
+    command.downgrade(alembic_cfg, "0013_split_teacher_student")
+    command.upgrade(alembic_cfg, "head")
+
+
+@pytest.mark.asyncio
+async def test_classroom_http_signaling_relay_and_rbac(
+    classroom_test_env: dict[str, Any],
+) -> None:
+    """HTTP signaling fallback relays SDP/ICE/presence and enforces RBAC."""
+    app = classroom_test_env["app"]
+    cls = classroom_test_env["class"]
+    teacher = classroom_test_env["teacher"]
+    student = classroom_test_env["student"]
+    headers_teacher = {"Authorization": f"Bearer {classroom_test_env['token_teacher']}"}
+    headers_student = {"Authorization": f"Bearer {classroom_test_env['token_student']}"}
+    headers_outsider = {
+        "Authorization": f"Bearer {classroom_test_env['token_outsider']}"
+    }
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        created = await client.post(
+            "/api/v1/classrooms/sessions",
+            json={"class_id": str(cls.id), "start_immediately": True},
+            headers=headers_teacher,
+        )
+        assert created.status_code == 201
+        session_id = created.json()["id"]
+        caps = created.json()["media_capabilities"]
+        assert caps["has_turn"] is False
+        assert caps["signaling_transport"] == "websocket"
+
+        # Outsider is blocked from both POST and GET signals
+        assert (
+            await client.post(
+                f"/api/v1/classrooms/sessions/{session_id}/signals",
+                json={"signals": [{"signal_type": "peer_online"}]},
+                headers=headers_outsider,
+            )
+        ).status_code == 403
+        assert (
+            await client.get(
+                f"/api/v1/classrooms/sessions/{session_id}/signals",
+                headers=headers_outsider,
+            )
+        ).status_code == 403
+
+        # Teacher announces online + heartbeat
+        t_online = await client.post(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            json={
+                "signals": [
+                    {"signal_type": "peer_online"},
+                    {"signal_type": "peer_heartbeat"},
+                ]
+            },
+            headers=headers_teacher,
+        )
+        assert t_online.status_code == 200
+        assert t_online.json()["accepted"] == 2
+        teacher_cursor = t_online.json()["latest_id"]
+
+        # Student polls with after_id=0: sees peer_online, NOT peer_heartbeat
+        s_poll_initial = await client.get(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            params={"after_id": 0},
+            headers=headers_student,
+        )
+        assert s_poll_initial.status_code == 200
+        s_initial_data = s_poll_initial.json()
+        assert str(teacher.id) in s_initial_data["peer_user_ids"]
+        assert [s["event"] for s in s_initial_data["signals"]] == ["peer_online"]
+        student_cursor = s_initial_data["latest_id"]
+
+        # Teacher sends targeted offer + ICE candidate to student
+        offer_res = await client.post(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            json={
+                "signals": [
+                    {
+                        "signal_type": "webrtc_offer",
+                        "target_user_id": str(student.id),
+                        "payload": {"type": "offer", "sdp": "v=0-offer"},
+                    },
+                    {
+                        "signal_type": "webrtc_ice_candidate",
+                        "target_user_id": str(student.id),
+                        "payload": {"candidate": "candidate:1 1 UDP 1 127.0.0.1 9"},
+                    },
+                ]
+            },
+            headers=headers_teacher,
+        )
+        assert offer_res.status_code == 200
+        assert offer_res.json()["accepted"] == 2
+
+        # Student receives both targeted events after previous cursor
+        s_poll_next = await client.get(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            params={"after_id": student_cursor},
+            headers=headers_student,
+        )
+        assert s_poll_next.status_code == 200
+        s_events = s_poll_next.json()["signals"]
+        assert [e["event"] for e in s_events] == [
+            "webrtc_offer",
+            "webrtc_ice_candidate",
+        ]
+        assert s_events[0]["payload"]["sdp"] == "v=0-offer"
+        next_student_cursor = s_poll_next.json()["latest_id"]
+
+        # Polling again with updated cursor returns empty signals AND preserves cursor
+        # even after the same user inserts higher-ID outgoing signals.
+        await client.post(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            json={
+                "signals": [
+                    {
+                        "signal_type": "webrtc_ice_candidate",
+                        "target_user_id": str(teacher.id),
+                        "payload": {"candidate": "candidate:student-self"},
+                    }
+                ]
+            },
+            headers=headers_student,
+        )
+        s_poll_empty = await client.get(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            params={"after_id": next_student_cursor},
+            headers=headers_student,
+        )
+        assert s_poll_empty.status_code == 200
+        assert s_poll_empty.json()["signals"] == []
+        assert s_poll_empty.json()["latest_id"] == next_student_cursor
+
+        # Student replies with webrtc_answer
+        ans_res = await client.post(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            json={
+                "signals": [
+                    {
+                        "signal_type": "webrtc_answer",
+                        "target_user_id": str(teacher.id),
+                        "payload": {"type": "answer", "sdp": "v=0-answer"},
+                    }
+                ]
+            },
+            headers=headers_student,
+        )
+        assert ans_res.status_code == 200
+
+        t_poll = await client.get(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            params={"after_id": teacher_cursor},
+            headers=headers_teacher,
+        )
+        assert t_poll.status_code == 200
+        t_data = t_poll.json()
+        assert str(student.id) in t_data["peer_user_ids"]
+        assert [e["event"] for e in t_data["signals"]] == [
+            "webrtc_ice_candidate",
+            "webrtc_answer",
+        ]
+        assert t_data["signals"][1]["payload"]["sdp"] == "v=0-answer"
+
+        # Student marks peer_offline -> dropped from active peer_user_ids
+        await client.post(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            json={"signals": [{"signal_type": "peer_offline"}]},
+            headers=headers_student,
+        )
+        t_poll_after = await client.get(
+            f"/api/v1/classrooms/sessions/{session_id}/signals",
+            params={"after_id": t_data["latest_id"]},
+            headers=headers_teacher,
+        )
+        assert t_poll_after.status_code == 200
+        assert str(student.id) not in t_poll_after.json()["peer_user_ids"]
+        assert [e["event"] for e in t_poll_after.json()["signals"]] == ["peer_offline"]

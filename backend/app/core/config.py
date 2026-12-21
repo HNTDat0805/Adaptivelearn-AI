@@ -66,6 +66,11 @@ def _is_local_database_url(url: str) -> bool:
     return "@localhost" in url or "@127.0.0.1" in url
 
 
+def _is_local_redis_url(url: str) -> bool:
+    """Return True when a Redis URL targets localhost or loopback."""
+    return "localhost" in url or "127.0.0.1" in url
+
+
 def parse_asyncpg_url_and_connect_args(
     raw_url: str, *, is_vercel_serverless: bool = False
 ) -> tuple[str, dict[str, Any]]:
@@ -178,6 +183,9 @@ class Settings(BaseSettings):
 
     # Redis Configuration
     REDIS_URL: str = "redis://localhost:6379/0"
+    REDIS_TLS_URL: str | None = None
+    UPSTASH_REDIS_URL: str | None = None
+    KV_URL: str | None = None
     REDIS_SOCKET_TIMEOUT: float = 5.0
     REDIS_SOCKET_CONNECT_TIMEOUT: float = 5.0
     REDIS_MAX_CONNECTIONS: int = 50
@@ -377,6 +385,9 @@ class Settings(BaseSettings):
     WEBRTC_ICE_SERVERS: str = (
         '[{"urls":["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}]'
     )
+    WEBRTC_TURN_URLS: str | None = None
+    WEBRTC_TURN_USERNAME: str | None = None
+    WEBRTC_TURN_CREDENTIAL: SecretStr | None = Field(default=None, repr=False)
 
     # Phase 11: Production Hardening Configuration
     MAX_REQUEST_BODY_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB limit
@@ -407,21 +418,93 @@ class Settings(BaseSettings):
 
     @property
     def webrtc_ice_servers_parsed(self) -> list[dict[str, Any]]:
-        """Parse configured WebRTC ICE servers JSON list safely."""
-        raw = (self.WEBRTC_ICE_SERVERS or "").strip()
-        if not raw:
-            return []
-        try:
-            parsed = json.loads(raw)
-        except json.JSONDecodeError:
-            return []
-        if not isinstance(parsed, list):
-            return []
+        """Parse configured WebRTC ICE servers JSON list and optional TURN env."""
         valid: list[dict[str, Any]] = []
-        for entry in parsed:
-            if isinstance(entry, dict) and "urls" in entry:
-                valid.append(entry)
+        raw = (self.WEBRTC_ICE_SERVERS or "").strip()
+        if raw:
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError:
+                parsed = []
+            if isinstance(parsed, list):
+                for entry in parsed:
+                    if isinstance(entry, dict) and "urls" in entry:
+                        valid.append(entry)
+
+        raw_turn = (self.WEBRTC_TURN_URLS or "").strip()
+        if raw_turn:
+            turn_urls: list[str] = []
+            if raw_turn.startswith("[") and raw_turn.endswith("]"):
+                try:
+                    parsed_turn = json.loads(raw_turn)
+                except json.JSONDecodeError:
+                    parsed_turn = []
+                if isinstance(parsed_turn, list):
+                    turn_urls = [
+                        str(item).strip() for item in parsed_turn if str(item).strip()
+                    ]
+            else:
+                turn_urls = [
+                    item.strip() for item in raw_turn.split(",") if item.strip()
+                ]
+            if turn_urls:
+                turn_entry: dict[str, Any] = {"urls": turn_urls}
+                if self.WEBRTC_TURN_USERNAME and self.WEBRTC_TURN_USERNAME.strip():
+                    turn_entry["username"] = self.WEBRTC_TURN_USERNAME.strip()
+                if self.WEBRTC_TURN_CREDENTIAL is not None:
+                    cred = self.WEBRTC_TURN_CREDENTIAL.get_secret_value().strip()
+                    if cred:
+                        turn_entry["credential"] = cred
+                valid.append(turn_entry)
+
         return valid
+
+    @property
+    def webrtc_has_turn(self) -> bool:
+        """Return True when at least one configured ICE server uses turn:/turns:."""
+        for entry in self.webrtc_ice_servers_parsed:
+            raw_urls = entry.get("urls")
+            candidates = (
+                raw_urls
+                if isinstance(raw_urls, list)
+                else ([raw_urls] if isinstance(raw_urls, str) else [])
+            )
+            for item in candidates:
+                lowered = str(item).strip().lower()
+                if lowered.startswith("turn:") or lowered.startswith("turns:"):
+                    return True
+        return False
+
+    @property
+    def effective_redis_url(self) -> str:
+        """Resolve the active Redis URL, checking Vercel/Upstash aliases."""
+        if self.is_vercel_serverless:
+            for candidate in (
+                self.REDIS_URL,
+                self.REDIS_TLS_URL,
+                self.UPSTASH_REDIS_URL,
+                self.KV_URL,
+            ):
+                if candidate and not _is_local_redis_url(candidate):
+                    return candidate
+            return self.REDIS_URL
+        if "REDIS_URL" in self.model_fields_set:
+            return self.REDIS_URL
+        return (
+            self.REDIS_TLS_URL
+            or self.UPSTASH_REDIS_URL
+            or self.KV_URL
+            or self.REDIS_URL
+        )
+
+    @property
+    def preferred_classroom_signaling_transport(
+        self,
+    ) -> Literal["websocket", "http_polling"]:
+        """Choose default classroom signaling transport for the current runtime."""
+        if self.is_vercel_serverless and self.uses_vercel_inmemory_redis_fallback:
+            return "http_polling"
+        return "websocket"
 
     @property
     def redis_total_connection_budget(self) -> int:
@@ -514,9 +597,9 @@ class Settings(BaseSettings):
 
     @property
     def uses_vercel_inmemory_redis_fallback(self) -> bool:
-        """Return True when Vercel has no remote REDIS_URL configured."""
-        return self.is_vercel_serverless and (
-            "localhost" in self.REDIS_URL or "127.0.0.1" in self.REDIS_URL
+        """Return True when Vercel has no remote Redis URL configured."""
+        return self.is_vercel_serverless and _is_local_redis_url(
+            self.effective_redis_url
         )
 
     @property
@@ -596,12 +679,25 @@ class Settings(BaseSettings):
                     "DATABASE_URL must be explicitly configured when "
                     f"APP_ENV='{self.APP_ENV}' (no development default is used)."
                 )
-            for required in ("REDIS_URL", "ALLOWED_ORIGINS"):
-                if required not in self.model_fields_set:
-                    raise ValueError(
-                        f"{required} must be explicitly configured when "
-                        f"APP_ENV='{self.APP_ENV}' (no development default is used)."
-                    )
+            redis_configured = any(
+                field in self.model_fields_set
+                for field in (
+                    "REDIS_URL",
+                    "REDIS_TLS_URL",
+                    "UPSTASH_REDIS_URL",
+                    "KV_URL",
+                )
+            )
+            if not redis_configured:
+                raise ValueError(
+                    "REDIS_URL must be explicitly configured when "
+                    f"APP_ENV='{self.APP_ENV}' (no development default is used)."
+                )
+            if "ALLOWED_ORIGINS" not in self.model_fields_set:
+                raise ValueError(
+                    "ALLOWED_ORIGINS must be explicitly configured when "
+                    f"APP_ENV='{self.APP_ENV}' (no development default is used)."
+                )
 
             if self.FIRST_SUPERUSER_PASSWORD is not None and (
                 _is_placeholder(self.FIRST_SUPERUSER_PASSWORD)

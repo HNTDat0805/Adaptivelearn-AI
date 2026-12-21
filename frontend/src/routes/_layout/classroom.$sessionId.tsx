@@ -113,24 +113,79 @@ function MediaStreamVideo({
   )
 }
 
-function MediaStreamAudio({ stream }: { stream: MediaStream | null }) {
+function MediaStreamAudio({
+  stream,
+  unlockEpoch = 0,
+  onAutoplayBlocked,
+}: {
+  stream: MediaStream | null
+  unlockEpoch?: number
+  onAutoplayBlocked?: () => void
+}) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const onBlockedRef = useRef(onAutoplayBlocked)
+  onBlockedRef.current = onAutoplayBlocked
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: unlockEpoch intentionally triggers retry playback after user gesture
   useEffect(() => {
     const el = audioRef.current
     if (!el) return
     if (el.srcObject !== stream) {
       el.srcObject = stream
     }
-    if (stream) {
-      void el.play().catch(() => {})
+    if (!stream) return
+
+    const tryPlay = () => {
+      const liveAudioTracks = stream
+        .getAudioTracks()
+        .filter((t) => t.readyState === "live")
+      if (liveAudioTracks.length === 0) return
+      void el.play().catch((err: unknown) => {
+        const name =
+          err && typeof err === "object" && "name" in err
+            ? String((err as { name: string }).name)
+            : ""
+        if (name === "NotAllowedError") {
+          onBlockedRef.current?.()
+        }
+      })
     }
-  }, [stream])
+
+    const trackedAudio = new Set<MediaStreamTrack>()
+    const bindTrack = (track: MediaStreamTrack) => {
+      if (track.kind !== "audio" || trackedAudio.has(track)) return
+      trackedAudio.add(track)
+      track.addEventListener("unmute", tryPlay)
+    }
+
+    for (const t of stream.getAudioTracks()) {
+      bindTrack(t)
+    }
+
+    const handleAddTrack = (evt: MediaStreamTrackEvent) => {
+      if (evt.track.kind === "audio") {
+        bindTrack(evt.track)
+        tryPlay()
+      }
+    }
+
+    el.addEventListener("loadedmetadata", tryPlay)
+    stream.addEventListener("addtrack", handleAddTrack)
+    tryPlay()
+
+    return () => {
+      el.removeEventListener("loadedmetadata", tryPlay)
+      stream.removeEventListener("addtrack", handleAddTrack)
+      for (const t of trackedAudio) {
+        t.removeEventListener("unmute", tryPlay)
+      }
+    }
+  }, [stream, unlockEpoch])
 
   if (!stream || stream.getAudioTracks().length === 0) return null
   return (
     // biome-ignore lint/a11y/useMediaCaption: live WebRTC peer audio stream has no pre-recorded captions
-    <audio ref={audioRef} autoPlay playsInline className="hidden" />
+    <audio ref={audioRef} autoPlay playsInline className="sr-only" />
   )
 }
 
@@ -183,6 +238,8 @@ function ClassroomRoomPage() {
   })
   const [selectedNotice, setSelectedNotice] =
     useState<ClassroomAttentionNoticeItem | null>(null)
+  const [audioAutoplayBlocked, setAudioAutoplayBlocked] = useState(false)
+  const [audioUnlockEpoch, setAudioUnlockEpoch] = useState(0)
   const lobbyEnteredRef = useRef(false)
   const explicitlyLeftRef = useRef(false)
   const reenterMediaSyncedRef = useRef(false)
@@ -338,6 +395,20 @@ function ClassroomRoomPage() {
       !isCreatorHost,
   )
 
+  useEffect(() => {
+    if (!audioAutoplayBlocked) return
+    const unlock = () => {
+      setAudioUnlockEpoch((n) => n + 1)
+      setAudioAutoplayBlocked(false)
+    }
+    window.addEventListener("pointerdown", unlock, { once: true })
+    window.addEventListener("keydown", unlock, { once: true })
+    return () => {
+      window.removeEventListener("pointerdown", unlock)
+      window.removeEventListener("keydown", unlock)
+    }
+  }, [audioAutoplayBlocked])
+
   const rtc = useClassroomWebRTC({
     sessionId,
     selfUserId: user?.id ?? "",
@@ -348,6 +419,8 @@ function ClassroomRoomPage() {
         user?.id,
     ),
     iceServers: sessionDetail?.ice_servers ?? [],
+    preferredSignalingTransport:
+      sessionDetail?.media_capabilities?.signaling_transport,
     onParticipantUpdate: (participant) => {
       setLiveParticipants((prev) => {
         const list = prev ? [...prev] : []
@@ -474,6 +547,7 @@ function ClassroomRoomPage() {
     []
   ).filter((p) => p.participant_status === "JOINED" && p.user_id !== user?.id)
   const missingPeerConnection = remoteParticipantsForSync.some((p) => {
+    if (rtc.failedPeers[p.user_id]) return false
     const state = rtc.peerConnectionStates[p.user_id]
     return !state || state === "failed" || state === "closed"
   })
@@ -1350,6 +1424,43 @@ function ClassroomRoomPage() {
         </div>
       )}
 
+      {audioAutoplayBlocked && (
+        <button
+          type="button"
+          data-testid="classroom-audio-unlock-banner"
+          onClick={() => {
+            setAudioUnlockEpoch((n) => n + 1)
+            setAudioAutoplayBlocked(false)
+          }}
+          className="rounded-lg border border-warning/40 bg-warning/15 px-4 py-2 text-xs text-foreground flex items-center justify-between gap-2 hover:bg-warning/20 transition-colors cursor-pointer text-left"
+        >
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle
+              className="size-4 text-warning shrink-0"
+              aria-hidden="true"
+            />
+            Trình duyệt đang chặn âm thanh phòng học — Nhấn để bật loa
+          </span>
+          <span className="text-[11px] font-semibold text-primary shrink-0">
+            Bật loa
+          </span>
+        </button>
+      )}
+
+      {(rtc.signalingStatus === "error" ||
+        rtc.signalingStatus === "disconnected") && (
+        <div
+          data-testid="classroom-signaling-banner"
+          className="rounded-lg border border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground flex items-center gap-2"
+        >
+          <Loader2
+            className="size-3.5 animate-spin shrink-0"
+            aria-hidden="true"
+          />
+          <span>Đang kết nối lại máy chủ tín hiệu...</span>
+        </div>
+      )}
+
       {rtc.mediaError && (
         <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1396,6 +1507,7 @@ function ClassroomRoomPage() {
             {remoteScreenShares.map((p) => {
               const remoteScreen = rtc.remoteScreenStreams[p.user_id] ?? null
               const pcState = rtc.peerConnectionStates[p.user_id]
+              const isPeerFailed = Boolean(rtc.failedPeers[p.user_id])
               const hasLiveScreen =
                 Boolean(remoteScreen) &&
                 remoteScreen!
@@ -1420,10 +1532,30 @@ function ClassroomRoomPage() {
                         aria-hidden="true"
                       />
                       <span className="text-xs">
-                        {pcState === "connected"
-                          ? "Đang nhận màn hình chia sẻ..."
-                          : "Đang kết nối..."}
+                        {isPeerFailed
+                          ? "Không thể kết nối trực tiếp (NAT/Firewall)"
+                          : pcState === "connected"
+                            ? "Đang nhận màn hình chia sẻ..."
+                            : "Đang kết nối..."}
                       </span>
+                      {isPeerFailed && (
+                        <>
+                          {!sessionDetail.media_capabilities.has_turn && (
+                            <span className="text-[10px] text-white/60">
+                              Chưa cấu hình máy chủ TURN
+                            </span>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-7 px-3 text-xs mt-0.5"
+                            onClick={() => rtc.retryPeerConnection(p.user_id)}
+                          >
+                            Thử lại
+                          </Button>
+                        </>
+                      )}
                     </div>
                   )}
                   <div className="absolute bottom-2.5 left-2.5 rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white flex items-center gap-1.5">
@@ -1471,6 +1603,7 @@ function ClassroomRoomPage() {
             {remoteParticipants.map((p) => {
               const stream = rtc.remoteStreams[p.user_id] ?? null
               const pcState = rtc.peerConnectionStates[p.user_id]
+              const isPeerFailed = Boolean(rtc.failedPeers[p.user_id])
               const hasLiveVideo =
                 Boolean(stream) &&
                 stream!.getVideoTracks().some((t) => t.readyState === "live")
@@ -1485,7 +1618,11 @@ function ClassroomRoomPage() {
                   className="relative aspect-video rounded-xl overflow-hidden bg-foreground/95 border border-border flex items-center justify-center"
                 >
                   {/* Always play remote microphone audio even when camera is off */}
-                  <MediaStreamAudio stream={stream} />
+                  <MediaStreamAudio
+                    stream={stream}
+                    unlockEpoch={audioUnlockEpoch}
+                    onAutoplayBlocked={() => setAudioAutoplayBlocked(true)}
+                  />
                   {showRemoteVideo ? (
                     <MediaStreamVideo
                       stream={stream}
@@ -1498,12 +1635,32 @@ function ClassroomRoomPage() {
                         {getInitials(p.full_name || p.email || "U")}
                       </div>
                       <span className="text-[11px] text-surface/75">
-                        {!p.camera_enabled
-                          ? "Đang tắt camera"
-                          : pcState === "connected"
-                            ? "Đang nhận hình ảnh..."
-                            : "Đang kết nối..."}
+                        {isPeerFailed
+                          ? "Không thể kết nối trực tiếp (NAT/Firewall)"
+                          : !p.camera_enabled
+                            ? "Đang tắt camera"
+                            : pcState === "connected"
+                              ? "Đang nhận hình ảnh..."
+                              : "Đang kết nối..."}
                       </span>
+                      {isPeerFailed && (
+                        <div className="flex flex-col items-center gap-1">
+                          {!sessionDetail.media_capabilities.has_turn && (
+                            <span className="text-[10px] text-surface/60">
+                              Chưa cấu hình máy chủ TURN
+                            </span>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-7 px-3 text-xs"
+                            onClick={() => rtc.retryPeerConnection(p.user_id)}
+                          >
+                            Thử lại
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
 

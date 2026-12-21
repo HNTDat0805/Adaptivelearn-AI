@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,6 +45,10 @@ from backend.app.schemas.classroom import (
     ClassroomSessionListResponse,
     ClassroomSessionResponse,
     ClassroomSessionUpdate,
+    ClassroomSignalBatchCreate,
+    ClassroomSignalItemResponse,
+    ClassroomSignalPollResponse,
+    ClassroomSignalSendResponse,
 )
 from backend.app.services.classroom_realtime import (
     ClassroomRealtimeManager,
@@ -96,7 +102,9 @@ class ClassroomService:
             signaling_available=True,
             transport_mode=ClassroomRoomMode.WEBRTC_P2P_MESH.value,
             has_stun_turn=len(ice_servers) > 0,
+            has_turn=self._settings.webrtc_has_turn,
             has_sfu=False,
+            signaling_transport=self._settings.preferred_classroom_signaling_transport,
             recommended_max_participants=6,
         )
 
@@ -988,3 +996,181 @@ class ClassroomService:
             },
         )
         return serialized
+
+    async def send_signals(
+        self,
+        *,
+        user: User,
+        session_id: uuid.UUID,
+        payload: ClassroomSignalBatchCreate,
+    ) -> ClassroomSignalSendResponse:
+        """Persist HTTP signaling events and bridge them to connected WS peers."""
+        _, is_manager = await self.verify_ws_access(
+            user=user,
+            session_id=session_id,
+        )
+        user_name = user.full_name or user.email
+        room_role = "HOST" if is_manager else "PARTICIPANT"
+
+        filtered_items = [
+            item for item in payload.signals if item.target_user_id != user.id
+        ]
+        persist_items: list[tuple[str, uuid.UUID | None, str | None]] = [
+            (
+                item.signal_type,
+                item.target_user_id,
+                json.dumps(item.payload) if item.payload is not None else None,
+            )
+            for item in filtered_items
+        ]
+
+        now = datetime.now(UTC)
+        created_rows = await self._repo.create_signals(
+            session_id=session_id,
+            sender_id=user.id,
+            items=persist_items,
+        )
+        await self._repo.prune_expired_signals(
+            session_id=session_id,
+            older_than=now - timedelta(seconds=180),
+        )
+        latest_id = await self._repo.get_latest_signal_id(session_id)
+        db_peers = await self._repo.list_active_signal_peer_ids(
+            session_id=session_id,
+            exclude_user_id=user.id,
+            since=now - timedelta(seconds=60),
+        )
+        await self._session.commit()
+
+        # Best-effort bridge to any peers connected over WebSocket.
+        for item in filtered_items:
+            if item.signal_type == "peer_online":
+                await self._realtime.broadcast_to_room(
+                    session_id,
+                    {
+                        "event": "peer_online",
+                        "session_id": str(session_id),
+                        "user_id": str(user.id),
+                        "user_name": user_name,
+                        "room_role": room_role,
+                    },
+                    exclude_user_id=user.id,
+                )
+            elif item.signal_type == "peer_offline":
+                await self._realtime.broadcast_to_room(
+                    session_id,
+                    {
+                        "event": "peer_offline",
+                        "session_id": str(session_id),
+                        "user_id": str(user.id),
+                    },
+                    exclude_user_id=user.id,
+                )
+            elif (
+                item.signal_type
+                in (
+                    "webrtc_offer",
+                    "webrtc_answer",
+                    "webrtc_ice_candidate",
+                    "webrtc_request_offer",
+                )
+                and item.target_user_id is not None
+            ):
+                await self._realtime.send_to_user(
+                    session_id=session_id,
+                    target_user_id=item.target_user_id,
+                    payload={
+                        "event": item.signal_type,
+                        "session_id": str(session_id),
+                        "from_user_id": str(user.id),
+                        "from_user_name": user_name,
+                        "payload": item.payload,
+                    },
+                )
+
+        ws_peers = await self._realtime.list_connected_user_ids(session_id)
+        merged_peers = sorted(
+            {pid for pid in (*db_peers, *ws_peers) if pid != user.id},
+            key=str,
+        )
+        return ClassroomSignalSendResponse(
+            accepted=len(created_rows),
+            latest_id=latest_id,
+            peer_user_ids=merged_peers,
+        )
+
+    async def poll_signals(
+        self,
+        *,
+        user: User,
+        session_id: uuid.UUID,
+        after_id: int | None = None,
+    ) -> ClassroomSignalPollResponse:
+        """Poll pending HTTP signaling events and active peer IDs."""
+        session_obj, _ = await self.verify_ws_access(
+            user=user,
+            session_id=session_id,
+        )
+        now = datetime.now(UTC)
+        db_peers = await self._repo.list_active_signal_peer_ids(
+            session_id=session_id,
+            exclude_user_id=user.id,
+            since=now - timedelta(seconds=60),
+        )
+        ws_peers = await self._realtime.list_connected_user_ids(session_id)
+        merged_peers = sorted(
+            {pid for pid in (*db_peers, *ws_peers) if pid != user.id},
+            key=str,
+        )
+
+        if after_id is None:
+            latest_id = await self._repo.get_latest_signal_id(session_id)
+            return ClassroomSignalPollResponse(
+                latest_id=latest_id,
+                peer_user_ids=merged_peers,
+                signals=[],
+            )
+
+        rows = await self._repo.list_signals_for_user(
+            session_id=session_id,
+            recipient_id=user.id,
+            after_id=after_id,
+            since=now - timedelta(seconds=90),
+        )
+        name_map: dict[uuid.UUID, str] = {}
+        if session_obj.host:
+            name_map[session_obj.host_id] = (
+                session_obj.host.full_name or session_obj.host.email
+            )
+        for p in session_obj.participants or []:
+            if p.user:
+                name_map[p.user_id] = p.user.full_name or p.user.email
+
+        items: list[ClassroomSignalItemResponse] = []
+        for row in rows:
+            parsed_payload: Any = None
+            if row.payload_json is not None:
+                try:
+                    parsed_payload = json.loads(row.payload_json)
+                except json.JSONDecodeError:
+                    parsed_payload = None
+            items.append(
+                ClassroomSignalItemResponse(
+                    id=row.id,
+                    event=row.signal_type,
+                    session_id=row.session_id,
+                    from_user_id=row.sender_id,
+                    from_user_name=name_map.get(row.sender_id, "Thành viên lớp học"),
+                    target_user_id=row.target_user_id,
+                    payload=parsed_payload,
+                    created_at=row.created_at,
+                )
+            )
+
+        next_cursor = rows[-1].id if rows else after_id
+
+        return ClassroomSignalPollResponse(
+            latest_id=next_cursor,
+            peer_user_ids=merged_peers,
+            signals=items,
+        )

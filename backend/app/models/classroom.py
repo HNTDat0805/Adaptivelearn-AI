@@ -8,15 +8,17 @@ dedicated classroom WebSocket channel (separate from exam monitoring).
 """
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -231,3 +233,43 @@ class ClassroomChatMessage(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="chat_messages",
         lazy="selectin",
     )
+
+
+class ClassroomSignalMessage(Base):
+    """Short-lived DB-backed WebRTC signaling relay for multi-instance serverless."""
+
+    __tablename__ = "classroom_signals"
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("classroom_sessions.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    sender_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    target_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
+    )
+    signal_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+        index=True,
+    )
+
+    __table_args__ = (Index("ix_classroom_signals_session_id_id", "session_id", "id"),)

@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,8 +20,68 @@ class ClassroomMediaCapabilities(BaseModel):
     signaling_available: bool = True
     transport_mode: str = ClassroomRoomMode.WEBRTC_P2P_MESH.value
     has_stun_turn: bool = False
+    has_turn: bool = False
     has_sfu: bool = False
+    signaling_transport: Literal["websocket", "http_polling"] = "websocket"
     recommended_max_participants: int = 6
+
+
+ClassroomSignalType = Literal[
+    "peer_online",
+    "peer_offline",
+    "peer_heartbeat",
+    "webrtc_offer",
+    "webrtc_answer",
+    "webrtc_ice_candidate",
+    "webrtc_request_offer",
+]
+
+
+class ClassroomSignalCreateItem(BaseModel):
+    """Single WebRTC signaling event submitted over HTTP fallback transport."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    signal_type: ClassroomSignalType
+    target_user_id: uuid.UUID | None = None
+    payload: Any = None
+
+
+class ClassroomSignalBatchCreate(BaseModel):
+    """Batch of WebRTC signaling events submitted over HTTP fallback transport."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    signals: list[ClassroomSignalCreateItem] = Field(min_length=1, max_length=50)
+
+
+class ClassroomSignalItemResponse(BaseModel):
+    """Normalized signaling event returned by HTTP polling relay."""
+
+    id: int
+    event: str
+    session_id: uuid.UUID
+    from_user_id: uuid.UUID
+    from_user_name: str
+    target_user_id: uuid.UUID | None = None
+    payload: Any = None
+    created_at: datetime
+
+
+class ClassroomSignalPollResponse(BaseModel):
+    """Cursor-based polling response for HTTP signaling relay."""
+
+    latest_id: int
+    peer_user_ids: list[uuid.UUID] = Field(default_factory=list)
+    signals: list[ClassroomSignalItemResponse] = Field(default_factory=list)
+
+
+class ClassroomSignalSendResponse(BaseModel):
+    """Acknowledgement returned when HTTP signaling events are persisted."""
+
+    accepted: int
+    latest_id: int
+    peer_user_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
 class ClassroomIceServer(BaseModel):

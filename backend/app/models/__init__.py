@@ -30,6 +30,7 @@ from backend.app.models.classroom import (
     ClassroomRoomMode,
     ClassroomSession,
     ClassroomSessionStatus,
+    ClassroomSignalMessage,
 )
 from backend.app.models.course import (
     Class,
@@ -132,4 +133,5 @@ __all__ = [
     "ClassroomParticipantRole",
     "ClassroomParticipantStatus",
     "ClassroomChatMessage",
+    "ClassroomSignalMessage",
 ]

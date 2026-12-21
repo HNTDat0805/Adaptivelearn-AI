@@ -18,8 +18,48 @@ export interface ClassroomMediaCapabilities {
   signaling_available: boolean
   transport_mode: string
   has_stun_turn: boolean
+  has_turn?: boolean
   has_sfu: boolean
+  signaling_transport?: "websocket" | "http_polling"
   recommended_max_participants: number
+}
+
+export type ClassroomSignalType =
+  | "peer_online"
+  | "peer_offline"
+  | "peer_heartbeat"
+  | "webrtc_offer"
+  | "webrtc_answer"
+  | "webrtc_ice_candidate"
+  | "webrtc_request_offer"
+
+export interface ClassroomSignalPayloadItem {
+  signal_type: ClassroomSignalType
+  target_user_id?: string | null
+  payload?: unknown
+}
+
+export interface ClassroomSignalEventItem {
+  id: number
+  event: string
+  session_id: string
+  from_user_id: string
+  from_user_name: string
+  target_user_id?: string | null
+  payload?: unknown
+  created_at: string
+}
+
+export interface ClassroomSignalPollResponse {
+  latest_id: number
+  peer_user_ids: string[]
+  signals: ClassroomSignalEventItem[]
+}
+
+export interface ClassroomSignalSendResponse {
+  accepted: number
+  latest_id: number
+  peer_user_ids: string[]
 }
 
 export interface ClassroomParticipantItem {
@@ -267,6 +307,32 @@ export const ClassroomService = {
     const res = await client.instance.post<ClassroomChatMessageItem>(
       `/api/v1/classrooms/sessions/${sessionId}/messages`,
       { message_text: messageText },
+    )
+    return res.data
+  },
+
+  async sendSignals(
+    sessionId: string,
+    signals: ClassroomSignalPayloadItem[],
+  ): Promise<ClassroomSignalSendResponse> {
+    const res = await client.instance.post<ClassroomSignalSendResponse>(
+      `/api/v1/classrooms/sessions/${sessionId}/signals`,
+      { signals },
+    )
+    return res.data
+  },
+
+  async pollSignals(
+    sessionId: string,
+    afterId?: number,
+  ): Promise<ClassroomSignalPollResponse> {
+    const params: Record<string, number> = {}
+    if (typeof afterId === "number") {
+      params.after_id = afterId
+    }
+    const res = await client.instance.get<ClassroomSignalPollResponse>(
+      `/api/v1/classrooms/sessions/${sessionId}/signals`,
+      { params },
     )
     return res.data
   },

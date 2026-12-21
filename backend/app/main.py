@@ -314,6 +314,101 @@ async def _ensure_exam_proctoring_schema_columns(
     return altered
 
 
+async def _ensure_classroom_signals_table(
+    engine: AsyncEngine, *, is_postgres: bool
+) -> bool:
+    """Idempotently create classroom_signals table on pre-existing serverless DBs."""
+    if is_postgres:
+        async with engine.connect() as conn:
+            table_ref = (
+                await conn.execute(
+                    text("SELECT to_regclass('public.classroom_signals')")
+                )
+            ).scalar_one_or_none()
+            if table_ref is not None:
+                return False
+
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT pg_advisory_xact_lock(742819)"))
+            table_ref = (
+                await conn.execute(
+                    text("SELECT to_regclass('public.classroom_signals')")
+                )
+            ).scalar_one_or_none()
+            if table_ref is not None:
+                return False
+            await conn.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS classroom_signals ("
+                    "id BIGSERIAL PRIMARY KEY, "
+                    "session_id UUID NOT NULL REFERENCES classroom_sessions(id) "
+                    "ON DELETE CASCADE, "
+                    "sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+                    "target_user_id UUID REFERENCES users(id) ON DELETE CASCADE, "
+                    "signal_type VARCHAR(64) NOT NULL, "
+                    "payload_json TEXT, "
+                    "created_at TIMESTAMPTZ NOT NULL"
+                    ")"
+                )
+            )
+            for idx_sql in (
+                "CREATE INDEX IF NOT EXISTS ix_classroom_signals_session_id "
+                "ON classroom_signals (session_id)",
+                "CREATE INDEX IF NOT EXISTS ix_classroom_signals_sender_id "
+                "ON classroom_signals (sender_id)",
+                "CREATE INDEX IF NOT EXISTS ix_classroom_signals_target_user_id "
+                "ON classroom_signals (target_user_id)",
+                "CREATE INDEX IF NOT EXISTS ix_classroom_signals_created_at "
+                "ON classroom_signals (created_at)",
+                "CREATE INDEX IF NOT EXISTS ix_classroom_signals_session_id_id "
+                "ON classroom_signals (session_id, id)",
+            ):
+                await conn.execute(text(idx_sql))
+        return True
+
+    async with engine.connect() as conn:
+        exists_row = (
+            await conn.execute(
+                text(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type='table' AND name='classroom_signals'"
+                )
+            )
+        ).first()
+        if exists_row is not None:
+            return False
+
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS classroom_signals ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "session_id CHAR(32) NOT NULL REFERENCES classroom_sessions(id) "
+                "ON DELETE CASCADE, "
+                "sender_id CHAR(32) NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+                "target_user_id CHAR(32) REFERENCES users(id) ON DELETE CASCADE, "
+                "signal_type VARCHAR(64) NOT NULL, "
+                "payload_json TEXT, "
+                "created_at DATETIME NOT NULL"
+                ")"
+            )
+        )
+        for idx_sql in (
+            "CREATE INDEX IF NOT EXISTS ix_classroom_signals_session_id "
+            "ON classroom_signals (session_id)",
+            "CREATE INDEX IF NOT EXISTS ix_classroom_signals_sender_id "
+            "ON classroom_signals (sender_id)",
+            "CREATE INDEX IF NOT EXISTS ix_classroom_signals_target_user_id "
+            "ON classroom_signals (target_user_id)",
+            "CREATE INDEX IF NOT EXISTS ix_classroom_signals_created_at "
+            "ON classroom_signals (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_classroom_signals_session_id_id "
+            "ON classroom_signals (session_id, id)",
+        ):
+            await conn.execute(text(idx_sql))
+    return True
+
+
 async def _ensure_teacher_student_roles_migrated(
     engine: AsyncEngine,
     *,
@@ -632,13 +727,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         schema_altered = await _ensure_exam_proctoring_schema_columns(
             engine, is_postgres=False
         )
+        signals_altered = await _ensure_classroom_signals_table(
+            engine, is_postgres=False
+        )
         factory = get_session_factory(settings)
         async with factory() as session:
             await ensure_serverless_sqlite_seeded(session, settings)
         roles_migrated = await _ensure_teacher_student_roles_migrated(
             engine, is_postgres=False, settings=settings
         )
-        if schema_altered or roles_migrated or not restored_from_blob:
+        if (
+            schema_altered
+            or signals_altered
+            or roles_migrated
+            or not restored_from_blob
+        ):
             await sync_sqlite_to_vercel_blob(settings)
     elif settings.is_vercel_serverless:
         async with engine.connect() as conn:
@@ -653,6 +756,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         if roles_table is not None:
             await _ensure_exam_proctoring_schema_columns(engine, is_postgres=True)
+            await _ensure_classroom_signals_table(engine, is_postgres=True)
             if has_roles:
                 await _ensure_teacher_student_roles_migrated(
                     engine, is_postgres=True, settings=settings

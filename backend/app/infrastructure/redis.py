@@ -212,15 +212,16 @@ def get_redis_pool(settings: Settings | None = None) -> ConnectionPool:
                 cfg.APP_EXPECTED_INSTANCES,
                 cfg.REDIS_SERVER_MAXCLIENTS,
             )
+        redis_url = cfg.effective_redis_url
         _redis_pool = BlockingConnectionPool.from_url(
-            cfg.REDIS_URL,
+            redis_url,
             max_connections=cfg.REDIS_MAX_CONNECTIONS,
             timeout=cfg.REDIS_POOL_TIMEOUT,
             socket_timeout=cfg.REDIS_SOCKET_TIMEOUT,
             socket_connect_timeout=cfg.REDIS_SOCKET_CONNECT_TIMEOUT,
             decode_responses=True,
         )
-        sanitized_url = _sanitize_redis_url(cfg.REDIS_URL)
+        sanitized_url = _sanitize_redis_url(redis_url)
         logger.info(
             "Initialized Redis BlockingConnectionPool for %s",
             sanitized_url,

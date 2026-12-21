@@ -55,6 +55,9 @@ from backend.app.schemas.classroom import (
     ClassroomSessionListResponse,
     ClassroomSessionResponse,
     ClassroomSessionUpdate,
+    ClassroomSignalBatchCreate,
+    ClassroomSignalPollResponse,
+    ClassroomSignalSendResponse,
 )
 from backend.app.services.classroom_realtime import classroom_realtime_manager
 from backend.app.services.classroom_service import ClassroomService
@@ -345,6 +348,48 @@ async def send_classroom_message(
     )
 
 
+@router.post(
+    "/sessions/{session_id}/signals",
+    response_model=ClassroomSignalSendResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Submit classroom WebRTC signaling events over HTTP fallback",
+    dependencies=[Depends(require_authenticated_role)],
+)
+async def send_classroom_signals(
+    session_id: uuid.UUID,
+    payload: ClassroomSignalBatchCreate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[ClassroomService, Depends(get_classroom_service)],
+) -> ClassroomSignalSendResponse:
+    """Persist and relay WebRTC signaling events for serverless fallback."""
+    return await service.send_signals(
+        user=current_user,
+        session_id=session_id,
+        payload=payload,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/signals",
+    response_model=ClassroomSignalPollResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Poll classroom WebRTC signaling events over HTTP fallback",
+    dependencies=[Depends(require_authenticated_role)],
+)
+async def poll_classroom_signals(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[ClassroomService, Depends(get_classroom_service)],
+    after_id: int | None = Query(default=None, ge=0),
+) -> ClassroomSignalPollResponse:
+    """Fetch pending WebRTC signaling events and active peer IDs."""
+    return await service.poll_signals(
+        user=current_user,
+        session_id=session_id,
+        after_id=after_id,
+    )
+
+
 @asynccontextmanager
 async def _open_ws_db_session(websocket: WebSocket) -> AsyncIterator[AsyncSession]:
     """Yield a short-lived AsyncSession for WebSocket handshake authorization."""
@@ -473,6 +518,9 @@ async def classroom_signaling_websocket(
                 "user_id": str(user_id),
                 "room_role": "HOST" if is_manager else "PARTICIPANT",
                 "peer_user_ids": [str(pid) for pid in existing_peers],
+                "signaling_transport": (
+                    ws_settings.preferred_classroom_signaling_transport
+                ),
             }
         )
 

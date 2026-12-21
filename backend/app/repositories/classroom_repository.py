@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import cast
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import delete, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -15,6 +15,7 @@ from backend.app.models.classroom import (
     ClassroomParticipant,
     ClassroomParticipantStatus,
     ClassroomSession,
+    ClassroomSignalMessage,
 )
 from backend.app.models.course import Class, Enrollment, EnrollmentStatus
 
@@ -294,6 +295,126 @@ class ClassroomRepository:
             == ClassroomParticipantStatus.JOINED.value,
         )
         return int((await self._session.scalar(stmt)) or 0)
+
+    async def create_signals(
+        self,
+        session_id: uuid.UUID,
+        sender_id: uuid.UUID,
+        items: list[tuple[str, uuid.UUID | None, str | None]],
+    ) -> list[ClassroomSignalMessage]:
+        """Persist a batch of short-lived WebRTC signaling relay rows."""
+        now = datetime.now(UTC)
+        rows = [
+            ClassroomSignalMessage(
+                session_id=session_id,
+                sender_id=sender_id,
+                target_user_id=target_user_id,
+                signal_type=signal_type,
+                payload_json=payload_json,
+                created_at=now,
+            )
+            for signal_type, target_user_id, payload_json in items
+        ]
+        if not rows:
+            return []
+        self._session.add_all(rows)
+        await self._session.flush()
+        return rows
+
+    async def prune_expired_signals(
+        self,
+        session_id: uuid.UUID,
+        *,
+        older_than: datetime,
+    ) -> int:
+        """Delete expired signaling relay rows for a classroom session."""
+        stmt = delete(ClassroomSignalMessage).where(
+            ClassroomSignalMessage.session_id == session_id,
+            ClassroomSignalMessage.created_at < older_than,
+        )
+        result = await self._session.execute(stmt)
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    async def get_latest_signal_id(self, session_id: uuid.UUID) -> int:
+        """Return highest persisted signal ID for a classroom session (or 0)."""
+        stmt = select(func.max(ClassroomSignalMessage.id)).where(
+            ClassroomSignalMessage.session_id == session_id
+        )
+        return int((await self._session.scalar(stmt)) or 0)
+
+    async def list_signals_for_user(
+        self,
+        session_id: uuid.UUID,
+        *,
+        recipient_id: uuid.UUID,
+        after_id: int,
+        since: datetime,
+        limit: int = 200,
+    ) -> list[ClassroomSignalMessage]:
+        """List signaling events delivered to recipient_id after cursor id."""
+        stmt = (
+            select(ClassroomSignalMessage)
+            .where(
+                ClassroomSignalMessage.session_id == session_id,
+                ClassroomSignalMessage.id > after_id,
+                ClassroomSignalMessage.created_at >= since,
+                ClassroomSignalMessage.sender_id != recipient_id,
+                ClassroomSignalMessage.signal_type != "peer_heartbeat",
+                or_(
+                    ClassroomSignalMessage.target_user_id.is_(None),
+                    ClassroomSignalMessage.target_user_id == recipient_id,
+                ),
+            )
+            .order_by(ClassroomSignalMessage.id.asc())
+            .limit(limit)
+        )
+        return list((await self._session.scalars(stmt)).all())
+
+    async def list_active_signal_peer_ids(
+        self,
+        session_id: uuid.UUID,
+        *,
+        exclude_user_id: uuid.UUID,
+        since: datetime,
+    ) -> list[uuid.UUID]:
+        """Return active peer IDs combining recent signals and JOINED roster."""
+        sig_stmt = (
+            select(
+                ClassroomSignalMessage.sender_id,
+                ClassroomSignalMessage.signal_type,
+            )
+            .where(
+                ClassroomSignalMessage.session_id == session_id,
+                ClassroomSignalMessage.created_at >= since,
+            )
+            .order_by(ClassroomSignalMessage.id.asc())
+        )
+        sig_rows = (await self._session.execute(sig_stmt)).all()
+        lifecycle_state: dict[uuid.UUID, str] = {}
+        active_set: set[uuid.UUID] = set()
+        for sender_id, signal_type in sig_rows:
+            if signal_type in ("peer_online", "peer_heartbeat", "peer_offline"):
+                lifecycle_state[sender_id] = signal_type
+            else:
+                active_set.add(sender_id)
+
+        for uid, last_state in lifecycle_state.items():
+            if last_state == "peer_offline":
+                active_set.discard(uid)
+            else:
+                active_set.add(uid)
+
+        joined_stmt = select(ClassroomParticipant.user_id).where(
+            ClassroomParticipant.session_id == session_id,
+            ClassroomParticipant.participant_status
+            == ClassroomParticipantStatus.JOINED.value,
+        )
+        for joined_uid in (await self._session.scalars(joined_stmt)).all():
+            if lifecycle_state.get(joined_uid) != "peer_offline":
+                active_set.add(joined_uid)
+
+        active_set.discard(exclude_user_id)
+        return sorted(active_set, key=str)
 
     @staticmethod
     def ensure_utc(dt: datetime | None) -> datetime | None:
