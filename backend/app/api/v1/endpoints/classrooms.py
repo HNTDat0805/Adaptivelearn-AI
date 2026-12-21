@@ -63,7 +63,14 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_SIGNALING_EVENTS = frozenset({"webrtc_offer", "webrtc_answer", "webrtc_ice_candidate"})
+_SIGNALING_EVENTS = frozenset(
+    {
+        "webrtc_offer",
+        "webrtc_answer",
+        "webrtc_ice_candidate",
+        "webrtc_request_offer",
+    }
+)
 
 
 @router.post(
@@ -446,15 +453,8 @@ async def classroom_signaling_websocket(
     )
 
     try:
-        await websocket.send_json(
-            {
-                "event": "connected",
-                "session_id": str(session_id),
-                "user_id": str(user_id),
-                "room_role": "HOST" if is_manager else "PARTICIPANT",
-                "peer_user_ids": [str(pid) for pid in existing_peers],
-            }
-        )
+        # Notify existing peers BEFORE sending `connected` so they process
+        # peer_online before a newly reloaded offerer sends its first offer.
         await classroom_realtime_manager.broadcast_to_room(
             session_id,
             {
@@ -465,6 +465,15 @@ async def classroom_signaling_websocket(
                 "room_role": "HOST" if is_manager else "PARTICIPANT",
             },
             exclude_user_id=user_id,
+        )
+        await websocket.send_json(
+            {
+                "event": "connected",
+                "session_id": str(session_id),
+                "user_id": str(user_id),
+                "room_role": "HOST" if is_manager else "PARTICIPANT",
+                "peer_user_ids": [str(pid) for pid in existing_peers],
+            }
         )
 
         while True:
@@ -479,7 +488,21 @@ async def classroom_signaling_websocket(
 
             msg_type = str(data.get("type") or data.get("event") or "")
             if msg_type == "ping":
+                await classroom_realtime_manager.touch_presence(session_id, user_id)
                 await websocket.send_json({"event": "pong"})
+                continue
+
+            if msg_type == "sync_peers":
+                peers = await classroom_realtime_manager.list_connected_user_ids(
+                    session_id
+                )
+                await websocket.send_json(
+                    {
+                        "event": "peers_synced",
+                        "session_id": str(session_id),
+                        "peer_user_ids": [str(pid) for pid in peers if pid != user_id],
+                    }
+                )
                 continue
 
             if msg_type in _SIGNALING_EVENTS:

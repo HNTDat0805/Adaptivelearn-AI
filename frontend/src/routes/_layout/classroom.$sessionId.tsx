@@ -89,8 +89,15 @@ function MediaStreamVideo({
     if (el.srcObject !== stream) {
       el.srcObject = stream
     }
-    if (stream) {
+    const tryPlay = () => {
       void el.play().catch(() => {})
+    }
+    el.addEventListener("loadedmetadata", tryPlay)
+    if (stream) {
+      tryPlay()
+    }
+    return () => {
+      el.removeEventListener("loadedmetadata", tryPlay)
     }
   }, [stream])
 
@@ -178,6 +185,7 @@ function ClassroomRoomPage() {
     useState<ClassroomAttentionNoticeItem | null>(null)
   const lobbyEnteredRef = useRef(false)
   const explicitlyLeftRef = useRef(false)
+  const reenterMediaSyncedRef = useRef(false)
   const seenNoticeIdsRef = useRef<Set<string>>(new Set())
   const noticesHydratedRef = useRef(false)
   const attentionAlertsMutedRef = useRef(attentionAlertsMuted)
@@ -417,6 +425,77 @@ function ClassroomRoomPage() {
   })
   const stopMonitoringRef = useRef(studentMonitoring.stopMonitoring)
   stopMonitoringRef.current = studentMonitoring.stopMonitoring
+
+  // On reload re-entry, reset stale DB media flags if local tracks are not active
+  useEffect(() => {
+    if (
+      !inMeeting ||
+      !sessionDetail ||
+      sessionDetail.status !== "LIVE" ||
+      !user?.id ||
+      reenterMediaSyncedRef.current
+    ) {
+      return
+    }
+    const selfParticipant = sessionDetail.participants.find(
+      (p) => p.user_id === user.id,
+    )
+    if (
+      selfParticipant?.participant_status === "JOINED" &&
+      (selfParticipant.camera_enabled ||
+        selfParticipant.mic_enabled ||
+        selfParticipant.screen_sharing) &&
+      !rtc.cameraEnabled &&
+      !rtc.micEnabled &&
+      !rtc.screenSharing
+    ) {
+      reenterMediaSyncedRef.current = true
+      void ClassroomService.updateMediaState(sessionDetail.id, {
+        mic_enabled: false,
+        camera_enabled: false,
+        screen_sharing: false,
+      }).catch(() => undefined)
+    } else if (selfParticipant?.participant_status === "JOINED") {
+      reenterMediaSyncedRef.current = true
+    }
+  }, [
+    inMeeting,
+    sessionDetail,
+    user?.id,
+    rtc.cameraEnabled,
+    rtc.micEnabled,
+    rtc.screenSharing,
+  ])
+
+  // Periodically ask signaling server for connected peers if any remote tile lacks a PC
+  const remoteParticipantsForSync = (
+    liveParticipants ??
+    sessionDetail?.participants ??
+    []
+  ).filter((p) => p.participant_status === "JOINED" && p.user_id !== user?.id)
+  const missingPeerConnection = remoteParticipantsForSync.some((p) => {
+    const state = rtc.peerConnectionStates[p.user_id]
+    return !state || state === "failed" || state === "closed"
+  })
+  useEffect(() => {
+    if (
+      !inMeeting ||
+      rtc.signalingStatus !== "connected" ||
+      !missingPeerConnection
+    ) {
+      return
+    }
+    const initialTimer = setTimeout(() => {
+      rtc.syncPeers()
+    }, 2500)
+    const timer = setInterval(() => {
+      rtc.syncPeers()
+    }, 3000)
+    return () => {
+      clearTimeout(initialTimer)
+      clearInterval(timer)
+    }
+  }, [inMeeting, rtc.signalingStatus, missingPeerConnection, rtc.syncPeers])
 
   const joinMutation = useMutation({
     mutationFn: () =>
@@ -1006,10 +1085,12 @@ function ClassroomRoomPage() {
   // =========================================================================
   // STAGE 2: ACTIVE MEETING INTERFACE (ZOOM / GOOGLE MEET INSPIRED)
   // =========================================================================
+  const remoteScreenShares = remoteParticipants.filter((p) => p.screen_sharing)
   const totalGridTiles =
     1 +
     remoteParticipants.length +
-    (rtc.screenSharing && rtc.screenStream ? 1 : 0)
+    (rtc.screenSharing && rtc.screenStream ? 1 : 0) +
+    remoteScreenShares.length
 
   const gridColsClass =
     totalGridTiles <= 1
@@ -1311,6 +1392,48 @@ function ClassroomRoomPage() {
               </div>
             )}
 
+            {/* Dedicated Remote Screen Share Tiles */}
+            {remoteScreenShares.map((p) => {
+              const remoteScreen = rtc.remoteScreenStreams[p.user_id] ?? null
+              const pcState = rtc.peerConnectionStates[p.user_id]
+              const hasLiveScreen =
+                Boolean(remoteScreen) &&
+                remoteScreen!
+                  .getVideoTracks()
+                  .some((t) => t.readyState === "live")
+              return (
+                <div
+                  key={`screen-${p.user_id}`}
+                  data-testid={`participant-screen-tile-${p.user_id}`}
+                  className="relative aspect-video rounded-xl overflow-hidden bg-black border border-primary/50 flex items-center justify-center"
+                >
+                  {hasLiveScreen ? (
+                    <MediaStreamVideo
+                      stream={remoteScreen}
+                      muted
+                      className="size-full object-contain bg-black"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center gap-2 px-3 text-center text-white/80">
+                      <MonitorUp
+                        className="size-8 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span className="text-xs">
+                        {pcState === "connected"
+                          ? "Đang nhận màn hình chia sẻ..."
+                          : "Đang kết nối..."}
+                      </span>
+                    </div>
+                  )}
+                  <div className="absolute bottom-2.5 left-2.5 rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white flex items-center gap-1.5">
+                    <MonitorUp className="size-3.5 text-primary" />
+                    Màn hình chia sẻ · {p.full_name}
+                  </div>
+                </div>
+              )
+            })}
+
             {/* Local Self Tile */}
             <div className="relative aspect-video rounded-xl overflow-hidden bg-foreground/95 border border-border flex items-center justify-center">
               {rtc.cameraEnabled && rtc.localMediaStream ? (
@@ -1352,7 +1475,7 @@ function ClassroomRoomPage() {
                 Boolean(stream) &&
                 stream!.getVideoTracks().some((t) => t.readyState === "live")
               const showRemoteVideo =
-                (p.camera_enabled || p.screen_sharing) &&
+                p.camera_enabled &&
                 Boolean(stream) &&
                 (hasLiveVideo || (stream?.getVideoTracks().length ?? 0) > 0)
               return (
@@ -1367,11 +1490,7 @@ function ClassroomRoomPage() {
                     <MediaStreamVideo
                       stream={stream}
                       muted
-                      className={
-                        p.screen_sharing
-                          ? "size-full object-contain bg-black"
-                          : "size-full object-cover"
-                      }
+                      className="size-full object-cover"
                     />
                   ) : (
                     <div className="flex flex-col items-center gap-2 px-3 text-center">
@@ -1379,7 +1498,7 @@ function ClassroomRoomPage() {
                         {getInitials(p.full_name || p.email || "U")}
                       </div>
                       <span className="text-[11px] text-surface/75">
-                        {!p.camera_enabled && !p.screen_sharing
+                        {!p.camera_enabled
                           ? "Đang tắt camera"
                           : pcState === "connected"
                             ? "Đang nhận hình ảnh..."

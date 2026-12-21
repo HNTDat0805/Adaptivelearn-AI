@@ -284,7 +284,7 @@ export const ClassroomService = {
       (typeof window !== "undefined"
         ? window.location.origin
         : "http://localhost:8000")
-    const wsBase = baseUrl.replace(/^http/, "ws")
+    const wsBase = baseUrl.replace(/\/+$/, "").replace(/^http/, "ws")
     const token =
       typeof localStorage !== "undefined"
         ? localStorage.getItem("access_token")

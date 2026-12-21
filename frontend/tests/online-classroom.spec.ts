@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test"
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test"
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -1300,5 +1300,534 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         .getByTestId("host-attention-notices-panel")
         .getByText("Cảnh báo sau khi bật lại thông báo"),
     ).toBeVisible()
+  })
+
+  test("Two-peer real WebRTC: Answerer and Offerer see each other's live video including cam OFF/ON", async ({
+    browser,
+  }) => {
+    const teacherCtx = await browser.newContext({
+      storageState: { cookies: [], origins: [] },
+    })
+    const studentCtx = await browser.newContext({
+      storageState: { cookies: [], origins: [] },
+    })
+    const teacherPage = await teacherCtx.newPage()
+    const studentPage = await studentCtx.newPage()
+
+    try {
+      const wsClients = new Map<string, WebSocketRoute>()
+      const participants = new Map<string, Record<string, unknown>>()
+
+      const broadcastWs = (
+        payload: Record<string, unknown>,
+        excludeUserId?: string,
+      ) => {
+        const serialized = JSON.stringify(payload)
+        for (const [uid, ws] of wsClients.entries()) {
+          if (excludeUserId && uid === excludeUserId) continue
+          try {
+            ws.send(serialized)
+          } catch {
+            // Ignore closed socket during teardown
+          }
+        }
+      }
+
+      const baseRoom = {
+        id: SESSION_ID,
+        class_id: CLASS_ID,
+        class_name: "Toán Rời rạc - K24",
+        course_id: COURSE_ID,
+        course_title: "Toán Rời rạc",
+        host_id: TEACHER_USER.id,
+        host_name: TEACHER_USER.full_name,
+        title: "Phòng học kiểm thử WebRTC 2 chiều",
+        description: null,
+        room_code: "RM-RTC2WAY",
+        room_mode: "WEBRTC_P2P_MESH",
+        status: "LIVE",
+        scheduled_start_at: null,
+        started_at: new Date().toISOString(),
+        ended_at: null,
+        allow_student_mic: true,
+        allow_student_camera: true,
+        allow_screen_share: false,
+        active_participants_count: 2,
+        caller_can_manage: false,
+        ice_servers: [],
+        media_capabilities: {
+          signaling_available: true,
+          transport_mode: "WEBRTC_P2P_MESH",
+          has_stun_turn: false,
+          has_sfu: false,
+          recommended_max_participants: 6,
+        },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
+
+      const buildDetailFor = (isHost: boolean) => ({
+        ...baseRoom,
+        caller_can_manage: isHost,
+        participants: Array.from(participants.values()),
+        messages: [],
+        caller_monitoring_session_id: null,
+        attention_notices: [],
+        monitoring_summary: null,
+      })
+
+      const setupPeerPage = async (
+        targetPage: Page,
+        userObj: typeof TEACHER_USER,
+        token: string,
+        isHost: boolean,
+        color: string,
+      ) => {
+        await targetPage.addInitScript(
+          ({ tok, fillColor }) => {
+            window.localStorage.setItem("access_token", tok)
+            const makeAnimatedStream = (
+              w: number,
+              h: number,
+              bgColor: string,
+            ) => {
+              const canvas = document.createElement("canvas")
+              canvas.width = w
+              canvas.height = h
+              const ctx = canvas.getContext("2d")
+              let tick = 0
+              const draw = () => {
+                if (!ctx) return
+                ctx.fillStyle = bgColor
+                ctx.fillRect(0, 0, canvas.width, canvas.height)
+                ctx.fillStyle = "#ffffff"
+                ctx.fillRect((tick * 7) % Math.max(10, w - 30), 40, 30, 30)
+                tick += 1
+              }
+              draw()
+              const timer = window.setInterval(draw, 100)
+              const stream = canvas.captureStream(10)
+              const track = stream.getVideoTracks()[0]
+              if (track) {
+                const origStop = track.stop.bind(track)
+                track.stop = () => {
+                  window.clearInterval(timer)
+                  origStop()
+                }
+              }
+              return stream
+            }
+            Object.defineProperty(navigator, "mediaDevices", {
+              configurable: true,
+              value: {
+                getUserMedia: async () =>
+                  makeAnimatedStream(160, 120, fillColor),
+                getDisplayMedia: async () =>
+                  makeAnimatedStream(320, 180, "#8957e5"),
+              },
+            })
+          },
+          { tok: token, fillColor: color },
+        )
+
+        await targetPage.route("**/api/v1/**", async (route) => {
+          await route.fulfill({ json: { items: [], total: 0 } })
+        })
+        await targetPage.route("**/api/v1/auth/me", async (route) => {
+          await route.fulfill({ json: userObj })
+        })
+        await targetPage.route("**/api/v1/monitoring/config", async (route) => {
+          await route.fulfill({
+            json: {
+              mediapipe_enabled: false,
+              processing_fps: 2,
+              face_absence_threshold_seconds: 10,
+              off_screen_gaze_threshold_seconds: 15,
+              head_yaw_threshold_degrees: 22,
+              head_pitch_threshold_degrees: 20,
+              confidence_threshold: 0.5,
+              gemini_analysis_enabled: false,
+              gemini_analysis_interval_seconds: 60,
+              retention_days: 90,
+            },
+          })
+        })
+        await targetPage.route(
+          "**/api/v1/monitoring/sessions**",
+          async (route) => {
+            await route.fulfill({ json: [] })
+          },
+        )
+        await targetPage.route(
+          `**/api/v1/classrooms/sessions/${SESSION_ID}**`,
+          async (route) => {
+            const req = route.request()
+            const url = req.url()
+            if (url.endsWith("/lobby")) {
+              if (!participants.has(userObj.id)) {
+                participants.set(userObj.id, {
+                  id: `part-${userObj.id}`,
+                  session_id: SESSION_ID,
+                  user_id: userObj.id,
+                  full_name: userObj.full_name,
+                  email: userObj.email,
+                  room_role: isHost ? "HOST" : "PARTICIPANT",
+                  participant_status: "LOBBY",
+                  mic_enabled: false,
+                  camera_enabled: false,
+                  screen_sharing: false,
+                  joined_at: null,
+                  left_at: null,
+                })
+              }
+              await route.fulfill({ json: buildDetailFor(isHost) })
+              return
+            }
+            if (url.endsWith("/join")) {
+              const body = (req.postDataJSON() ?? {}) as Record<string, unknown>
+              const entry = {
+                id: `part-${userObj.id}`,
+                session_id: SESSION_ID,
+                user_id: userObj.id,
+                full_name: userObj.full_name,
+                email: userObj.email,
+                room_role: isHost ? "HOST" : "PARTICIPANT",
+                participant_status: "JOINED",
+                mic_enabled: Boolean(body.mic_enabled),
+                camera_enabled: Boolean(body.camera_enabled),
+                screen_sharing: Boolean(body.screen_sharing),
+                joined_at: new Date().toISOString(),
+                left_at: null,
+              }
+              participants.set(userObj.id, entry)
+              broadcastWs(
+                {
+                  event: "participant_joined",
+                  session_id: SESSION_ID,
+                  participant: entry,
+                },
+                userObj.id,
+              )
+              await route.fulfill({ json: buildDetailFor(isHost) })
+              return
+            }
+            if (url.endsWith("/media-state") && req.method() === "PATCH") {
+              const body = (req.postDataJSON() ?? {}) as Record<string, unknown>
+              const existing = participants.get(userObj.id) ?? {
+                id: `part-${userObj.id}`,
+                session_id: SESSION_ID,
+                user_id: userObj.id,
+                full_name: userObj.full_name,
+                email: userObj.email,
+                room_role: isHost ? "HOST" : "PARTICIPANT",
+                participant_status: "JOINED",
+                joined_at: new Date().toISOString(),
+                left_at: null,
+              }
+              const updated = {
+                ...existing,
+                mic_enabled: Boolean(body.mic_enabled),
+                camera_enabled: Boolean(body.camera_enabled),
+                screen_sharing: Boolean(body.screen_sharing),
+              }
+              participants.set(userObj.id, updated)
+              broadcastWs({
+                event: "participant_media_updated",
+                session_id: SESSION_ID,
+                participant: updated,
+              })
+              await route.fulfill({ json: updated })
+              return
+            }
+            await route.fulfill({ json: buildDetailFor(isHost) })
+          },
+        )
+
+        await targetPage.routeWebSocket(
+          new RegExp(`/api/v1/classrooms/ws/${SESSION_ID}`),
+          (ws) => {
+            const existingPeerIds = Array.from(wsClients.keys()).filter(
+              (id) => id !== userObj.id,
+            )
+            wsClients.set(userObj.id, ws)
+            broadcastWs(
+              {
+                event: "peer_online",
+                session_id: SESSION_ID,
+                user_id: userObj.id,
+                user_name: userObj.full_name,
+                room_role: isHost ? "HOST" : "PARTICIPANT",
+              },
+              userObj.id,
+            )
+            ws.send(
+              JSON.stringify({
+                event: "connected",
+                session_id: SESSION_ID,
+                user_id: userObj.id,
+                room_role: isHost ? "HOST" : "PARTICIPANT",
+                peer_user_ids: existingPeerIds,
+              }),
+            )
+            ws.onMessage((raw) => {
+              try {
+                const msg = JSON.parse(String(raw)) as {
+                  type?: string
+                  target_user_id?: string
+                  payload?: unknown
+                }
+                if (msg.type === "ping") {
+                  ws.send(JSON.stringify({ event: "pong" }))
+                  return
+                }
+                if (msg.type === "sync_peers") {
+                  const peers = Array.from(wsClients.keys()).filter(
+                    (id) => id !== userObj.id,
+                  )
+                  ws.send(
+                    JSON.stringify({
+                      event: "peers_synced",
+                      session_id: SESSION_ID,
+                      peer_user_ids: peers,
+                    }),
+                  )
+                  return
+                }
+                if (
+                  msg.type &&
+                  [
+                    "webrtc_offer",
+                    "webrtc_answer",
+                    "webrtc_ice_candidate",
+                    "webrtc_request_offer",
+                  ].includes(msg.type) &&
+                  msg.target_user_id
+                ) {
+                  const target = wsClients.get(msg.target_user_id)
+                  if (target) {
+                    target.send(
+                      JSON.stringify({
+                        event: msg.type,
+                        session_id: SESSION_ID,
+                        from_user_id: userObj.id,
+                        from_user_name: userObj.full_name,
+                        payload: msg.payload,
+                      }),
+                    )
+                  }
+                }
+              } catch {
+                // Ignore malformed signaling payload
+              }
+            })
+            ws.onClose(() => {
+              if (wsClients.get(userObj.id) === ws) {
+                wsClients.delete(userObj.id)
+                broadcastWs(
+                  {
+                    event: "peer_offline",
+                    session_id: SESSION_ID,
+                    user_id: userObj.id,
+                  },
+                  userObj.id,
+                )
+              }
+            })
+          },
+        )
+      }
+
+      await setupPeerPage(
+        teacherPage,
+        TEACHER_USER,
+        "mock-teacher-rtc",
+        true,
+        "#1f6feb",
+      )
+      await setupPeerPage(
+        studentPage,
+        STUDENT_USER,
+        "mock-student-rtc",
+        false,
+        "#2ea043",
+      )
+
+      await teacherPage.goto(`/classroom/${SESSION_ID}`)
+      await studentPage.goto(`/classroom/${SESSION_ID}`)
+
+      await teacherPage
+        .getByRole("button", { name: /Vào phòng học ngay/i })
+        .click()
+      await studentPage
+        .getByRole("button", { name: /Tham gia buổi học/i })
+        .click()
+
+      await expect(
+        teacherPage.getByTestId("classroom-active-meeting"),
+      ).toBeVisible()
+      await expect(
+        studentPage.getByTestId("classroom-active-meeting"),
+      ).toBeVisible()
+
+      const teacherRemoteTile = teacherPage.getByTestId(
+        `participant-tile-${STUDENT_USER.id}`,
+      )
+      const studentRemoteTile = studentPage.getByTestId(
+        `participant-tile-${TEACHER_USER.id}`,
+      )
+      await expect(teacherRemoteTile).toBeVisible()
+      await expect(studentRemoteTile).toBeVisible()
+
+      // 1. Answerer (Student) turns camera ON -> Offerer (Teacher) receives real decoded video
+      await studentPage.getByRole("button", { name: "Bật Camera" }).click()
+      await expect(teacherRemoteTile.locator("video")).toBeVisible({
+        timeout: 15000,
+      })
+      await expect
+        .poll(
+          async () =>
+            teacherRemoteTile.locator("video").evaluate((el) => {
+              const v = el as HTMLVideoElement
+              return v.videoWidth > 0 && v.videoHeight > 0
+            }),
+          { timeout: 15000 },
+        )
+        .toBe(true)
+
+      // 2. Offerer (Teacher) turns camera ON -> Answerer (Student) receives real decoded video
+      await teacherPage.getByRole("button", { name: "Bật Camera" }).click()
+      await expect(studentRemoteTile.locator("video")).toBeVisible({
+        timeout: 15000,
+      })
+      await expect
+        .poll(
+          async () =>
+            studentRemoteTile.locator("video").evaluate((el) => {
+              const v = el as HTMLVideoElement
+              return v.videoWidth > 0 && v.videoHeight > 0
+            }),
+          { timeout: 15000 },
+        )
+        .toBe(true)
+
+      // 3. Answerer (Student) turns camera OFF -> Teacher sees placeholder text
+      await studentPage.getByRole("button", { name: "Tắt Camera" }).click()
+      await expect(teacherRemoteTile.getByText("Đang tắt camera")).toBeVisible({
+        timeout: 10000,
+      })
+
+      // 4. Answerer (Student) turns camera back ON -> Teacher receives live video again
+      await studentPage.getByRole("button", { name: "Bật Camera" }).click()
+      await expect(teacherRemoteTile.locator("video")).toBeVisible({
+        timeout: 15000,
+      })
+      await expect
+        .poll(
+          async () =>
+            teacherRemoteTile.locator("video").evaluate((el) => {
+              const v = el as HTMLVideoElement
+              return v.videoWidth > 0 && v.videoHeight > 0
+            }),
+          { timeout: 15000 },
+        )
+        .toBe(true)
+
+      // 5. Offerer (Teacher) shares screen simultaneously with camera -> Student sees BOTH
+      await teacherPage
+        .getByRole("button", { name: "Chia sẻ màn hình" })
+        .click()
+      const studentScreenTile = studentPage.getByTestId(
+        `participant-screen-tile-${TEACHER_USER.id}`,
+      )
+      await expect(studentScreenTile).toBeVisible({ timeout: 15000 })
+      await expect(studentScreenTile.locator("video")).toBeVisible({
+        timeout: 15000,
+      })
+      await expect
+        .poll(
+          async () =>
+            studentScreenTile.locator("video").evaluate((el) => {
+              const v = el as HTMLVideoElement
+              return v.videoWidth > 0 && v.videoHeight > 0
+            }),
+          { timeout: 15000 },
+        )
+        .toBe(true)
+      await expect
+        .poll(
+          async () =>
+            studentRemoteTile.locator("video").evaluate((el) => {
+              const v = el as HTMLVideoElement
+              return v.videoWidth > 0 && v.videoHeight > 0
+            }),
+          { timeout: 15000 },
+        )
+        .toBe(true)
+
+      // 6. Answerer (Student) reloads page -> auto-reenters and STILL sees Teacher's camera & screen
+      await studentPage.reload()
+      await expect(
+        studentPage.getByTestId("classroom-active-meeting"),
+      ).toBeVisible({ timeout: 15000 })
+      await expect(studentRemoteTile.locator("video")).toBeVisible({
+        timeout: 15000,
+      })
+      await expect
+        .poll(
+          async () =>
+            studentRemoteTile.locator("video").evaluate((el) => {
+              const v = el as HTMLVideoElement
+              return v.videoWidth > 0 && v.videoHeight > 0
+            }),
+          { timeout: 15000 },
+        )
+        .toBe(true)
+      await expect(studentScreenTile.locator("video")).toBeVisible({
+        timeout: 15000,
+      })
+      await expect
+        .poll(
+          async () =>
+            studentScreenTile.locator("video").evaluate((el) => {
+              const v = el as HTMLVideoElement
+              return v.videoWidth > 0 && v.videoHeight > 0
+            }),
+          { timeout: 15000 },
+        )
+        .toBe(true)
+
+      // 7. Teacher stops screen share -> remote screen tile disappears, camera remains live
+      await teacherPage
+        .getByRole("button", { name: "Dừng chia sẻ màn hình" })
+        .click()
+      await expect(studentScreenTile).toHaveCount(0, { timeout: 10000 })
+      await expect(studentRemoteTile.locator("video")).toBeVisible()
+
+      // 8. Student turns camera ON, then Offerer (Teacher) reloads -> Teacher sees Student's camera
+      await studentPage.getByRole("button", { name: "Bật Camera" }).click()
+      await expect(teacherRemoteTile.locator("video")).toBeVisible({
+        timeout: 15000,
+      })
+      await teacherPage.reload()
+      await expect(
+        teacherPage.getByTestId("classroom-active-meeting"),
+      ).toBeVisible({ timeout: 15000 })
+      await expect(teacherRemoteTile.locator("video")).toBeVisible({
+        timeout: 15000,
+      })
+      await expect
+        .poll(
+          async () =>
+            teacherRemoteTile.locator("video").evaluate((el) => {
+              const v = el as HTMLVideoElement
+              return v.videoWidth > 0 && v.videoHeight > 0
+            }),
+          { timeout: 15000 },
+        )
+        .toBe(true)
+    } finally {
+      await teacherCtx.close()
+      await studentCtx.close()
+    }
   })
 })

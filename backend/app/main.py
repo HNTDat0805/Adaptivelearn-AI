@@ -689,7 +689,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
     logger.info("Shutting down %s gracefully", settings.APP_NAME)
-    # Dispose persistent connection pools
+    # Dispose persistent connection pools and realtime subscribers
+    from backend.app.services.classroom_realtime import classroom_realtime_manager
+
+    await classroom_realtime_manager.shutdown()
     await close_redis_pool()
     await close_db_engine()
 
@@ -712,6 +715,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     )
 
     application.state.settings = settings
+    from backend.app.services.classroom_realtime import classroom_realtime_manager
+
+    classroom_realtime_manager.configure_settings(settings)
     if custom_settings is not None:
         application.dependency_overrides[get_settings] = lambda: custom_settings
 

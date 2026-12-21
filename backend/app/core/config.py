@@ -374,7 +374,9 @@ class Settings(BaseSettings):
     TEACHER_MAX_PAGE_SIZE: int = 100
 
     # Online Classroom WebRTC Configuration (Zero-Hardcoding: ICE STUN/TURN from env)
-    WEBRTC_ICE_SERVERS: str = "[]"
+    WEBRTC_ICE_SERVERS: str = (
+        '[{"urls":["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}]'
+    )
 
     # Phase 11: Production Hardening Configuration
     MAX_REQUEST_BODY_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB limit

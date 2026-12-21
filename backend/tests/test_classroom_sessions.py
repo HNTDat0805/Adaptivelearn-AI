@@ -491,6 +491,16 @@ async def test_classroom_signaling_websocket_auth_and_relay(
         assert relayed["from_user_id"] == str(teacher.id)
         assert relayed["payload"]["sdp"] == "v=0-mock-sdp"
 
+        ws_student.send_json(
+            {
+                "type": "webrtc_request_offer",
+                "target_user_id": str(teacher.id),
+            }
+        )
+        req_offer = ws_teacher.receive_json()
+        assert req_offer["event"] == "webrtc_request_offer"
+        assert req_offer["from_user_id"] == str(student.id)
+
 
 @pytest.mark.asyncio
 async def test_classroom_session_delete_and_rbac(
@@ -762,3 +772,205 @@ def test_non_creator_admin_is_participant_and_triggers_host_notices(
                 attn_notice["title"]
                 == "Quản trị viên Tham Gia: tín hiệu quay đầu / nhìn ra ngoài màn hình"
             )
+
+
+def test_webrtc_ice_servers_default_and_override() -> None:
+    """Default settings provide STUN servers; explicit empty array disables them."""
+    default_settings = Settings(
+        APP_ENV="test",
+        SECRET_KEY="test-classroom-secret-key-min-32-chars",
+        JWT_SECRET_KEY="test-classroom-jwt-key-min-32-chars-long",
+    )
+    parsed = default_settings.webrtc_ice_servers_parsed
+    assert len(parsed) >= 1
+    urls = parsed[0]["urls"]
+    assert isinstance(urls, list)
+    assert any(str(u).startswith("stun:") for u in urls)
+
+    override_settings = Settings(
+        APP_ENV="test",
+        SECRET_KEY="test-classroom-secret-key-min-32-chars",
+        JWT_SECRET_KEY="test-classroom-jwt-key-min-32-chars-long",
+        WEBRTC_ICE_SERVERS="[]",
+    )
+    assert override_settings.webrtc_ice_servers_parsed == []
+
+
+def test_classroom_signaling_sync_peers_event(
+    classroom_test_env: dict[str, Any],
+) -> None:
+    """WebSocket sync_peers returns currently connected peer IDs excluding caller."""
+    app = classroom_test_env["app"]
+    cls = classroom_test_env["class"]
+    teacher = classroom_test_env["teacher"]
+    student = classroom_test_env["student"]
+    token_teacher = classroom_test_env["token_teacher"]
+    token_student = classroom_test_env["token_student"]
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/v1/classrooms/sessions",
+            json={"class_id": str(cls.id), "start_immediately": True},
+            headers={"Authorization": f"Bearer {token_teacher}"},
+        )
+        assert created.status_code == 201
+        session_id = created.json()["id"]
+
+        with (
+            client.websocket_connect(
+                f"/api/v1/classrooms/ws/{session_id}?token={token_teacher}"
+            ) as ws_teacher,
+            client.websocket_connect(
+                f"/api/v1/classrooms/ws/{session_id}?token={token_student}"
+            ) as ws_student,
+        ):
+            _ = ws_teacher.receive_json()
+            _ = ws_student.receive_json()
+            _ = ws_teacher.receive_json()  # peer_online
+
+            ws_teacher.send_json({"type": "sync_peers"})
+            synced = ws_teacher.receive_json()
+            assert synced["event"] == "peers_synced"
+            assert synced["peer_user_ids"] == [str(student.id)]
+
+            ws_student.send_json({"type": "sync_peers"})
+            s_synced = ws_student.receive_json()
+            assert s_synced["event"] == "peers_synced"
+            assert s_synced["peer_user_ids"] == [str(teacher.id)]
+
+
+@pytest.mark.asyncio
+async def test_classroom_realtime_manager_multi_worker_redis_pubsub() -> None:
+    """Two ClassroomRealtimeManager workers exchange presence, broadcasts, and SDP."""
+    import asyncio
+    import uuid as _uuid
+
+    from backend.app.services.classroom_realtime import ClassroomRealtimeManager
+
+    class _FakeWebSocket:
+        def __init__(self) -> None:
+            self.sent: list[dict[str, Any]] = []
+
+        async def send_json(self, payload: dict[str, Any]) -> None:
+            self.sent.append(payload)
+
+    class _FakeBroker:
+        def __init__(self) -> None:
+            self.hashes: dict[str, dict[str, str]] = {}
+            self.subscribers: dict[str, list[asyncio.Queue[dict[str, Any] | None]]] = {}
+
+    class _FakePubSub:
+        def __init__(self, broker: _FakeBroker) -> None:
+            self._broker = broker
+            self._queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+            self._channels: set[str] = set()
+
+        async def subscribe(self, channel: str) -> None:
+            self._channels.add(channel)
+            self._broker.subscribers.setdefault(channel, []).append(self._queue)
+
+        async def unsubscribe(self, channel: str) -> None:
+            subs = self._broker.subscribers.get(channel, [])
+            if self._queue in subs:
+                subs.remove(self._queue)
+            self._channels.discard(channel)
+
+        async def listen(self) -> AsyncIterator[dict[str, Any]]:
+            while True:
+                item = await self._queue.get()
+                if item is None:
+                    break
+                yield item
+
+        async def aclose(self) -> None:
+            await self._queue.put(None)
+
+    class _FakeRedisClient:
+        def __init__(self, broker: _FakeBroker) -> None:
+            self._broker = broker
+
+        async def hset(self, key: str, field: str, value: str) -> int:
+            self._broker.hashes.setdefault(key, {})[field] = value
+            return 1
+
+        async def expire(self, key: str, ttl: int) -> bool:
+            _ = (key, ttl)
+            return True
+
+        async def hgetall(self, key: str) -> dict[str, str]:
+            return dict(self._broker.hashes.get(key, {}))
+
+        async def hdel(self, key: str, *fields: str) -> int:
+            target = self._broker.hashes.get(key, {})
+            removed = 0
+            for f in fields:
+                if f in target:
+                    del target[f]
+                    removed += 1
+            return removed
+
+        async def publish(self, channel: str, message: str) -> int:
+            subs = list(self._broker.subscribers.get(channel, []))
+            for q in subs:
+                await q.put({"type": "message", "channel": channel, "data": message})
+            return len(subs)
+
+        def pubsub(self) -> _FakePubSub:
+            return _FakePubSub(self._broker)
+
+        async def aclose(self) -> None:
+            return None
+
+    broker = _FakeBroker()
+    worker_a = ClassroomRealtimeManager(
+        redis_client=_FakeRedisClient(broker),
+        pubsub_client_factory=lambda: _FakeRedisClient(broker),
+        worker_id="worker-a",
+    )
+    worker_b = ClassroomRealtimeManager(
+        redis_client=_FakeRedisClient(broker),
+        pubsub_client_factory=lambda: _FakeRedisClient(broker),
+        worker_id="worker-b",
+    )
+
+    session_id = _uuid.uuid4()
+    teacher_id = _uuid.uuid4()
+    student_id = _uuid.uuid4()
+    ws_teacher = _FakeWebSocket()
+    ws_student = _FakeWebSocket()
+
+    try:
+        peers_a = await worker_a.connect(session_id, teacher_id, ws_teacher)  # type: ignore[arg-type]
+        assert peers_a == []
+
+        peers_b = await worker_b.connect(session_id, student_id, ws_student)  # type: ignore[arg-type]
+        assert peers_b == [teacher_id]
+
+        await worker_b.touch_presence(session_id, student_id)
+        all_connected = await worker_a.list_connected_user_ids(session_id)
+        assert set(all_connected) == {teacher_id, student_id}
+
+        await worker_a.broadcast_to_room(
+            session_id,
+            {"event": "peer_online", "user_id": str(teacher_id)},
+            exclude_user_id=teacher_id,
+        )
+        delivered = await worker_a.send_to_user(
+            session_id,
+            student_id,
+            {"event": "webrtc_offer", "from_user_id": str(teacher_id)},
+        )
+        assert delivered is True
+
+        await asyncio.sleep(0.05)
+        events = [m["event"] for m in ws_student.sent]
+        assert "peer_online" in events
+        assert "webrtc_offer" in events
+
+        became_empty = await worker_b.disconnect(session_id, student_id, ws_student)  # type: ignore[arg-type]
+        assert became_empty is True
+        remaining = await worker_a.list_connected_user_ids(session_id)
+        assert remaining == [teacher_id]
+    finally:
+        await worker_a.shutdown()
+        await worker_b.shutdown()

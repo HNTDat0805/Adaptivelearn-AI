@@ -43,8 +43,49 @@ function formatMediaError(err: unknown, fallback: string): string {
   return fallback
 }
 
+function extractSdpOriginSessionId(sdp?: string): string | null {
+  if (!sdp) return null
+  const match = sdp.match(/^o=\S+\s+(\S+)/m)
+  return match?.[1] ?? null
+}
+
+function extractSdpFingerprint(sdp?: string): string | null {
+  if (!sdp) return null
+  const match = sdp.match(/^a=fingerprint:(.+)$/m)
+  return match?.[1]?.trim() ?? null
+}
+
+function isNewRemotePeerSession(
+  pc: RTCPeerConnection,
+  incomingSdp?: string,
+): boolean {
+  const existingSdp = pc.remoteDescription?.sdp
+  if (!existingSdp || !incomingSdp) return false
+
+  const prevSessionId = extractSdpOriginSessionId(existingSdp)
+  const nextSessionId = extractSdpOriginSessionId(incomingSdp)
+  if (prevSessionId && nextSessionId && prevSessionId !== nextSessionId) {
+    return true
+  }
+
+  const prevFp = extractSdpFingerprint(existingSdp)
+  const nextFp = extractSdpFingerprint(incomingSdp)
+  if (prevFp && nextFp && prevFp !== nextFp) {
+    return true
+  }
+
+  return false
+}
+
+const MAX_ICE_RESTART_ATTEMPTS = 2
+const WS_RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000]
+
 /**
  * Native Browser WebRTC P2P Mesh + dedicated WebSocket Signaling hook.
+ * Uses a 3-transceiver Unified Plan layout per peer:
+ *   - audio (microphone)
+ *   - video slot 0 (camera)
+ *   - video slot 1 (screen share)
  * Never simulates fake media streams; acquires real tracks from navigator.mediaDevices.
  */
 export function useClassroomWebRTC({
@@ -66,6 +107,9 @@ export function useClassroomWebRTC({
   const [remoteStreams, setRemoteStreams] = useState<
     Record<string, MediaStream>
   >({})
+  const [remoteScreenStreams, setRemoteScreenStreams] = useState<
+    Record<string, MediaStream>
+  >({})
   const [peerConnectionStates, setPeerConnectionStates] = useState<
     Record<string, RTCPeerConnectionState>
   >({})
@@ -77,9 +121,20 @@ export function useClassroomWebRTC({
   const wsRef = useRef<WebSocket | null>(null)
   const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map())
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map())
+  const peerQueuesRef = useRef<Map<string, Promise<void>>>(new Map())
+  const iceRestartCountRef = useRef<Map<string, number>>(new Map())
+  const pcCreatedAtRef = useRef<Map<string, number>>(new Map())
   const remoteStreamsMapRef = useRef<Map<string, MediaStream>>(new Map())
+  const remoteScreenStreamsMapRef = useRef<Map<string, MediaStream>>(new Map())
   const localStreamRef = useRef<MediaStream | null>(null)
   const screenStreamRef = useRef<MediaStream | null>(null)
+  const micEnabledRef = useRef(false)
+  const cameraEnabledRef = useRef(false)
+  const screenSharingRef = useRef(false)
+  micEnabledRef.current = micEnabled
+  cameraEnabledRef.current = cameraEnabled
+  screenSharingRef.current = screenSharing
+
   const iceServersKey = JSON.stringify(iceServers ?? [])
   const iceServersRef = useRef<RTCIceServer[]>(iceServers)
   const iceServersKeyRef = useRef<string>(iceServersKey)
@@ -100,6 +155,23 @@ export function useClassroomWebRTC({
     onAttentionNotice,
   }
 
+  const enqueuePeerOp = useCallback(
+    (peerId: string, op: () => Promise<void>): Promise<void> => {
+      const prev = peerQueuesRef.current.get(peerId) ?? Promise.resolve()
+      const next = prev
+        .then(op)
+        .catch(() => undefined)
+        .finally(() => {
+          if (peerQueuesRef.current.get(peerId) === next) {
+            peerQueuesRef.current.delete(peerId)
+          }
+        })
+      peerQueuesRef.current.set(peerId, next)
+      return next
+    },
+    [],
+  )
+
   const syncRemoteStream = useCallback(
     (peerId: string, stream: MediaStream) => {
       remoteStreamsMapRef.current.set(peerId, stream)
@@ -111,15 +183,39 @@ export function useClassroomWebRTC({
     [],
   )
 
+  const syncRemoteScreenStream = useCallback(
+    (peerId: string, stream: MediaStream) => {
+      remoteScreenStreamsMapRef.current.set(peerId, stream)
+      setRemoteScreenStreams((prev) => ({
+        ...prev,
+        [peerId]: new MediaStream(stream.getTracks()),
+      }))
+    },
+    [],
+  )
+
   const removePeer = useCallback((peerId: string) => {
     const pc = pcsRef.current.get(peerId)
     if (pc) {
+      pc.onicecandidate = null
+      pc.ontrack = null
+      pc.onconnectionstatechange = null
+      pc.oniceconnectionstatechange = null
       pc.close()
       pcsRef.current.delete(peerId)
     }
     pendingIceRef.current.delete(peerId)
+    iceRestartCountRef.current.delete(peerId)
+    pcCreatedAtRef.current.delete(peerId)
     remoteStreamsMapRef.current.delete(peerId)
+    remoteScreenStreamsMapRef.current.delete(peerId)
     setRemoteStreams((prev) => {
+      if (!(peerId in prev)) return prev
+      const next = { ...prev }
+      delete next[peerId]
+      return next
+    })
+    setRemoteScreenStreams((prev) => {
       if (!(peerId in prev)) return prev
       const next = { ...prev }
       delete next[peerId]
@@ -133,60 +229,166 @@ export function useClassroomWebRTC({
     })
   }, [])
 
-  const findSenderForKind = useCallback(
-    (pc: RTCPeerConnection, kind: "audio" | "video"): RTCRtpSender | null => {
-      const transceivers = pc.getTransceivers?.() ?? []
-      const match = transceivers.find(
-        (t) =>
-          t.receiver?.track?.kind === kind || t.sender?.track?.kind === kind,
+  const findAudioTransceiver = useCallback(
+    (pc: RTCPeerConnection): RTCRtpTransceiver | null => {
+      const transceivers = (pc.getTransceivers?.() ?? []).filter(
+        (t) => t.direction !== "stopped" && t.currentDirection !== "stopped",
       )
-      if (match) return match.sender
-      return pc.getSenders().find((s) => s.track?.kind === kind) ?? null
+      const matchesAudio = (t: RTCRtpTransceiver) =>
+        t.receiver?.track?.kind === "audio" || t.sender?.track?.kind === "audio"
+
+      const negotiated = transceivers.find(
+        (t) => t.mid !== null && matchesAudio(t),
+      )
+      if (negotiated) return negotiated
+      return transceivers.find(matchesAudio) ?? null
+    },
+    [],
+  )
+
+  const getVideoTransceivers = useCallback(
+    (pc: RTCPeerConnection): RTCRtpTransceiver[] => {
+      const raw = (pc.getTransceivers?.() ?? []).filter(
+        (t) =>
+          t.direction !== "stopped" &&
+          t.currentDirection !== "stopped" &&
+          (t.receiver?.track?.kind === "video" ||
+            t.sender?.track?.kind === "video"),
+      )
+      return raw
+        .map((t, index) => ({ t, index }))
+        .sort((a, b) => {
+          const aHasMid = a.t.mid !== null && a.t.mid !== undefined
+          const bHasMid = b.t.mid !== null && b.t.mid !== undefined
+          if (aHasMid && bHasMid) {
+            const aNum = Number(a.t.mid)
+            const bNum = Number(b.t.mid)
+            if (!Number.isNaN(aNum) && !Number.isNaN(bNum)) {
+              return aNum - bNum
+            }
+            return String(a.t.mid).localeCompare(String(b.t.mid))
+          }
+          if (aHasMid !== bHasMid) return aHasMid ? -1 : 1
+          return a.index - b.index
+        })
+        .map((entry) => entry.t)
     },
     [],
   )
 
   const syncLocalTracksToPeer = useCallback(
-    (pc: RTCPeerConnection) => {
+    async (
+      pc: RTCPeerConnection,
+      ensureTransceivers = false,
+    ): Promise<boolean> => {
       const camOrMicStream = localStreamRef.current
       const activeScreen = screenStreamRef.current
-      const activeVideoTrack =
-        activeScreen?.getVideoTracks().find((t) => t.readyState === "live") ??
-        camOrMicStream?.getVideoTracks().find((t) => t.readyState === "live") ??
-        null
       const activeAudioTrack =
         camOrMicStream?.getAudioTracks().find((t) => t.readyState === "live") ??
         null
+      const activeCameraTrack =
+        camOrMicStream?.getVideoTracks().find((t) => t.readyState === "live") ??
+        null
+      const activeScreenTrack =
+        activeScreen?.getVideoTracks().find((t) => t.readyState === "live") ??
+        null
 
-      const videoSender = findSenderForKind(pc, "video")
-      if (videoSender) {
-        if (videoSender.track !== activeVideoTrack) {
-          void videoSender.replaceTrack(activeVideoTrack).catch(() => undefined)
+      let needsRenegotiation = false
+
+      const syncTransceiver = async (
+        transceiver: RTCRtpTransceiver,
+        desiredTrack: MediaStreamTrack | null,
+      ) => {
+        if (transceiver.direction !== "sendrecv") {
+          try {
+            transceiver.direction = "sendrecv"
+            needsRenegotiation = true
+          } catch {
+            // Some browsers restrict direction changes outside stable state
+          }
         }
-      } else if (activeVideoTrack) {
-        const targetStream = activeScreen ?? camOrMicStream
-        if (targetStream) {
-          pc.addTrack(activeVideoTrack, targetStream)
+        if (transceiver.sender.track !== desiredTrack) {
+          await transceiver.sender
+            .replaceTrack(desiredTrack)
+            .catch(() => undefined)
+        }
+        if (
+          desiredTrack &&
+          transceiver.currentDirection &&
+          transceiver.currentDirection !== "sendrecv" &&
+          transceiver.currentDirection !== "sendonly"
+        ) {
+          needsRenegotiation = true
         }
       }
 
-      const audioSender = findSenderForKind(pc, "audio")
-      if (audioSender) {
-        if (audioSender.track !== activeAudioTrack) {
-          void audioSender.replaceTrack(activeAudioTrack).catch(() => undefined)
+      const addSlot = (
+        kind: "audio" | "video",
+        desiredTrack: MediaStreamTrack | null,
+        targetStream: MediaStream | null,
+      ) => {
+        if (typeof pc.addTransceiver === "function") {
+          if (desiredTrack && targetStream) {
+            pc.addTransceiver(desiredTrack, {
+              direction: "sendrecv",
+              streams: [targetStream],
+            })
+          } else {
+            pc.addTransceiver(kind, { direction: "sendrecv" })
+          }
+          needsRenegotiation = true
+          return
         }
-      } else if (activeAudioTrack && camOrMicStream) {
-        pc.addTrack(activeAudioTrack, camOrMicStream)
+        if (desiredTrack && targetStream) {
+          pc.addTrack(desiredTrack, targetStream)
+          needsRenegotiation = true
+        }
       }
+
+      // Slot 0: Audio
+      const audioTransceiver = findAudioTransceiver(pc)
+      if (audioTransceiver) {
+        await syncTransceiver(audioTransceiver, activeAudioTrack)
+      } else if (ensureTransceivers || activeAudioTrack) {
+        addSlot("audio", activeAudioTrack, camOrMicStream)
+      }
+
+      // Video slot 0: Camera, Video slot 1: Screen Share
+      const videoTransceivers = getVideoTransceivers(pc)
+      const cameraTransceiver = videoTransceivers[0] ?? null
+      const screenTransceiver = videoTransceivers[1] ?? null
+
+      if (cameraTransceiver) {
+        await syncTransceiver(cameraTransceiver, activeCameraTrack)
+      } else if (ensureTransceivers || activeCameraTrack || activeScreenTrack) {
+        addSlot("video", activeCameraTrack, camOrMicStream)
+      }
+
+      if (screenTransceiver) {
+        await syncTransceiver(screenTransceiver, activeScreenTrack)
+      } else if (ensureTransceivers || activeScreenTrack) {
+        addSlot("video", activeScreenTrack, activeScreen)
+      }
+
+      return needsRenegotiation
     },
-    [findSenderForKind],
+    [findAudioTransceiver, getVideoTransceivers],
   )
 
-  const syncAllPeersTracks = useCallback(async () => {
-    for (const pc of pcsRef.current.values()) {
-      syncLocalTracksToPeer(pc)
+  const syncAllPeersTracks = useCallback(async (): Promise<string[]> => {
+    const peersNeedingRenegotiation: string[] = []
+    for (const [peerId, pc] of pcsRef.current.entries()) {
+      const needsReneg = await syncLocalTracksToPeer(pc, false)
+      if (needsReneg) {
+        peersNeedingRenegotiation.push(peerId)
+      }
     }
+    return peersNeedingRenegotiation
   }, [syncLocalTracksToPeer])
+
+  const initiateOfferRef = useRef<
+    (peerUserId: string, options?: { iceRestart?: boolean }) => Promise<void>
+  >(async () => undefined)
 
   const getOrCreatePeerConnection = useCallback(
     (peerUserId: string) => {
@@ -195,32 +397,10 @@ export function useClassroomWebRTC({
 
       const pc = new RTCPeerConnection({ iceServers: iceServersRef.current })
       pcsRef.current.set(peerUserId, pc)
-
-      if (typeof pc.addTransceiver === "function") {
-        const existingTransceivers = pc.getTransceivers?.() ?? []
-        if (
-          !existingTransceivers.some(
-            (t) =>
-              t.receiver?.track?.kind === "audio" ||
-              t.sender?.track?.kind === "audio",
-          )
-        ) {
-          pc.addTransceiver("audio", { direction: "sendrecv" })
-        }
-        if (
-          !existingTransceivers.some(
-            (t) =>
-              t.receiver?.track?.kind === "video" ||
-              t.sender?.track?.kind === "video",
-          )
-        ) {
-          pc.addTransceiver("video", { direction: "sendrecv" })
-        }
-      }
-
-      syncLocalTracksToPeer(pc)
+      pcCreatedAtRef.current.set(peerUserId, Date.now())
 
       pc.onicecandidate = (evt) => {
+        if (pcsRef.current.get(peerUserId) !== pc) return
         if (evt.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(
             JSON.stringify({
@@ -234,55 +414,148 @@ export function useClassroomWebRTC({
 
       pc.ontrack = (evt) => {
         const incomingTrack = evt.track
-        const aggregated =
-          remoteStreamsMapRef.current.get(peerUserId) ?? new MediaStream()
-        for (const existingTrack of aggregated.getTracks()) {
-          if (
-            existingTrack.id !== incomingTrack.id &&
-            existingTrack.kind === incomingTrack.kind &&
-            existingTrack.readyState !== "live"
-          ) {
-            aggregated.removeTrack(existingTrack)
-          }
-        }
-        if (!aggregated.getTracks().some((t) => t.id === incomingTrack.id)) {
+        if (incomingTrack.kind === "audio") {
+          const aggregated =
+            remoteStreamsMapRef.current.get(peerUserId) ?? new MediaStream()
           for (const existingTrack of aggregated.getTracks()) {
-            if (existingTrack.kind === incomingTrack.kind) {
+            if (
+              existingTrack.id !== incomingTrack.id &&
+              existingTrack.kind === "audio"
+            ) {
               aggregated.removeTrack(existingTrack)
             }
           }
-          aggregated.addTrack(incomingTrack)
-        }
-        const republish = () => {
+          if (!aggregated.getTracks().some((t) => t.id === incomingTrack.id)) {
+            aggregated.addTrack(incomingTrack)
+          }
+          const republish = () => {
+            syncRemoteStream(peerUserId, aggregated)
+          }
+          incomingTrack.onunmute = republish
+          incomingTrack.onmute = republish
+          incomingTrack.onended = republish
           syncRemoteStream(peerUserId, aggregated)
+          return
         }
-        incomingTrack.onunmute = republish
-        incomingTrack.onended = republish
-        syncRemoteStream(peerUserId, aggregated)
+
+        const videoTransceivers = getVideoTransceivers(pc)
+        const slotIndex = videoTransceivers.findIndex(
+          (t) =>
+            t === evt.transceiver || t.receiver?.track?.id === incomingTrack.id,
+        )
+
+        if (slotIndex === 1) {
+          const screenAgg =
+            remoteScreenStreamsMapRef.current.get(peerUserId) ??
+            new MediaStream()
+          for (const existingTrack of screenAgg.getTracks()) {
+            if (
+              existingTrack.id !== incomingTrack.id &&
+              existingTrack.kind === "video"
+            ) {
+              screenAgg.removeTrack(existingTrack)
+            }
+          }
+          if (!screenAgg.getTracks().some((t) => t.id === incomingTrack.id)) {
+            screenAgg.addTrack(incomingTrack)
+          }
+          const republishScreen = () => {
+            syncRemoteScreenStream(peerUserId, screenAgg)
+          }
+          incomingTrack.onunmute = republishScreen
+          incomingTrack.onmute = republishScreen
+          incomingTrack.onended = republishScreen
+          syncRemoteScreenStream(peerUserId, screenAgg)
+          return
+        }
+
+        const camAgg =
+          remoteStreamsMapRef.current.get(peerUserId) ?? new MediaStream()
+        for (const existingTrack of camAgg.getTracks()) {
+          if (
+            existingTrack.id !== incomingTrack.id &&
+            existingTrack.kind === "video"
+          ) {
+            camAgg.removeTrack(existingTrack)
+          }
+        }
+        if (!camAgg.getTracks().some((t) => t.id === incomingTrack.id)) {
+          camAgg.addTrack(incomingTrack)
+        }
+        const republishCam = () => {
+          syncRemoteStream(peerUserId, camAgg)
+        }
+        incomingTrack.onunmute = republishCam
+        incomingTrack.onmute = republishCam
+        incomingTrack.onended = republishCam
+        syncRemoteStream(peerUserId, camAgg)
       }
 
-      pc.onconnectionstatechange = () => {
+      const handleStateChange = () => {
+        if (pcsRef.current.get(peerUserId) !== pc) return
         setPeerConnectionStates((prev) => ({
           ...prev,
           [peerUserId]: pc.connectionState,
         }))
+
+        if (
+          pc.connectionState === "connected" ||
+          pc.iceConnectionState === "connected" ||
+          pc.iceConnectionState === "completed"
+        ) {
+          iceRestartCountRef.current.set(peerUserId, 0)
+          return
+        }
+
         if (
           pc.connectionState === "failed" ||
-          pc.connectionState === "closed"
+          pc.iceConnectionState === "failed"
         ) {
+          const attempts = iceRestartCountRef.current.get(peerUserId) ?? 0
+          if (
+            selfUserId < peerUserId &&
+            attempts < MAX_ICE_RESTART_ATTEMPTS &&
+            wsRef.current?.readyState === WebSocket.OPEN
+          ) {
+            iceRestartCountRef.current.set(peerUserId, attempts + 1)
+            void initiateOfferRef.current(peerUserId, { iceRestart: true })
+            return
+          }
+          if (pc.connectionState === "failed") {
+            removePeer(peerUserId)
+          }
+          return
+        }
+
+        if (pc.connectionState === "closed") {
           removePeer(peerUserId)
         }
       }
 
+      pc.onconnectionstatechange = handleStateChange
+      pc.oniceconnectionstatechange = handleStateChange
+
       return pc
     },
-    [removePeer, syncLocalTracksToPeer, syncRemoteStream],
+    [
+      getVideoTransceivers,
+      removePeer,
+      selfUserId,
+      syncRemoteScreenStream,
+      syncRemoteStream,
+    ],
   )
 
-  const initiateOffer = useCallback(
-    async (peerUserId: string) => {
+  const createAndSendOfferUnqueued = useCallback(
+    async (peerUserId: string, options?: { iceRestart?: boolean }) => {
       const pc = getOrCreatePeerConnection(peerUserId)
-      const offer = await pc.createOffer()
+      await syncLocalTracksToPeer(pc, true)
+      if (!options?.iceRestart && pc.signalingState !== "stable") {
+        return
+      }
+      const offer = await pc.createOffer(
+        options?.iceRestart ? { iceRestart: true } : undefined,
+      )
       await pc.setLocalDescription(offer)
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(
@@ -294,210 +567,369 @@ export function useClassroomWebRTC({
         )
       }
     },
-    [getOrCreatePeerConnection],
+    [getOrCreatePeerConnection, syncLocalTracksToPeer],
   )
 
-  const renegotiateAllPeers = useCallback(async () => {
-    for (const [peerId, pc] of pcsRef.current.entries()) {
-      if (pc.signalingState === "stable") {
-        const offer = await pc.createOffer()
-        await pc.setLocalDescription(offer)
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(
-            JSON.stringify({
-              type: "webrtc_offer",
-              target_user_id: peerId,
-              payload: offer,
-            }),
-          )
-        }
+  const initiateOffer = useCallback(
+    async (peerUserId: string, options?: { iceRestart?: boolean }) => {
+      await enqueuePeerOp(peerUserId, () =>
+        createAndSendOfferUnqueued(peerUserId, options),
+      )
+    },
+    [createAndSendOfferUnqueued, enqueuePeerOp],
+  )
+  initiateOfferRef.current = initiateOffer
+
+  const renegotiatePeers = useCallback(
+    async (peerIds: string[]) => {
+      for (const peerId of peerIds) {
+        await enqueuePeerOp(peerId, async () => {
+          const pc = pcsRef.current.get(peerId)
+          if (pc?.signalingState !== "stable") return
+          const offer = await pc.createOffer()
+          await pc.setLocalDescription(offer)
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(
+              JSON.stringify({
+                type: "webrtc_offer",
+                target_user_id: peerId,
+                payload: offer,
+              }),
+            )
+          }
+        })
       }
+    },
+    [enqueuePeerOp],
+  )
+
+  const syncPeers = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "sync_peers" }))
     }
   }, [])
 
-  // WebSocket signaling lifecycle
+  // WebSocket signaling lifecycle with bounded exponential-backoff reconnect
   useEffect(() => {
     if (!enabled || !sessionId || !selfUserId) {
       setSignalingStatus("disconnected")
       return
     }
 
-    setSignalingStatus("connecting")
-    const wsUrl = ClassroomService.getSignalingWebSocketUrl(sessionId)
-    const ws = new WebSocket(wsUrl)
-    wsRef.current = ws
+    let disposed = false
+    let activeWs: WebSocket | null = null
     let pingTimer: ReturnType<typeof setInterval> | null = null
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let reconnectAttempt = 0
 
-    ws.onopen = () => {
-      setSignalingStatus("connected")
-      pingTimer = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "ping" }))
-        }
-      }, 25000)
-    }
-
-    ws.onmessage = async (event) => {
-      try {
-        const data = JSON.parse(event.data) as {
-          event?: string
-          user_id?: string
-          peer_user_ids?: string[]
-          from_user_id?: string
-          payload?: unknown
-          participant?: ClassroomParticipantItem
-          message?: ClassroomChatMessageItem
-          notice?: ClassroomAttentionNoticeItem
-        }
-
-        const evtType = data.event
-        if (!evtType) return
-
-        if (evtType === "connected" && Array.isArray(data.peer_user_ids)) {
-          for (const peerId of data.peer_user_ids) {
-            if (peerId !== selfUserId && selfUserId < peerId) {
-              await initiateOffer(peerId)
-            }
-          }
-          return
-        }
-
-        if (evtType === "peer_online" && data.user_id) {
-          if (data.user_id !== selfUserId && selfUserId < data.user_id) {
-            await initiateOffer(data.user_id)
-          }
-          return
-        }
-
-        if (evtType === "peer_offline" && data.user_id) {
-          removePeer(data.user_id)
-          return
-        }
-
-        if (evtType === "webrtc_offer" && data.from_user_id && data.payload) {
-          const pc = getOrCreatePeerConnection(data.from_user_id)
-          const isPolite = selfUserId > data.from_user_id
-          if (pc.signalingState !== "stable") {
-            if (!isPolite) {
-              return
-            }
-            await pc
-              .setLocalDescription({ type: "rollback" })
-              .catch(() => undefined)
-          }
-          await pc.setRemoteDescription(
-            new RTCSessionDescription(
-              data.payload as RTCSessionDescriptionInit,
-            ),
-          )
-          syncLocalTracksToPeer(pc)
-          const queued = pendingIceRef.current.get(data.from_user_id) || []
-          for (const cand of queued) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand))
-          }
-          pendingIceRef.current.delete(data.from_user_id)
-
-          const answer = await pc.createAnswer()
-          await pc.setLocalDescription(answer)
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(
-              JSON.stringify({
-                type: "webrtc_answer",
-                target_user_id: data.from_user_id,
-                payload: answer,
-              }),
-            )
-          }
-          return
-        }
-
-        if (evtType === "webrtc_answer" && data.from_user_id && data.payload) {
-          const pc = pcsRef.current.get(data.from_user_id)
-          if (pc) {
-            await pc.setRemoteDescription(
-              new RTCSessionDescription(
-                data.payload as RTCSessionDescriptionInit,
-              ),
-            )
-            const queued = pendingIceRef.current.get(data.from_user_id) || []
-            for (const cand of queued) {
-              await pc.addIceCandidate(new RTCIceCandidate(cand))
-            }
-            pendingIceRef.current.delete(data.from_user_id)
-          }
-          return
-        }
-
-        if (
-          evtType === "webrtc_ice_candidate" &&
-          data.from_user_id &&
-          data.payload
-        ) {
-          const cand = data.payload as RTCIceCandidateInit
-          const pc = pcsRef.current.get(data.from_user_id)
-          if (pc?.remoteDescription) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand))
-          } else {
-            const list = pendingIceRef.current.get(data.from_user_id) || []
-            list.push(cand)
-            pendingIceRef.current.set(data.from_user_id, list)
-          }
-          return
-        }
-
-        if (
-          (evtType === "participant_joined" ||
-            evtType === "participant_left" ||
-            evtType === "participant_media_updated") &&
-          data.participant
-        ) {
-          callbacksRef.current.onParticipantUpdate?.(data.participant)
-          return
-        }
-
-        if (evtType === "chat_message" && data.message) {
-          callbacksRef.current.onChatMessage?.(data.message)
-          return
-        }
-
-        if (evtType === "classroom_attention_notice" && data.notice) {
-          callbacksRef.current.onAttentionNotice?.(data.notice)
-          return
-        }
-
-        if (
-          evtType === "session_started" ||
-          evtType === "session_ended" ||
-          evtType === "session_cancelled"
-        ) {
-          callbacksRef.current.onSessionStateChange?.(evtType)
-        }
-      } catch {
-        // Ignore malformed packets silently
+    const clearPingTimer = () => {
+      if (pingTimer) {
+        clearInterval(pingTimer)
+        pingTimer = null
       }
     }
 
-    ws.onerror = () => {
-      setSignalingStatus("error")
+    const connectSocket = () => {
+      if (disposed) return
+      setSignalingStatus("connecting")
+      const wsUrl = ClassroomService.getSignalingWebSocketUrl(sessionId)
+      const ws = new WebSocket(wsUrl)
+      activeWs = ws
+      wsRef.current = ws
+
+      ws.onopen = () => {
+        if (disposed || wsRef.current !== ws) return
+        reconnectAttempt = 0
+        setSignalingStatus("connected")
+        pingTimer = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "ping" }))
+          }
+        }, 25000)
+      }
+
+      ws.onmessage = async (event) => {
+        if (disposed) return
+        try {
+          const data = JSON.parse(event.data) as {
+            event?: string
+            user_id?: string
+            peer_user_ids?: string[]
+            from_user_id?: string
+            payload?: unknown
+            participant?: ClassroomParticipantItem
+            message?: ClassroomChatMessageItem
+            notice?: ClassroomAttentionNoticeItem
+          }
+
+          const evtType = data.event
+          if (!evtType) return
+
+          if (
+            (evtType === "connected" || evtType === "peers_synced") &&
+            Array.isArray(data.peer_user_ids)
+          ) {
+            for (const peerId of data.peer_user_ids) {
+              if (peerId === selfUserId) continue
+              const existingPc = pcsRef.current.get(peerId)
+              const isMissingOrDead =
+                !existingPc ||
+                existingPc.connectionState === "failed" ||
+                existingPc.connectionState === "closed"
+              if (!isMissingOrDead) continue
+
+              if (selfUserId < peerId) {
+                void enqueuePeerOp(peerId, async () => {
+                  const current = pcsRef.current.get(peerId)
+                  if (
+                    current &&
+                    current.connectionState !== "failed" &&
+                    current.connectionState !== "closed"
+                  ) {
+                    return
+                  }
+                  if (current) {
+                    removePeer(peerId)
+                  }
+                  await createAndSendOfferUnqueued(peerId)
+                })
+              } else if (
+                evtType === "peers_synced" &&
+                wsRef.current?.readyState === WebSocket.OPEN
+              ) {
+                wsRef.current.send(
+                  JSON.stringify({
+                    type: "webrtc_request_offer",
+                    target_user_id: peerId,
+                  }),
+                )
+              }
+            }
+            return
+          }
+
+          if (evtType === "peer_online" && data.user_id) {
+            const peerId = data.user_id
+            if (peerId !== selfUserId) {
+              await enqueuePeerOp(peerId, async () => {
+                if (selfUserId < peerId) {
+                  removePeer(peerId)
+                  await createAndSendOfferUnqueued(peerId)
+                } else {
+                  const existingPc = pcsRef.current.get(peerId)
+                  if (
+                    existingPc &&
+                    (existingPc.connectionState === "failed" ||
+                      existingPc.connectionState === "disconnected" ||
+                      existingPc.connectionState === "closed")
+                  ) {
+                    removePeer(peerId)
+                  }
+                }
+              })
+            }
+            return
+          }
+
+          if (evtType === "peer_offline" && data.user_id) {
+            const peerId = data.user_id
+            await enqueuePeerOp(peerId, async () => {
+              removePeer(peerId)
+            })
+            return
+          }
+
+          if (evtType === "webrtc_request_offer" && data.from_user_id) {
+            const fromUserId = data.from_user_id
+            await enqueuePeerOp(fromUserId, async () => {
+              const existingPc = pcsRef.current.get(fromUserId)
+              const ageMs =
+                Date.now() - (pcCreatedAtRef.current.get(fromUserId) ?? 0)
+              if (
+                existingPc &&
+                (existingPc.connectionState === "new" ||
+                  existingPc.connectionState === "connecting") &&
+                ageMs < 4000
+              ) {
+                return
+              }
+              removePeer(fromUserId)
+              await createAndSendOfferUnqueued(fromUserId)
+            })
+            return
+          }
+
+          if (evtType === "webrtc_offer" && data.from_user_id && data.payload) {
+            const fromUserId = data.from_user_id
+            const offerPayload = data.payload as RTCSessionDescriptionInit
+            await enqueuePeerOp(fromUserId, async () => {
+              const existingPc = pcsRef.current.get(fromUserId)
+              if (
+                existingPc &&
+                isNewRemotePeerSession(existingPc, offerPayload.sdp)
+              ) {
+                removePeer(fromUserId)
+              }
+              const pc = getOrCreatePeerConnection(fromUserId)
+              const isPolite = selfUserId > fromUserId
+              if (pc.signalingState !== "stable") {
+                if (!isPolite) {
+                  return
+                }
+                await pc
+                  .setLocalDescription({ type: "rollback" })
+                  .catch(() => undefined)
+              }
+              await pc.setRemoteDescription(
+                new RTCSessionDescription(offerPayload),
+              )
+              await syncLocalTracksToPeer(pc, false)
+              const queued = pendingIceRef.current.get(fromUserId) || []
+              pendingIceRef.current.delete(fromUserId)
+              for (const cand of queued) {
+                await pc
+                  .addIceCandidate(new RTCIceCandidate(cand))
+                  .catch(() => undefined)
+              }
+
+              const answer = await pc.createAnswer()
+              await pc.setLocalDescription(answer)
+              if (wsRef.current?.readyState === WebSocket.OPEN) {
+                wsRef.current.send(
+                  JSON.stringify({
+                    type: "webrtc_answer",
+                    target_user_id: fromUserId,
+                    payload: answer,
+                  }),
+                )
+              }
+            })
+            return
+          }
+
+          if (
+            evtType === "webrtc_answer" &&
+            data.from_user_id &&
+            data.payload
+          ) {
+            const fromUserId = data.from_user_id
+            const answerPayload = data.payload as RTCSessionDescriptionInit
+            await enqueuePeerOp(fromUserId, async () => {
+              const pc = pcsRef.current.get(fromUserId)
+              if (pc?.signalingState !== "have-local-offer") return
+              await pc.setRemoteDescription(
+                new RTCSessionDescription(answerPayload),
+              )
+              const queued = pendingIceRef.current.get(fromUserId) || []
+              pendingIceRef.current.delete(fromUserId)
+              for (const cand of queued) {
+                await pc
+                  .addIceCandidate(new RTCIceCandidate(cand))
+                  .catch(() => undefined)
+              }
+            })
+            return
+          }
+
+          if (
+            evtType === "webrtc_ice_candidate" &&
+            data.from_user_id &&
+            data.payload
+          ) {
+            const fromUserId = data.from_user_id
+            const cand = data.payload as RTCIceCandidateInit
+            await enqueuePeerOp(fromUserId, async () => {
+              const pc = pcsRef.current.get(fromUserId)
+              if (pc?.remoteDescription) {
+                await pc
+                  .addIceCandidate(new RTCIceCandidate(cand))
+                  .catch(() => undefined)
+              } else {
+                const list = pendingIceRef.current.get(fromUserId) || []
+                list.push(cand)
+                pendingIceRef.current.set(fromUserId, list)
+              }
+            })
+            return
+          }
+
+          if (
+            (evtType === "participant_joined" ||
+              evtType === "participant_left" ||
+              evtType === "participant_media_updated") &&
+            data.participant
+          ) {
+            callbacksRef.current.onParticipantUpdate?.(data.participant)
+            return
+          }
+
+          if (evtType === "chat_message" && data.message) {
+            callbacksRef.current.onChatMessage?.(data.message)
+            return
+          }
+
+          if (evtType === "classroom_attention_notice" && data.notice) {
+            callbacksRef.current.onAttentionNotice?.(data.notice)
+            return
+          }
+
+          if (
+            evtType === "session_started" ||
+            evtType === "session_ended" ||
+            evtType === "session_cancelled"
+          ) {
+            callbacksRef.current.onSessionStateChange?.(evtType)
+          }
+        } catch {
+          // Ignore malformed packets silently
+        }
+      }
+
+      ws.onerror = () => {
+        if (disposed || wsRef.current !== ws) return
+        setSignalingStatus("error")
+      }
+
+      ws.onclose = () => {
+        if (wsRef.current === ws) {
+          wsRef.current = null
+        }
+        clearPingTimer()
+        if (disposed) {
+          setSignalingStatus("disconnected")
+          return
+        }
+        setSignalingStatus("disconnected")
+        const delay =
+          WS_RECONNECT_DELAYS_MS[
+            Math.min(reconnectAttempt, WS_RECONNECT_DELAYS_MS.length - 1)
+          ]
+        reconnectAttempt += 1
+        reconnectTimer = setTimeout(connectSocket, delay)
+      }
     }
 
-    ws.onclose = () => {
-      setSignalingStatus("disconnected")
-      if (pingTimer) clearInterval(pingTimer)
-    }
+    connectSocket()
 
     return () => {
-      if (pingTimer) clearInterval(pingTimer)
-      safeCloseWebSocket(ws)
+      disposed = true
+      clearPingTimer()
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
+      }
+      safeCloseWebSocket(activeWs)
       wsRef.current = null
       for (const peerId of Array.from(pcsRef.current.keys())) {
         removePeer(peerId)
       }
+      peerQueuesRef.current.clear()
     }
   }, [
+    createAndSendOfferUnqueued,
     enabled,
+    enqueuePeerOp,
     getOrCreatePeerConnection,
-    initiateOffer,
     removePeer,
     selfUserId,
     sessionId,
@@ -519,6 +951,9 @@ export function useClassroomWebRTC({
       screenStreamRef.current = null
       setScreenStream(null)
     }
+    micEnabledRef.current = false
+    cameraEnabledRef.current = false
+    screenSharingRef.current = false
     setMicEnabled(false)
     setCameraEnabled(false)
     setScreenSharing(false)
@@ -542,14 +977,15 @@ export function useClassroomWebRTC({
       const currentStream = localStreamRef.current
       const existingTrack = currentStream?.getAudioTracks()[0]
       if (existingTrack) {
-        const nextState = !micEnabled
+        const nextState = !micEnabledRef.current
         existingTrack.enabled = nextState
+        micEnabledRef.current = nextState
         setMicEnabled(nextState)
         if (syncBackend && sessionId) {
           void ClassroomService.updateMediaState(sessionId, {
             mic_enabled: nextState,
-            camera_enabled: cameraEnabled,
-            screen_sharing: screenSharing,
+            camera_enabled: cameraEnabledRef.current,
+            screen_sharing: screenSharingRef.current,
           }).catch(() => undefined)
         }
         return nextState
@@ -568,14 +1004,17 @@ export function useClassroomWebRTC({
         merged.addTrack(track)
         localStreamRef.current = merged
         setLocalMediaStream(new MediaStream(merged.getTracks()))
+        micEnabledRef.current = true
         setMicEnabled(true)
-        await syncAllPeersTracks()
-        await renegotiateAllPeers()
+        const peersNeedingReneg = await syncAllPeersTracks()
+        if (peersNeedingReneg.length > 0) {
+          await renegotiatePeers(peersNeedingReneg)
+        }
         if (syncBackend && sessionId) {
           void ClassroomService.updateMediaState(sessionId, {
             mic_enabled: true,
-            camera_enabled: cameraEnabled,
-            screen_sharing: screenSharing,
+            camera_enabled: cameraEnabledRef.current,
+            screen_sharing: screenSharingRef.current,
           }).catch(() => undefined)
         }
         return true
@@ -584,14 +1023,7 @@ export function useClassroomWebRTC({
         return false
       }
     },
-    [
-      cameraEnabled,
-      micEnabled,
-      renegotiateAllPeers,
-      screenSharing,
-      sessionId,
-      syncAllPeersTracks,
-    ],
+    [renegotiatePeers, sessionId, syncAllPeersTracks],
   )
 
   const toggleCamera = useCallback(
@@ -604,7 +1036,7 @@ export function useClassroomWebRTC({
 
       const currentStream = localStreamRef.current
       const existingTrack = currentStream?.getVideoTracks()[0]
-      if (existingTrack && cameraEnabled) {
+      if (existingTrack && cameraEnabledRef.current) {
         existingTrack.onended = null
         existingTrack.onmute = null
         existingTrack.enabled = false
@@ -617,13 +1049,17 @@ export function useClassroomWebRTC({
           localStreamRef.current = null
           setLocalMediaStream(null)
         }
+        cameraEnabledRef.current = false
         setCameraEnabled(false)
-        await syncAllPeersTracks()
+        const peersNeedingReneg = await syncAllPeersTracks()
+        if (peersNeedingReneg.length > 0) {
+          await renegotiatePeers(peersNeedingReneg)
+        }
         if (syncBackend && sessionId) {
           void ClassroomService.updateMediaState(sessionId, {
-            mic_enabled: micEnabled,
+            mic_enabled: micEnabledRef.current,
             camera_enabled: false,
-            screen_sharing: screenSharing,
+            screen_sharing: screenSharingRef.current,
           }).catch(() => undefined)
         }
         return false
@@ -645,14 +1081,17 @@ export function useClassroomWebRTC({
         merged.addTrack(track)
         localStreamRef.current = merged
         setLocalMediaStream(new MediaStream(merged.getTracks()))
+        cameraEnabledRef.current = true
         setCameraEnabled(true)
-        await syncAllPeersTracks()
-        await renegotiateAllPeers()
+        const peersNeedingReneg = await syncAllPeersTracks()
+        if (peersNeedingReneg.length > 0) {
+          await renegotiatePeers(peersNeedingReneg)
+        }
         if (syncBackend && sessionId) {
           void ClassroomService.updateMediaState(sessionId, {
-            mic_enabled: micEnabled,
+            mic_enabled: micEnabledRef.current,
             camera_enabled: true,
-            screen_sharing: screenSharing,
+            screen_sharing: screenSharingRef.current,
           }).catch(() => undefined)
         }
         return true
@@ -661,31 +1100,27 @@ export function useClassroomWebRTC({
         return false
       }
     },
-    [
-      cameraEnabled,
-      micEnabled,
-      renegotiateAllPeers,
-      screenSharing,
-      sessionId,
-      syncAllPeersTracks,
-    ],
+    [renegotiatePeers, sessionId, syncAllPeersTracks],
   )
 
   const toggleScreenShare = useCallback(async (): Promise<boolean> => {
     setMediaError(null)
-    if (screenSharing && screenStreamRef.current) {
+    if (screenSharingRef.current && screenStreamRef.current) {
       for (const track of screenStreamRef.current.getTracks()) {
         track.stop()
       }
       screenStreamRef.current = null
       setScreenStream(null)
+      screenSharingRef.current = false
       setScreenSharing(false)
-      await syncAllPeersTracks()
-      await renegotiateAllPeers()
+      const peersNeedingReneg = await syncAllPeersTracks()
+      if (peersNeedingReneg.length > 0) {
+        await renegotiatePeers(peersNeedingReneg)
+      }
       if (sessionId) {
         void ClassroomService.updateMediaState(sessionId, {
-          mic_enabled: micEnabled,
-          camera_enabled: cameraEnabled,
+          mic_enabled: micEnabledRef.current,
+          camera_enabled: cameraEnabledRef.current,
           screen_sharing: false,
         }).catch(() => undefined)
       }
@@ -711,12 +1146,17 @@ export function useClassroomWebRTC({
       videoTrack.onended = () => {
         screenStreamRef.current = null
         setScreenStream(null)
+        screenSharingRef.current = false
         setScreenSharing(false)
-        void syncAllPeersTracks().then(() => renegotiateAllPeers())
+        void syncAllPeersTracks().then((peersNeedingReneg) =>
+          peersNeedingReneg.length > 0
+            ? renegotiatePeers(peersNeedingReneg)
+            : undefined,
+        )
         if (sessionId) {
           void ClassroomService.updateMediaState(sessionId, {
-            mic_enabled: micEnabled,
-            camera_enabled: cameraEnabled,
+            mic_enabled: micEnabledRef.current,
+            camera_enabled: cameraEnabledRef.current,
             screen_sharing: false,
           }).catch(() => undefined)
         }
@@ -724,13 +1164,16 @@ export function useClassroomWebRTC({
 
       screenStreamRef.current = displayStream
       setScreenStream(displayStream)
+      screenSharingRef.current = true
       setScreenSharing(true)
-      await syncAllPeersTracks()
-      await renegotiateAllPeers()
+      const peersNeedingReneg = await syncAllPeersTracks()
+      if (peersNeedingReneg.length > 0) {
+        await renegotiatePeers(peersNeedingReneg)
+      }
       if (sessionId) {
         void ClassroomService.updateMediaState(sessionId, {
-          mic_enabled: micEnabled,
-          camera_enabled: cameraEnabled,
+          mic_enabled: micEnabledRef.current,
+          camera_enabled: cameraEnabledRef.current,
           screen_sharing: true,
         }).catch(() => undefined)
       }
@@ -739,20 +1182,14 @@ export function useClassroomWebRTC({
       setMediaError(formatMediaError(err, "Không thể chia sẻ màn hình."))
       return false
     }
-  }, [
-    cameraEnabled,
-    micEnabled,
-    renegotiateAllPeers,
-    screenSharing,
-    sessionId,
-    syncAllPeersTracks,
-  ])
+  }, [renegotiatePeers, sessionId, syncAllPeersTracks])
 
   return {
     signalingStatus,
     localMediaStream,
     screenStream,
     remoteStreams,
+    remoteScreenStreams,
     peerConnectionStates,
     micEnabled,
     cameraEnabled,
@@ -763,5 +1200,6 @@ export function useClassroomWebRTC({
     toggleCamera,
     toggleScreenShare,
     stopAllLocalMedia,
+    syncPeers,
   }
 }
