@@ -9,12 +9,12 @@ import {
 import {
   AlertCircle,
   ArrowLeft,
+  Bell,
+  BellOff,
   Calendar,
   Check,
   CheckCircle2,
   Copy,
-  Eye,
-  EyeOff,
   Loader2,
   MessageSquare,
   Mic,
@@ -53,6 +53,7 @@ import {
 } from "@/services/classroomService"
 import { TeacherService } from "@/services/teacherService"
 import { getInitials } from "@/utils"
+import { setActiveClassroom } from "@/utils/activeClassroom"
 
 export const Route = createFileRoute("/_layout/classroom/$sessionId")({
   component: ClassroomRoomPage,
@@ -88,6 +89,9 @@ function MediaStreamVideo({
     if (el.srcObject !== stream) {
       el.srcObject = stream
     }
+    if (stream) {
+      void el.play().catch(() => {})
+    }
   }, [stream])
 
   if (!stream) return null
@@ -99,6 +103,27 @@ function MediaStreamVideo({
       muted={muted}
       className={className}
     />
+  )
+}
+
+function MediaStreamAudio({ stream }: { stream: MediaStream | null }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  useEffect(() => {
+    const el = audioRef.current
+    if (!el) return
+    if (el.srcObject !== stream) {
+      el.srcObject = stream
+    }
+    if (stream) {
+      void el.play().catch(() => {})
+    }
+  }, [stream])
+
+  if (!stream || stream.getAudioTracks().length === 0) return null
+  return (
+    // biome-ignore lint/a11y/useMediaCaption: live WebRTC peer audio stream has no pre-recorded captions
+    <audio ref={audioRef} autoPlay playsInline className="hidden" />
   )
 }
 
@@ -151,8 +176,8 @@ function ClassroomRoomPage() {
   })
   const [selectedNotice, setSelectedNotice] =
     useState<ClassroomAttentionNoticeItem | null>(null)
-  const [studentAiConsent, setStudentAiConsent] = useState(true)
   const lobbyEnteredRef = useRef(false)
+  const explicitlyLeftRef = useRef(false)
   const seenNoticeIdsRef = useRef<Set<string>>(new Set())
   const noticesHydratedRef = useRef(false)
   const attentionAlertsMutedRef = useRef(attentionAlertsMuted)
@@ -175,6 +200,8 @@ function ClassroomRoomPage() {
     setAttentionAlertsMuted(next)
     if (next) {
       setNoticesPanelOpen(false)
+    } else {
+      setNoticesPanelOpen(true)
     }
   }
 
@@ -237,7 +264,26 @@ function ClassroomRoomPage() {
     }
   }, [sessionDetail])
 
-  // Register user in lobby cleanly once room is open
+  // Auto-reenter active meeting if user navigated away while still JOINED on the server
+  useEffect(() => {
+    if (!sessionDetail || !user?.id || explicitlyLeftRef.current) return
+    if (sessionDetail.status !== "LIVE") return
+    const selfParticipant = sessionDetail.participants.find(
+      (p) => p.user_id === user.id,
+    )
+    if (selfParticipant?.participant_status === "JOINED") {
+      if (!inMeeting) {
+        setInMeeting(true)
+      }
+      setActiveClassroom({
+        sessionId: sessionDetail.id,
+        title: sessionDetail.title,
+        className: sessionDetail.class_name,
+      })
+    }
+  }, [sessionDetail, user?.id, inMeeting])
+
+  // Register user in lobby cleanly once room is open (only when not already JOINED)
   useEffect(() => {
     if (
       !sessionDetail ||
@@ -248,13 +294,19 @@ function ClassroomRoomPage() {
     ) {
       return
     }
+    const selfParticipant = sessionDetail.participants.find(
+      (p) => p.user_id === user?.id,
+    )
+    if (selfParticipant?.participant_status === "JOINED") {
+      return
+    }
     lobbyEnteredRef.current = true
     void ClassroomService.enterLobby(sessionDetail.id)
       .then((updated) => {
         setLiveParticipants(updated.participants)
       })
       .catch(() => undefined)
-  }, [sessionDetail, inMeeting])
+  }, [sessionDetail, inMeeting, user?.id])
 
   // Force exit meeting stage if host ends session remotely
   useEffect(() => {
@@ -263,6 +315,7 @@ function ClassroomRoomPage() {
       (sessionDetail.status === "ENDED" || sessionDetail.status === "CANCELLED")
     ) {
       setInMeeting(false)
+      setActiveClassroom(null)
     }
   }, [sessionDetail])
 
@@ -373,9 +426,15 @@ function ClassroomRoomPage() {
         screen_sharing: rtc.screenSharing,
       }),
     onSuccess: (detail) => {
+      explicitlyLeftRef.current = false
       setLiveParticipants(detail.participants)
       setLiveMessages(detail.messages)
       setInMeeting(true)
+      setActiveClassroom({
+        sessionId: detail.id,
+        title: detail.title,
+        className: detail.class_name,
+      })
       queryClient.setQueryData(["classroomSession", sessionId], detail)
       queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
     },
@@ -389,6 +448,8 @@ function ClassroomRoomPage() {
 
   const leaveMutation = useMutation({
     mutationFn: async () => {
+      explicitlyLeftRef.current = true
+      setActiveClassroom(null)
       if (!isCreatorHost) {
         await stopMonitoringRef.current()
       }
@@ -397,6 +458,7 @@ function ClassroomRoomPage() {
     onSuccess: () => {
       rtc.stopAllLocalMedia()
       setInMeeting(false)
+      setActiveClassroom(null)
       queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
       if (isCreatorHost) {
         void navigate({ to: "/teacher" })
@@ -412,6 +474,7 @@ function ClassroomRoomPage() {
     onError: () => {
       rtc.stopAllLocalMedia()
       setInMeeting(false)
+      setActiveClassroom(null)
     },
   })
 
@@ -472,6 +535,8 @@ function ClassroomRoomPage() {
   const endMutation = useMutation({
     mutationFn: () => ClassroomService.endSession(sessionId),
     onSuccess: (detail) => {
+      explicitlyLeftRef.current = true
+      setActiveClassroom(null)
       rtc.stopAllLocalMedia()
       setInMeeting(false)
       setConfirmEndOpen(false)
@@ -982,6 +1047,29 @@ function ClassroomRoomPage() {
 
         {isHost && (
           <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              variant={noticesPanelOpen ? "secondary" : "outline"}
+              data-testid="host-open-attention-notices-btn"
+              className="h-8 text-xs gap-1.5"
+              onClick={() => {
+                if (attentionAlertsMuted) {
+                  attentionAlertsMutedRef.current = false
+                  setAttentionAlertsMuted(false)
+                  setNoticesPanelOpen(true)
+                } else {
+                  setNoticesPanelOpen((prev) => !prev)
+                }
+              }}
+            >
+              {attentionAlertsMuted ? (
+                <BellOff className="size-3.5" aria-hidden="true" />
+              ) : (
+                <Bell className="size-3.5" aria-hidden="true" />
+              )}
+              Thông báo ({activeNotices.length})
+            </Button>
             <span className="text-sm text-muted-foreground select-none">
               Tắt thông báo
             </span>
@@ -1137,76 +1225,47 @@ function ClassroomRoomPage() {
         </Card>
       )}
 
-      {/* Student Clear Privacy Notice (Non-intrusive) */}
+      {/* Student Clear Privacy Notice (Mandatory observation during live class; no opt-out) */}
       {!isHost && (
         <div
           data-testid="student-ai-disclosure"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs text-muted-foreground"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs text-muted-foreground"
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck
-              className="size-4 text-primary shrink-0"
-              aria-hidden="true"
-            />
-            <span>
-              Hệ thống đang ghi nhận tín hiệu quan sát qua camera ở chế độ nền
-              (không đo trực tiếp mức độ chú ý, chỉ lưu tín hiệu tham khảo,
-              không lưu video).
-            </span>
-            {studentMonitoring.imageQualityState === "LOW_VISIBILITY" && (
-              <Badge
-                variant="outline"
-                className="text-[11px] bg-warning/15 text-warning border-warning/30 shrink-0"
-              >
-                Ánh sáng yếu
-              </Badge>
-            )}
-            {studentMonitoring.configError && (
-              <Badge variant="destructive" className="text-[11px] shrink-0">
-                Lỗi tải cấu hình
-              </Badge>
-            )}
+          <ShieldCheck
+            className="size-4 text-primary shrink-0"
+            aria-hidden="true"
+          />
+          <span>
+            Hệ thống đang ghi nhận tín hiệu quan sát qua camera ở chế độ nền
+            (không đo trực tiếp mức độ chú ý, chỉ lưu tín hiệu tham khảo, không
+            lưu video).
+          </span>
+          {studentMonitoring.imageQualityState === "LOW_VISIBILITY" && (
             <Badge
               variant="outline"
-              data-testid="student-cv-status-badge"
-              className="text-[11px] font-normal shrink-0"
+              className="text-[11px] bg-warning/15 text-warning border-warning/30 shrink-0"
             >
-              {studentMonitoring.mediaPipeStatus === "active"
-                ? "CV hoạt động"
-                : studentMonitoring.mediaPipeStatus === "initializing"
-                  ? "Đang tải mô hình CV..."
-                  : studentMonitoring.mediaPipeStatus === "paused"
-                    ? "Đã tạm dừng"
-                    : "Chế độ cơ bản"}
+              Ánh sáng yếu
             </Badge>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2 text-xs gap-1 shrink-0"
-            onClick={() => {
-              if (studentAiConsent) {
-                setStudentAiConsent(false)
-                void studentMonitoring.pauseMonitoring()
-              } else {
-                setStudentAiConsent(true)
-                void studentMonitoring.resumeMonitoring()
-              }
-            }}
+          )}
+          {studentMonitoring.configError && (
+            <Badge variant="destructive" className="text-[11px] shrink-0">
+              Lỗi tải cấu hình
+            </Badge>
+          )}
+          <Badge
+            variant="outline"
+            data-testid="student-cv-status-badge"
+            className="text-[11px] font-normal shrink-0"
           >
-            {studentAiConsent ? (
-              <>
-                <EyeOff className="size-3.5" aria-hidden="true" />
-                Tạm tắt quan sát
-              </>
-            ) : (
-              <>
-                <Eye className="size-3.5" aria-hidden="true" />
-                Bật lại quan sát
-              </>
-            )}
-          </Button>
+            {studentMonitoring.mediaPipeStatus === "active"
+              ? "CV hoạt động"
+              : studentMonitoring.mediaPipeStatus === "initializing"
+                ? "Đang tải mô hình CV..."
+                : studentMonitoring.mediaPipeStatus === "paused"
+                  ? "Camera đang tắt"
+                  : "Chế độ cơ bản"}
+          </Badge>
         </div>
       )}
 
@@ -1289,16 +1348,30 @@ function ClassroomRoomPage() {
             {remoteParticipants.map((p) => {
               const stream = rtc.remoteStreams[p.user_id] ?? null
               const pcState = rtc.peerConnectionStates[p.user_id]
+              const hasLiveVideo =
+                Boolean(stream) &&
+                stream!.getVideoTracks().some((t) => t.readyState === "live")
+              const showRemoteVideo =
+                (p.camera_enabled || p.screen_sharing) &&
+                Boolean(stream) &&
+                (hasLiveVideo || (stream?.getVideoTracks().length ?? 0) > 0)
               return (
                 <div
                   key={p.user_id}
                   data-testid={`participant-tile-${p.user_id}`}
                   className="relative aspect-video rounded-xl overflow-hidden bg-foreground/95 border border-border flex items-center justify-center"
                 >
-                  {p.camera_enabled && stream ? (
+                  {/* Always play remote microphone audio even when camera is off */}
+                  <MediaStreamAudio stream={stream} />
+                  {showRemoteVideo ? (
                     <MediaStreamVideo
                       stream={stream}
-                      className="size-full object-cover"
+                      muted
+                      className={
+                        p.screen_sharing
+                          ? "size-full object-contain bg-black"
+                          : "size-full object-cover"
+                      }
                     />
                   ) : (
                     <div className="flex flex-col items-center gap-2 px-3 text-center">
@@ -1306,10 +1379,19 @@ function ClassroomRoomPage() {
                         {getInitials(p.full_name || p.email || "U")}
                       </div>
                       <span className="text-[11px] text-surface/75">
-                        {!p.camera_enabled || pcState === "connected"
+                        {!p.camera_enabled && !p.screen_sharing
                           ? "Đang tắt camera"
-                          : "Đang kết nối..."}
+                          : pcState === "connected"
+                            ? "Đang nhận hình ảnh..."
+                            : "Đang kết nối..."}
                       </span>
+                    </div>
+                  )}
+
+                  {p.screen_sharing && (
+                    <div className="absolute top-2.5 left-2.5 rounded-md bg-primary/90 px-2 py-0.5 text-[10px] font-semibold text-primary-foreground flex items-center gap-1">
+                      <MonitorUp className="size-3" aria-hidden="true" />
+                      Đang chia sẻ màn hình
                     </div>
                   )}
 

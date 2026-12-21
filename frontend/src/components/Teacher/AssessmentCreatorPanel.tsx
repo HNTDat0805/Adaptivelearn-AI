@@ -20,6 +20,7 @@ import {
   type StudentAssessmentResponse,
 } from "@/client"
 import { getAssessmentTypeLabel } from "@/components/Student/StudentAssessmentCard"
+import { TeacherAttemptReviewDialog } from "@/components/Teacher/TeacherAttemptReviewDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -150,6 +151,18 @@ export function AssessmentCreatorPanel({
 
   // Class assessments preview state
   const [inspectingAssessmentId, setInspectingAssessmentId] = useState("")
+  const [reviewAttempt, setReviewAttempt] = useState<{
+    attemptId: string
+    studentName: string
+    assessmentTitle: string
+  } | null>(null)
+
+  const { data: submissionsData, isLoading: isSubmissionsLoading } = useQuery({
+    queryKey: ["teacherAssessmentSubmissions", inspectingAssessmentId],
+    queryFn: () =>
+      TeacherService.getAssessmentSubmissions(inspectingAssessmentId),
+    enabled: Boolean(inspectingAssessmentId),
+  })
 
   const {
     data: inspectingDetail,
@@ -375,17 +388,15 @@ export function AssessmentCreatorPanel({
         bulkPayload,
       )
 
-      // 3. Attach created questions sequentially so position ordering stays deterministic
+      // 3. Bulk-attach created questions in a single DB transaction (preserves position order)
       const createdItems = bulkRes.items || []
-      for (let idx = 0; idx < createdItems.length; idx += 1) {
-        await AssessmentsService.addQuestionToAssessmentApiV1AssessmentsAssessmentIdQuestionsPost(
-          {
-            path: { assessment_id: createdAssessment.id },
-            body: {
-              question_id: createdItems[idx].id,
-              position: idx + 1,
-            },
-          },
+      if (createdItems.length > 0) {
+        await TeacherService.bulkAddQuestionsToAssessment(
+          createdAssessment.id,
+          createdItems.map((item, idx) => ({
+            question_id: item.id,
+            position: idx + 1,
+          })),
         )
       }
 
@@ -1286,7 +1297,9 @@ export function AssessmentCreatorPanel({
                           }
                         >
                           <Eye className="size-3" aria-hidden="true" />
-                          {isInspecting ? "Ẩn câu hỏi" : "Xem câu hỏi"}
+                          {isInspecting
+                            ? "Ẩn chi tiết"
+                            : "Xem câu hỏi & bài nộp"}
                         </Button>
                         <Button
                           type="button"
@@ -1352,6 +1365,63 @@ export function AssessmentCreatorPanel({
                               Chưa có câu hỏi trong bài kiểm tra này.
                             </p>
                           )}
+
+                          {/* Student Submissions & Attempt Review */}
+                          <div className="pt-2 mt-2 border-t border-border/60 space-y-1.5">
+                            <p className="font-semibold text-[11px] text-foreground">
+                              Bài nộp của sinh viên (
+                              {submissionsData?.items?.length ?? 0})
+                            </p>
+                            {isSubmissionsLoading ? (
+                              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                <Loader2 className="size-3 animate-spin" />
+                                Đang tải danh sách bài nộp...
+                              </div>
+                            ) : submissionsData?.items &&
+                              submissionsData.items.length > 0 ? (
+                              submissionsData.items.map((sub) => (
+                                <div
+                                  key={sub.attempt_id}
+                                  data-testid={`submission-row-${sub.attempt_id}`}
+                                  className="flex items-center justify-between gap-2 rounded border border-border/60 bg-background px-2 py-1.5 text-[11px]"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-medium text-foreground truncate">
+                                      {sub.student_name}
+                                    </div>
+                                    <div className="text-muted-foreground font-mono">
+                                      {sub.total_score ?? 0}/
+                                      {sub.max_score ?? 0} điểm (
+                                      {Math.round(sub.percentage ?? 0)}%)
+                                    </div>
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-6 px-2 text-[10px] gap-1 shrink-0"
+                                    onClick={() =>
+                                      setReviewAttempt({
+                                        attemptId: sub.attempt_id,
+                                        studentName: sub.student_name,
+                                        assessmentTitle: a.title,
+                                      })
+                                    }
+                                  >
+                                    <Eye
+                                      className="size-3"
+                                      aria-hidden="true"
+                                    />
+                                    Xem bài làm
+                                  </Button>
+                                </div>
+                              ))
+                            ) : (
+                              <p className="text-[11px] text-muted-foreground">
+                                Chưa có sinh viên nào nộp bài.
+                              </p>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1367,6 +1437,16 @@ export function AssessmentCreatorPanel({
           </CardContent>
         </Card>
       </div>
+
+      <TeacherAttemptReviewDialog
+        open={Boolean(reviewAttempt)}
+        onOpenChange={(open) => {
+          if (!open) setReviewAttempt(null)
+        }}
+        attemptId={reviewAttempt?.attemptId ?? null}
+        studentName={reviewAttempt?.studentName}
+        assessmentTitle={reviewAttempt?.assessmentTitle}
+      />
     </div>
   )
 }

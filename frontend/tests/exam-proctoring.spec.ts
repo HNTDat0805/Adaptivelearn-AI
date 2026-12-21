@@ -298,6 +298,8 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
     await expect(
       page.getByText(/Bài thi đã được hệ thống tự động nộp/i),
     ).toBeVisible()
+    await expect(page.getByText(/chuyển tab trình duyệt/i)).toBeVisible()
+    await expect(page.getByText(/MAX_VIOLATIONS_EXCEEDED/i)).toHaveCount(0)
   })
 
   test("Teacher Live Proctoring tab displays active student and opens Live Student Inspector", async ({

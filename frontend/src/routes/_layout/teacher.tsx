@@ -46,6 +46,7 @@ import { MonitoringIntelligencePanel } from "@/components/Monitoring/MonitoringI
 import { AssessmentCreatorPanel } from "@/components/Teacher/AssessmentCreatorPanel"
 import { LiveExamProctoringTab } from "@/components/Teacher/LiveExamProctoringTab"
 import { OnlineClassroomHub } from "@/components/Teacher/OnlineClassroomHub"
+import { TeacherAttemptReviewDialog } from "@/components/Teacher/TeacherAttemptReviewDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -153,6 +154,11 @@ function TeacherDashboardPage() {
     assessmentTitle: string
   } | null>(null)
   const [monitoringDetailOpen, setMonitoringDetailOpen] = useState(false)
+  const [reviewAttempt, setReviewAttempt] = useState<{
+    attemptId: string
+    studentName: string
+    assessmentTitle: string
+  } | null>(null)
   const [realtimeMonitoringAlerts, setRealtimeMonitoringAlerts] = useState<
     TeacherAlertItem[]
   >([])
@@ -2270,11 +2276,31 @@ function TeacherDashboardPage() {
                               %)
                             </div>
                           </div>
-                          <Badge
-                            variant={att.passed ? "default" : "destructive"}
-                          >
-                            {att.passed ? "Đạt" : "Chưa đạt"}
-                          </Badge>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Badge
+                              variant={att.passed ? "default" : "destructive"}
+                            >
+                              {att.passed ? "Đạt" : "Chưa đạt"}
+                            </Badge>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-[11px] gap-1"
+                              onClick={() =>
+                                setReviewAttempt({
+                                  attemptId: att.attempt_id,
+                                  studentName:
+                                    selectedStudentDetail.student_name ||
+                                    selectedStudentDetail.student_email,
+                                  assessmentTitle: att.assessment_title,
+                                })
+                              }
+                            >
+                              <Eye className="size-3" aria-hidden="true" />
+                              Xem bài làm
+                            </Button>
+                          </div>
                         </div>
                       ))}
                   </div>
@@ -2377,6 +2403,16 @@ function TeacherDashboardPage() {
           )}
         </SheetContent>
       </Sheet>
+
+      <TeacherAttemptReviewDialog
+        open={Boolean(reviewAttempt)}
+        onOpenChange={(open) => {
+          if (!open) setReviewAttempt(null)
+        }}
+        attemptId={reviewAttempt?.attemptId ?? null}
+        studentName={reviewAttempt?.studentName}
+        assessmentTitle={reviewAttempt?.assessmentTitle}
+      />
 
       {sharedCourseAndClassDialogs}
     </div>

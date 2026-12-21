@@ -516,6 +516,113 @@ class AttemptViolationResponse(BaseModel):
     result: AssessmentResultResponse | None = None
 
 
+class AssessmentQuestionBulkAdd(BaseModel):
+    """Payload to attach multiple questions to an assessment in one transaction."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AssessmentQuestionAdd] = Field(
+        min_length=1,
+        max_length=500,
+        description="Ordered list of questions to attach",
+    )
+
+
+class AssessmentQuestionBulkAddResponse(BaseModel):
+    """Result of bulk-attaching questions to an assessment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    added_count: int = Field(ge=0)
+    items: list[AssessmentQuestionResponse]
+
+
+class AttemptReviewOptionItem(BaseModel):
+    """Option choice projection for graded attempt review."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: uuid.UUID
+    option_text: str
+    position: int
+    is_correct: bool
+    is_selected: bool
+
+
+class AttemptReviewQuestionItem(BaseModel):
+    """Per-question graded breakdown showing student choices and correct answers."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question_id: uuid.UUID
+    position: int
+    question_text: str
+    question_type: QuestionType
+    points: float
+    score_awarded: float
+    is_correct: bool
+    options: list[AttemptReviewOptionItem]
+
+
+class AttemptReviewResponse(BaseModel):
+    """Complete graded attempt review for instructor or owning student."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    attempt_id: uuid.UUID
+    assessment_id: uuid.UUID
+    assessment_title: str
+    assessment_type: AssessmentType
+    student_id: uuid.UUID
+    student_name: str
+    student_email: str
+    status: AttemptStatus
+    attempt_number: int
+    started_at: datetime
+    submitted_at: datetime | None
+    total_score: float
+    max_score: float
+    percentage: float
+    passed: bool
+    correct_count: int
+    incorrect_count: int
+    violation_count: int = 0
+    max_violations: int = 3
+    auto_submitted_reason: str | None = None
+    questions: list[AttemptReviewQuestionItem]
+
+
+class AssessmentSubmissionSummaryItem(BaseModel):
+    """Summary row for a student's finalized submission on an assessment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    attempt_id: uuid.UUID
+    student_id: uuid.UUID
+    student_name: str
+    student_email: str
+    attempt_number: int
+    status: AttemptStatus
+    submitted_at: datetime | None
+    total_score: float | None = None
+    max_score: float | None = None
+    percentage: float | None = None
+    passed: bool | None = None
+    correct_count: int | None = None
+    incorrect_count: int | None = None
+    violation_count: int = 0
+    max_violations: int = 3
+    auto_submitted_reason: str | None = None
+
+
+class AssessmentSubmissionListResponse(BaseModel):
+    """List of finalized student submissions for an assessment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AssessmentSubmissionSummaryItem]
+
+
 class AttemptListResponse(BaseModel):
     """Paginated list of attempt summaries."""
 

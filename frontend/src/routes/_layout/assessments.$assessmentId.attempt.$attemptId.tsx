@@ -223,7 +223,8 @@ function AssessmentRunnerPageContent() {
   // Submit Attempt Mutation
   const submitMutation = useMutation({
     mutationFn: async () => {
-      await stopMonitoring()
+      // Stop local camera/WS immediately; backend closes monitoring session atomically inside submit transaction
+      void stopMonitoring({ skipRemoteRequests: true })
       const questions = attempt?.questions || []
       const answersPayload: SubmitAnswerItem[] = questions.map((q) => ({
         question_id: q.id,
@@ -318,7 +319,7 @@ function AssessmentRunnerPageContent() {
               max_violations: res.max_violations,
             },
           })
-          await stopMonitoring()
+          await stopMonitoring({ skipRemoteRequests: true })
           setViolationWarning(null)
           setIsSubmitConfirmOpen(false)
           void queryClient.invalidateQueries({ queryKey: ["studentDashboard"] })
@@ -355,20 +356,9 @@ function AssessmentRunnerPageContent() {
           })
         }
       } catch {
-        setViolationCount((prev) => {
-          const next = prev + 1
-          if (next >= maxViolations) {
-            triggerSingleSubmit()
-          } else {
-            setViolationWarning({
-              count: next,
-              max: maxViolations,
-              remaining: Math.max(0, maxViolations - next),
-              detail,
-            })
-          }
-          return next
-        })
+        toast.error(
+          "Không thể ghi nhận cảnh báo do lỗi kết nối mạng. Vui lòng giữ nguyên cửa sổ làm bài.",
+        )
       } finally {
         recordingViolationRef.current = false
       }
@@ -377,13 +367,11 @@ function AssessmentRunnerPageContent() {
       attempt,
       attemptId,
       assessmentId,
-      maxViolations,
       navigate,
       queryClient,
       queueSignal,
       stopMonitoring,
       submitMutation.isPending,
-      triggerSingleSubmit,
     ],
   )
   reportViolationRef.current = reportViolation
@@ -397,8 +385,17 @@ function AssessmentRunnerPageContent() {
       return
     }
 
+    let blurTimer: ReturnType<typeof setTimeout> | null = null
+    const clearBlurTimer = () => {
+      if (blurTimer) {
+        clearTimeout(blurTimer)
+        blurTimer = null
+      }
+    }
+
     const onVisibility = () => {
       if (document.hidden) {
+        clearBlurTimer()
         void reportViolationRef.current(
           "TAB_SWITCH",
           "Bạn đã chuyển sang tab hoặc cửa sổ khác trong khi làm bài thi.",
@@ -407,24 +404,50 @@ function AssessmentRunnerPageContent() {
     }
 
     const onWindowBlur = () => {
-      if (document.hidden || isAcquiringMediaRef.current) return
-      void reportViolationRef.current(
-        "WINDOW_BLUR",
-        "Cửa sổ làm bài thi bị mất tiêu điểm (rời khỏi màn hình làm bài).",
-      )
+      if (
+        document.hidden ||
+        isAcquiringMediaRef.current ||
+        isSubmitConfirmOpen
+      ) {
+        return
+      }
+      clearBlurTimer()
+      // Debounce transient OS/browser focus blips so dialogs & permission prompts do not trigger false strikes
+      blurTimer = setTimeout(() => {
+        blurTimer = null
+        if (
+          !document.hidden &&
+          !document.hasFocus() &&
+          !isAcquiringMediaRef.current &&
+          !autoSubmittedRef.current
+        ) {
+          void reportViolationRef.current(
+            "WINDOW_BLUR",
+            "Cửa sổ làm bài thi bị mất tiêu điểm (rời khỏi màn hình làm bài).",
+          )
+        }
+      }, 450)
+    }
+
+    const onWindowFocus = () => {
+      clearBlurTimer()
     }
 
     document.addEventListener("visibilitychange", onVisibility)
     window.addEventListener("blur", onWindowBlur)
+    window.addEventListener("focus", onWindowFocus)
     return () => {
+      clearBlurTimer()
       document.removeEventListener("visibilitychange", onVisibility)
       window.removeEventListener("blur", onWindowBlur)
+      window.removeEventListener("focus", onWindowFocus)
     }
   }, [
     preventTabSwitch,
     attempt?.status,
     isCameraGateSatisfied,
     isAcquiringMediaRef,
+    isSubmitConfirmOpen,
   ])
 
   useEffect(() => {

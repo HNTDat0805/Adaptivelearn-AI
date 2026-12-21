@@ -15,6 +15,7 @@ import {
 import { useState } from "react"
 import { ErrorStateCard } from "@/components/DesignSystem/AdaptivePrimitives"
 import { LiveStudentInspectorSheet } from "@/components/Teacher/LiveStudentInspectorSheet"
+import { TeacherAttemptReviewDialog } from "@/components/Teacher/TeacherAttemptReviewDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -25,6 +26,7 @@ import {
   type TeacherAlertItem,
   TeacherService,
 } from "@/services/teacherService"
+import { formatAutoSubmittedReason } from "@/utils/violationLabels"
 
 interface LiveExamProctoringTabProps {
   classId: string
@@ -83,9 +85,15 @@ export function LiveExamProctoringTab({
   onResolveAlert,
   onOpenMonitoringReport,
 }: LiveExamProctoringTabProps) {
-  const [inspectSession, setInspectSession] =
+  const [inspectSessionId, setInspectSessionId] = useState<string | null>(null)
+  const [inspectSessionFallback, setInspectSessionFallback] =
     useState<LiveSessionMonitoringItem | null>(null)
   const [inspectorOpen, setInspectorOpen] = useState(false)
+  const [reviewAttempt, setReviewAttempt] = useState<{
+    attemptId: string
+    studentName: string
+    assessmentTitle: string
+  } | null>(null)
 
   const {
     data: liveSessions = [],
@@ -115,6 +123,11 @@ export function LiveExamProctoringTab({
   })
 
   const activeAlerts = alertsData?.items ?? realtimeAlerts
+
+  const inspectSession = inspectSessionId
+    ? (liveSessions.find((s) => s.session_id === inspectSessionId) ??
+      inspectSessionFallback)
+    : null
 
   const flaggedCount = liveSessions.filter(
     (s) =>
@@ -182,7 +195,7 @@ export function LiveExamProctoringTab({
         <Card className="p-4 flex items-center justify-between">
           <div>
             <p className="text-xs text-muted-foreground">
-              Tự động nộp khi hết lượt cảnh báo (3/3)
+              Tự động nộp khi vượt giới hạn cảnh báo
             </p>
             <p className="text-2xl font-bold font-mono text-destructive">
               {autoSubmittedSessions.length}
@@ -370,7 +383,8 @@ export function LiveExamProctoringTab({
                       size="sm"
                       className="h-8 text-xs gap-1.5 font-semibold"
                       onClick={() => {
-                        setInspectSession(item)
+                        setInspectSessionId(item.session_id)
+                        setInspectSessionFallback(item)
                         setInspectorOpen(true)
                       }}
                     >
@@ -507,7 +521,8 @@ export function LiveExamProctoringTab({
                     )}
                     {sess.auto_submitted_reason && (
                       <Badge variant="destructive" className="text-[10px]">
-                        Tự động nộp bài
+                        Tự động nộp bài (
+                        {formatAutoSubmittedReason(sess.auto_submitted_reason)})
                       </Badge>
                     )}
                   </div>
@@ -517,22 +532,42 @@ export function LiveExamProctoringTab({
                     {new Date(sess.started_at).toLocaleString("vi-VN")}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-xs gap-1 shrink-0"
-                  onClick={() =>
-                    onOpenMonitoringReport(
-                      sess.session_id,
-                      sess.student_name,
-                      sess.assessment_title,
-                    )
-                  }
-                >
-                  <Sparkles className="size-3" aria-hidden="true" />
-                  Báo cáo AI
-                </Button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {sess.attempt_id && sess.status !== "ACTIVE" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs gap-1"
+                      onClick={() =>
+                        setReviewAttempt({
+                          attemptId: String(sess.attempt_id),
+                          studentName: sess.student_name,
+                          assessmentTitle: sess.assessment_title,
+                        })
+                      }
+                    >
+                      <Eye className="size-3" aria-hidden="true" />
+                      Xem bài làm
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs gap-1 shrink-0"
+                    onClick={() =>
+                      onOpenMonitoringReport(
+                        sess.session_id,
+                        sess.student_name,
+                        sess.assessment_title,
+                      )
+                    }
+                  >
+                    <Sparkles className="size-3" aria-hidden="true" />
+                    Báo cáo AI
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -547,6 +582,16 @@ export function LiveExamProctoringTab({
           setInspectorOpen(false)
           onOpenMonitoringReport(sid, name, title)
         }}
+      />
+
+      <TeacherAttemptReviewDialog
+        open={Boolean(reviewAttempt)}
+        onOpenChange={(open) => {
+          if (!open) setReviewAttempt(null)
+        }}
+        attemptId={reviewAttempt?.attemptId ?? null}
+        studentName={reviewAttempt?.studentName}
+        assessmentTitle={reviewAttempt?.assessmentTitle}
       />
     </div>
   )

@@ -782,6 +782,7 @@ async def teacher_proctor_inspect_websocket(
                 "student_online": student_online,
             }
         )
+        await exam_proctor_relay.replay_latest_frame(session_id, websocket)
         while True:
             raw_msg = await websocket.receive_text()
             try:

@@ -41,6 +41,34 @@ class AssessmentRepository:
         await self._session.refresh(question)
         return question
 
+    async def bulk_create_questions(self, questions: list[Question]) -> list[Question]:
+        """Persist multiple questions and options atomically in one commit."""
+        if not questions:
+            return []
+        self._session.add_all(questions)
+        await self._session.commit()
+        ordered_ids = [q.id for q in questions]
+        stmt = (
+            select(Question)
+            .where(Question.id.in_(ordered_ids))
+            .options(selectinload(Question.options))
+        )
+        loaded_map = {q.id: q for q in (await self._session.scalars(stmt)).all()}
+        return [loaded_map[qid] for qid in ordered_ids if qid in loaded_map]
+
+    async def get_questions_by_ids(
+        self, question_ids: list[uuid.UUID]
+    ) -> list[Question]:
+        """Fetch multiple questions with options in a single query."""
+        if not question_ids:
+            return []
+        stmt = (
+            select(Question)
+            .where(Question.id.in_(question_ids))
+            .options(selectinload(Question.options))
+        )
+        return list((await self._session.scalars(stmt)).all())
+
     async def get_question_by_id(self, question_id: uuid.UUID) -> Question | None:
         """Retrieve question with eagerly loaded options and course context."""
         stmt = (
@@ -225,6 +253,31 @@ class AssessmentRepository:
         await self._session.refresh(aq)
         return aq
 
+    async def add_questions_to_assessment_bulk(
+        self, links: list[AssessmentQuestion]
+    ) -> list[AssessmentQuestion]:
+        """Attach multiple question snapshots to an assessment in one commit."""
+        if not links:
+            return []
+        self._session.add_all(links)
+        await self._session.commit()
+        ordered_ids = [link.id for link in links]
+        stmt = (
+            select(AssessmentQuestion)
+            .where(AssessmentQuestion.id.in_(ordered_ids))
+            .order_by(AssessmentQuestion.position.asc())
+        )
+        return list((await self._session.scalars(stmt)).all())
+
+    async def get_existing_assessment_question_ids(
+        self, assessment_id: uuid.UUID
+    ) -> set[uuid.UUID]:
+        """Return set of question IDs already attached to an assessment."""
+        stmt = select(AssessmentQuestion.question_id).where(
+            AssessmentQuestion.assessment_id == assessment_id
+        )
+        return set((await self._session.scalars(stmt)).all())
+
     async def get_assessment_question(
         self, assessment_id: uuid.UUID, question_id: uuid.UUID
     ) -> AssessmentQuestion | None:
@@ -392,13 +445,58 @@ class AssessmentRepository:
 
         attempt.status = AttemptStatus.GRADED.value
         attempt.submitted_at = submitted_at
-        for ans in answers:
-            self._session.add(ans)
+        self._session.add_all(answers)
         self._session.add(result)
+
+        # Atomically finalize any active/paused monitoring session for this attempt
+        from backend.app.models.monitoring import (
+            MonitoringSession,
+            MonitoringSessionStatus,
+        )
+
+        stop_mon_stmt = (
+            update(MonitoringSession)
+            .where(
+                MonitoringSession.attempt_id == attempt.id,
+                MonitoringSession.status.in_(
+                    [
+                        MonitoringSessionStatus.ACTIVE.value,
+                        MonitoringSessionStatus.PAUSED.value,
+                    ]
+                ),
+            )
+            .values(
+                status=MonitoringSessionStatus.STOPPED.value,
+                stopped_at=submitted_at,
+            )
+        )
+        await self._session.execute(stop_mon_stmt)
+
         await self._session.commit()
         await self._session.refresh(attempt)
         await self._session.refresh(result)
         return attempt, result
+
+    async def list_assessment_submissions(
+        self, assessment_id: uuid.UUID
+    ) -> list[AssessmentAttempt]:
+        """List submitted/graded attempts for an assessment with student & result."""
+        stmt = (
+            select(AssessmentAttempt)
+            .where(
+                AssessmentAttempt.assessment_id == assessment_id,
+                AssessmentAttempt.status.in_(
+                    [AttemptStatus.SUBMITTED.value, AttemptStatus.GRADED.value]
+                ),
+            )
+            .options(
+                selectinload(AssessmentAttempt.student),
+                selectinload(AssessmentAttempt.result),
+                selectinload(AssessmentAttempt.assessment),
+            )
+            .order_by(AssessmentAttempt.submitted_at.desc())
+        )
+        return list((await self._session.scalars(stmt)).all())
 
     async def update_attempt(self, attempt: AssessmentAttempt) -> AssessmentAttempt:
         """Flush changes to an AssessmentAttempt entity."""

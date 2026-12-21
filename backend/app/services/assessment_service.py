@@ -224,9 +224,9 @@ class AssessmentService:
         items: list[QuestionBulkItemCreate],
         creator: User,
     ) -> list[Question]:
-        """Bulk-create reviewed Question Bank items for a single course."""
+        """Bulk-create reviewed Question Bank items in a single DB transaction."""
         await self.verify_course_question_ownership(course_id, creator)
-        created_items: list[Question] = []
+        questions_to_create: list[Question] = []
         for item in items:
             self._validate_question_options(item.question_type, item.options)
             question = Question(
@@ -247,7 +247,8 @@ class AssessmentService:
                         is_correct=opt.is_correct,
                     )
                 )
-            created_items.append(await self._repo.create_question(question))
+            questions_to_create.append(question)
+        created_items = await self._repo.bulk_create_questions(questions_to_create)
         logger.info(
             "Bulk imported %d questions into course=%s by user=%s",
             len(created_items),
@@ -625,6 +626,86 @@ class AssessmentService:
             assessment_id,
             payload.question_id,
             position,
+        )
+        return created
+
+    async def add_questions_to_assessment_bulk(
+        self,
+        assessment_id: uuid.UUID,
+        items: list[AssessmentQuestionAdd],
+        current_user: User,
+    ) -> list[AssessmentQuestion]:
+        """Attach multiple questions to an assessment atomically in one transaction."""
+        assessment = await self._repo.get_assessment_by_id(
+            assessment_id, include_relations=True
+        )
+        if assessment is None:
+            raise NotFoundError(f"Assessment with ID {assessment_id} not found")
+
+        self._check_course_ownership(assessment.course, current_user)
+        if not items:
+            return []
+
+        requested_ids = [item.question_id for item in items]
+        if len(requested_ids) != len(set(requested_ids)):
+            raise ConflictError(
+                "Duplicate question IDs in bulk attachment payload",
+                code="QUESTION_ALREADY_IN_ASSESSMENT",
+            )
+
+        existing_ids = await self._repo.get_existing_assessment_question_ids(
+            assessment_id
+        )
+        overlap = existing_ids.intersection(requested_ids)
+        if overlap:
+            raise ConflictError(
+                "One or more questions are already attached to this assessment",
+                code="QUESTION_ALREADY_IN_ASSESSMENT",
+            )
+
+        fetched_questions = await self._repo.get_questions_by_ids(requested_ids)
+        question_map = {q.id: q for q in fetched_questions}
+        next_position = await self._repo.get_next_assessment_question_position(
+            assessment_id
+        )
+
+        links: list[AssessmentQuestion] = []
+        for idx, item in enumerate(items):
+            question = question_map.get(item.question_id)
+            if question is None:
+                raise NotFoundError(f"Question with ID {item.question_id} not found")
+            if question.course_id != assessment.course_id:
+                raise ValidationError(
+                    "Question must belong to the same course as the assessment."
+                )
+            options_snapshot = [
+                {
+                    "id": str(opt.id),
+                    "option_text": opt.option_text,
+                    "position": opt.position,
+                    "is_correct": opt.is_correct,
+                }
+                for opt in question.options
+            ]
+            pos = item.position if item.position is not None else next_position + idx
+            pts = item.points if item.points is not None else question.points
+            links.append(
+                AssessmentQuestion(
+                    assessment_id=assessment_id,
+                    question_id=item.question_id,
+                    position=pos,
+                    points=pts,
+                    question_type_snapshot=question.question_type,
+                    question_text_snapshot=question.question_text,
+                    options_snapshot=options_snapshot,
+                )
+            )
+
+        created = await self._repo.add_questions_to_assessment_bulk(links)
+        logger.info(
+            "Bulk attached %d questions to assessment_id=%s",
+            len(created),
+            assessment_id,
         )
         return created
 
@@ -1209,6 +1290,163 @@ class AssessmentService:
             violation_events=events,
             result=result_response,
         )
+
+    async def list_assessment_submissions(
+        self,
+        assessment_id: uuid.UUID,
+        current_user: User,
+    ) -> list[dict[str, Any]]:
+        """List all submitted student attempts with scores for an instructor."""
+        assessment = await self._repo.get_assessment_by_id(
+            assessment_id, include_relations=True
+        )
+        if assessment is None:
+            raise NotFoundError(f"Assessment with ID {assessment_id} not found")
+        if not self.is_assessment_instructor(assessment, current_user) and (
+            not self._is_admin(current_user)
+        ):
+            raise ForbiddenError(
+                "Only the course instructor or admin can view assessment submissions",
+                code="SUBMISSIONS_ACCESS_DENIED",
+            )
+
+        attempts = await self._repo.list_assessment_submissions(assessment_id)
+        max_violations = max(1, int(assessment.max_violations or 3))
+        items: list[dict[str, Any]] = []
+        for att in attempts:
+            res = att.result
+            student = att.student
+            items.append(
+                {
+                    "attempt_id": att.id,
+                    "student_id": att.student_id,
+                    "student_name": (
+                        (student.full_name or student.email) if student else "Sinh viên"
+                    ),
+                    "student_email": student.email if student else "",
+                    "attempt_number": att.attempt_number,
+                    "status": AttemptStatus(att.status),
+                    "submitted_at": att.submitted_at,
+                    "total_score": res.total_score if res else None,
+                    "max_score": res.max_score if res else None,
+                    "percentage": res.percentage if res else None,
+                    "passed": res.passed if res else None,
+                    "correct_count": res.correct_count if res else None,
+                    "incorrect_count": res.incorrect_count if res else None,
+                    "violation_count": int(att.violation_count or 0),
+                    "max_violations": max_violations,
+                    "auto_submitted_reason": att.auto_submitted_reason,
+                }
+            )
+        return items
+
+    async def get_attempt_review(
+        self, attempt_id: uuid.UUID, current_user: User
+    ) -> dict[str, Any]:
+        """Retrieve complete graded breakdown of an attempt for teacher or owner."""
+        attempt = await self._repo.get_attempt_by_id(attempt_id)
+        if attempt is None:
+            raise NotFoundError(f"Attempt with ID {attempt_id} not found")
+
+        is_student_owner = attempt.student_id == current_user.id
+        is_instructor = (
+            attempt.assessment is not None
+            and self.is_assessment_instructor(attempt.assessment, current_user)
+        )
+        if (
+            not is_student_owner
+            and not is_instructor
+            and not self._is_admin(current_user)
+        ):
+            raise ForbiddenError(
+                "You do not have permission to review this attempt",
+                code="ATTEMPT_REVIEW_ACCESS_DENIED",
+            )
+
+        if attempt.status not in (
+            AttemptStatus.SUBMITTED.value,
+            AttemptStatus.GRADED.value,
+        ):
+            raise ConflictError(
+                "Attempt has not been submitted yet",
+                code="ATTEMPT_NOT_SUBMITTED",
+            )
+
+        res = attempt.result
+        assessment = attempt.assessment
+        student = attempt.student
+        answer_map = {ans.question_id: ans for ans in (attempt.answers or [])}
+
+        sorted_aqs = sorted(
+            assessment.assessment_questions,
+            key=lambda aq: aq.position,
+        )
+        questions_review: list[dict[str, Any]] = []
+        for aq in sorted_aqs:
+            ans = answer_map.get(aq.question_id)
+            selected_set = (
+                {str(oid) for oid in (ans.selected_option_ids or [])}
+                if ans is not None
+                else set()
+            )
+            opts_sorted = sorted(
+                aq.options_snapshot or [],
+                key=lambda o: int(str(o.get("position", 0))),
+            )
+            review_options = [
+                {
+                    "id": uuid.UUID(str(o["id"])),
+                    "option_text": str(o["option_text"]),
+                    "position": int(str(o.get("position", 0))),
+                    "is_correct": bool(o.get("is_correct", False)),
+                    "is_selected": str(o["id"]) in selected_set,
+                }
+                for o in opts_sorted
+            ]
+            questions_review.append(
+                {
+                    "question_id": aq.question_id,
+                    "position": aq.position,
+                    "question_text": aq.question_text_snapshot,
+                    "question_type": QuestionType(aq.question_type_snapshot),
+                    "points": aq.points,
+                    "score_awarded": float(ans.score_awarded) if ans else 0.0,
+                    "is_correct": bool(ans.is_correct) if ans else False,
+                    "options": review_options,
+                }
+            )
+
+        return {
+            "attempt_id": attempt.id,
+            "assessment_id": attempt.assessment_id,
+            "assessment_title": assessment.title if assessment else "Bài kiểm tra",
+            "assessment_type": (
+                AssessmentType(assessment.assessment_type)
+                if assessment
+                else AssessmentType.QUIZ
+            ),
+            "student_id": attempt.student_id,
+            "student_name": (
+                (student.full_name or student.email) if student else "Sinh viên"
+            ),
+            "student_email": student.email if student else "",
+            "status": AttemptStatus(attempt.status),
+            "attempt_number": attempt.attempt_number,
+            "started_at": attempt.started_at,
+            "submitted_at": attempt.submitted_at,
+            "total_score": res.total_score if res else 0.0,
+            "max_score": res.max_score if res else 0.0,
+            "percentage": res.percentage if res else 0.0,
+            "passed": bool(res.passed) if res else False,
+            "correct_count": res.correct_count if res else 0,
+            "incorrect_count": res.incorrect_count if res else 0,
+            "violation_count": int(attempt.violation_count or 0),
+            "max_violations": max(1, int(assessment.max_violations or 3))
+            if assessment
+            else 3,
+            "auto_submitted_reason": attempt.auto_submitted_reason,
+            "questions": questions_review,
+        }
 
     async def get_assessment_result(
         self, attempt_id: uuid.UUID, current_user: User

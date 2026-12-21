@@ -102,6 +102,11 @@ export function LiveStudentInspectorSheet({
   >([])
   const [liveAutoSubmitted, setLiveAutoSubmitted] = useState(false)
   const wsRef = useRef<WebSocket | null>(null)
+  const studentNameRef = useRef(session?.student_name ?? "Sinh viên")
+  studentNameRef.current = session?.student_name ?? "Sinh viên"
+  const initialOnlineRef = useRef(Boolean(session?.is_student_connected))
+  initialOnlineRef.current = Boolean(session?.is_student_connected)
+  const activeSessionId = session?.session_id ?? null
 
   useEffect(() => {
     setLiveFrameUrl(null)
@@ -109,9 +114,9 @@ export function LiveStudentInspectorSheet({
     setTelemetry({})
     setExtraViolations([])
     setLiveAutoSubmitted(false)
-    setStudentOnline(Boolean(session?.is_student_connected))
+    setStudentOnline(initialOnlineRef.current)
 
-    if (!open || !session?.session_id || typeof WebSocket === "undefined") {
+    if (!open || !activeSessionId || typeof WebSocket === "undefined") {
       return
     }
     const token =
@@ -122,12 +127,19 @@ export function LiveStudentInspectorSheet({
 
     let disposed = false
     const ws = new WebSocket(
-      MonitoringService.getProctorInspectWsUrl(session.session_id),
+      MonitoringService.getProctorInspectWsUrl(activeSessionId),
     )
     wsRef.current = ws
 
     ws.onopen = () => {
-      if (!disposed) setWsConnected(true)
+      if (!disposed) {
+        setWsConnected(true)
+        try {
+          ws.send(JSON.stringify({ type: "request_snapshot" }))
+        } catch {
+          // Ignore send race
+        }
+      }
     }
     ws.onmessage = (evt) => {
       if (disposed) return
@@ -182,7 +194,7 @@ export function LiveStudentInspectorSheet({
           if (msg.auto_submitted || msg.type === "exam_auto_submitted") {
             setLiveAutoSubmitted(true)
             toast.error(
-              `${session.student_name} vừa chạm giới hạn vi phạm và đã tự động nộp bài.`,
+              `${studentNameRef.current} vừa chạm giới hạn cảnh báo và đã tự động nộp bài.`,
             )
           }
         } else if (msg.type === "proctor_message_ack") {
@@ -211,12 +223,7 @@ export function LiveStudentInspectorSheet({
         wsRef.current = null
       }
     }
-  }, [
-    open,
-    session?.session_id,
-    session?.student_name,
-    session?.is_student_connected,
-  ])
+  }, [open, activeSessionId])
 
   if (!session) return null
 

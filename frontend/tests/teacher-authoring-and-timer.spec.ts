@@ -279,6 +279,35 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     await page.route("**/api/v1/assessments**", async (route) => {
       const url = route.request().url()
       const method = route.request().method()
+      if (url.endsWith("/questions/bulk") && method === "POST") {
+        const body = route.request().postDataJSON() as {
+          items: Array<{
+            question_id: string
+            position?: number
+            points?: number | null
+          }>
+        }
+        const added = (body.items ?? []).map((item, idx) => {
+          const attached = {
+            id: `aq-${attachedQuestions.length + idx + 1}`,
+            assessment_id: ASSESSMENT_ID,
+            question_id: item.question_id,
+            position: item.position ?? attachedQuestions.length + idx + 1,
+            points: item.points ?? 1.0,
+          }
+          attachedQuestions.push(attached)
+          return attached
+        })
+        await route.fulfill({
+          status: 201,
+          json: {
+            assessment_id: ASSESSMENT_ID,
+            added_count: added.length,
+            items: added,
+          },
+        })
+        return
+      }
       if (url.endsWith("/questions") && method === "POST") {
         const body = route.request().postDataJSON() as {
           question_id: string

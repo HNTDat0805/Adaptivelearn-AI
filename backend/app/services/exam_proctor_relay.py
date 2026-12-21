@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from typing import Any
 
 from fastapi import WebSocket
 
 logger = logging.getLogger(__name__)
+
+_EPHEMERAL_FRAME_TTL_SECONDS = 15.0
 
 
 class ExamProctorRelayManager:
@@ -23,6 +26,7 @@ class ExamProctorRelayManager:
     def __init__(self) -> None:
         self._student_sockets: dict[uuid.UUID, set[WebSocket]] = {}
         self._watcher_sockets: dict[uuid.UUID, set[WebSocket]] = {}
+        self._latest_frames: dict[uuid.UUID, tuple[float, dict[str, Any]]] = {}
         self._lock = asyncio.Lock()
 
     async def connect_student(
@@ -77,6 +81,8 @@ class ExamProctorRelayManager:
                     still_online = True
 
         if not still_online:
+            async with self._lock:
+                self._latest_frames.pop(session_id, None)
             await self.notify_watchers(
                 session_id,
                 {
@@ -106,6 +112,25 @@ class ExamProctorRelayManager:
             },
         )
         return student_online
+
+    async def replay_latest_frame(
+        self,
+        session_id: uuid.UUID,
+        websocket: WebSocket,
+    ) -> bool:
+        """Send the latest cached ephemeral live frame if fresh within TTL."""
+        async with self._lock:
+            cached_entry = self._latest_frames.get(session_id)
+        if (
+            cached_entry is not None
+            and (time.monotonic() - cached_entry[0]) <= _EPHEMERAL_FRAME_TTL_SECONDS
+        ):
+            try:
+                await websocket.send_json(cached_entry[1])
+                return True
+            except Exception:
+                return False
+        return False
 
     async def disconnect_watcher(
         self,
@@ -137,6 +162,7 @@ class ExamProctorRelayManager:
     ) -> int:
         """Forward ephemeral JPEG frame & live telemetry to watching teachers."""
         async with self._lock:
+            self._latest_frames[session_id] = (time.monotonic(), frame_payload)
             watchers = list(self._watcher_sockets.get(session_id, set()))
 
         if not watchers:

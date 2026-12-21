@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
+import { formatAutoSubmittedReason } from "@/utils/violationLabels"
 
 export const Route = createFileRoute(
   "/_layout/assessments/$assessmentId/result/$attemptId",
@@ -155,10 +156,9 @@ function AssessmentResultPage() {
             </p>
             <p className="text-foreground/90">
               Hệ thống đã tự động nộp bài sau khi ghi nhận{" "}
-              <strong>
-                {result.violation_count ?? 3} lần cảnh báo vi phạm
-              </strong>{" "}
-              ({result.auto_submitted_reason}).
+              <strong>{result.violation_count ?? 3} lần cảnh báo</strong> (lý
+              do: {formatAutoSubmittedReason(result.auto_submitted_reason)}
+              ).
             </p>
           </div>
         </div>

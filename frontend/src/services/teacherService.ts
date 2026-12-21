@@ -539,6 +539,87 @@ export const TeacherService = {
     return res.data
   },
 
+  async bulkAddQuestionsToAssessment(
+    assessmentId: string,
+    items: Array<{ question_id: string; position?: number; points?: number }>,
+  ): Promise<{ added_count: number }> {
+    const res = await client.instance.post<{ added_count: number }>(
+      `/api/v1/assessments/${assessmentId}/questions/bulk`,
+      { items },
+    )
+    return res.data
+  },
+
+  async getAssessmentSubmissions(assessmentId: string): Promise<{
+    items: Array<{
+      attempt_id: string
+      student_id: string
+      student_name: string
+      student_email: string
+      attempt_number: number
+      status: string
+      submitted_at: string | null
+      total_score: number | null
+      max_score: number | null
+      percentage: number | null
+      passed: boolean | null
+      correct_count: number | null
+      incorrect_count: number | null
+      violation_count: number
+      max_violations: number
+      auto_submitted_reason: string | null
+    }>
+  }> {
+    const res = await client.instance.get(
+      `/api/v1/assessments/${assessmentId}/submissions`,
+    )
+    return res.data
+  },
+
+  async getAttemptReview(attemptId: string): Promise<{
+    attempt_id: string
+    assessment_id: string
+    assessment_title: string
+    assessment_type: string
+    student_id: string
+    student_name: string
+    student_email: string
+    status: string
+    attempt_number: number
+    started_at: string
+    submitted_at: string | null
+    total_score: number
+    max_score: number
+    percentage: number
+    passed: boolean
+    correct_count: number
+    incorrect_count: number
+    violation_count: number
+    max_violations: number
+    auto_submitted_reason: string | null
+    questions: Array<{
+      question_id: string
+      position: number
+      question_text: string
+      question_type: string
+      points: number
+      score_awarded: number
+      is_correct: boolean
+      options: Array<{
+        id: string
+        option_text: string
+        position: number
+        is_correct: boolean
+        is_selected: boolean
+      }>
+    }>
+  }> {
+    const res = await client.instance.get(
+      `/api/v1/attempts/${attemptId}/review`,
+    )
+    return res.data
+  },
+
   getWebSocketUrl(classId: string): string {
     const rawEnvUrl = (import.meta.env.VITE_API_URL ?? "").trim()
     const isRemoteHost =

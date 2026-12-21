@@ -18,12 +18,17 @@ from backend.app.schemas.assessment import (
     AssessmentCreate,
     AssessmentListResponse,
     AssessmentQuestionAdd,
+    AssessmentQuestionBulkAdd,
+    AssessmentQuestionBulkAddResponse,
     AssessmentQuestionResponse,
     AssessmentResponse,
     AssessmentResultResponse,
+    AssessmentSubmissionListResponse,
+    AssessmentSubmissionSummaryItem,
     AssessmentUpdate,
     AttemptListResponse,
     AttemptResponse,
+    AttemptReviewResponse,
     AttemptStartResponse,
     AttemptSubmitRequest,
     AttemptViolationCreate,
@@ -194,6 +199,50 @@ async def remove_question_from_assessment(
 
 
 @router.post(
+    "/{assessment_id}/questions/bulk",
+    response_model=AssessmentQuestionBulkAddResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Bulk attach questions to an assessment in one transaction",
+    dependencies=[Depends(require_teacher)],
+)
+async def add_questions_to_assessment_bulk(
+    assessment_id: uuid.UUID,
+    payload: AssessmentQuestionBulkAdd,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AssessmentService, Depends(get_assessment_service)],
+) -> AssessmentQuestionBulkAddResponse:
+    """Attach multiple question snapshots atomically in one transaction."""
+    created = await service.add_questions_to_assessment_bulk(
+        assessment_id=assessment_id,
+        items=payload.items,
+        current_user=current_user,
+    )
+    return AssessmentQuestionBulkAddResponse(
+        added_count=len(created),
+        items=[AssessmentQuestionResponse.model_validate(aq) for aq in created],
+    )
+
+
+@router.get(
+    "/{assessment_id}/submissions",
+    response_model=AssessmentSubmissionListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List finalized student submissions with scores for an assessment",
+    dependencies=[Depends(require_teacher)],
+)
+async def list_assessment_submissions(
+    assessment_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AssessmentService, Depends(get_assessment_service)],
+) -> AssessmentSubmissionListResponse:
+    """Return every student's finalized submission summary for instructor review."""
+    items = await service.list_assessment_submissions(assessment_id, current_user)
+    return AssessmentSubmissionListResponse(
+        items=[AssessmentSubmissionSummaryItem.model_validate(i) for i in items]
+    )
+
+
+@router.post(
     "/{assessment_id}/attempts",
     response_model=AttemptStartResponse,
     status_code=status.HTTP_201_CREATED,
@@ -348,6 +397,22 @@ async def submit_attempt(
     resp.violation_count = int(attempt.violation_count or 0)
     resp.auto_submitted_reason = attempt.auto_submitted_reason
     return resp
+
+
+@attempts_router.get(
+    "/attempts/{attempt_id}/review",
+    response_model=AttemptReviewResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Review graded attempt answers and score breakdown",
+)
+async def get_attempt_review(
+    attempt_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AssessmentService, Depends(get_assessment_service)],
+) -> AttemptReviewResponse:
+    """Retrieve every question, student's selected option(s), and correct answers."""
+    review = await service.get_attempt_review(attempt_id, current_user)
+    return AttemptReviewResponse.model_validate(review)
 
 
 @attempts_router.get(

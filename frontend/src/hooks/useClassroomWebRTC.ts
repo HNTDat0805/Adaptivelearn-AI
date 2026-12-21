@@ -77,8 +77,16 @@ export function useClassroomWebRTC({
   const wsRef = useRef<WebSocket | null>(null)
   const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map())
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map())
+  const remoteStreamsMapRef = useRef<Map<string, MediaStream>>(new Map())
   const localStreamRef = useRef<MediaStream | null>(null)
   const screenStreamRef = useRef<MediaStream | null>(null)
+  const iceServersKey = JSON.stringify(iceServers ?? [])
+  const iceServersRef = useRef<RTCIceServer[]>(iceServers)
+  const iceServersKeyRef = useRef<string>(iceServersKey)
+  if (iceServersKeyRef.current !== iceServersKey) {
+    iceServersKeyRef.current = iceServersKey
+    iceServersRef.current = iceServers
+  }
   const callbacksRef = useRef({
     onParticipantUpdate,
     onChatMessage,
@@ -94,7 +102,11 @@ export function useClassroomWebRTC({
 
   const syncRemoteStream = useCallback(
     (peerId: string, stream: MediaStream) => {
-      setRemoteStreams((prev) => ({ ...prev, [peerId]: stream }))
+      remoteStreamsMapRef.current.set(peerId, stream)
+      setRemoteStreams((prev) => ({
+        ...prev,
+        [peerId]: new MediaStream(stream.getTracks()),
+      }))
     },
     [],
   )
@@ -106,6 +118,7 @@ export function useClassroomWebRTC({
       pcsRef.current.delete(peerId)
     }
     pendingIceRef.current.delete(peerId)
+    remoteStreamsMapRef.current.delete(peerId)
     setRemoteStreams((prev) => {
       if (!(peerId in prev)) return prev
       const next = { ...prev }
@@ -120,33 +133,54 @@ export function useClassroomWebRTC({
     })
   }, [])
 
-  const syncLocalTracksToPeer = useCallback((pc: RTCPeerConnection) => {
-    const camOrMicStream = localStreamRef.current
-    const activeScreen = screenStreamRef.current
-    const activeVideoTrack =
-      activeScreen?.getVideoTracks()[0] ??
-      camOrMicStream?.getVideoTracks()[0] ??
-      null
-    const activeAudioTrack = camOrMicStream?.getAudioTracks()[0] ?? null
+  const findSenderForKind = useCallback(
+    (pc: RTCPeerConnection, kind: "audio" | "video"): RTCRtpSender | null => {
+      const transceivers = pc.getTransceivers?.() ?? []
+      const match = transceivers.find(
+        (t) =>
+          t.receiver?.track?.kind === kind || t.sender?.track?.kind === kind,
+      )
+      if (match) return match.sender
+      return pc.getSenders().find((s) => s.track?.kind === kind) ?? null
+    },
+    [],
+  )
 
-    const senders = pc.getSenders()
-    const videoSender = senders.find((s) => s.track?.kind === "video")
-    if (videoSender) {
-      void videoSender.replaceTrack(activeVideoTrack)
-    } else if (activeVideoTrack) {
-      const targetStream = activeScreen ?? camOrMicStream
-      if (targetStream) {
-        pc.addTrack(activeVideoTrack, targetStream)
+  const syncLocalTracksToPeer = useCallback(
+    (pc: RTCPeerConnection) => {
+      const camOrMicStream = localStreamRef.current
+      const activeScreen = screenStreamRef.current
+      const activeVideoTrack =
+        activeScreen?.getVideoTracks().find((t) => t.readyState === "live") ??
+        camOrMicStream?.getVideoTracks().find((t) => t.readyState === "live") ??
+        null
+      const activeAudioTrack =
+        camOrMicStream?.getAudioTracks().find((t) => t.readyState === "live") ??
+        null
+
+      const videoSender = findSenderForKind(pc, "video")
+      if (videoSender) {
+        if (videoSender.track !== activeVideoTrack) {
+          void videoSender.replaceTrack(activeVideoTrack).catch(() => undefined)
+        }
+      } else if (activeVideoTrack) {
+        const targetStream = activeScreen ?? camOrMicStream
+        if (targetStream) {
+          pc.addTrack(activeVideoTrack, targetStream)
+        }
       }
-    }
 
-    const audioSender = senders.find((s) => s.track?.kind === "audio")
-    if (audioSender) {
-      void audioSender.replaceTrack(activeAudioTrack)
-    } else if (activeAudioTrack && camOrMicStream) {
-      pc.addTrack(activeAudioTrack, camOrMicStream)
-    }
-  }, [])
+      const audioSender = findSenderForKind(pc, "audio")
+      if (audioSender) {
+        if (audioSender.track !== activeAudioTrack) {
+          void audioSender.replaceTrack(activeAudioTrack).catch(() => undefined)
+        }
+      } else if (activeAudioTrack && camOrMicStream) {
+        pc.addTrack(activeAudioTrack, camOrMicStream)
+      }
+    },
+    [findSenderForKind],
+  )
 
   const syncAllPeersTracks = useCallback(async () => {
     for (const pc of pcsRef.current.values()) {
@@ -159,8 +193,30 @@ export function useClassroomWebRTC({
       const existing = pcsRef.current.get(peerUserId)
       if (existing) return existing
 
-      const pc = new RTCPeerConnection({ iceServers })
+      const pc = new RTCPeerConnection({ iceServers: iceServersRef.current })
       pcsRef.current.set(peerUserId, pc)
+
+      if (typeof pc.addTransceiver === "function") {
+        const existingTransceivers = pc.getTransceivers?.() ?? []
+        if (
+          !existingTransceivers.some(
+            (t) =>
+              t.receiver?.track?.kind === "audio" ||
+              t.sender?.track?.kind === "audio",
+          )
+        ) {
+          pc.addTransceiver("audio", { direction: "sendrecv" })
+        }
+        if (
+          !existingTransceivers.some(
+            (t) =>
+              t.receiver?.track?.kind === "video" ||
+              t.sender?.track?.kind === "video",
+          )
+        ) {
+          pc.addTransceiver("video", { direction: "sendrecv" })
+        }
+      }
 
       syncLocalTracksToPeer(pc)
 
@@ -177,8 +233,32 @@ export function useClassroomWebRTC({
       }
 
       pc.ontrack = (evt) => {
-        const stream = evt.streams?.[0] ?? new MediaStream([evt.track])
-        syncRemoteStream(peerUserId, stream)
+        const incomingTrack = evt.track
+        const aggregated =
+          remoteStreamsMapRef.current.get(peerUserId) ?? new MediaStream()
+        for (const existingTrack of aggregated.getTracks()) {
+          if (
+            existingTrack.id !== incomingTrack.id &&
+            existingTrack.kind === incomingTrack.kind &&
+            existingTrack.readyState !== "live"
+          ) {
+            aggregated.removeTrack(existingTrack)
+          }
+        }
+        if (!aggregated.getTracks().some((t) => t.id === incomingTrack.id)) {
+          for (const existingTrack of aggregated.getTracks()) {
+            if (existingTrack.kind === incomingTrack.kind) {
+              aggregated.removeTrack(existingTrack)
+            }
+          }
+          aggregated.addTrack(incomingTrack)
+        }
+        const republish = () => {
+          syncRemoteStream(peerUserId, aggregated)
+        }
+        incomingTrack.onunmute = republish
+        incomingTrack.onended = republish
+        syncRemoteStream(peerUserId, aggregated)
       }
 
       pc.onconnectionstatechange = () => {
@@ -196,7 +276,7 @@ export function useClassroomWebRTC({
 
       return pc
     },
-    [iceServers, removePeer, syncLocalTracksToPeer, syncRemoteStream],
+    [removePeer, syncLocalTracksToPeer, syncRemoteStream],
   )
 
   const initiateOffer = useCallback(
@@ -296,11 +376,21 @@ export function useClassroomWebRTC({
 
         if (evtType === "webrtc_offer" && data.from_user_id && data.payload) {
           const pc = getOrCreatePeerConnection(data.from_user_id)
+          const isPolite = selfUserId > data.from_user_id
+          if (pc.signalingState !== "stable") {
+            if (!isPolite) {
+              return
+            }
+            await pc
+              .setLocalDescription({ type: "rollback" })
+              .catch(() => undefined)
+          }
           await pc.setRemoteDescription(
             new RTCSessionDescription(
               data.payload as RTCSessionDescriptionInit,
             ),
           )
+          syncLocalTracksToPeer(pc)
           const queued = pendingIceRef.current.get(data.from_user_id) || []
           for (const cand of queued) {
             await pc.addIceCandidate(new RTCIceCandidate(cand))
@@ -411,6 +501,7 @@ export function useClassroomWebRTC({
     removePeer,
     selfUserId,
     sessionId,
+    syncLocalTracksToPeer,
   ])
 
   const stopAllLocalMedia = useCallback(() => {

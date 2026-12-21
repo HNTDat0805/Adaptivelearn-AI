@@ -776,7 +776,11 @@ export function useCameraMonitoring({
                     sent_at?: string
                   }
                   if (msg.type === "proctor_watch_state") {
-                    setIsTeacherWatching(Boolean(msg.watching))
+                    const watching = Boolean(msg.watching)
+                    setIsTeacherWatching(watching)
+                    if (watching) {
+                      sendLiveFrameSnapshot()
+                    }
                   } else if (msg.type === "request_snapshot") {
                     sendLiveFrameSnapshot()
                   } else if (msg.type === "proctor_message" && msg.message) {
@@ -1121,50 +1125,61 @@ export function useCameraMonitoring({
     }
   }, [acquireCameraStream, startLocalCvPipeline])
 
-  const stopMonitoring = useCallback(async () => {
-    if (flushTimerRef.current) {
-      clearInterval(flushTimerRef.current)
-      flushTimerRef.current = null
-    }
-
-    await flushSignals()
-    releaseMediaAndCv()
-    closeWebSocket()
-
-    setIsPaused(false)
-    setSessionStatus("STOPPED")
-    setMediaPipeStatus("stopped")
-    setCameraState("camera_stream_stopped")
-
-    const stoppingId = sessionIdRef.current
-    if (stoppingId) {
-      sessionIdRef.current = null
-      try {
-        await client.instance.post(
-          `/api/v1/monitoring/sessions/${stoppingId}/signals`,
-          {
-            signals: [
-              {
-                signal_type: "CAMERA_STATE_CHANGED",
-                signal_value: "camera_stream_stopped",
-                confidence: 1.0,
-                source: "client_camera_sensor",
-                client_event_id: generateClientEventId(),
-              },
-            ],
-          },
-        )
-        await client.instance.post(
-          `/api/v1/monitoring/sessions/${stoppingId}/stop`,
-          {
-            reason: "student_manual_stop",
-          },
-        )
-      } catch (err) {
-        console.warn("monitoring_stop_request_failed", err)
+  const stopMonitoring = useCallback(
+    async (options?: { skipRemoteRequests?: boolean }) => {
+      if (flushTimerRef.current) {
+        clearInterval(flushTimerRef.current)
+        flushTimerRef.current = null
       }
-    }
-  }, [flushSignals, releaseMediaAndCv, closeWebSocket])
+
+      const skipRemote = Boolean(options?.skipRemoteRequests)
+      if (!skipRemote) {
+        await flushSignals()
+      } else {
+        signalBufferRef.current = []
+        setOfflineQueueSize(0)
+      }
+      releaseMediaAndCv()
+      closeWebSocket()
+
+      setIsPaused(false)
+      setSessionStatus("STOPPED")
+      setMediaPipeStatus("stopped")
+      setCameraState("camera_stream_stopped")
+
+      const stoppingId = sessionIdRef.current
+      if (stoppingId) {
+        sessionIdRef.current = null
+        if (!skipRemote) {
+          try {
+            await client.instance.post(
+              `/api/v1/monitoring/sessions/${stoppingId}/signals`,
+              {
+                signals: [
+                  {
+                    signal_type: "CAMERA_STATE_CHANGED",
+                    signal_value: "camera_stream_stopped",
+                    confidence: 1.0,
+                    source: "client_camera_sensor",
+                    client_event_id: generateClientEventId(),
+                  },
+                ],
+              },
+            )
+            await client.instance.post(
+              `/api/v1/monitoring/sessions/${stoppingId}/stop`,
+              {
+                reason: "student_manual_stop",
+              },
+            )
+          } catch (err) {
+            console.warn("monitoring_stop_request_failed", err)
+          }
+        }
+      }
+    },
+    [flushSignals, releaseMediaAndCv, closeWebSocket],
+  )
 
   return {
     sessionId,
