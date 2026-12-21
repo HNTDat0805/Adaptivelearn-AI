@@ -75,6 +75,8 @@ interface UseCameraMonitoringOptions {
 }
 
 const MAX_OFFLINE_BUFFER_SIZE = 500
+const WS_RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000]
+const MAX_PROCTOR_WS_BUFFERED_BYTES = 128_000
 
 function buildMonitoringWsUrl(sessionId: string, token: string): string {
   const apiBase =
@@ -149,6 +151,16 @@ export function useCameraMonitoring({
     getDefaultMediaPipeConfig(),
   )
   const wsRef = useRef<WebSocket | null>(null)
+  const wsPingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const wsReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wsManuallyClosedRef = useRef<boolean>(false)
+  const proctorPcsRef = useRef<Map<string, RTCPeerConnection>>(new Map())
+  const proctorPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(
+    new Map(),
+  )
+  const activeWatcherIdsRef = useRef<Set<string>>(new Set())
+  const proctorIceServersRef = useRef<RTCIceServer[]>([])
+  const isEncodingSnapshotRef = useRef<boolean>(false)
   const isPausedRef = useRef<boolean>(false)
   const isAcquiringMediaRef = useRef<boolean>(false)
   const cvEpochRef = useRef<number>(0)
@@ -233,67 +245,293 @@ export function useCameraMonitoring({
     setConfidence(0)
   }, [])
 
+  const closeProctorPeer = useCallback((watcherId: string) => {
+    const pc = proctorPcsRef.current.get(watcherId)
+    if (pc) {
+      pc.onicecandidate = null
+      pc.onconnectionstatechange = null
+      try {
+        pc.close()
+      } catch {
+        // Ignore close errors
+      }
+      proctorPcsRef.current.delete(watcherId)
+    }
+    proctorPendingIceRef.current.delete(watcherId)
+  }, [])
+
+  const closeAllProctorPeers = useCallback(() => {
+    for (const watcherId of Array.from(proctorPcsRef.current.keys())) {
+      closeProctorPeer(watcherId)
+    }
+    activeWatcherIdsRef.current.clear()
+  }, [closeProctorPeer])
+
+  const hasConnectedProctorWebRTC = useCallback((): boolean => {
+    for (const pc of proctorPcsRef.current.values()) {
+      if (pc.connectionState === "connected") {
+        return true
+      }
+    }
+    return false
+  }, [])
+
+  const startProctorWebRTCOffer = useCallback(
+    async (watcherId: string, iceServers?: RTCIceServer[]) => {
+      if (
+        !watcherId ||
+        typeof RTCPeerConnection === "undefined" ||
+        !wsRef.current ||
+        wsRef.current.readyState !== WebSocket.OPEN
+      ) {
+        return
+      }
+      if (Array.isArray(iceServers)) {
+        proctorIceServersRef.current = iceServers
+      }
+      const activeStream = streamRef.current ?? externalMediaStreamRef.current
+      const videoTrack = activeStream
+        ?.getVideoTracks?.()
+        .find((t) => t.readyState === "live")
+      if (!activeStream || !videoTrack) {
+        return
+      }
+
+      closeProctorPeer(watcherId)
+      try {
+        const pc = new RTCPeerConnection({
+          iceServers: proctorIceServersRef.current,
+        })
+        proctorPcsRef.current.set(watcherId, pc)
+
+        let sender: RTCRtpSender | null = null
+        if (typeof pc.addTransceiver === "function") {
+          const transceiver = pc.addTransceiver(videoTrack, {
+            direction: "sendonly",
+            streams: [activeStream],
+          })
+          sender = transceiver.sender
+        } else if (typeof pc.addTrack === "function") {
+          sender = pc.addTrack(videoTrack, activeStream)
+        }
+
+        if (sender && typeof sender.getParameters === "function") {
+          try {
+            const params = sender.getParameters()
+            if (params.encodings && params.encodings.length > 0) {
+              params.encodings[0].maxBitrate = 450_000
+              params.encodings[0].maxFramerate = 20
+              void sender.setParameters(params).catch(() => undefined)
+            }
+          } catch {
+            // Non-fatal bitrate cap hint
+          }
+        }
+
+        pc.onicecandidate = (evt) => {
+          if (proctorPcsRef.current.get(watcherId) !== pc) return
+          if (evt.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
+            try {
+              wsRef.current.send(
+                JSON.stringify({
+                  type: "proctor_webrtc_ice",
+                  watcher_id: watcherId,
+                  payload: evt.candidate.toJSON(),
+                }),
+              )
+            } catch {
+              // Ignore send race
+            }
+          }
+        }
+
+        pc.onconnectionstatechange = () => {
+          if (proctorPcsRef.current.get(watcherId) !== pc) return
+          if (
+            pc.connectionState === "failed" ||
+            pc.connectionState === "closed"
+          ) {
+            closeProctorPeer(watcherId)
+          }
+        }
+
+        const offer = await pc.createOffer()
+        if (proctorPcsRef.current.get(watcherId) !== pc) return
+        await pc.setLocalDescription(offer)
+        if (
+          proctorPcsRef.current.get(watcherId) === pc &&
+          wsRef.current?.readyState === WebSocket.OPEN
+        ) {
+          wsRef.current.send(
+            JSON.stringify({
+              type: "proctor_webrtc_offer",
+              watcher_id: watcherId,
+              payload: offer,
+            }),
+          )
+        }
+      } catch {
+        closeProctorPeer(watcherId)
+      }
+    },
+    [closeProctorPeer],
+  )
+
   const closeWebSocket = useCallback(() => {
+    wsManuallyClosedRef.current = true
+    if (wsPingTimerRef.current) {
+      clearInterval(wsPingTimerRef.current)
+      wsPingTimerRef.current = null
+    }
+    if (wsReconnectTimerRef.current) {
+      clearTimeout(wsReconnectTimerRef.current)
+      wsReconnectTimerRef.current = null
+    }
+    closeAllProctorPeers()
     if (wsRef.current) {
       safeCloseWebSocket(wsRef.current)
       wsRef.current = null
     }
     setWsStatus("disconnected")
     setIsTeacherWatching(false)
-  }, [])
+  }, [closeAllProctorPeers])
 
-  const sendLiveFrameSnapshot = useCallback(() => {
-    const ws = wsRef.current
-    if (!ws || ws.readyState !== WebSocket.OPEN) return
+  const sendLiveFrameSnapshot = useCallback(
+    (options?: { forceFrame?: boolean }) => {
+      const ws = wsRef.current
+      if (!ws || ws.readyState !== WebSocket.OPEN) return
 
-    let frameDataUrl: string | null = null
-    const video = videoRef.current
-    if (
-      video &&
-      video.readyState >= 2 &&
-      video.videoWidth > 0 &&
-      typeof document !== "undefined"
-    ) {
+      const forceFrame = Boolean(options?.forceFrame)
+      if (!forceFrame && ws.bufferedAmount > MAX_PROCTOR_WS_BUFFERED_BYTES) {
+        return
+      }
+
+      const sendPayload = (frameDataUrl: string | null) => {
+        const socket = wsRef.current
+        if (!socket || socket.readyState !== WebSocket.OPEN) return
+        try {
+          socket.send(
+            JSON.stringify({
+              type: "live_frame",
+              frame_data_url: frameDataUrl,
+              captured_at: new Date().toISOString(),
+              telemetry: {
+                ...liveTelemetryRef.current,
+                ...(getLiveTelemetryMetaRef.current?.() ?? {}),
+              },
+            }),
+          )
+        } catch {
+          // Non-fatal ephemeral frame send failure
+        }
+      }
+
+      // Skip canvas JPEG encoding entirely while smooth WebRTC video is live
+      if (!forceFrame && hasConnectedProctorWebRTC()) {
+        sendPayload(null)
+        return
+      }
+
+      const video = videoRef.current
+      if (
+        !video ||
+        video.readyState < 2 ||
+        video.videoWidth <= 0 ||
+        typeof document === "undefined"
+      ) {
+        sendPayload(null)
+        return
+      }
+
+      if (isEncodingSnapshotRef.current) return
+
       if (!frameCanvasRef.current) {
         frameCanvasRef.current = document.createElement("canvas")
       }
       const canvas = frameCanvasRef.current
-      canvas.width = 320
-      canvas.height = 240
+      canvas.width = 360
+      canvas.height = 202
       const ctx = canvas.getContext("2d")
-      if (ctx) {
-        try {
-          ctx.drawImage(video, 0, 0, 320, 240)
-          frameDataUrl = canvas.toDataURL("image/jpeg", 0.55)
-        } catch {
-          frameDataUrl = null
-        }
+      if (!ctx) {
+        sendPayload(null)
+        return
       }
-    }
 
-    try {
-      ws.send(
-        JSON.stringify({
-          type: "live_frame",
-          frame_data_url: frameDataUrl,
-          captured_at: new Date().toISOString(),
-          telemetry: {
-            ...liveTelemetryRef.current,
-            ...(getLiveTelemetryMetaRef.current?.() ?? {}),
-          },
-        }),
-      )
-    } catch {
-      // Non-fatal ephemeral frame send failure
-    }
-  }, [])
+      try {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+      } catch {
+        sendPayload(null)
+        return
+      }
+
+      if (
+        typeof canvas.toBlob === "function" &&
+        typeof FileReader !== "undefined"
+      ) {
+        isEncodingSnapshotRef.current = true
+        try {
+          canvas.toBlob(
+            (blob) => {
+              if (!blob) {
+                isEncodingSnapshotRef.current = false
+                sendPayload(null)
+                return
+              }
+              const reader = new FileReader()
+              reader.onloadend = () => {
+                isEncodingSnapshotRef.current = false
+                const result =
+                  typeof reader.result === "string" ? reader.result : null
+                sendPayload(result)
+              }
+              reader.onerror = () => {
+                isEncodingSnapshotRef.current = false
+                sendPayload(null)
+              }
+              reader.readAsDataURL(blob)
+            },
+            "image/jpeg",
+            0.55,
+          )
+        } catch {
+          isEncodingSnapshotRef.current = false
+          sendPayload(null)
+        }
+        return
+      }
+
+      try {
+        sendPayload(canvas.toDataURL("image/jpeg", 0.55))
+      } catch {
+        sendPayload(null)
+      }
+    },
+    [hasConnectedProctorWebRTC],
+  )
 
   useEffect(() => {
     if (!isTeacherWatching || wsStatus !== "connected") return
-    sendLiveFrameSnapshot()
-    const timer = setInterval(sendLiveFrameSnapshot, 1000)
+    sendLiveFrameSnapshot({ forceFrame: true })
+    let tick = 0
+    const timer = setInterval(() => {
+      tick += 1
+      if (hasConnectedProctorWebRTC()) {
+        // Lightweight telemetry heartbeat (~1.2s) while WebRTC streams video
+        if (tick % 3 === 0) {
+          sendLiveFrameSnapshot()
+        }
+      } else {
+        // Smooth async JPEG fallback (~2.5 FPS) with backpressure guard
+        sendLiveFrameSnapshot()
+      }
+    }, 400)
     return () => clearInterval(timer)
-  }, [isTeacherWatching, wsStatus, sendLiveFrameSnapshot])
+  }, [
+    isTeacherWatching,
+    wsStatus,
+    sendLiveFrameSnapshot,
+    hasConnectedProctorWebRTC,
+  ])
 
   const retryCamera = useCallback(() => {
     setCameraRetryNonce((n) => n + 1)
@@ -533,8 +771,9 @@ export function useCameraMonitoring({
       isAcquiringMediaRef.current = true
       const mediaStream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 320 },
-          height: { ideal: 240 },
+          width: { ideal: 640 },
+          height: { ideal: 360 },
+          frameRate: { ideal: 20, max: 24 },
           facingMode: "user",
         },
         audio: false,
@@ -757,57 +996,177 @@ export function useCameraMonitoring({
               ? window.localStorage.getItem("access_token")
               : null
           if (token && typeof WebSocket !== "undefined") {
-            try {
-              setWsStatus("connecting")
-              const ws = new WebSocket(
-                buildMonitoringWsUrl(newSessionId, token),
-              )
-              wsRef.current = ws
-              ws.onopen = () => {
-                setWsStatus("connected")
-              }
-              ws.onmessage = (evt) => {
-                if (!isSubscribed) return
-                try {
-                  const msg = JSON.parse(evt.data) as {
-                    type?: string
-                    watching?: boolean
-                    message?: string
-                    sent_at?: string
+            wsManuallyClosedRef.current = false
+            let reconnectAttempt = 0
+
+            const connectMonitoringWs = () => {
+              if (!isSubscribed || wsManuallyClosedRef.current) return
+              try {
+                setWsStatus("connecting")
+                const ws = new WebSocket(
+                  buildMonitoringWsUrl(newSessionId, token),
+                )
+                wsRef.current = ws
+                ws.onopen = () => {
+                  if (!isSubscribed || wsRef.current !== ws) return
+                  reconnectAttempt = 0
+                  setWsStatus("connected")
+                  if (wsPingTimerRef.current) {
+                    clearInterval(wsPingTimerRef.current)
                   }
-                  if (msg.type === "proctor_watch_state") {
-                    const watching = Boolean(msg.watching)
-                    setIsTeacherWatching(watching)
-                    if (watching) {
-                      sendLiveFrameSnapshot()
+                  wsPingTimerRef.current = setInterval(() => {
+                    if (ws.readyState === WebSocket.OPEN) {
+                      try {
+                        ws.send(JSON.stringify({ type: "ping" }))
+                      } catch {
+                        // Ignore ping send race
+                      }
                     }
-                  } else if (msg.type === "request_snapshot") {
-                    sendLiveFrameSnapshot()
-                  } else if (msg.type === "proctor_message" && msg.message) {
-                    setLastProctorMessage({
-                      message: String(msg.message),
-                      sentAt: String(msg.sent_at || new Date().toISOString()),
-                    })
-                  }
-                } catch {
-                  // Ignore non-JSON or malformed WS frames
+                  }, 25000)
                 }
-              }
-              ws.onclose = () => {
-                setWsStatus("disconnected")
-                setIsTeacherWatching(false)
-                wsRef.current = null
-              }
-              ws.onerror = () => {
-                // Silent fallback to REST batch transport
+                ws.onmessage = (evt) => {
+                  if (!isSubscribed) return
+                  try {
+                    const msg = JSON.parse(evt.data) as {
+                      type?: string
+                      watching?: boolean
+                      watcher_ids?: string[]
+                      watcher_id?: string
+                      ice_servers?: RTCIceServer[]
+                      payload?: unknown
+                      message?: string
+                      sent_at?: string
+                    }
+                    if (msg.type === "proctor_watch_state") {
+                      const watching = Boolean(msg.watching)
+                      setIsTeacherWatching(watching)
+                      if (Array.isArray(msg.ice_servers)) {
+                        proctorIceServersRef.current = msg.ice_servers
+                      }
+                      if (Array.isArray(msg.watcher_ids)) {
+                        const nextSet = new Set(msg.watcher_ids)
+                        for (const existingId of Array.from(
+                          activeWatcherIdsRef.current,
+                        )) {
+                          if (!nextSet.has(existingId)) {
+                            activeWatcherIdsRef.current.delete(existingId)
+                            closeProctorPeer(existingId)
+                          }
+                        }
+                        for (const wid of nextSet) {
+                          activeWatcherIdsRef.current.add(wid)
+                          if (!proctorPcsRef.current.has(wid)) {
+                            void startProctorWebRTCOffer(wid, msg.ice_servers)
+                          }
+                        }
+                      } else if (!watching) {
+                        closeAllProctorPeers()
+                      }
+                      if (watching) {
+                        sendLiveFrameSnapshot({ forceFrame: true })
+                      }
+                    } else if (
+                      msg.type === "proctor_webrtc_request" &&
+                      msg.watcher_id
+                    ) {
+                      activeWatcherIdsRef.current.add(msg.watcher_id)
+                      void startProctorWebRTCOffer(
+                        msg.watcher_id,
+                        msg.ice_servers,
+                      )
+                    } else if (
+                      msg.type === "proctor_webrtc_answer" &&
+                      msg.watcher_id &&
+                      msg.payload
+                    ) {
+                      const pc = proctorPcsRef.current.get(msg.watcher_id)
+                      if (pc?.signalingState === "have-local-offer") {
+                        void pc
+                          .setRemoteDescription(
+                            new RTCSessionDescription(
+                              msg.payload as RTCSessionDescriptionInit,
+                            ),
+                          )
+                          .then(async () => {
+                            const queued =
+                              proctorPendingIceRef.current.get(
+                                msg.watcher_id!,
+                              ) ?? []
+                            proctorPendingIceRef.current.delete(msg.watcher_id!)
+                            for (const cand of queued) {
+                              await pc
+                                .addIceCandidate(new RTCIceCandidate(cand))
+                                .catch(() => undefined)
+                            }
+                          })
+                          .catch(() => undefined)
+                      }
+                    } else if (
+                      msg.type === "proctor_webrtc_ice" &&
+                      msg.watcher_id &&
+                      msg.payload
+                    ) {
+                      const cand = msg.payload as RTCIceCandidateInit
+                      const pc = proctorPcsRef.current.get(msg.watcher_id)
+                      if (pc?.remoteDescription) {
+                        void pc
+                          .addIceCandidate(new RTCIceCandidate(cand))
+                          .catch(() => undefined)
+                      } else {
+                        const list =
+                          proctorPendingIceRef.current.get(msg.watcher_id) ?? []
+                        list.push(cand)
+                        proctorPendingIceRef.current.set(msg.watcher_id, list)
+                      }
+                    } else if (msg.type === "request_snapshot") {
+                      sendLiveFrameSnapshot({ forceFrame: true })
+                    } else if (msg.type === "proctor_message" && msg.message) {
+                      setLastProctorMessage({
+                        message: String(msg.message),
+                        sentAt: String(msg.sent_at || new Date().toISOString()),
+                      })
+                    }
+                  } catch {
+                    // Ignore non-JSON or malformed WS frames
+                  }
+                }
+                ws.onclose = () => {
+                  if (wsRef.current === ws) {
+                    wsRef.current = null
+                  }
+                  if (wsPingTimerRef.current) {
+                    clearInterval(wsPingTimerRef.current)
+                    wsPingTimerRef.current = null
+                  }
+                  setWsStatus("disconnected")
+                  setIsTeacherWatching(false)
+                  closeAllProctorPeers()
+                  if (isSubscribed && !wsManuallyClosedRef.current) {
+                    const delay =
+                      WS_RECONNECT_DELAYS_MS[
+                        Math.min(
+                          reconnectAttempt,
+                          WS_RECONNECT_DELAYS_MS.length - 1,
+                        )
+                      ]
+                    reconnectAttempt += 1
+                    wsReconnectTimerRef.current = setTimeout(
+                      connectMonitoringWs,
+                      delay,
+                    )
+                  }
+                }
+                ws.onerror = () => {
+                  // Silent fallback to REST batch transport
+                  setWsStatus("error")
+                  setIsTeacherWatching(false)
+                }
+              } catch {
                 setWsStatus("error")
-                setIsTeacherWatching(false)
-                wsRef.current = null
               }
-            } catch {
-              setWsStatus("error")
-              wsRef.current = null
             }
+
+            connectMonitoringWs()
           }
 
           queueSignal({
@@ -958,6 +1317,9 @@ export function useCameraMonitoring({
     startLocalCvPipeline,
     releaseMediaAndCv,
     closeWebSocket,
+    closeAllProctorPeers,
+    closeProctorPeer,
+    startProctorWebRTCOffer,
     sendLiveFrameSnapshot,
     cameraRetryNonce,
   ])
@@ -1051,6 +1413,9 @@ export function useCameraMonitoring({
           cvEpochRef.current === nextEpoch &&
           Boolean(externalCameraEnabledRef.current),
       )
+      for (const watcherId of Array.from(activeWatcherIdsRef.current)) {
+        void startProctorWebRTCOffer(watcherId)
+      }
     }
 
     return () => {
@@ -1066,6 +1431,7 @@ export function useCameraMonitoring({
     queueSignal,
     flushSignals,
     startLocalCvPipeline,
+    startProctorWebRTCOffer,
   ])
 
   const pauseMonitoring = useCallback(async () => {

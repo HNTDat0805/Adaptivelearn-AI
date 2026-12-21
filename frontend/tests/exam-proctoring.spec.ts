@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type WebSocketRoute } from "@playwright/test"
 
 const STUDENT_ID = "11111111-1111-4111-8111-111111111111"
 const TEACHER_ID = "22222222-2222-4222-8222-222222222222"
@@ -417,5 +417,420 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
     await expect(
       inspector.getByPlaceholder(/Vui lòng nhìn thẳng/i),
     ).toBeVisible()
+  })
+
+  test("Smooth 1-way WebRTC streams live student camera video to Teacher Inspector", async ({
+    browser,
+  }) => {
+    const studentCtx = await browser.newContext({
+      storageState: { cookies: [], origins: [] },
+    })
+    const teacherCtx = await browser.newContext({
+      storageState: { cookies: [], origins: [] },
+    })
+    const studentPage = await studentCtx.newPage()
+    const teacherPage = await teacherCtx.newPage()
+
+    try {
+      let studentWs: WebSocketRoute | null = null
+      let teacherWs: WebSocketRoute | null = null
+      const WATCHER_ID = "watcher-rtc-01"
+
+      const safeSend = (
+        ws: WebSocketRoute | null,
+        payload: Record<string, unknown>,
+      ) => {
+        if (!ws) return
+        try {
+          ws.send(JSON.stringify(payload))
+        } catch {
+          // Ignore teardown race
+        }
+      }
+
+      // Student setup with real animated <canvas>.captureStream(15)
+      await studentPage.addInitScript(() => {
+        window.localStorage.setItem("access_token", "mock-student-jwt")
+        Object.defineProperty(navigator, "mediaDevices", {
+          configurable: true,
+          value: {
+            getUserMedia: async () => {
+              const canvas = document.createElement("canvas")
+              canvas.width = 320
+              canvas.height = 180
+              const ctx = canvas.getContext("2d")
+              let tick = 0
+              const draw = () => {
+                if (!ctx) return
+                ctx.fillStyle = "#1f6feb"
+                ctx.fillRect(0, 0, canvas.width, canvas.height)
+                ctx.fillStyle = "#ffffff"
+                ctx.fillRect((tick * 9) % 280, 60, 40, 40)
+                tick += 1
+              }
+              draw()
+              const timer = window.setInterval(draw, 80)
+              const stream = canvas.captureStream(15)
+              const track = stream.getVideoTracks()[0]
+              if (track) {
+                const origStop = track.stop.bind(track)
+                track.stop = () => {
+                  window.clearInterval(timer)
+                  origStop()
+                }
+              }
+              return stream
+            },
+          },
+        })
+      })
+      await studentPage.route("**/api/v1/**", async (route) => {
+        await route.fulfill({ json: { items: [], total: 0 } })
+      })
+      await studentPage.route("**/api/v1/auth/me", async (route) => {
+        await route.fulfill({
+          json: {
+            id: STUDENT_ID,
+            email: "student@exam.test",
+            full_name: "Nguyễn Văn Thi",
+            roles: ["STUDENT"],
+            permissions: [
+              "profile:read",
+              "assessment:read",
+              "assessment:submit",
+            ],
+            is_active: true,
+            is_verified: true,
+            created_at: "2026-10-01T00:00:00Z",
+          },
+        })
+      })
+      await studentPage.route(
+        "**/api/v1/monitoring/config**",
+        async (route) => {
+          await route.fulfill({
+            json: {
+              scope_type: "GLOBAL",
+              mediapipe_enabled: false,
+              processing_fps: 2,
+              face_absence_threshold_seconds: 5,
+              off_screen_gaze_threshold_seconds: 6,
+              head_yaw_threshold_degrees: 18,
+              head_pitch_threshold_degrees: 20,
+              confidence_threshold: 0.5,
+              gemini_analysis_enabled: false,
+              gemini_analysis_interval_seconds: 60,
+              retention_days: 90,
+            },
+          })
+        },
+      )
+      await studentPage.route(
+        "**/api/v1/monitoring/sessions",
+        async (route) => {
+          await route.fulfill({
+            status: 201,
+            json: {
+              id: SESSION_ID,
+              attempt_id: ATTEMPT_ID,
+              student_id: STUDENT_ID,
+              status: "ACTIVE",
+              camera_state: "camera_stream_started",
+              started_at: new Date().toISOString(),
+              stopped_at: null,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+          })
+        },
+      )
+      await studentPage.route(
+        `**/api/v1/monitoring/sessions/${SESSION_ID}/**`,
+        async (route) => {
+          await route.fulfill({ json: [] })
+        },
+      )
+      await studentPage.route(
+        `**/api/v1/assessments/${ASSESSMENT_ID}`,
+        async (route) => {
+          await route.fulfill({
+            json: {
+              id: ASSESSMENT_ID,
+              course_id: COURSE_ID,
+              title: "Thi Cuối kỳ Python",
+              assessment_type: "EXAM",
+              status: "PUBLISHED",
+              time_limit_minutes: 45,
+              max_attempts: 1,
+              passing_score_percentage: 50,
+              require_camera: true,
+              prevent_tab_switch: true,
+              max_violations: 3,
+            },
+          })
+        },
+      )
+      await studentPage.route(
+        `**/api/v1/attempts/${ATTEMPT_ID}`,
+        async (route) => {
+          await route.fulfill({
+            json: {
+              id: ATTEMPT_ID,
+              assessment_id: ASSESSMENT_ID,
+              student_id: STUDENT_ID,
+              attempt_number: 1,
+              status: "IN_PROGRESS",
+              started_at: new Date().toISOString(),
+              expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+              server_now: new Date().toISOString(),
+              assessment_type: "EXAM",
+              assessment_title: "Thi Cuối kỳ Python",
+              require_camera: true,
+              prevent_tab_switch: true,
+              max_violations: 3,
+              violation_count: 0,
+              violation_events: [],
+              questions: [
+                {
+                  id: Q1_ID,
+                  question_text: "Câu 1: Python là ngôn ngữ gì?",
+                  question_type: "SINGLE_CHOICE",
+                  points: 10,
+                  options: [
+                    { id: O1_ID, option_text: "Thông dịch", position: 1 },
+                  ],
+                },
+              ],
+            },
+          })
+        },
+      )
+      await studentPage.routeWebSocket(
+        new RegExp(`/api/v1/monitoring/ws/${SESSION_ID}\\?`),
+        (ws) => {
+          studentWs = ws
+          if (teacherWs) {
+            safeSend(ws, {
+              type: "proctor_watch_state",
+              watching: true,
+              watcher_count: 1,
+              watcher_ids: [WATCHER_ID],
+              ice_servers: [],
+            })
+            safeSend(teacherWs, {
+              type: "student_connection_state",
+              session_id: SESSION_ID,
+              online: true,
+            })
+          }
+          ws.onMessage((raw) => {
+            try {
+              const msg = JSON.parse(String(raw)) as {
+                type?: string
+                watcher_id?: string
+                payload?: unknown
+                frame_data_url?: string | null
+                captured_at?: string
+                telemetry?: Record<string, unknown>
+              }
+              if (msg.type === "ping") {
+                safeSend(ws, { type: "pong" })
+                return
+              }
+              if (
+                msg.type === "proctor_webrtc_offer" ||
+                msg.type === "proctor_webrtc_ice"
+              ) {
+                safeSend(teacherWs, {
+                  type: msg.type,
+                  session_id: SESSION_ID,
+                  watcher_id: msg.watcher_id ?? WATCHER_ID,
+                  payload: msg.payload,
+                })
+                return
+              }
+              if (msg.type === "live_frame") {
+                safeSend(teacherWs, {
+                  type: "live_frame",
+                  session_id: SESSION_ID,
+                  frame_data_url: msg.frame_data_url ?? null,
+                  captured_at: msg.captured_at,
+                  telemetry: msg.telemetry ?? {},
+                })
+              }
+            } catch {
+              // Ignore non-JSON payloads
+            }
+          })
+          ws.onClose(() => {
+            if (studentWs === ws) studentWs = null
+          })
+        },
+      )
+
+      // Teacher setup
+      await teacherPage.addInitScript(() => {
+        window.localStorage.setItem("access_token", "mock-teacher-jwt")
+      })
+      await teacherPage.route("**/api/v1/**", async (route) => {
+        await route.fulfill({ json: { items: [], total: 0 } })
+      })
+      await teacherPage.route("**/api/v1/auth/me", async (route) => {
+        await route.fulfill({
+          json: {
+            id: TEACHER_ID,
+            email: "teacher@exam.test",
+            full_name: "TS. Lê Minh",
+            roles: ["TEACHER"],
+            permissions: ["profile:read", "course:read", "assessment:read"],
+            is_active: true,
+            is_verified: true,
+            created_at: "2026-10-01T00:00:00Z",
+          },
+        })
+      })
+      await teacherPage.route("**/api/v1/teacher/classes", async (route) => {
+        await route.fulfill({
+          json: [
+            {
+              id: CLASS_ID,
+              name: "Lớp K65-CNTT",
+              course_id: COURSE_ID,
+              course_title: "Python Nâng cao",
+              status: "PUBLISHED",
+              student_count: 1,
+            },
+          ],
+        })
+      })
+      await teacherPage.route(
+        `**/api/v1/teacher/classes/${CLASS_ID}/live`,
+        async (route) => {
+          await route.fulfill({
+            json: [
+              {
+                attempt_id: ATTEMPT_ID,
+                session_id: SESSION_ID,
+                student_id: STUDENT_ID,
+                student_name: "Nguyễn Văn Thi",
+                assessment_id: ASSESSMENT_ID,
+                assessment_title: "Thi Cuối kỳ Python",
+                status: "ACTIVE",
+                camera_state: "camera_stream_started",
+                started_at: new Date().toISOString(),
+                recent_anomalies_count: 0,
+                attention_status: "NORMAL",
+                observation_status: "NORMAL_OBSERVATION",
+                average_confidence: 0.92,
+                multiple_faces_count: 0,
+                head_direction_changes: 0,
+                off_screen_gaze_seconds: 0,
+                violation_count: 0,
+                max_violations: 3,
+                violation_events: [],
+                require_camera: true,
+                prevent_tab_switch: true,
+                latest_expression: "neutral_focused",
+                latest_gaze_direction: "forward",
+                latest_head_direction: "forward",
+                is_student_connected: true,
+              },
+            ],
+          })
+        },
+      )
+      await teacherPage.routeWebSocket(
+        new RegExp(`/api/v1/monitoring/ws/${SESSION_ID}/inspect`),
+        (ws) => {
+          teacherWs = ws
+          safeSend(ws, {
+            type: "inspector_connected",
+            session_id: SESSION_ID,
+            watcher_id: WATCHER_ID,
+            session_status: "ACTIVE",
+            student_online: Boolean(studentWs),
+            ice_servers: [],
+          })
+          if (studentWs) {
+            safeSend(studentWs, {
+              type: "proctor_watch_state",
+              watching: true,
+              watcher_count: 1,
+              watcher_ids: [WATCHER_ID],
+              ice_servers: [],
+            })
+          }
+          ws.onMessage((raw) => {
+            try {
+              const msg = JSON.parse(String(raw)) as {
+                type?: string
+                payload?: unknown
+              }
+              if (msg.type === "ping") {
+                safeSend(ws, { type: "pong" })
+                return
+              }
+              if (msg.type === "proctor_webrtc_request") {
+                safeSend(studentWs, {
+                  type: "proctor_webrtc_request",
+                  session_id: SESSION_ID,
+                  watcher_id: WATCHER_ID,
+                  ice_servers: [],
+                })
+                return
+              }
+              if (
+                msg.type === "proctor_webrtc_answer" ||
+                msg.type === "proctor_webrtc_ice"
+              ) {
+                safeSend(studentWs, {
+                  type: msg.type,
+                  session_id: SESSION_ID,
+                  watcher_id: WATCHER_ID,
+                  payload: msg.payload,
+                })
+              }
+            } catch {
+              // Ignore non-JSON payloads
+            }
+          })
+          ws.onClose(() => {
+            if (teacherWs === ws) teacherWs = null
+          })
+        },
+      )
+
+      await studentPage.goto(
+        `/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`,
+      )
+      await expect(
+        studentPage.getByText("Câu 1: Python là ngôn ngữ gì?"),
+      ).toBeVisible({ timeout: 15000 })
+
+      await teacherPage.goto("/teacher?tab=proctoring")
+      const card = teacherPage.getByTestId("live-exam-student-card").first()
+      await expect(card).toBeVisible()
+      await card.getByRole("button", { name: /Kiểm tra trực tiếp/i }).click()
+
+      const inspector = teacherPage.getByTestId("live-student-inspector-sheet")
+      await expect(inspector).toBeVisible()
+
+      const liveVideo = inspector.getByTestId("proctor-live-video")
+      await expect(liveVideo).toBeVisible({ timeout: 15000 })
+      await expect
+        .poll(
+          async () =>
+            liveVideo.evaluate((el) => {
+              const v = el as HTMLVideoElement
+              return v.videoWidth > 0 && v.videoHeight > 0
+            }),
+          { timeout: 15000 },
+        )
+        .toBe(true)
+      await expect(inspector.getByText("LIVE · HD")).toBeVisible()
+    } finally {
+      await studentCtx.close()
+      await teacherCtx.close()
+    }
   })
 })

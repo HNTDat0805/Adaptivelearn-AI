@@ -80,6 +80,9 @@ const VIOLATION_TYPE_LABELS: Record<string, string> = {
   CAMERA_OCCLUDED: "Che khuất ống kính camera",
 }
 
+const WS_RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000]
+const MAX_WEBRTC_RETRIES = 2
+
 export function LiveStudentInspectorSheet({
   open,
   onOpenChange,
@@ -89,6 +92,9 @@ export function LiveStudentInspectorSheet({
   const [wsConnected, setWsConnected] = useState(false)
   const [studentOnline, setStudentOnline] = useState(false)
   const [liveFrameUrl, setLiveFrameUrl] = useState<string | null>(null)
+  const [remoteVideoStream, setRemoteVideoStream] =
+    useState<MediaStream | null>(null)
+  const [webrtcConnected, setWebrtcConnected] = useState(false)
   const [lastFrameAt, setLastFrameAt] = useState<string | null>(null)
   const [telemetry, setTelemetry] = useState<LiveTelemetrySnapshot>({})
   const [reminderText, setReminderText] = useState("")
@@ -102,6 +108,11 @@ export function LiveStudentInspectorSheet({
   >([])
   const [liveAutoSubmitted, setLiveAutoSubmitted] = useState(false)
   const wsRef = useRef<WebSocket | null>(null)
+  const pcRef = useRef<RTCPeerConnection | null>(null)
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([])
+  const iceServersRef = useRef<RTCIceServer[]>([])
+  const liveVideoRef = useRef<HTMLVideoElement | null>(null)
+  const webrtcRetryCountRef = useRef<number>(0)
   const studentNameRef = useRef(session?.student_name ?? "Sinh viên")
   studentNameRef.current = session?.student_name ?? "Sinh viên"
   const initialOnlineRef = useRef(Boolean(session?.is_student_connected))
@@ -109,12 +120,35 @@ export function LiveStudentInspectorSheet({
   const activeSessionId = session?.session_id ?? null
 
   useEffect(() => {
+    if (!webrtcConnected) return
+    const el = liveVideoRef.current
+    if (!el) return
+    if (el.srcObject !== remoteVideoStream) {
+      el.srcObject = remoteVideoStream
+    }
+    const tryPlay = () => {
+      void el.play().catch(() => {})
+    }
+    el.addEventListener("loadedmetadata", tryPlay)
+    if (remoteVideoStream) {
+      tryPlay()
+    }
+    return () => {
+      el.removeEventListener("loadedmetadata", tryPlay)
+    }
+  }, [remoteVideoStream, webrtcConnected])
+
+  useEffect(() => {
     setLiveFrameUrl(null)
+    setRemoteVideoStream(null)
+    setWebrtcConnected(false)
     setLastFrameAt(null)
     setTelemetry({})
     setExtraViolations([])
     setLiveAutoSubmitted(false)
     setStudentOnline(initialOnlineRef.current)
+    webrtcRetryCountRef.current = 0
+    pendingIceRef.current = []
 
     if (!open || !activeSessionId || typeof WebSocket === "undefined") {
       return
@@ -126,100 +160,291 @@ export function LiveStudentInspectorSheet({
     if (!token) return
 
     let disposed = false
-    const ws = new WebSocket(
-      MonitoringService.getProctorInspectWsUrl(activeSessionId),
-    )
-    wsRef.current = ws
+    let activeWs: WebSocket | null = null
+    let pingTimer: ReturnType<typeof setInterval> | null = null
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let reconnectAttempt = 0
 
-    ws.onopen = () => {
-      if (!disposed) {
-        setWsConnected(true)
+    const closePc = () => {
+      if (pcRef.current) {
+        const old = pcRef.current
+        pcRef.current = null
+        old.onicecandidate = null
+        old.ontrack = null
+        old.onconnectionstatechange = null
         try {
-          ws.send(JSON.stringify({ type: "request_snapshot" }))
+          old.close()
         } catch {
-          // Ignore send race
+          // Ignore close errors
         }
       }
+      pendingIceRef.current = []
+      setRemoteVideoStream(null)
+      setWebrtcConnected(false)
     }
-    ws.onmessage = (evt) => {
-      if (disposed) return
+
+    const requestLiveStream = (ws: WebSocket) => {
+      if (ws.readyState !== WebSocket.OPEN) return
       try {
-        const msg = JSON.parse(evt.data) as {
-          type?: string
-          student_online?: boolean
-          online?: boolean
-          frame_data_url?: string | null
-          captured_at?: string
-          telemetry?: LiveTelemetrySnapshot
-          violation?: {
-            violation_number: number
-            violation_type: string
-            detail?: string
-            occurred_at: string
-          }
-          auto_submitted?: boolean
-          delivered?: boolean
-        }
-        if (msg.type === "inspector_connected") {
-          setStudentOnline(Boolean(msg.student_online))
-        } else if (msg.type === "student_connection_state") {
-          setStudentOnline(Boolean(msg.online))
-        } else if (msg.type === "live_frame") {
-          setStudentOnline(true)
-          if (msg.frame_data_url) {
-            setLiveFrameUrl(msg.frame_data_url)
-          }
-          if (msg.captured_at) {
-            setLastFrameAt(msg.captured_at)
-          }
-          if (msg.telemetry) {
-            setTelemetry(msg.telemetry)
-          }
-        } else if (
-          msg.type === "exam_violation" ||
-          msg.type === "exam_auto_submitted"
-        ) {
-          if (msg.violation) {
-            setExtraViolations((prev) => {
-              if (
-                prev.some(
-                  (v) => v.violation_number === msg.violation?.violation_number,
-                )
-              ) {
-                return prev
-              }
-              return [...prev, msg.violation!]
-            })
-          }
-          if (msg.auto_submitted || msg.type === "exam_auto_submitted") {
-            setLiveAutoSubmitted(true)
-            toast.error(
-              `${studentNameRef.current} vừa chạm giới hạn cảnh báo và đã tự động nộp bài.`,
-            )
-          }
-        } else if (msg.type === "proctor_message_ack") {
-          if (msg.delivered) {
-            toast.success("Đã gửi nhắc nhở trực tiếp tới sinh viên.")
-          } else {
-            toast.warning("Sinh viên hiện không trực tuyến trên kênh giám sát.")
-          }
-        }
+        ws.send(JSON.stringify({ type: "request_snapshot" }))
+        ws.send(JSON.stringify({ type: "proctor_webrtc_request" }))
       } catch {
-        // Ignore malformed WS payloads
+        // Ignore send race
       }
     }
-    ws.onclose = () => {
-      if (!disposed) setWsConnected(false)
+
+    const connectWs = () => {
+      if (disposed) return
+      const ws = new WebSocket(
+        MonitoringService.getProctorInspectWsUrl(activeSessionId),
+      )
+      activeWs = ws
+      wsRef.current = ws
+
+      ws.onopen = () => {
+        if (disposed || wsRef.current !== ws) return
+        reconnectAttempt = 0
+        setWsConnected(true)
+        if (pingTimer) clearInterval(pingTimer)
+        pingTimer = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            try {
+              ws.send(JSON.stringify({ type: "ping" }))
+            } catch {
+              // Ignore ping race
+            }
+          }
+        }, 25000)
+        requestLiveStream(ws)
+      }
+      ws.onmessage = (evt) => {
+        if (disposed) return
+        try {
+          const msg = JSON.parse(evt.data) as {
+            type?: string
+            student_online?: boolean
+            online?: boolean
+            ice_servers?: RTCIceServer[]
+            payload?: unknown
+            frame_data_url?: string | null
+            captured_at?: string
+            telemetry?: LiveTelemetrySnapshot
+            violation?: {
+              violation_number: number
+              violation_type: string
+              detail?: string
+              occurred_at: string
+            }
+            auto_submitted?: boolean
+            delivered?: boolean
+          }
+          if (msg.type === "inspector_connected") {
+            if (Array.isArray(msg.ice_servers)) {
+              iceServersRef.current = msg.ice_servers
+            }
+            const online = Boolean(msg.student_online)
+            setStudentOnline(online)
+            if (online) {
+              requestLiveStream(ws)
+            }
+          } else if (msg.type === "student_connection_state") {
+            const online = Boolean(msg.online)
+            setStudentOnline(online)
+            if (online) {
+              webrtcRetryCountRef.current = 0
+              requestLiveStream(ws)
+            } else {
+              closePc()
+            }
+          } else if (
+            msg.type === "proctor_webrtc_offer" &&
+            msg.payload &&
+            typeof RTCPeerConnection !== "undefined"
+          ) {
+            closePc()
+            const pc = new RTCPeerConnection({
+              iceServers: iceServersRef.current,
+            })
+            pcRef.current = pc
+
+            pc.ontrack = (trackEvt) => {
+              if (pcRef.current !== pc) return
+              const stream =
+                trackEvt.streams?.[0] ?? new MediaStream([trackEvt.track])
+              setRemoteVideoStream(new MediaStream(stream.getTracks()))
+            }
+
+            pc.onicecandidate = (iceEvt) => {
+              if (pcRef.current !== pc) return
+              if (iceEvt.candidate && ws.readyState === WebSocket.OPEN) {
+                try {
+                  ws.send(
+                    JSON.stringify({
+                      type: "proctor_webrtc_ice",
+                      payload: iceEvt.candidate.toJSON(),
+                    }),
+                  )
+                } catch {
+                  // Ignore send race
+                }
+              }
+            }
+
+            pc.onconnectionstatechange = () => {
+              if (pcRef.current !== pc) return
+              if (pc.connectionState === "connected") {
+                setWebrtcConnected(true)
+                webrtcRetryCountRef.current = 0
+              } else if (pc.connectionState === "disconnected") {
+                setWebrtcConnected(false)
+              } else if (
+                pc.connectionState === "failed" ||
+                pc.connectionState === "closed"
+              ) {
+                setWebrtcConnected(false)
+                if (
+                  pc.connectionState === "failed" &&
+                  webrtcRetryCountRef.current < MAX_WEBRTC_RETRIES &&
+                  ws.readyState === WebSocket.OPEN
+                ) {
+                  webrtcRetryCountRef.current += 1
+                  closePc()
+                  try {
+                    ws.send(JSON.stringify({ type: "proctor_webrtc_request" }))
+                  } catch {
+                    // Ignore send race
+                  }
+                }
+              }
+            }
+
+            void pc
+              .setRemoteDescription(
+                new RTCSessionDescription(
+                  msg.payload as RTCSessionDescriptionInit,
+                ),
+              )
+              .then(async () => {
+                if (pcRef.current !== pc) return
+                const queued = [...pendingIceRef.current]
+                pendingIceRef.current = []
+                for (const cand of queued) {
+                  await pc
+                    .addIceCandidate(new RTCIceCandidate(cand))
+                    .catch(() => undefined)
+                }
+                const answer = await pc.createAnswer()
+                await pc.setLocalDescription(answer)
+                if (pcRef.current === pc && ws.readyState === WebSocket.OPEN) {
+                  ws.send(
+                    JSON.stringify({
+                      type: "proctor_webrtc_answer",
+                      payload: answer,
+                    }),
+                  )
+                }
+              })
+              .catch(() => {
+                if (pcRef.current === pc) {
+                  closePc()
+                }
+              })
+          } else if (msg.type === "proctor_webrtc_ice" && msg.payload) {
+            const cand = msg.payload as RTCIceCandidateInit
+            const pc = pcRef.current
+            if (pc?.remoteDescription) {
+              void pc
+                .addIceCandidate(new RTCIceCandidate(cand))
+                .catch(() => undefined)
+            } else {
+              pendingIceRef.current.push(cand)
+            }
+          } else if (msg.type === "live_frame") {
+            setStudentOnline(true)
+            if (msg.frame_data_url) {
+              setLiveFrameUrl(msg.frame_data_url)
+            }
+            if (msg.captured_at) {
+              setLastFrameAt(msg.captured_at)
+            }
+            if (msg.telemetry) {
+              setTelemetry(msg.telemetry)
+            }
+          } else if (
+            msg.type === "exam_violation" ||
+            msg.type === "exam_auto_submitted"
+          ) {
+            if (msg.violation) {
+              setExtraViolations((prev) => {
+                if (
+                  prev.some(
+                    (v) =>
+                      v.violation_number === msg.violation?.violation_number,
+                  )
+                ) {
+                  return prev
+                }
+                return [...prev, msg.violation!]
+              })
+            }
+            if (msg.auto_submitted || msg.type === "exam_auto_submitted") {
+              setLiveAutoSubmitted(true)
+              toast.error(
+                `${studentNameRef.current} vừa chạm giới hạn cảnh báo và đã tự động nộp bài.`,
+              )
+            }
+          } else if (msg.type === "proctor_message_ack") {
+            if (msg.delivered) {
+              toast.success("Đã gửi nhắc nhở trực tiếp tới sinh viên.")
+            } else {
+              toast.warning(
+                "Sinh viên hiện không trực tuyến trên kênh giám sát.",
+              )
+            }
+          }
+        } catch {
+          // Ignore malformed WS payloads
+        }
+      }
+      ws.onclose = () => {
+        if (wsRef.current === ws) {
+          wsRef.current = null
+        }
+        if (pingTimer) {
+          clearInterval(pingTimer)
+          pingTimer = null
+        }
+        setWsConnected(false)
+        if (!disposed) {
+          const delay =
+            WS_RECONNECT_DELAYS_MS[
+              Math.min(reconnectAttempt, WS_RECONNECT_DELAYS_MS.length - 1)
+            ]
+          reconnectAttempt += 1
+          reconnectTimer = setTimeout(connectWs, delay)
+        }
+      }
+      ws.onerror = () => {
+        if (!disposed && wsRef.current === ws) setWsConnected(false)
+      }
     }
-    ws.onerror = () => {
-      if (!disposed) setWsConnected(false)
-    }
+
+    connectWs()
 
     return () => {
       disposed = true
+      if (pingTimer) {
+        clearInterval(pingTimer)
+        pingTimer = null
+      }
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
+      }
+      closePc()
       setWsConnected(false)
-      safeCloseWebSocket(ws)
-      if (wsRef.current === ws) {
+      safeCloseWebSocket(activeWs)
+      if (wsRef.current === activeWs) {
         wsRef.current = null
       }
     }
@@ -256,6 +481,9 @@ export function LiveStudentInspectorSheet({
   const handleRequestSnapshot = () => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "request_snapshot" }))
+      if (!webrtcConnected) {
+        wsRef.current.send(JSON.stringify({ type: "proctor_webrtc_request" }))
+      }
     }
   }
 
@@ -332,11 +560,15 @@ export function LiveStudentInspectorSheet({
                 <span className="font-semibold text-foreground">
                   Camera sinh viên theo thời gian thực
                 </span>
-                {liveFrameUrl && (
+                {remoteVideoStream && webrtcConnected ? (
+                  <Badge className="bg-destructive text-destructive-foreground text-[10px] px-1.5 py-0">
+                    LIVE · HD
+                  </Badge>
+                ) : liveFrameUrl ? (
                   <Badge className="bg-destructive text-destructive-foreground text-[10px] px-1.5 py-0">
                     LIVE
                   </Badge>
-                )}
+                ) : null}
               </div>
               <div className="flex items-center gap-2">
                 {lastFrameAt && (
@@ -359,7 +591,16 @@ export function LiveStudentInspectorSheet({
             </div>
 
             <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-muted border flex items-center justify-center">
-              {liveFrameUrl ? (
+              {remoteVideoStream && webrtcConnected ? (
+                <video
+                  ref={liveVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  data-testid="proctor-live-video"
+                  className="w-full h-full object-contain bg-black"
+                />
+              ) : liveFrameUrl ? (
                 <img
                   src={liveFrameUrl}
                   alt={`Camera trực tiếp của ${session.student_name}`}

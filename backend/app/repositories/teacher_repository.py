@@ -1661,6 +1661,9 @@ class TeacherRepository:
             .order_by(MonitoringSession.started_at.desc())
         )
         sessions = list((await self._session.scalars(stmt)).all())
+        online_session_ids = await exam_proctor_relay.get_online_session_ids(
+            [s.id for s in sessions]
+        )
         aggregator = EventAggregationService(self._settings)
 
         live_items = []
@@ -1813,7 +1816,7 @@ class TeacherRepository:
                     "latest_expression": latest_expression,
                     "latest_gaze_direction": latest_gaze_direction,
                     "latest_head_direction": latest_head_direction,
-                    "is_student_connected": exam_proctor_relay.is_student_online(s.id),
+                    "is_student_connected": s.id in online_session_ids,
                 }
             )
 

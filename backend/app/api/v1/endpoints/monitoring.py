@@ -14,7 +14,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 from weakref import WeakKeyDictionary
 
 from fastapi import (
@@ -528,49 +528,31 @@ async def monitoring_websocket_stream(
 
     # 3. Accept connection only after handshake DB session is cleanly closed
     await websocket.accept()
-    await exam_proctor_relay.connect_student(session_id, websocket)
+    await exam_proctor_relay.connect_student(
+        session_id,
+        websocket,
+        ice_servers=settings.webrtc_ice_servers_parsed,
+    )
 
     logger.info(
         "monitoring_ws_connected",
         extra={"session_id": str(session_id), "student_id": str(student_uuid)},
     )
 
-    # 4. Message loop (each frame gets its own isolated AsyncSession transaction)
-    try:
-        while True:
-            data = await websocket.receive_text()
-            data_bytes = len(data.encode("utf-8"))
-            if data_bytes > MAX_LIVE_FRAME_WS_BYTES:
-                await websocket.send_json(
-                    {
-                        "status": "warning",
-                        "message": (
-                            "Signal packet exceeds maximum allowed "
-                            "WebSocket message size."
-                        ),
-                    }
-                )
-                continue
-            try:
-                packet = json.loads(data)
-                if isinstance(packet, dict) and packet.get("type") == "ping":
-                    await websocket.send_json({"type": "pong"})
-                    continue
-                if isinstance(packet, dict) and packet.get("type") == "live_frame":
-                    await exam_proctor_relay.forward_frame_to_watchers(
-                        session_id,
-                        {
-                            "type": "live_frame",
-                            "session_id": str(session_id),
-                            "frame_data_url": packet.get("frame_data_url"),
-                            "captured_at": packet.get("captured_at"),
-                            "telemetry": packet.get("telemetry") or {},
-                        },
-                    )
-                    continue
+    send_lock = asyncio.Lock()
 
+    async def _send_json_safe(msg_payload: dict[str, Any]) -> None:
+        async with send_lock:
+            await websocket.send_json(msg_payload)
+
+    ingest_queue: asyncio.Queue[tuple[Any, int]] = asyncio.Queue(maxsize=32)
+
+    async def _ingest_worker() -> None:
+        while True:
+            packet, data_bytes = await ingest_queue.get()
+            try:
                 if data_bytes > MAX_WS_MESSAGE_BYTES:
-                    await websocket.send_json(
+                    await _send_json_safe(
                         {
                             "status": "warning",
                             "message": (
@@ -622,7 +604,7 @@ async def monitoring_websocket_stream(
                 if saved_count > 0 and is_vercel_blob_sync_enabled(settings):
                     await sync_sqlite_to_vercel_blob(settings)
 
-                await websocket.send_json(
+                await _send_json_safe(
                     {
                         "status": "acknowledged",
                         "ingested_count": saved_count,
@@ -638,7 +620,7 @@ async def monitoring_websocket_stream(
                     },
                 )
                 ws_status = "rate_limited" if e.status_code == 429 else "rejected"
-                await websocket.send_json(
+                await _send_json_safe(
                     {
                         "status": ws_status,
                         "code": e.code,
@@ -650,7 +632,7 @@ async def monitoring_websocket_stream(
                     "monitoring_ws_db_error",
                     extra={"session_id": str(session_id), "error": str(e)},
                 )
-                await websocket.send_json(
+                await _send_json_safe(
                     {
                         "status": "warning",
                         "message": (
@@ -658,17 +640,94 @@ async def monitoring_websocket_stream(
                         ),
                     }
                 )
+            except asyncio.CancelledError:
+                raise
             except Exception as e:
                 logger.warning(
                     "monitoring_ws_packet_parse_error",
                     extra={"session_id": str(session_id), "error": str(e)},
                 )
-                await websocket.send_json(
+                try:
+                    await _send_json_safe(
+                        {
+                            "status": "warning",
+                            "message": "Malformed signal packet discarded.",
+                        }
+                    )
+                except Exception:
+                    pass
+            finally:
+                ingest_queue.task_done()
+
+    ingest_task = asyncio.create_task(_ingest_worker())
+
+    # 4. Non-blocking message loop: real-time frames & WebRTC signaling never wait on DB
+    try:
+        while True:
+            data = await websocket.receive_text()
+            data_bytes = len(data.encode("utf-8"))
+            if data_bytes > MAX_LIVE_FRAME_WS_BYTES:
+                await _send_json_safe(
+                    {
+                        "status": "warning",
+                        "message": (
+                            "Signal packet exceeds maximum allowed "
+                            "WebSocket message size."
+                        ),
+                    }
+                )
+                continue
+            try:
+                packet = json.loads(data)
+            except Exception:
+                await _send_json_safe(
                     {
                         "status": "warning",
                         "message": "Malformed signal packet discarded.",
                     }
                 )
+                continue
+
+            if isinstance(packet, dict):
+                pkt_type = packet.get("type")
+                if pkt_type == "ping":
+                    await exam_proctor_relay.touch_student_presence(session_id)
+                    await _send_json_safe({"type": "pong"})
+                    continue
+                if pkt_type == "live_frame":
+                    await exam_proctor_relay.forward_frame_to_watchers(
+                        session_id,
+                        {
+                            "type": "live_frame",
+                            "session_id": str(session_id),
+                            "frame_data_url": packet.get("frame_data_url"),
+                            "captured_at": packet.get("captured_at"),
+                            "telemetry": packet.get("telemetry") or {},
+                        },
+                    )
+                    continue
+                if pkt_type in ("proctor_webrtc_offer", "proctor_webrtc_ice"):
+                    watcher_id = str(packet.get("watcher_id") or "").strip()
+                    if watcher_id:
+                        await exam_proctor_relay.send_to_watcher(
+                            session_id,
+                            watcher_id,
+                            {
+                                "type": pkt_type,
+                                "session_id": str(session_id),
+                                "watcher_id": watcher_id,
+                                "payload": packet.get("payload"),
+                            },
+                        )
+                    continue
+
+            if ingest_queue.full():
+                try:
+                    ingest_queue.get_nowait()
+                    ingest_queue.task_done()
+                except asyncio.QueueEmpty:
+                    pass
+            ingest_queue.put_nowait((packet, data_bytes))
 
     except WebSocketDisconnect:
         logger.info(
@@ -682,6 +741,11 @@ async def monitoring_websocket_stream(
         )
         raise
     finally:
+        ingest_task.cancel()
+        try:
+            await ingest_task
+        except asyncio.CancelledError:
+            pass
         await exam_proctor_relay.disconnect_student(session_id, websocket)
 
 
@@ -771,15 +835,24 @@ async def teacher_proctor_inspect_websocket(
         return
 
     await websocket.accept()
-    student_online = await exam_proctor_relay.connect_watcher(session_id, websocket)
+    watcher_id = uuid.uuid4().hex
+    ice_servers = settings.webrtc_ice_servers_parsed
+    student_online = await exam_proctor_relay.connect_watcher(
+        session_id,
+        websocket,
+        watcher_id=watcher_id,
+        ice_servers=ice_servers,
+    )
 
     try:
         await websocket.send_json(
             {
                 "type": "inspector_connected",
                 "session_id": str(session_id),
+                "watcher_id": watcher_id,
                 "session_status": session_status_val,
                 "student_online": student_online,
+                "ice_servers": ice_servers,
             }
         )
         await exam_proctor_relay.replay_latest_frame(session_id, websocket)
@@ -793,11 +866,36 @@ async def teacher_proctor_inspect_websocket(
                 continue
             msg_type = msg.get("type")
             if msg_type == "ping":
+                await exam_proctor_relay.touch_watcher_presence(session_id, watcher_id)
                 await websocket.send_json({"type": "pong"})
             elif msg_type == "request_snapshot":
                 await exam_proctor_relay.send_to_student(
                     session_id,
-                    {"type": "request_snapshot", "session_id": str(session_id)},
+                    {
+                        "type": "request_snapshot",
+                        "session_id": str(session_id),
+                        "watcher_id": watcher_id,
+                    },
+                )
+            elif msg_type == "proctor_webrtc_request":
+                await exam_proctor_relay.send_to_student(
+                    session_id,
+                    {
+                        "type": "proctor_webrtc_request",
+                        "session_id": str(session_id),
+                        "watcher_id": watcher_id,
+                        "ice_servers": ice_servers,
+                    },
+                )
+            elif msg_type in ("proctor_webrtc_answer", "proctor_webrtc_ice"):
+                await exam_proctor_relay.send_to_student(
+                    session_id,
+                    {
+                        "type": msg_type,
+                        "session_id": str(session_id),
+                        "watcher_id": watcher_id,
+                        "payload": msg.get("payload"),
+                    },
                 )
             elif msg_type == "proctor_message":
                 text_val = str(msg.get("message") or "").strip()[:300]
@@ -826,4 +924,6 @@ async def teacher_proctor_inspect_websocket(
     except asyncio.CancelledError:
         raise
     finally:
-        await exam_proctor_relay.disconnect_watcher(session_id, websocket)
+        await exam_proctor_relay.disconnect_watcher(
+            session_id, websocket, watcher_id=watcher_id
+        )

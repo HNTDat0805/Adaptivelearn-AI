@@ -691,8 +691,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Shutting down %s gracefully", settings.APP_NAME)
     # Dispose persistent connection pools and realtime subscribers
     from backend.app.services.classroom_realtime import classroom_realtime_manager
+    from backend.app.services.exam_proctor_relay import exam_proctor_relay
 
     await classroom_realtime_manager.shutdown()
+    await exam_proctor_relay.shutdown()
     await close_redis_pool()
     await close_db_engine()
 
@@ -716,8 +718,10 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     application.state.settings = settings
     from backend.app.services.classroom_realtime import classroom_realtime_manager
+    from backend.app.services.exam_proctor_relay import exam_proctor_relay
 
     classroom_realtime_manager.configure_settings(settings)
+    exam_proctor_relay.configure_settings(settings)
     if custom_settings is not None:
         application.dependency_overrides[get_settings] = lambda: custom_settings
 
