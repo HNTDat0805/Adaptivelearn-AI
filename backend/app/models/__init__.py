@@ -58,6 +58,7 @@ from backend.app.models.monitoring import (
     ObservationDataQuality,
     ObservationSignal,
     ObservationStatus,
+    ProctorSignalMessage,
     SignalType,
 )
 from backend.app.models.teacher import (
@@ -117,6 +118,7 @@ __all__ = [
     "SignalType",
     "ObservationDataQuality",
     "ObservationStatus",
+    "ProctorSignalMessage",
     "GeminiAnalysisStatus",
     # Teacher Intelligence
     "TeacherAlert",

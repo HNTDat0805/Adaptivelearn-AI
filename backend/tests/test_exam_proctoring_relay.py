@@ -445,3 +445,331 @@ def test_monitoring_ws_webrtc_signaling_and_non_blocking_ingest(
                 assert ack_evt["ingested_count"] == 1
     finally:
         asyncio.run(engine.dispose())
+
+
+def test_migration_0015_upgrade_downgrade(tmp_path: Path) -> None:
+    """Verify migration 0015 upgrades cleanly to head and downgrades to 0014."""
+    from alembic import command
+    from alembic.config import Config
+
+    db_file = tmp_path / "alembic_test_0015.db"
+    alembic_cfg = Config("alembic.ini")
+    alembic_cfg.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db_file}")
+
+    command.upgrade(alembic_cfg, "head")
+    command.downgrade(alembic_cfg, "0014_classroom_signaling_relay")
+    command.upgrade(alembic_cfg, "head")
+
+
+@pytest.mark.asyncio
+async def test_exam_proctor_http_signaling_fallback_rbac_cursor_and_privacy(
+    tmp_path: Path,
+) -> None:
+    """HTTP proctor signaling enforces RBAC, zero-frame privacy, cursor & presence."""
+    from httpx import ASGITransport, AsyncClient
+
+    from backend.app.repositories.teacher_repository import TeacherRepository
+
+    db_file = tmp_path / "proctor_http_test.db"
+    db_url = f"sqlite+aiosqlite:///{db_file}"
+    settings = Settings(
+        APP_NAME="AdaptiveLearn AI (Proctor HTTP Test)",
+        APP_ENV="test",
+        SECRET_KEY="test-proctor-http-secret-key-min32chars",
+        JWT_SECRET_KEY="test-proctor-http-jwt-key-min32chars-long",
+        DATABASE_URL=db_url,
+        STORAGE_BACKEND="local",
+        STORAGE_LOCAL_ROOT=str(tmp_path / "storage"),
+        WEBRTC_ICE_SERVERS='[{"urls":["stun:stun.l.google.com:19302"]}]',
+    )
+    engine = create_async_engine(
+        db_url,
+        poolclass=NullPool,
+        connect_args={"check_same_thread": False},
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(
+        engine, expire_on_commit=False, class_=AsyncSession
+    )
+    jwt_svc = JWTService(settings=settings)
+
+    async with session_factory() as db:
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
+        db.add_all([r_teacher, r_student])
+        await db.flush()
+
+        teacher = User(
+            email="phttp_teacher@test.com",
+            password_hash=hash_password("Teacher123!"),
+            full_name="GV HTTP Proctor",
+            is_active=True,
+        )
+        student = User(
+            email="phttp_student@test.com",
+            password_hash=hash_password("Student123!"),
+            full_name="SV HTTP Proctor",
+            is_active=True,
+        )
+        other_student = User(
+            email="phttp_other@test.com",
+            password_hash=hash_password("Other123!"),
+            full_name="SV Khác",
+            is_active=True,
+        )
+        db.add_all([teacher, student, other_student])
+        await db.flush()
+        db.add(UserRole(user_id=teacher.id, role_id=r_teacher.id))
+        db.add(UserRole(user_id=student.id, role_id=r_student.id))
+        db.add(UserRole(user_id=other_student.id, role_id=r_student.id))
+
+        course = Course(
+            title="HTTP Proctor Course",
+            slug="http-proctor-course",
+            status=CourseStatus.PUBLISHED.value,
+            creator_id=teacher.id,
+        )
+        db.add(course)
+        await db.flush()
+        cls = Class(
+            name="HTTP-PROCTOR-1",
+            course_id=course.id,
+            teacher_id=teacher.id,
+            status=ClassStatus.PUBLISHED.value,
+        )
+        db.add(cls)
+        await db.flush()
+        db.add(
+            Enrollment(
+                student_id=student.id,
+                class_id=cls.id,
+                status=EnrollmentStatus.ACTIVE.value,
+            )
+        )
+        assessment = Assessment(
+            title="Midterm HTTP Proctor",
+            course_id=course.id,
+            class_id=cls.id,
+            creator_id=teacher.id,
+            assessment_type=AssessmentType.EXAM.value,
+            status=AssessmentStatus.PUBLISHED.value,
+            require_camera=True,
+            prevent_tab_switch=True,
+            max_violations=3,
+        )
+        db.add(assessment)
+        await db.flush()
+        attempt = AssessmentAttempt(
+            assessment_id=assessment.id,
+            student_id=student.id,
+            status=AttemptStatus.IN_PROGRESS.value,
+        )
+        db.add(attempt)
+        await db.flush()
+        mon_session = MonitoringSession(
+            attempt_id=attempt.id,
+            student_id=student.id,
+            status=MonitoringSessionStatus.ACTIVE.value,
+            camera_state="camera_stream_started",
+        )
+        db.add(mon_session)
+        await db.commit()
+        session_id = mon_session.id
+        class_id = cls.id
+
+    app = create_app(custom_settings=settings)
+
+    async def override_get_db() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as s:
+            yield s
+
+    redis_svc = RedisService(client=InMemoryRedisClient())
+    app.dependency_overrides[get_db_session] = override_get_db
+    app.dependency_overrides[get_redis_service] = lambda: redis_svc
+    app.dependency_overrides[get_jwt_service] = lambda: jwt_svc
+
+    student_token = jwt_svc.create_access_token(
+        subject=student.id,
+        email=student.email,
+        roles=[SystemRole.STUDENT.value],
+    )
+    other_token = jwt_svc.create_access_token(
+        subject=other_student.id,
+        email=other_student.email,
+        roles=[SystemRole.STUDENT.value],
+    )
+    teacher_token = jwt_svc.create_access_token(
+        subject=teacher.id,
+        email=teacher.email,
+        roles=[SystemRole.TEACHER.value],
+    )
+    student_headers = {"Authorization": f"Bearer {student_token}"}
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+    teacher_headers = {"Authorization": f"Bearer {teacher_token}"}
+    watcher_id = "w-http-1"
+
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            # 1. Privacy invariant: reject raw frame_data_url in HTTP telemetry
+            rejected = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                json={
+                    "signals": [
+                        {
+                            "signal_type": "live_telemetry",
+                            "payload": {"frame_data_url": "data:image/jpeg;base64,xxx"},
+                        }
+                    ]
+                },
+                headers=student_headers,
+            )
+            assert rejected.status_code == 422
+
+            # 2. RBAC: other student cannot send/poll; student cannot inspect
+            assert (
+                await client.post(
+                    f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                    json={"signals": [{"signal_type": "student_online"}]},
+                    headers=other_headers,
+                )
+            ).status_code == 403
+            assert (
+                await client.post(
+                    f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                    json={
+                        "watcher_id": watcher_id,
+                        "signals": [{"signal_type": "watcher_online"}],
+                    },
+                    headers=student_headers,
+                )
+            ).status_code == 403
+
+            # 3. Student announces online -> visible in TeacherRepository live list
+            s_on = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                json={"signals": [{"signal_type": "student_online"}]},
+                headers=student_headers,
+            )
+            assert s_on.status_code == 200
+            student_cursor = s_on.json()["latest_id"]
+
+            async with session_factory() as db:
+                repo = TeacherRepository(db, settings=settings)
+                live_list = await repo.get_live_monitoring_sessions(class_id=class_id)
+                assert len(live_list) == 1
+                assert live_list[0]["is_student_connected"] is True
+
+            # 4. Teacher opens inspector -> sends watcher_online + webrtc_request
+            t_on = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                json={
+                    "watcher_id": watcher_id,
+                    "signals": [
+                        {"signal_type": "watcher_online"},
+                        {"signal_type": "proctor_webrtc_request"},
+                    ],
+                },
+                headers=teacher_headers,
+            )
+            assert t_on.status_code == 200
+            assert t_on.json()["student_online"] is True
+            teacher_cursor = t_on.json()["latest_id"]
+
+            # 5. Student polls -> receives watcher_online & proctor_webrtc_request
+            s_poll = await client.get(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                params={"after_id": student_cursor},
+                headers=student_headers,
+            )
+            assert s_poll.status_code == 200
+            s_data = s_poll.json()
+            assert s_data["watching"] is True
+            assert watcher_id in s_data["watcher_ids"]
+            assert [e["type"] for e in s_data["signals"]] == [
+                "watcher_online",
+                "proctor_webrtc_request",
+            ]
+            student_cursor = s_data["latest_id"]
+
+            # 6. Student sends WebRTC offer + live_telemetry
+            s_offer = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                json={
+                    "signals": [
+                        {
+                            "signal_type": "proctor_webrtc_offer",
+                            "watcher_id": watcher_id,
+                            "payload": {"type": "offer", "sdp": "v=0-http-offer"},
+                        },
+                        {
+                            "signal_type": "live_telemetry",
+                            "payload": {"face_count": 1, "head_direction": "forward"},
+                        },
+                    ]
+                },
+                headers=student_headers,
+            )
+            assert s_offer.status_code == 200
+
+            # 7. Teacher polls -> receives offer + telemetry; cursor preserved on empty
+            t_poll = await client.get(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                params={"watcher_id": watcher_id, "after_id": teacher_cursor},
+                headers=teacher_headers,
+            )
+            assert t_poll.status_code == 200
+            t_events = t_poll.json()["signals"]
+            assert [e["type"] for e in t_events] == [
+                "proctor_webrtc_offer",
+                "live_telemetry",
+            ]
+            next_t_cursor = t_poll.json()["latest_id"]
+
+            # Teacher inserts higher-ID answer + reminder; empty poll preserves cursor
+            t_ans = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                json={
+                    "watcher_id": watcher_id,
+                    "signals": [
+                        {
+                            "signal_type": "proctor_webrtc_answer",
+                            "payload": {"type": "answer", "sdp": "v=0-http-answer"},
+                        },
+                        {
+                            "signal_type": "proctor_message",
+                            "payload": {"message": "Vui lòng nhìn thẳng"},
+                        },
+                    ],
+                },
+                headers=teacher_headers,
+            )
+            assert t_ans.status_code == 200
+            assert t_ans.json()["delivered"] is True
+
+            t_poll_empty = await client.get(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                params={"watcher_id": watcher_id, "after_id": next_t_cursor},
+                headers=teacher_headers,
+            )
+            assert t_poll_empty.status_code == 200
+            assert t_poll_empty.json()["signals"] == []
+            assert t_poll_empty.json()["latest_id"] == next_t_cursor
+
+            # 8. Student receives both WebRTC answer & reminder
+            s_poll_ans = await client.get(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                params={"after_id": student_cursor},
+                headers=student_headers,
+            )
+            assert s_poll_ans.status_code == 200
+            assert [e["type"] for e in s_poll_ans.json()["signals"]] == [
+                "proctor_webrtc_answer",
+                "proctor_message",
+            ]
+    finally:
+        await engine.dispose()

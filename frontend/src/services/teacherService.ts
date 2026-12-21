@@ -148,6 +148,7 @@ export interface LiveSessionMonitoringItem {
   latest_gaze_direction?: string | null
   latest_head_direction?: string | null
   is_student_connected?: boolean
+  proctoring_transport?: "websocket" | "http_polling"
 }
 
 export interface ClassMonitoringSessionItem {

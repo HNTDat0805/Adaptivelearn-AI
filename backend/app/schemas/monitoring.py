@@ -403,6 +403,7 @@ class MonitoringSessionResponse(BaseModel):
     total_paused_seconds: float = 0.0
     retention_expires_at: datetime | None = None
     client_metadata: dict[str, Any] | None
+    proctoring_transport: Literal["websocket", "http_polling"] = "websocket"
     created_at: datetime
     updated_at: datetime
 
@@ -781,3 +782,121 @@ class MonitoringSummaryResponse(BaseModel):
     anomalies: list[ObservationSignalResponse]
     aggregate: MonitoringAggregateResponse | None = None
     latest_gemini_analysis: GeminiAnalysisResponse | None = None
+
+
+StudentProctorSignalType = Literal[
+    "student_online",
+    "student_heartbeat",
+    "student_offline",
+    "proctor_webrtc_offer",
+    "proctor_webrtc_ice",
+    "live_telemetry",
+]
+
+WatcherProctorSignalType = Literal[
+    "watcher_online",
+    "watcher_heartbeat",
+    "watcher_offline",
+    "proctor_webrtc_request",
+    "proctor_webrtc_answer",
+    "proctor_webrtc_ice",
+    "proctor_message",
+]
+
+MAX_PROCTOR_SIGNAL_PAYLOAD_BYTES = 32_768
+
+
+class StudentProctorSignalItem(BaseModel):
+    """Single ephemeral exam proctoring signaling event from student."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    signal_type: StudentProctorSignalType
+    watcher_id: str | None = Field(default=None, max_length=64)
+    payload: Any = None
+
+    @field_validator("payload")
+    @classmethod
+    def forbid_raw_image_frames(cls, value: Any) -> Any:
+        if isinstance(value, dict) and "frame_data_url" in value:
+            raise ValueError(
+                "Raw camera frames (frame_data_url) must never be persisted "
+                "in HTTP proctoring signaling."
+            )
+        return value
+
+
+class StudentProctorSignalBatchCreate(BaseModel):
+    """Batch of student proctoring signaling events over HTTP fallback."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    signals: list[StudentProctorSignalItem] = Field(min_length=1, max_length=50)
+
+
+class WatcherProctorSignalItem(BaseModel):
+    """Single ephemeral exam proctoring signaling event from teacher/admin."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    signal_type: WatcherProctorSignalType
+    payload: Any = None
+
+
+class WatcherProctorSignalBatchCreate(BaseModel):
+    """Batch of inspector proctoring signaling events over HTTP fallback."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    watcher_id: str = Field(min_length=1, max_length=64)
+    signals: list[WatcherProctorSignalItem] = Field(min_length=1, max_length=50)
+
+
+class ProctorSignalItemResponse(BaseModel):
+    """Normalized proctoring signaling event returned by HTTP polling relay."""
+
+    id: int
+    type: str
+    session_id: uuid.UUID
+    watcher_id: str | None = None
+    payload: Any = None
+    created_at: datetime
+
+
+class StudentProctorSignalSendResponse(BaseModel):
+    """Ack returned when student HTTP proctoring signals are persisted."""
+
+    accepted: int
+    latest_id: int
+    watching: bool
+    watcher_ids: list[str] = Field(default_factory=list)
+    ice_servers: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class StudentProctorSignalPollResponse(BaseModel):
+    """Cursor-based polling response for student HTTP proctoring signaling."""
+
+    latest_id: int
+    watching: bool
+    watcher_ids: list[str] = Field(default_factory=list)
+    ice_servers: list[dict[str, Any]] = Field(default_factory=list)
+    signals: list[ProctorSignalItemResponse] = Field(default_factory=list)
+
+
+class WatcherProctorSignalSendResponse(BaseModel):
+    """Ack returned when inspector HTTP proctoring signals are persisted."""
+
+    accepted: int
+    latest_id: int
+    student_online: bool
+    delivered: bool
+    ice_servers: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class WatcherProctorSignalPollResponse(BaseModel):
+    """Cursor-based polling response for inspector HTTP proctoring signaling."""
+
+    latest_id: int
+    student_online: bool
+    ice_servers: list[dict[str, Any]] = Field(default_factory=list)
+    signals: list[ProctorSignalItemResponse] = Field(default_factory=list)

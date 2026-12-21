@@ -42,6 +42,7 @@ from backend.app.models.monitoring import (
     ObservationDataQuality,
     ObservationSignal,
     ObservationStatus,
+    ProctorSignalMessage,
     SignalType,
 )
 from backend.app.models.teacher import (
@@ -1661,9 +1662,43 @@ class TeacherRepository:
             .order_by(MonitoringSession.started_at.desc())
         )
         sessions = list((await self._session.scalars(stmt)).all())
+        session_ids = [s.id for s in sessions]
         online_session_ids = await exam_proctor_relay.get_online_session_ids(
-            [s.id for s in sessions]
+            session_ids
         )
+        if session_ids:
+            sig_since = datetime.now(UTC) - timedelta(seconds=45)
+            sig_stmt = (
+                select(
+                    ProctorSignalMessage.session_id,
+                    ProctorSignalMessage.signal_type,
+                )
+                .where(
+                    ProctorSignalMessage.session_id.in_(session_ids),
+                    ProctorSignalMessage.sender_role == "student",
+                    ProctorSignalMessage.created_at >= sig_since,
+                )
+                .order_by(ProctorSignalMessage.id.asc())
+            )
+            sig_rows = (await self._session.execute(sig_stmt)).all()
+            lifecycle_by_session: dict[uuid.UUID, str] = {}
+            seen_signal_sessions: set[uuid.UUID] = set()
+            for sid, sig_type in sig_rows:
+                if sig_type in (
+                    "student_online",
+                    "student_heartbeat",
+                    "student_offline",
+                ):
+                    lifecycle_by_session[sid] = sig_type
+                else:
+                    seen_signal_sessions.add(sid)
+            for sid, last_state in lifecycle_by_session.items():
+                if last_state != "student_offline":
+                    online_session_ids.add(sid)
+            for sid in seen_signal_sessions:
+                if lifecycle_by_session.get(sid) != "student_offline":
+                    online_session_ids.add(sid)
+        proctoring_transport = self._settings.preferred_classroom_signaling_transport
         aggregator = EventAggregationService(self._settings)
 
         live_items = []
@@ -1817,6 +1852,7 @@ class TeacherRepository:
                     "latest_gaze_direction": latest_gaze_direction,
                     "latest_head_direction": latest_head_direction,
                     "is_student_connected": s.id in online_session_ids,
+                    "proctoring_transport": proctoring_transport,
                 }
             )
 

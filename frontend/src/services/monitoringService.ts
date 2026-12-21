@@ -37,6 +37,7 @@ export interface MonitoringSessionDetailDTO {
   paused_at?: string | null
   resumed_at?: string | null
   total_paused_seconds?: number
+  proctoring_transport?: "websocket" | "http_polling"
   signals_count: number
   anomalies_count: number
   recent_signals: ObservationSignalDTO[]
@@ -335,4 +336,126 @@ export const MonitoringService = {
         : ""
     return `${wsBase.replace(/\/$/, "")}/api/v1/monitoring/ws/${sessionId}/inspect?token=${encodeURIComponent(token)}`
   },
+
+  async sendStudentProctorSignals(
+    sessionId: string,
+    signals: StudentProctorSignalPayloadItem[],
+  ): Promise<StudentProctorSignalSendResponse> {
+    const res = await client.instance.post<StudentProctorSignalSendResponse>(
+      `/api/v1/monitoring/sessions/${sessionId}/proctor-signals/student`,
+      { signals },
+    )
+    return res.data
+  },
+
+  async pollStudentProctorSignals(
+    sessionId: string,
+    afterId?: number,
+  ): Promise<StudentProctorSignalPollResponse> {
+    const params: Record<string, number> = {}
+    if (typeof afterId === "number") {
+      params.after_id = afterId
+    }
+    const res = await client.instance.get<StudentProctorSignalPollResponse>(
+      `/api/v1/monitoring/sessions/${sessionId}/proctor-signals/student`,
+      { params },
+    )
+    return res.data
+  },
+
+  async sendInspectorProctorSignals(
+    sessionId: string,
+    watcherId: string,
+    signals: WatcherProctorSignalPayloadItem[],
+  ): Promise<WatcherProctorSignalSendResponse> {
+    const res = await client.instance.post<WatcherProctorSignalSendResponse>(
+      `/api/v1/monitoring/sessions/${sessionId}/proctor-signals/inspect`,
+      { watcher_id: watcherId, signals },
+    )
+    return res.data
+  },
+
+  async pollInspectorProctorSignals(
+    sessionId: string,
+    watcherId: string,
+    afterId?: number,
+  ): Promise<WatcherProctorSignalPollResponse> {
+    const params: Record<string, string | number> = { watcher_id: watcherId }
+    if (typeof afterId === "number") {
+      params.after_id = afterId
+    }
+    const res = await client.instance.get<WatcherProctorSignalPollResponse>(
+      `/api/v1/monitoring/sessions/${sessionId}/proctor-signals/inspect`,
+      { params },
+    )
+    return res.data
+  },
+}
+
+export type StudentProctorSignalType =
+  | "student_online"
+  | "student_heartbeat"
+  | "student_offline"
+  | "proctor_webrtc_offer"
+  | "proctor_webrtc_ice"
+  | "live_telemetry"
+
+export type WatcherProctorSignalType =
+  | "watcher_online"
+  | "watcher_heartbeat"
+  | "watcher_offline"
+  | "proctor_webrtc_request"
+  | "proctor_webrtc_answer"
+  | "proctor_webrtc_ice"
+  | "proctor_message"
+
+export interface StudentProctorSignalPayloadItem {
+  signal_type: StudentProctorSignalType
+  watcher_id?: string | null
+  payload?: unknown
+}
+
+export interface WatcherProctorSignalPayloadItem {
+  signal_type: WatcherProctorSignalType
+  payload?: unknown
+}
+
+export interface ProctorSignalEventItem {
+  id: number
+  type: string
+  session_id: string
+  watcher_id?: string | null
+  payload?: unknown
+  created_at: string
+}
+
+export interface StudentProctorSignalSendResponse {
+  accepted: number
+  latest_id: number
+  watching: boolean
+  watcher_ids: string[]
+  ice_servers: RTCIceServer[]
+}
+
+export interface StudentProctorSignalPollResponse {
+  latest_id: number
+  watching: boolean
+  watcher_ids: string[]
+  ice_servers: RTCIceServer[]
+  signals: ProctorSignalEventItem[]
+}
+
+export interface WatcherProctorSignalSendResponse {
+  accepted: number
+  latest_id: number
+  student_online: boolean
+  delivered: boolean
+  ice_servers: RTCIceServer[]
+}
+
+export interface WatcherProctorSignalPollResponse {
+  latest_id: number
+  student_online: boolean
+  ice_servers: RTCIceServer[]
+  signals: ProctorSignalEventItem[]
 }

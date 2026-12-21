@@ -321,6 +321,10 @@ class ExamProctorRelayManager:
                         merged.add(wid)
         return sorted(merged)
 
+    async def list_watcher_ids(self, session_id: uuid.UUID) -> list[str]:
+        """Return merged local and fresh Redis watcher IDs for session_id."""
+        return await self._list_all_watcher_ids(session_id)
+
     async def is_student_online_async(self, session_id: uuid.UUID) -> bool:
         """Return True if student monitoring WS is active on any worker."""
         if self._student_sockets.get(session_id):

@@ -12,6 +12,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -706,3 +707,42 @@ class MonitoringAuditLog(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         Index("ix_monitoring_audit_session_created", "session_id", "created_at"),
         Index("ix_monitoring_audit_actor_created", "actor_user_id", "created_at"),
     )
+
+
+class ProctorSignalMessage(Base):
+    """Short-lived DB-backed WebRTC signaling relay for exam proctoring.
+
+    Privacy invariant: zero raw camera frames or video bytes are stored here.
+    Only ephemeral SDP/ICE, presence heartbeats, lightweight telemetry JSON,
+    and short teacher reminder strings are persisted with a 180s TTL prune.
+    """
+
+    __tablename__ = "proctor_signals"
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("monitoring_sessions.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    sender_role: Mapped[str] = mapped_column(String(16), nullable=False)
+    watcher_id: Mapped[str | None] = mapped_column(
+        String(64),
+        index=True,
+        nullable=True,
+    )
+    signal_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+        index=True,
+    )
+
+    __table_args__ = (Index("ix_proctor_signals_session_id_id", "session_id", "id"),)

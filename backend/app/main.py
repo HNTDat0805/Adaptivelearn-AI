@@ -409,6 +409,93 @@ async def _ensure_classroom_signals_table(
     return True
 
 
+async def _ensure_proctor_signals_table(
+    engine: AsyncEngine, *, is_postgres: bool
+) -> bool:
+    """Idempotently create proctor_signals table on pre-existing serverless DBs."""
+    if is_postgres:
+        async with engine.connect() as conn:
+            table_ref = (
+                await conn.execute(text("SELECT to_regclass('public.proctor_signals')"))
+            ).scalar_one_or_none()
+            if table_ref is not None:
+                return False
+
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT pg_advisory_xact_lock(742819)"))
+            table_ref = (
+                await conn.execute(text("SELECT to_regclass('public.proctor_signals')"))
+            ).scalar_one_or_none()
+            if table_ref is not None:
+                return False
+            await conn.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS proctor_signals ("
+                    "id BIGSERIAL PRIMARY KEY, "
+                    "session_id UUID NOT NULL REFERENCES monitoring_sessions(id) "
+                    "ON DELETE CASCADE, "
+                    "sender_role VARCHAR(16) NOT NULL, "
+                    "watcher_id VARCHAR(64), "
+                    "signal_type VARCHAR(64) NOT NULL, "
+                    "payload_json TEXT, "
+                    "created_at TIMESTAMPTZ NOT NULL"
+                    ")"
+                )
+            )
+            for idx_sql in (
+                "CREATE INDEX IF NOT EXISTS ix_proctor_signals_session_id "
+                "ON proctor_signals (session_id)",
+                "CREATE INDEX IF NOT EXISTS ix_proctor_signals_watcher_id "
+                "ON proctor_signals (watcher_id)",
+                "CREATE INDEX IF NOT EXISTS ix_proctor_signals_created_at "
+                "ON proctor_signals (created_at)",
+                "CREATE INDEX IF NOT EXISTS ix_proctor_signals_session_id_id "
+                "ON proctor_signals (session_id, id)",
+            ):
+                await conn.execute(text(idx_sql))
+        return True
+
+    async with engine.connect() as conn:
+        exists_row = (
+            await conn.execute(
+                text(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type='table' AND name='proctor_signals'"
+                )
+            )
+        ).first()
+        if exists_row is not None:
+            return False
+
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS proctor_signals ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "session_id CHAR(32) NOT NULL REFERENCES monitoring_sessions(id) "
+                "ON DELETE CASCADE, "
+                "sender_role VARCHAR(16) NOT NULL, "
+                "watcher_id VARCHAR(64), "
+                "signal_type VARCHAR(64) NOT NULL, "
+                "payload_json TEXT, "
+                "created_at DATETIME NOT NULL"
+                ")"
+            )
+        )
+        for idx_sql in (
+            "CREATE INDEX IF NOT EXISTS ix_proctor_signals_session_id "
+            "ON proctor_signals (session_id)",
+            "CREATE INDEX IF NOT EXISTS ix_proctor_signals_watcher_id "
+            "ON proctor_signals (watcher_id)",
+            "CREATE INDEX IF NOT EXISTS ix_proctor_signals_created_at "
+            "ON proctor_signals (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_proctor_signals_session_id_id "
+            "ON proctor_signals (session_id, id)",
+        ):
+            await conn.execute(text(idx_sql))
+    return True
+
+
 async def _ensure_teacher_student_roles_migrated(
     engine: AsyncEngine,
     *,
@@ -730,6 +817,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         signals_altered = await _ensure_classroom_signals_table(
             engine, is_postgres=False
         )
+        proctor_altered = await _ensure_proctor_signals_table(engine, is_postgres=False)
         factory = get_session_factory(settings)
         async with factory() as session:
             await ensure_serverless_sqlite_seeded(session, settings)
@@ -739,6 +827,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if (
             schema_altered
             or signals_altered
+            or proctor_altered
             or roles_migrated
             or not restored_from_blob
         ):
@@ -757,6 +846,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if roles_table is not None:
             await _ensure_exam_proctoring_schema_columns(engine, is_postgres=True)
             await _ensure_classroom_signals_table(engine, is_postgres=True)
+            await _ensure_proctor_signals_table(engine, is_postgres=True)
             if has_roles:
                 await _ensure_teacher_student_roles_migrated(
                     engine, is_postgres=True, settings=settings

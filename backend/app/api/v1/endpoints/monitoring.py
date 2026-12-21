@@ -13,7 +13,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from weakref import WeakKeyDictionary
 
@@ -54,6 +54,7 @@ from backend.app.infrastructure.redis import RedisService, get_redis_service
 from backend.app.models.auth import User
 from backend.app.models.monitoring import MonitoringSessionStatus
 from backend.app.schemas.monitoring import (
+    MAX_PROCTOR_SIGNAL_PAYLOAD_BYTES,
     GeminiAnalysisRequest,
     GeminiAnalysisResponse,
     MonitoringAggregateResponse,
@@ -72,7 +73,14 @@ from backend.app.schemas.monitoring import (
     MonitoringVersionInfoResponse,
     ObservationSignalBatchCreate,
     ObservationSignalResponse,
+    ProctorSignalItemResponse,
     RetentionPurgeResponse,
+    StudentProctorSignalBatchCreate,
+    StudentProctorSignalPollResponse,
+    StudentProctorSignalSendResponse,
+    WatcherProctorSignalBatchCreate,
+    WatcherProctorSignalPollResponse,
+    WatcherProctorSignalSendResponse,
 )
 from backend.app.services.exam_proctor_relay import exam_proctor_relay
 from backend.app.services.monitoring.service import MonitoringService
@@ -97,6 +105,7 @@ async def start_monitoring_session(
     payload: MonitoringSessionCreate,
     current_user: Annotated[User, Depends(get_current_user)],
     monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> MonitoringSessionResponse:
     """Initiates an active monitoring session for an assessment attempt or classroom."""
     session = await monitoring_service.start_session(
@@ -106,7 +115,11 @@ async def start_monitoring_session(
         camera_state=payload.camera_state,
         client_metadata=payload.client_metadata,
     )
-    return MonitoringSessionResponse.model_validate(session)
+    return MonitoringSessionResponse.model_validate(session).model_copy(
+        update={
+            "proctoring_transport": settings.preferred_classroom_signaling_transport
+        }
+    )
 
 
 @router.post(
@@ -861,6 +874,9 @@ async def teacher_proctor_inspect_websocket(
                 "session_status": session_status_val,
                 "student_online": student_online,
                 "ice_servers": ice_servers,
+                "proctoring_transport": (
+                    settings.preferred_classroom_signaling_transport
+                ),
             }
         )
         await exam_proctor_relay.replay_latest_frame(session_id, websocket)
@@ -935,3 +951,570 @@ async def teacher_proctor_inspect_websocket(
         await exam_proctor_relay.disconnect_watcher(
             session_id, websocket, watcher_id=watcher_id
         )
+
+
+async def _load_monitoring_session_for_signals(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+) -> Any:
+    """Fetch MonitoringSession with relations required for instructor/student RBAC."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    from backend.app.models.assessment import Assessment, AssessmentAttempt
+    from backend.app.models.classroom import ClassroomSession
+    from backend.app.models.course import Class
+    from backend.app.models.monitoring import MonitoringSession
+
+    stmt = (
+        select(MonitoringSession)
+        .where(MonitoringSession.id == session_id)
+        .options(
+            selectinload(MonitoringSession.attempt)
+            .selectinload(AssessmentAttempt.assessment)
+            .selectinload(Assessment.course),
+            selectinload(MonitoringSession.attempt)
+            .selectinload(AssessmentAttempt.assessment)
+            .selectinload(Assessment.class_),
+            selectinload(MonitoringSession.classroom_session)
+            .selectinload(ClassroomSession.class_)
+            .selectinload(Class.course),
+        )
+    )
+    return await db.scalar(stmt)
+
+
+async def _list_active_db_watcher_ids(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    *,
+    since: datetime,
+) -> list[str]:
+    from sqlalchemy import select
+
+    from backend.app.models.monitoring import ProctorSignalMessage
+
+    stmt = (
+        select(
+            ProctorSignalMessage.watcher_id,
+            ProctorSignalMessage.signal_type,
+        )
+        .where(
+            ProctorSignalMessage.session_id == session_id,
+            ProctorSignalMessage.sender_role == "watcher",
+            ProctorSignalMessage.watcher_id.is_not(None),
+            ProctorSignalMessage.created_at >= since,
+        )
+        .order_by(ProctorSignalMessage.id.asc())
+    )
+    rows = (await db.execute(stmt)).all()
+    lifecycle: dict[str, str] = {}
+    active: set[str] = set()
+    for wid, sig_type in rows:
+        if not wid:
+            continue
+        wid_str = str(wid)
+        if sig_type in ("watcher_online", "watcher_heartbeat", "watcher_offline"):
+            lifecycle[wid_str] = sig_type
+        else:
+            active.add(wid_str)
+    for wid_str, last_state in lifecycle.items():
+        if last_state == "watcher_offline":
+            active.discard(wid_str)
+        else:
+            active.add(wid_str)
+    return sorted(active)
+
+
+async def _is_db_student_online(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    *,
+    since: datetime,
+) -> bool:
+    from sqlalchemy import select
+
+    from backend.app.models.monitoring import ProctorSignalMessage
+
+    stmt = (
+        select(ProctorSignalMessage.signal_type)
+        .where(
+            ProctorSignalMessage.session_id == session_id,
+            ProctorSignalMessage.sender_role == "student",
+            ProctorSignalMessage.created_at >= since,
+        )
+        .order_by(ProctorSignalMessage.id.asc())
+    )
+    rows = list((await db.scalars(stmt)).all())
+    if not rows:
+        return False
+    last_lifecycle: str | None = None
+    for sig_type in rows:
+        if sig_type in ("student_online", "student_heartbeat", "student_offline"):
+            last_lifecycle = sig_type
+    return last_lifecycle != "student_offline"
+
+
+def _serialize_proctor_payload(payload: Any) -> str | None:
+    if payload is None:
+        return None
+    if isinstance(payload, dict) and "frame_data_url" in payload:
+        raise ValidationError(
+            message=(
+                "Raw camera frames (frame_data_url) are forbidden in "
+                "HTTP proctoring signaling."
+            )
+        )
+    encoded = json.dumps(payload)
+    if len(encoded.encode("utf-8")) > MAX_PROCTOR_SIGNAL_PAYLOAD_BYTES:
+        raise ValidationError(
+            message="Proctoring signaling payload exceeds 32 KB limit."
+        )
+    return encoded
+
+
+def _decode_proctor_payload(raw_json: str | None) -> Any:
+    if raw_json is None:
+        return None
+    try:
+        return json.loads(raw_json)
+    except json.JSONDecodeError:
+        return None
+
+
+@router.post(
+    "/sessions/{session_id}/proctor-signals/student",
+    response_model=StudentProctorSignalSendResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Submit ephemeral student exam proctoring signals over HTTP fallback",
+    dependencies=[Depends(require_student)],
+)
+async def send_student_proctor_signals(
+    session_id: uuid.UUID,
+    payload: StudentProctorSignalBatchCreate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> StudentProctorSignalSendResponse:
+    """Persist student SDP/ICE/telemetry signals (never raw camera frames)."""
+    from sqlalchemy import delete, func, select
+
+    from backend.app.core.errors import ConflictError, ForbiddenError, NotFoundError
+    from backend.app.models.monitoring import ProctorSignalMessage
+
+    mon_session = await _load_monitoring_session_for_signals(db, session_id)
+    if mon_session is None:
+        raise NotFoundError(f"Monitoring session {session_id} not found")
+    if mon_session.student_id != current_user.id:
+        raise ForbiddenError(
+            message="Not authorized to send proctoring signals for this session",
+            code="MONITORING_ACCESS_DENIED",
+        )
+    if mon_session.status in (
+        MonitoringSessionStatus.STOPPED.value,
+        MonitoringSessionStatus.FAILED.value,
+    ):
+        raise ConflictError(
+            message="Monitoring session is no longer active",
+            code="MONITORING_SESSION_CLOSED",
+        )
+
+    now = datetime.now(UTC)
+    rows: list[ProctorSignalMessage] = []
+    for item in payload.signals:
+        encoded = _serialize_proctor_payload(item.payload)
+        rows.append(
+            ProctorSignalMessage(
+                session_id=session_id,
+                sender_role="student",
+                watcher_id=item.watcher_id,
+                signal_type=item.signal_type,
+                payload_json=encoded,
+                created_at=now,
+            )
+        )
+    db.add_all(rows)
+    await db.flush()
+    await db.execute(
+        delete(ProctorSignalMessage).where(
+            ProctorSignalMessage.session_id == session_id,
+            ProctorSignalMessage.created_at < now - timedelta(seconds=180),
+        )
+    )
+    latest_id = int(
+        (
+            await db.scalar(
+                select(func.max(ProctorSignalMessage.id)).where(
+                    ProctorSignalMessage.session_id == session_id
+                )
+            )
+        )
+        or 0
+    )
+    db_watchers = await _list_active_db_watcher_ids(
+        db, session_id, since=now - timedelta(seconds=45)
+    )
+    await db.commit()
+
+    # Best-effort bridge to any WS watchers connected on Redis/local worker.
+    for item in payload.signals:
+        if item.signal_type in ("proctor_webrtc_offer", "proctor_webrtc_ice"):
+            if item.watcher_id:
+                await exam_proctor_relay.send_to_watcher(
+                    session_id,
+                    item.watcher_id,
+                    {
+                        "type": item.signal_type,
+                        "session_id": str(session_id),
+                        "watcher_id": item.watcher_id,
+                        "payload": item.payload,
+                    },
+                )
+        elif item.signal_type == "live_telemetry":
+            tel = item.payload if isinstance(item.payload, dict) else {}
+            await exam_proctor_relay.forward_frame_to_watchers(
+                session_id,
+                {
+                    "type": "live_frame",
+                    "session_id": str(session_id),
+                    "frame_data_url": None,
+                    "captured_at": now.isoformat(),
+                    "telemetry": tel,
+                },
+            )
+
+    ws_watchers = await exam_proctor_relay.list_watcher_ids(session_id)
+    merged_watchers = sorted({*db_watchers, *ws_watchers})
+    ice_servers = await resolve_webrtc_ice_servers(
+        settings,
+        user_id=str(current_user.id),
+    )
+    return StudentProctorSignalSendResponse(
+        accepted=len(rows),
+        latest_id=latest_id,
+        watching=len(merged_watchers) > 0,
+        watcher_ids=merged_watchers,
+        ice_servers=ice_servers,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/proctor-signals/student",
+    response_model=StudentProctorSignalPollResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Poll ephemeral inspector proctoring signals for student HTTP fallback",
+    dependencies=[Depends(require_student)],
+)
+async def poll_student_proctor_signals(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    after_id: int | None = Query(default=None, ge=0),
+) -> StudentProctorSignalPollResponse:
+    """Read-only cursor poll returning watcher signaling events for student."""
+    from sqlalchemy import func, select
+
+    from backend.app.core.errors import ForbiddenError, NotFoundError
+    from backend.app.models.monitoring import ProctorSignalMessage
+
+    mon_session = await _load_monitoring_session_for_signals(db, session_id)
+    if mon_session is None:
+        raise NotFoundError(f"Monitoring session {session_id} not found")
+    if mon_session.student_id != current_user.id:
+        raise ForbiddenError(
+            message="Not authorized to poll proctoring signals for this session",
+            code="MONITORING_ACCESS_DENIED",
+        )
+
+    now = datetime.now(UTC)
+    db_watchers = await _list_active_db_watcher_ids(
+        db, session_id, since=now - timedelta(seconds=45)
+    )
+    ws_watchers = await exam_proctor_relay.list_watcher_ids(session_id)
+    merged_watchers = sorted({*db_watchers, *ws_watchers})
+    ice_servers = await resolve_webrtc_ice_servers(
+        settings,
+        user_id=str(current_user.id),
+    )
+
+    if after_id is None:
+        latest_id = int(
+            (
+                await db.scalar(
+                    select(func.max(ProctorSignalMessage.id)).where(
+                        ProctorSignalMessage.session_id == session_id
+                    )
+                )
+            )
+            or 0
+        )
+        return StudentProctorSignalPollResponse(
+            latest_id=latest_id,
+            watching=len(merged_watchers) > 0,
+            watcher_ids=merged_watchers,
+            ice_servers=ice_servers,
+            signals=[],
+        )
+
+    sig_stmt = (
+        select(ProctorSignalMessage)
+        .where(
+            ProctorSignalMessage.session_id == session_id,
+            ProctorSignalMessage.sender_role == "watcher",
+            ProctorSignalMessage.signal_type != "watcher_heartbeat",
+            ProctorSignalMessage.id > after_id,
+            ProctorSignalMessage.created_at >= now - timedelta(seconds=90),
+        )
+        .order_by(ProctorSignalMessage.id.asc())
+        .limit(200)
+    )
+    rows = list((await db.scalars(sig_stmt)).all())
+    next_cursor = rows[-1].id if rows else after_id
+    items = [
+        ProctorSignalItemResponse(
+            id=row.id,
+            type=row.signal_type,
+            session_id=row.session_id,
+            watcher_id=row.watcher_id,
+            payload=_decode_proctor_payload(row.payload_json),
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+    return StudentProctorSignalPollResponse(
+        latest_id=next_cursor,
+        watching=len(merged_watchers) > 0,
+        watcher_ids=merged_watchers,
+        ice_servers=ice_servers,
+        signals=items,
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/proctor-signals/inspect",
+    response_model=WatcherProctorSignalSendResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Submit ephemeral teacher inspector proctoring signals over HTTP fallback",
+)
+async def send_inspector_proctor_signals(
+    session_id: uuid.UUID,
+    payload: WatcherProctorSignalBatchCreate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> WatcherProctorSignalSendResponse:
+    """Persist teacher/admin WebRTC requests, answers, ICE, or reminders."""
+    from sqlalchemy import delete, func, select
+
+    from backend.app.core.errors import ForbiddenError, NotFoundError
+    from backend.app.models.monitoring import ProctorSignalMessage
+
+    if not has_any_role(current_user, SystemRole.TEACHER, SystemRole.ADMIN):
+        raise ForbiddenError(
+            message="Only teachers or admins can inspect exam sessions",
+            code="MONITORING_INSPECT_DENIED",
+        )
+    mon_session = await _load_monitoring_session_for_signals(db, session_id)
+    if mon_session is None:
+        raise NotFoundError(f"Monitoring session {session_id} not found")
+    if not MonitoringService._is_instructor_or_admin(
+        mon_session, current_user.id, is_admin(current_user)
+    ):
+        raise ForbiddenError(
+            message="Not authorized to inspect this monitoring session",
+            code="MONITORING_INSPECT_DENIED",
+        )
+
+    now = datetime.now(UTC)
+    rows: list[ProctorSignalMessage] = []
+    for item in payload.signals:
+        encoded = _serialize_proctor_payload(item.payload)
+        rows.append(
+            ProctorSignalMessage(
+                session_id=session_id,
+                sender_role="watcher",
+                watcher_id=payload.watcher_id,
+                signal_type=item.signal_type,
+                payload_json=encoded,
+                created_at=now,
+            )
+        )
+    db.add_all(rows)
+    await db.flush()
+    await db.execute(
+        delete(ProctorSignalMessage).where(
+            ProctorSignalMessage.session_id == session_id,
+            ProctorSignalMessage.created_at < now - timedelta(seconds=180),
+        )
+    )
+    latest_id = int(
+        (
+            await db.scalar(
+                select(func.max(ProctorSignalMessage.id)).where(
+                    ProctorSignalMessage.session_id == session_id
+                )
+            )
+        )
+        or 0
+    )
+    db_student_online = await _is_db_student_online(
+        db, session_id, since=now - timedelta(seconds=45)
+    )
+    await db.commit()
+
+    ice_servers = await resolve_webrtc_ice_servers(
+        settings,
+        user_id=str(current_user.id),
+    )
+
+    # Best-effort bridge to student WebSocket if connected locally / via Redis.
+    for item in payload.signals:
+        if item.signal_type == "proctor_webrtc_request":
+            await exam_proctor_relay.send_to_student(
+                session_id,
+                {
+                    "type": "proctor_webrtc_request",
+                    "session_id": str(session_id),
+                    "watcher_id": payload.watcher_id,
+                    "ice_servers": ice_servers,
+                },
+            )
+        elif item.signal_type in ("proctor_webrtc_answer", "proctor_webrtc_ice"):
+            await exam_proctor_relay.send_to_student(
+                session_id,
+                {
+                    "type": item.signal_type,
+                    "session_id": str(session_id),
+                    "watcher_id": payload.watcher_id,
+                    "payload": item.payload,
+                },
+            )
+        elif item.signal_type == "proctor_message":
+            msg_text = (
+                str(item.payload.get("message") or "").strip()[:300]
+                if isinstance(item.payload, dict)
+                else str(item.payload or "").strip()[:300]
+            )
+            if msg_text:
+                await exam_proctor_relay.send_to_student(
+                    session_id,
+                    {
+                        "type": "proctor_message",
+                        "session_id": str(session_id),
+                        "message": msg_text,
+                        "sent_at": now.isoformat(),
+                    },
+                )
+
+    ws_student_online = await exam_proctor_relay.is_student_online_async(session_id)
+    student_online = db_student_online or ws_student_online
+    return WatcherProctorSignalSendResponse(
+        accepted=len(rows),
+        latest_id=latest_id,
+        student_online=student_online,
+        delivered=student_online,
+        ice_servers=ice_servers,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/proctor-signals/inspect",
+    response_model=WatcherProctorSignalPollResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Poll ephemeral student proctoring signals for teacher HTTP fallback",
+)
+async def poll_inspector_proctor_signals(
+    session_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    watcher_id: str = Query(..., min_length=1, max_length=64),
+    after_id: int | None = Query(default=None, ge=0),
+) -> WatcherProctorSignalPollResponse:
+    """Read-only cursor poll returning student signals & telemetry for inspector."""
+    from sqlalchemy import func, or_, select
+
+    from backend.app.core.errors import ForbiddenError, NotFoundError
+    from backend.app.models.monitoring import ProctorSignalMessage
+
+    if not has_any_role(current_user, SystemRole.TEACHER, SystemRole.ADMIN):
+        raise ForbiddenError(
+            message="Only teachers or admins can inspect exam sessions",
+            code="MONITORING_INSPECT_DENIED",
+        )
+    mon_session = await _load_monitoring_session_for_signals(db, session_id)
+    if mon_session is None:
+        raise NotFoundError(f"Monitoring session {session_id} not found")
+    if not MonitoringService._is_instructor_or_admin(
+        mon_session, current_user.id, is_admin(current_user)
+    ):
+        raise ForbiddenError(
+            message="Not authorized to inspect this monitoring session",
+            code="MONITORING_INSPECT_DENIED",
+        )
+
+    now = datetime.now(UTC)
+    db_student_online = await _is_db_student_online(
+        db, session_id, since=now - timedelta(seconds=45)
+    )
+    ws_student_online = await exam_proctor_relay.is_student_online_async(session_id)
+    student_online = db_student_online or ws_student_online
+    ice_servers = await resolve_webrtc_ice_servers(
+        settings,
+        user_id=str(current_user.id),
+    )
+
+    if after_id is None:
+        latest_id = int(
+            (
+                await db.scalar(
+                    select(func.max(ProctorSignalMessage.id)).where(
+                        ProctorSignalMessage.session_id == session_id
+                    )
+                )
+            )
+            or 0
+        )
+        return WatcherProctorSignalPollResponse(
+            latest_id=latest_id,
+            student_online=student_online,
+            ice_servers=ice_servers,
+            signals=[],
+        )
+
+    sig_stmt = (
+        select(ProctorSignalMessage)
+        .where(
+            ProctorSignalMessage.session_id == session_id,
+            ProctorSignalMessage.sender_role == "student",
+            ProctorSignalMessage.signal_type != "student_heartbeat",
+            ProctorSignalMessage.id > after_id,
+            ProctorSignalMessage.created_at >= now - timedelta(seconds=90),
+            or_(
+                ProctorSignalMessage.watcher_id.is_(None),
+                ProctorSignalMessage.watcher_id == watcher_id,
+            ),
+        )
+        .order_by(ProctorSignalMessage.id.asc())
+        .limit(200)
+    )
+    rows = list((await db.scalars(sig_stmt)).all())
+    next_cursor = rows[-1].id if rows else after_id
+    items = [
+        ProctorSignalItemResponse(
+            id=row.id,
+            type=row.signal_type,
+            session_id=row.session_id,
+            watcher_id=row.watcher_id,
+            payload=_decode_proctor_payload(row.payload_json),
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+    return WatcherProctorSignalPollResponse(
+        latest_id=next_cursor,
+        student_online=student_online,
+        ice_servers=ice_servers,
+        signals=items,
+    )

@@ -12,7 +12,7 @@ Defines request and response data contracts for:
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -354,6 +354,7 @@ class LiveSessionMonitoringItem(BaseModel):
     latest_gaze_direction: str | None = None
     latest_head_direction: str | None = None
     is_student_connected: bool = False
+    proctoring_transport: Literal["websocket", "http_polling"] = "websocket"
 
 
 class ClassMonitoringSessionItem(BaseModel):

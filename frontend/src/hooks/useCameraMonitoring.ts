@@ -16,7 +16,10 @@ import {
   type LensOcclusionStateAxis,
   MediaPipeFaceMonitor,
 } from "@/lib/monitoring/mediapipeEngine"
-import { MonitoringService } from "@/services/monitoringService"
+import {
+  MonitoringService,
+  type StudentProctorSignalPayloadItem,
+} from "@/services/monitoringService"
 import { safeCloseWebSocket } from "@/utils"
 
 export type CameraMonitoringState =
@@ -76,6 +79,14 @@ interface UseCameraMonitoringOptions {
 
 const MAX_OFFLINE_BUFFER_SIZE = 500
 const WS_RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000]
+const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 5000
+const WS_MAX_INITIAL_FAILURES_BEFORE_HTTP_FALLBACK = 2
+const HTTP_ICE_FLUSH_DELAY_MS = 100
+const HTTP_ICE_MAX_BATCH = 20
+const HTTP_POLL_FAST_MS = 500
+const HTTP_POLL_STEADY_MS = 1800
+const HTTP_POLL_IDLE_MS = 2500
+const HTTP_HEARTBEAT_INTERVAL_MS = 20000
 const MAX_PROCTOR_WS_BUFFERED_BYTES = 128_000
 
 function buildMonitoringWsUrl(sessionId: string, token: string): string {
@@ -153,6 +164,19 @@ export function useCameraMonitoring({
   const wsRef = useRef<WebSocket | null>(null)
   const wsPingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const wsReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wsHandshakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const httpPollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const httpHeartbeatTimerRef = useRef<ReturnType<typeof setInterval> | null>(
+    null,
+  )
+  const httpIceFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  )
+  const usingHttpProctorRef = useRef<boolean>(false)
+  const proctorChannelReadyRef = useRef<boolean>(false)
+  const sendProctorSignalRef = useRef<
+    (item: StudentProctorSignalPayloadItem) => void
+  >(() => {})
   const wsManuallyClosedRef = useRef<boolean>(false)
   const proctorPcsRef = useRef<Map<string, RTCPeerConnection>>(new Map())
   const proctorPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(
@@ -281,8 +305,7 @@ export function useCameraMonitoring({
       if (
         !watcherId ||
         typeof RTCPeerConnection === "undefined" ||
-        !wsRef.current ||
-        wsRef.current.readyState !== WebSocket.OPEN
+        !proctorChannelReadyRef.current
       ) {
         return
       }
@@ -330,18 +353,12 @@ export function useCameraMonitoring({
 
         pc.onicecandidate = (evt) => {
           if (proctorPcsRef.current.get(watcherId) !== pc) return
-          if (evt.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
-            try {
-              wsRef.current.send(
-                JSON.stringify({
-                  type: "proctor_webrtc_ice",
-                  watcher_id: watcherId,
-                  payload: evt.candidate.toJSON(),
-                }),
-              )
-            } catch {
-              // Ignore send race
-            }
+          if (evt.candidate && proctorChannelReadyRef.current) {
+            sendProctorSignalRef.current({
+              signal_type: "proctor_webrtc_ice",
+              watcher_id: watcherId,
+              payload: evt.candidate.toJSON(),
+            })
           }
         }
 
@@ -360,15 +377,13 @@ export function useCameraMonitoring({
         await pc.setLocalDescription(offer)
         if (
           proctorPcsRef.current.get(watcherId) === pc &&
-          wsRef.current?.readyState === WebSocket.OPEN
+          proctorChannelReadyRef.current
         ) {
-          wsRef.current.send(
-            JSON.stringify({
-              type: "proctor_webrtc_offer",
-              watcher_id: watcherId,
-              payload: offer,
-            }),
-          )
+          sendProctorSignalRef.current({
+            signal_type: "proctor_webrtc_offer",
+            watcher_id: watcherId,
+            payload: offer,
+          })
         }
       } catch {
         closeProctorPeer(watcherId)
@@ -379,6 +394,7 @@ export function useCameraMonitoring({
 
   const closeWebSocket = useCallback(() => {
     wsManuallyClosedRef.current = true
+    proctorChannelReadyRef.current = false
     if (wsPingTimerRef.current) {
       clearInterval(wsPingTimerRef.current)
       wsPingTimerRef.current = null
@@ -387,6 +403,30 @@ export function useCameraMonitoring({
       clearTimeout(wsReconnectTimerRef.current)
       wsReconnectTimerRef.current = null
     }
+    if (wsHandshakeTimerRef.current) {
+      clearTimeout(wsHandshakeTimerRef.current)
+      wsHandshakeTimerRef.current = null
+    }
+    if (httpPollTimerRef.current) {
+      clearTimeout(httpPollTimerRef.current)
+      httpPollTimerRef.current = null
+    }
+    if (httpHeartbeatTimerRef.current) {
+      clearInterval(httpHeartbeatTimerRef.current)
+      httpHeartbeatTimerRef.current = null
+    }
+    if (httpIceFlushTimerRef.current) {
+      clearTimeout(httpIceFlushTimerRef.current)
+      httpIceFlushTimerRef.current = null
+    }
+    if (usingHttpProctorRef.current && sessionIdRef.current) {
+      const sid = sessionIdRef.current
+      usingHttpProctorRef.current = false
+      void MonitoringService.sendStudentProctorSignals(sid, [
+        { signal_type: "student_offline" },
+      ]).catch(() => undefined)
+    }
+    sendProctorSignalRef.current = () => {}
     closeAllProctorPeers()
     if (wsRef.current) {
       safeCloseWebSocket(wsRef.current)
@@ -398,6 +438,21 @@ export function useCameraMonitoring({
 
   const sendLiveFrameSnapshot = useCallback(
     (options?: { forceFrame?: boolean }) => {
+      if (!proctorChannelReadyRef.current) return
+      const telemetryPayload = {
+        ...liveTelemetryRef.current,
+        ...(getLiveTelemetryMetaRef.current?.() ?? {}),
+      }
+
+      // Privacy invariant: in HTTP DB-relay mode, send lightweight telemetry JSON only.
+      if (usingHttpProctorRef.current) {
+        sendProctorSignalRef.current({
+          signal_type: "live_telemetry",
+          payload: telemetryPayload,
+        })
+        return
+      }
+
       const ws = wsRef.current
       if (!ws || ws.readyState !== WebSocket.OPEN) return
 
@@ -415,10 +470,7 @@ export function useCameraMonitoring({
               type: "live_frame",
               frame_data_url: frameDataUrl,
               captured_at: new Date().toISOString(),
-              telemetry: {
-                ...liveTelemetryRef.current,
-                ...(getLiveTelemetryMetaRef.current?.() ?? {}),
-              },
+              telemetry: telemetryPayload,
             }),
           )
         } catch {
@@ -995,21 +1047,392 @@ export function useCameraMonitoring({
             typeof window !== "undefined"
               ? window.localStorage.getItem("access_token")
               : null
-          if (token && typeof WebSocket !== "undefined") {
+          const preferredTransport =
+            (
+              sessionRes.data as {
+                proctoring_transport?: "websocket" | "http_polling"
+              }
+            )?.proctoring_transport ?? "websocket"
+
+          if (token) {
             wsManuallyClosedRef.current = false
+            usingHttpProctorRef.current = false
+            proctorChannelReadyRef.current = false
             let reconnectAttempt = 0
+            let everOpenedWs = false
+            let initialWsFailures = 0
+            let httpCursorId: number | undefined
+            const httpIceQueue: StudentProctorSignalPayloadItem[] = []
+            let httpSendInFlight: Promise<void> = Promise.resolve()
+
+            const clearWsHandshakeTimer = () => {
+              if (wsHandshakeTimerRef.current) {
+                clearTimeout(wsHandshakeTimerRef.current)
+                wsHandshakeTimerRef.current = null
+              }
+            }
+
+            const queueHttpBatch = (
+              items: StudentProctorSignalPayloadItem[],
+            ) => {
+              if (!isSubscribed || wsManuallyClosedRef.current || !items.length)
+                return
+              httpSendInFlight = httpSendInFlight
+                .then(async () => {
+                  if (!isSubscribed || wsManuallyClosedRef.current) return
+                  const res = await MonitoringService.sendStudentProctorSignals(
+                    newSessionId,
+                    items,
+                  )
+                  if (Array.isArray(res.ice_servers)) {
+                    proctorIceServersRef.current = res.ice_servers
+                  }
+                })
+                .catch(() => undefined)
+            }
+
+            const flushHttpIce = (extra?: StudentProctorSignalPayloadItem) => {
+              if (httpIceFlushTimerRef.current) {
+                clearTimeout(httpIceFlushTimerRef.current)
+                httpIceFlushTimerRef.current = null
+              }
+              const batch = httpIceQueue.splice(0, httpIceQueue.length)
+              if (extra) batch.push(extra)
+              if (batch.length > 0) queueHttpBatch(batch)
+            }
+
+            const handleProctorMessage = (msg: {
+              type?: string
+              watching?: boolean
+              watcher_ids?: string[]
+              watcher_id?: string
+              ice_servers?: RTCIceServer[]
+              payload?: unknown
+              message?: string
+              sent_at?: string
+            }) => {
+              if (msg.type === "proctor_watch_state") {
+                const watching = Boolean(msg.watching)
+                const hadWatchers = activeWatcherIdsRef.current.size > 0
+                setIsTeacherWatching(watching)
+                if (Array.isArray(msg.ice_servers)) {
+                  proctorIceServersRef.current = msg.ice_servers
+                }
+                if (Array.isArray(msg.watcher_ids)) {
+                  const nextSet = new Set(msg.watcher_ids)
+                  for (const existingId of Array.from(
+                    activeWatcherIdsRef.current,
+                  )) {
+                    if (!nextSet.has(existingId)) {
+                      activeWatcherIdsRef.current.delete(existingId)
+                      closeProctorPeer(existingId)
+                    }
+                  }
+                  for (const wid of nextSet) {
+                    activeWatcherIdsRef.current.add(wid)
+                    if (!proctorPcsRef.current.has(wid)) {
+                      void startProctorWebRTCOffer(wid, msg.ice_servers)
+                    }
+                  }
+                } else if (!watching) {
+                  closeAllProctorPeers()
+                }
+                if (
+                  watching &&
+                  (!usingHttpProctorRef.current || !hadWatchers)
+                ) {
+                  sendLiveFrameSnapshot({ forceFrame: true })
+                }
+              } else if (msg.type === "watcher_online" && msg.watcher_id) {
+                activeWatcherIdsRef.current.add(msg.watcher_id)
+                setIsTeacherWatching(true)
+                if (!proctorPcsRef.current.has(msg.watcher_id)) {
+                  void startProctorWebRTCOffer(msg.watcher_id, msg.ice_servers)
+                }
+              } else if (msg.type === "watcher_offline" && msg.watcher_id) {
+                activeWatcherIdsRef.current.delete(msg.watcher_id)
+                closeProctorPeer(msg.watcher_id)
+                if (activeWatcherIdsRef.current.size === 0) {
+                  setIsTeacherWatching(false)
+                }
+              } else if (
+                msg.type === "proctor_webrtc_request" &&
+                msg.watcher_id
+              ) {
+                activeWatcherIdsRef.current.add(msg.watcher_id)
+                setIsTeacherWatching(true)
+                void startProctorWebRTCOffer(msg.watcher_id, msg.ice_servers)
+              } else if (
+                msg.type === "proctor_webrtc_answer" &&
+                msg.watcher_id &&
+                msg.payload
+              ) {
+                const pc = proctorPcsRef.current.get(msg.watcher_id)
+                if (pc?.signalingState === "have-local-offer") {
+                  void pc
+                    .setRemoteDescription(
+                      new RTCSessionDescription(
+                        msg.payload as RTCSessionDescriptionInit,
+                      ),
+                    )
+                    .then(async () => {
+                      const queued =
+                        proctorPendingIceRef.current.get(msg.watcher_id!) ?? []
+                      proctorPendingIceRef.current.delete(msg.watcher_id!)
+                      for (const cand of queued) {
+                        await pc
+                          .addIceCandidate(new RTCIceCandidate(cand))
+                          .catch(() => undefined)
+                      }
+                    })
+                    .catch(() => undefined)
+                }
+              } else if (
+                msg.type === "proctor_webrtc_ice" &&
+                msg.watcher_id &&
+                msg.payload
+              ) {
+                const cand = msg.payload as RTCIceCandidateInit
+                const pc = proctorPcsRef.current.get(msg.watcher_id)
+                if (pc?.remoteDescription) {
+                  void pc
+                    .addIceCandidate(new RTCIceCandidate(cand))
+                    .catch(() => undefined)
+                } else {
+                  const list =
+                    proctorPendingIceRef.current.get(msg.watcher_id) ?? []
+                  list.push(cand)
+                  proctorPendingIceRef.current.set(msg.watcher_id, list)
+                }
+              } else if (msg.type === "request_snapshot") {
+                sendLiveFrameSnapshot({ forceFrame: true })
+              } else if (msg.type === "proctor_message") {
+                const msgText =
+                  typeof msg.message === "string"
+                    ? msg.message
+                    : msg.payload &&
+                        typeof msg.payload === "object" &&
+                        "message" in msg.payload
+                      ? String(
+                          (msg.payload as { message?: unknown }).message ?? "",
+                        )
+                      : ""
+                if (msgText) {
+                  setLastProctorMessage({
+                    message: msgText,
+                    sentAt: String(msg.sent_at || new Date().toISOString()),
+                  })
+                }
+              }
+            }
+
+            const startHttpProctorPolling = () => {
+              if (
+                !isSubscribed ||
+                wsManuallyClosedRef.current ||
+                usingHttpProctorRef.current
+              ) {
+                return
+              }
+              usingHttpProctorRef.current = true
+              clearWsHandshakeTimer()
+              if (wsPingTimerRef.current) {
+                clearInterval(wsPingTimerRef.current)
+                wsPingTimerRef.current = null
+              }
+              if (wsReconnectTimerRef.current) {
+                clearTimeout(wsReconnectTimerRef.current)
+                wsReconnectTimerRef.current = null
+              }
+              if (wsRef.current) {
+                safeCloseWebSocket(wsRef.current)
+                wsRef.current = null
+              }
+              sendProctorSignalRef.current = (
+                item: StudentProctorSignalPayloadItem,
+              ) => {
+                if (item.signal_type === "proctor_webrtc_ice") {
+                  httpIceQueue.push(item)
+                  if (httpIceQueue.length >= HTTP_ICE_MAX_BATCH) {
+                    flushHttpIce()
+                  } else if (!httpIceFlushTimerRef.current) {
+                    httpIceFlushTimerRef.current = setTimeout(() => {
+                      flushHttpIce()
+                    }, HTTP_ICE_FLUSH_DELAY_MS)
+                  }
+                  return
+                }
+                flushHttpIce(item)
+              }
+              proctorChannelReadyRef.current = true
+              setWsStatus("connected")
+
+              let pollInFlight = false
+              const computeDelay = () => {
+                if (activeWatcherIdsRef.current.size === 0) {
+                  return HTTP_POLL_IDLE_MS
+                }
+                for (const wid of activeWatcherIdsRef.current) {
+                  const pc = proctorPcsRef.current.get(wid)
+                  if (!pc || pc.connectionState !== "connected") {
+                    return HTTP_POLL_FAST_MS
+                  }
+                }
+                return HTTP_POLL_STEADY_MS
+              }
+
+              const runPoll = async () => {
+                if (
+                  !isSubscribed ||
+                  wsManuallyClosedRef.current ||
+                  pollInFlight
+                )
+                  return
+                pollInFlight = true
+                try {
+                  const pollRes =
+                    await MonitoringService.pollStudentProctorSignals(
+                      newSessionId,
+                      httpCursorId,
+                    )
+                  if (!isSubscribed || wsManuallyClosedRef.current) return
+                  if (typeof pollRes.latest_id === "number") {
+                    httpCursorId = Math.max(
+                      httpCursorId ?? 0,
+                      pollRes.latest_id,
+                    )
+                  }
+                  if (Array.isArray(pollRes.ice_servers)) {
+                    proctorIceServersRef.current = pollRes.ice_servers
+                  }
+                  setWsStatus("connected")
+                  proctorChannelReadyRef.current = true
+                  handleProctorMessage({
+                    type: "proctor_watch_state",
+                    watching: pollRes.watching,
+                    watcher_ids: pollRes.watcher_ids,
+                    ice_servers: pollRes.ice_servers,
+                  })
+                  for (const sig of pollRes.signals ?? []) {
+                    handleProctorMessage({
+                      type: sig.type,
+                      watcher_id: sig.watcher_id ?? undefined,
+                      payload: sig.payload,
+                      ice_servers: pollRes.ice_servers,
+                      sent_at: sig.created_at,
+                    })
+                  }
+                } catch {
+                  if (isSubscribed && !wsManuallyClosedRef.current) {
+                    setWsStatus("error")
+                  }
+                } finally {
+                  pollInFlight = false
+                  if (isSubscribed && !wsManuallyClosedRef.current) {
+                    httpPollTimerRef.current = setTimeout(() => {
+                      void runPoll()
+                    }, computeDelay())
+                  }
+                }
+              }
+
+              const bootstrap = async () => {
+                try {
+                  const res = await MonitoringService.sendStudentProctorSignals(
+                    newSessionId,
+                    [{ signal_type: "student_online" }],
+                  )
+                  if (!isSubscribed || wsManuallyClosedRef.current) return
+                  httpCursorId = res.latest_id
+                  if (Array.isArray(res.ice_servers)) {
+                    proctorIceServersRef.current = res.ice_servers
+                  }
+                  handleProctorMessage({
+                    type: "proctor_watch_state",
+                    watching: res.watching,
+                    watcher_ids: res.watcher_ids,
+                    ice_servers: res.ice_servers,
+                  })
+                } catch {
+                  if (!isSubscribed || wsManuallyClosedRef.current) return
+                  setWsStatus("error")
+                }
+                if (!isSubscribed || wsManuallyClosedRef.current) return
+                httpHeartbeatTimerRef.current = setInterval(() => {
+                  if (!isSubscribed || wsManuallyClosedRef.current) return
+                  void MonitoringService.sendStudentProctorSignals(
+                    newSessionId,
+                    [{ signal_type: "student_heartbeat" }],
+                  ).catch(() => undefined)
+                }, HTTP_HEARTBEAT_INTERVAL_MS)
+                httpPollTimerRef.current = setTimeout(() => {
+                  void runPoll()
+                }, computeDelay())
+              }
+
+              void bootstrap()
+            }
 
             const connectMonitoringWs = () => {
-              if (!isSubscribed || wsManuallyClosedRef.current) return
+              if (
+                !isSubscribed ||
+                wsManuallyClosedRef.current ||
+                usingHttpProctorRef.current
+              ) {
+                return
+              }
               try {
                 setWsStatus("connecting")
                 const ws = new WebSocket(
                   buildMonitoringWsUrl(newSessionId, token),
                 )
                 wsRef.current = ws
+                sendProctorSignalRef.current = (
+                  item: StudentProctorSignalPayloadItem,
+                ) => {
+                  if (wsRef.current?.readyState === WebSocket.OPEN) {
+                    try {
+                      wsRef.current.send(
+                        JSON.stringify({
+                          type: item.signal_type,
+                          watcher_id: item.watcher_id,
+                          payload: item.payload,
+                        }),
+                      )
+                    } catch {
+                      // Ignore send race
+                    }
+                  }
+                }
+                clearWsHandshakeTimer()
+                wsHandshakeTimerRef.current = setTimeout(() => {
+                  if (
+                    !isSubscribed ||
+                    wsManuallyClosedRef.current ||
+                    usingHttpProctorRef.current ||
+                    wsRef.current !== ws ||
+                    everOpenedWs
+                  ) {
+                    return
+                  }
+                  if (ws.readyState !== WebSocket.OPEN) {
+                    startHttpProctorPolling()
+                  }
+                }, WS_INITIAL_HANDSHAKE_TIMEOUT_MS)
+
                 ws.onopen = () => {
-                  if (!isSubscribed || wsRef.current !== ws) return
+                  if (
+                    !isSubscribed ||
+                    usingHttpProctorRef.current ||
+                    wsRef.current !== ws
+                  ) {
+                    return
+                  }
+                  clearWsHandshakeTimer()
+                  everOpenedWs = true
+                  initialWsFailures = 0
                   reconnectAttempt = 0
+                  proctorChannelReadyRef.current = true
                   setWsStatus("connected")
                   if (wsPingTimerRef.current) {
                     clearInterval(wsPingTimerRef.current)
@@ -1025,9 +1448,9 @@ export function useCameraMonitoring({
                   }, 25000)
                 }
                 ws.onmessage = (evt) => {
-                  if (!isSubscribed) return
+                  if (!isSubscribed || usingHttpProctorRef.current) return
                   try {
-                    const msg = JSON.parse(evt.data) as {
+                    const parsed = JSON.parse(evt.data) as {
                       type?: string
                       watching?: boolean
                       watcher_ids?: string[]
@@ -1037,110 +1460,53 @@ export function useCameraMonitoring({
                       message?: string
                       sent_at?: string
                     }
-                    if (msg.type === "proctor_watch_state") {
-                      const watching = Boolean(msg.watching)
-                      setIsTeacherWatching(watching)
-                      if (Array.isArray(msg.ice_servers)) {
-                        proctorIceServersRef.current = msg.ice_servers
-                      }
-                      if (Array.isArray(msg.watcher_ids)) {
-                        const nextSet = new Set(msg.watcher_ids)
-                        for (const existingId of Array.from(
-                          activeWatcherIdsRef.current,
-                        )) {
-                          if (!nextSet.has(existingId)) {
-                            activeWatcherIdsRef.current.delete(existingId)
-                            closeProctorPeer(existingId)
-                          }
-                        }
-                        for (const wid of nextSet) {
-                          activeWatcherIdsRef.current.add(wid)
-                          if (!proctorPcsRef.current.has(wid)) {
-                            void startProctorWebRTCOffer(wid, msg.ice_servers)
-                          }
-                        }
-                      } else if (!watching) {
-                        closeAllProctorPeers()
-                      }
-                      if (watching) {
-                        sendLiveFrameSnapshot({ forceFrame: true })
-                      }
-                    } else if (
-                      msg.type === "proctor_webrtc_request" &&
-                      msg.watcher_id
-                    ) {
-                      activeWatcherIdsRef.current.add(msg.watcher_id)
-                      void startProctorWebRTCOffer(
-                        msg.watcher_id,
-                        msg.ice_servers,
-                      )
-                    } else if (
-                      msg.type === "proctor_webrtc_answer" &&
-                      msg.watcher_id &&
-                      msg.payload
-                    ) {
-                      const pc = proctorPcsRef.current.get(msg.watcher_id)
-                      if (pc?.signalingState === "have-local-offer") {
-                        void pc
-                          .setRemoteDescription(
-                            new RTCSessionDescription(
-                              msg.payload as RTCSessionDescriptionInit,
-                            ),
-                          )
-                          .then(async () => {
-                            const queued =
-                              proctorPendingIceRef.current.get(
-                                msg.watcher_id!,
-                              ) ?? []
-                            proctorPendingIceRef.current.delete(msg.watcher_id!)
-                            for (const cand of queued) {
-                              await pc
-                                .addIceCandidate(new RTCIceCandidate(cand))
-                                .catch(() => undefined)
-                            }
-                          })
-                          .catch(() => undefined)
-                      }
-                    } else if (
-                      msg.type === "proctor_webrtc_ice" &&
-                      msg.watcher_id &&
-                      msg.payload
-                    ) {
-                      const cand = msg.payload as RTCIceCandidateInit
-                      const pc = proctorPcsRef.current.get(msg.watcher_id)
-                      if (pc?.remoteDescription) {
-                        void pc
-                          .addIceCandidate(new RTCIceCandidate(cand))
-                          .catch(() => undefined)
-                      } else {
-                        const list =
-                          proctorPendingIceRef.current.get(msg.watcher_id) ?? []
-                        list.push(cand)
-                        proctorPendingIceRef.current.set(msg.watcher_id, list)
-                      }
-                    } else if (msg.type === "request_snapshot") {
-                      sendLiveFrameSnapshot({ forceFrame: true })
-                    } else if (msg.type === "proctor_message" && msg.message) {
-                      setLastProctorMessage({
-                        message: String(msg.message),
-                        sentAt: String(msg.sent_at || new Date().toISOString()),
-                      })
-                    }
+                    handleProctorMessage(parsed)
                   } catch {
                     // Ignore non-JSON or malformed WS frames
                   }
                 }
                 ws.onclose = () => {
+                  clearWsHandshakeTimer()
                   if (wsRef.current === ws) {
                     wsRef.current = null
+                    proctorChannelReadyRef.current = false
                   }
                   if (wsPingTimerRef.current) {
                     clearInterval(wsPingTimerRef.current)
                     wsPingTimerRef.current = null
                   }
+                  if (usingHttpProctorRef.current) return
                   setWsStatus("disconnected")
                   setIsTeacherWatching(false)
                   closeAllProctorPeers()
+                  if (
+                    !everOpenedWs &&
+                    isSubscribed &&
+                    !wsManuallyClosedRef.current
+                  ) {
+                    initialWsFailures += 1
+                    if (
+                      initialWsFailures >=
+                      WS_MAX_INITIAL_FAILURES_BEFORE_HTTP_FALLBACK
+                    ) {
+                      startHttpProctorPolling()
+                      return
+                    }
+                  }
+                  if (
+                    !everOpenedWs &&
+                    isSubscribed &&
+                    !wsManuallyClosedRef.current
+                  ) {
+                    initialWsFailures += 1
+                    if (
+                      initialWsFailures >=
+                      WS_MAX_INITIAL_FAILURES_BEFORE_HTTP_FALLBACK
+                    ) {
+                      startHttpProctorPolling()
+                      return
+                    }
+                  }
                   if (isSubscribed && !wsManuallyClosedRef.current) {
                     const delay =
                       WS_RECONNECT_DELAYS_MS[
@@ -1157,16 +1523,23 @@ export function useCameraMonitoring({
                   }
                 }
                 ws.onerror = () => {
-                  // Silent fallback to REST batch transport
+                  if (usingHttpProctorRef.current) return
                   setWsStatus("error")
                   setIsTeacherWatching(false)
                 }
               } catch {
-                setWsStatus("error")
+                startHttpProctorPolling()
               }
             }
 
-            connectMonitoringWs()
+            if (
+              preferredTransport === "http_polling" ||
+              typeof WebSocket === "undefined"
+            ) {
+              startHttpProctorPolling()
+            } else {
+              connectMonitoringWs()
+            }
           }
 
           queueSignal({
@@ -1184,6 +1557,9 @@ export function useCameraMonitoring({
           })
 
           if (mediaStream && videoRef.current) {
+            for (const wid of Array.from(activeWatcherIdsRef.current)) {
+              void startProctorWebRTCOffer(wid)
+            }
             const startEpoch = ++cvEpochRef.current
             void startLocalCvPipeline(
               videoRef.current,
