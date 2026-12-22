@@ -7,7 +7,7 @@ import {
   type ClassroomSignalPayloadItem,
   type ClassroomSignalType,
 } from "@/services/classroomService"
-import { safeCloseWebSocket } from "@/utils"
+import { enqueueKeyedAsyncOp, safeCloseWebSocket } from "@/utils"
 
 export type SignalingStatus =
   | "disconnected"
@@ -195,17 +195,7 @@ export function useClassroomWebRTC({
 
   const enqueuePeerOp = useCallback(
     (peerId: string, op: () => Promise<void>): Promise<void> => {
-      const prev = peerQueuesRef.current.get(peerId) ?? Promise.resolve()
-      const next = prev
-        .then(op)
-        .catch(() => undefined)
-        .finally(() => {
-          if (peerQueuesRef.current.get(peerId) === next) {
-            peerQueuesRef.current.delete(peerId)
-          }
-        })
-      peerQueuesRef.current.set(peerId, next)
-      return next
+      return enqueueKeyedAsyncOp(peerQueuesRef.current, peerId, op)
     },
     [],
   )

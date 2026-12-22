@@ -20,7 +20,7 @@ import {
   MonitoringService,
   type StudentProctorSignalPayloadItem,
 } from "@/services/monitoringService"
-import { safeCloseWebSocket } from "@/utils"
+import { enqueueKeyedAsyncOp, safeCloseWebSocket } from "@/utils"
 
 export type CameraMonitoringState =
   | "camera_available"
@@ -83,10 +83,12 @@ const WS_INITIAL_HANDSHAKE_TIMEOUT_MS = 5000
 const WS_MAX_INITIAL_FAILURES_BEFORE_HTTP_FALLBACK = 2
 const HTTP_ICE_FLUSH_DELAY_MS = 100
 const HTTP_ICE_MAX_BATCH = 20
+const MAX_HTTP_ICE_QUEUE = 60
 const HTTP_POLL_FAST_MS = 500
 const HTTP_POLL_STEADY_MS = 1800
 const HTTP_POLL_IDLE_MS = 2500
 const HTTP_HEARTBEAT_INTERVAL_MS = 20000
+const PROCTOR_OFFER_DEDUP_MS = 4000
 const MAX_PROCTOR_WS_BUFFERED_BYTES = 128_000
 
 function buildMonitoringWsUrl(sessionId: string, token: string): string {
@@ -177,8 +179,13 @@ export function useCameraMonitoring({
   const sendProctorSignalRef = useRef<
     (item: StudentProctorSignalPayloadItem) => void
   >(() => {})
+  const sendHttpTelemetryRef = useRef<
+    (payload: Record<string, unknown>) => void
+  >(() => {})
   const wsManuallyClosedRef = useRef<boolean>(false)
   const proctorPcsRef = useRef<Map<string, RTCPeerConnection>>(new Map())
+  const proctorPcCreatedAtRef = useRef<Map<string, number>>(new Map())
+  const proctorQueuesRef = useRef<Map<string, Promise<void>>>(new Map())
   const proctorPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(
     new Map(),
   )
@@ -274,6 +281,7 @@ export function useCameraMonitoring({
     if (pc) {
       pc.onicecandidate = null
       pc.onconnectionstatechange = null
+      pc.oniceconnectionstatechange = null
       try {
         pc.close()
       } catch {
@@ -281,6 +289,7 @@ export function useCameraMonitoring({
       }
       proctorPcsRef.current.delete(watcherId)
     }
+    proctorPcCreatedAtRef.current.delete(watcherId)
     proctorPendingIceRef.current.delete(watcherId)
   }, [])
 
@@ -288,12 +297,18 @@ export function useCameraMonitoring({
     for (const watcherId of Array.from(proctorPcsRef.current.keys())) {
       closeProctorPeer(watcherId)
     }
+    proctorQueuesRef.current.clear()
+    proctorPcCreatedAtRef.current.clear()
     activeWatcherIdsRef.current.clear()
   }, [closeProctorPeer])
 
   const hasConnectedProctorWebRTC = useCallback((): boolean => {
     for (const pc of proctorPcsRef.current.values()) {
-      if (pc.connectionState === "connected") {
+      if (
+        pc.connectionState === "connected" ||
+        pc.iceConnectionState === "connected" ||
+        pc.iceConnectionState === "completed"
+      ) {
         return true
       }
     }
@@ -301,93 +316,132 @@ export function useCameraMonitoring({
   }, [])
 
   const startProctorWebRTCOffer = useCallback(
-    async (watcherId: string, iceServers?: RTCIceServer[]) => {
-      if (
-        !watcherId ||
-        typeof RTCPeerConnection === "undefined" ||
-        !proctorChannelReadyRef.current
-      ) {
+    async (
+      watcherId: string,
+      iceServers?: RTCIceServer[],
+      options?: { force?: boolean; expectedSessionId?: string },
+    ) => {
+      if (!watcherId || typeof RTCPeerConnection === "undefined") {
         return
       }
-      if (Array.isArray(iceServers)) {
-        proctorIceServersRef.current = iceServers
-      }
-      const activeStream = streamRef.current ?? externalMediaStreamRef.current
-      const videoTrack = activeStream
-        ?.getVideoTracks?.()
-        .find((t) => t.readyState === "live")
-      if (!activeStream || !videoTrack) {
-        return
-      }
+      await enqueueKeyedAsyncOp(
+        proctorQueuesRef.current,
+        watcherId,
+        async () => {
+          if (!proctorChannelReadyRef.current) return
+          if (
+            options?.expectedSessionId &&
+            sessionIdRef.current !== options.expectedSessionId
+          ) {
+            return
+          }
+          if (Array.isArray(iceServers)) {
+            proctorIceServersRef.current = iceServers
+          }
+          const activeStream =
+            streamRef.current ?? externalMediaStreamRef.current
+          const videoTrack = activeStream
+            ?.getVideoTracks?.()
+            .find((t) => t.readyState === "live")
+          if (!activeStream || !videoTrack) {
+            return
+          }
 
-      closeProctorPeer(watcherId)
-      try {
-        const pc = new RTCPeerConnection({
-          iceServers: proctorIceServersRef.current,
-        })
-        proctorPcsRef.current.set(watcherId, pc)
+          const existingPc = proctorPcsRef.current.get(watcherId)
+          if (!options?.force && existingPc) {
+            const isHealthy =
+              existingPc.connectionState === "connected" ||
+              existingPc.iceConnectionState === "connected" ||
+              existingPc.iceConnectionState === "completed"
+            if (isHealthy) return
 
-        let sender: RTCRtpSender | null = null
-        if (typeof pc.addTransceiver === "function") {
-          const transceiver = pc.addTransceiver(videoTrack, {
-            direction: "sendonly",
-            streams: [activeStream],
-          })
-          sender = transceiver.sender
-        } else if (typeof pc.addTrack === "function") {
-          sender = pc.addTrack(videoTrack, activeStream)
-        }
+            const ageMs =
+              Date.now() - (proctorPcCreatedAtRef.current.get(watcherId) ?? 0)
+            const isNegotiating =
+              existingPc.connectionState === "new" ||
+              existingPc.connectionState === "connecting" ||
+              existingPc.signalingState === "have-local-offer"
+            if (isNegotiating && ageMs < PROCTOR_OFFER_DEDUP_MS) {
+              return
+            }
+          }
 
-        if (sender && typeof sender.getParameters === "function") {
+          closeProctorPeer(watcherId)
           try {
-            const params = sender.getParameters()
-            if (params.encodings && params.encodings.length > 0) {
-              params.encodings[0].maxBitrate = 450_000
-              params.encodings[0].maxFramerate = 20
-              void sender.setParameters(params).catch(() => undefined)
+            const pc = new RTCPeerConnection({
+              iceServers: proctorIceServersRef.current,
+            })
+            proctorPcsRef.current.set(watcherId, pc)
+            proctorPcCreatedAtRef.current.set(watcherId, Date.now())
+
+            let sender: RTCRtpSender | null = null
+            if (typeof pc.addTransceiver === "function") {
+              const transceiver = pc.addTransceiver(videoTrack, {
+                direction: "sendonly",
+                streams: [activeStream],
+              })
+              sender = transceiver.sender
+            } else if (typeof pc.addTrack === "function") {
+              sender = pc.addTrack(videoTrack, activeStream)
+            }
+
+            if (sender && typeof sender.getParameters === "function") {
+              try {
+                const params = sender.getParameters()
+                if (params.encodings && params.encodings.length > 0) {
+                  params.encodings[0].maxBitrate = 450_000
+                  params.encodings[0].maxFramerate = 20
+                  void sender.setParameters(params).catch(() => undefined)
+                }
+              } catch {
+                // Non-fatal bitrate cap hint
+              }
+            }
+
+            pc.onicecandidate = (evt) => {
+              if (proctorPcsRef.current.get(watcherId) !== pc) return
+              if (evt.candidate && proctorChannelReadyRef.current) {
+                sendProctorSignalRef.current({
+                  signal_type: "proctor_webrtc_ice",
+                  watcher_id: watcherId,
+                  payload: evt.candidate.toJSON(),
+                })
+              }
+            }
+
+            const handleStateChange = () => {
+              if (proctorPcsRef.current.get(watcherId) !== pc) return
+              if (
+                pc.connectionState === "failed" ||
+                pc.connectionState === "closed" ||
+                pc.iceConnectionState === "failed" ||
+                pc.iceConnectionState === "closed"
+              ) {
+                closeProctorPeer(watcherId)
+              }
+            }
+
+            pc.onconnectionstatechange = handleStateChange
+            pc.oniceconnectionstatechange = handleStateChange
+
+            const offer = await pc.createOffer()
+            if (proctorPcsRef.current.get(watcherId) !== pc) return
+            await pc.setLocalDescription(offer)
+            if (
+              proctorPcsRef.current.get(watcherId) === pc &&
+              proctorChannelReadyRef.current
+            ) {
+              sendProctorSignalRef.current({
+                signal_type: "proctor_webrtc_offer",
+                watcher_id: watcherId,
+                payload: { type: offer.type, sdp: offer.sdp },
+              })
             }
           } catch {
-            // Non-fatal bitrate cap hint
-          }
-        }
-
-        pc.onicecandidate = (evt) => {
-          if (proctorPcsRef.current.get(watcherId) !== pc) return
-          if (evt.candidate && proctorChannelReadyRef.current) {
-            sendProctorSignalRef.current({
-              signal_type: "proctor_webrtc_ice",
-              watcher_id: watcherId,
-              payload: evt.candidate.toJSON(),
-            })
-          }
-        }
-
-        pc.onconnectionstatechange = () => {
-          if (proctorPcsRef.current.get(watcherId) !== pc) return
-          if (
-            pc.connectionState === "failed" ||
-            pc.connectionState === "closed"
-          ) {
             closeProctorPeer(watcherId)
           }
-        }
-
-        const offer = await pc.createOffer()
-        if (proctorPcsRef.current.get(watcherId) !== pc) return
-        await pc.setLocalDescription(offer)
-        if (
-          proctorPcsRef.current.get(watcherId) === pc &&
-          proctorChannelReadyRef.current
-        ) {
-          sendProctorSignalRef.current({
-            signal_type: "proctor_webrtc_offer",
-            watcher_id: watcherId,
-            payload: offer,
-          })
-        }
-      } catch {
-        closeProctorPeer(watcherId)
-      }
+        },
+      )
     },
     [closeProctorPeer],
   )
@@ -427,6 +481,7 @@ export function useCameraMonitoring({
       ]).catch(() => undefined)
     }
     sendProctorSignalRef.current = () => {}
+    sendHttpTelemetryRef.current = () => {}
     closeAllProctorPeers()
     if (wsRef.current) {
       safeCloseWebSocket(wsRef.current)
@@ -444,12 +499,10 @@ export function useCameraMonitoring({
         ...(getLiveTelemetryMetaRef.current?.() ?? {}),
       }
 
-      // Privacy invariant: in HTTP DB-relay mode, send lightweight telemetry JSON only.
+      // Privacy invariant: in HTTP DB-relay mode, send lightweight telemetry JSON only
+      // on a separate coalesced channel so it never blocks critical WebRTC SDP/ICE signaling.
       if (usingHttpProctorRef.current) {
-        sendProctorSignalRef.current({
-          signal_type: "live_telemetry",
-          payload: telemetryPayload,
-        })
+        sendHttpTelemetryRef.current(telemetryPayload)
         return
       }
 
@@ -563,17 +616,24 @@ export function useCameraMonitoring({
 
   useEffect(() => {
     if (!isTeacherWatching || wsStatus !== "connected") return
-    sendLiveFrameSnapshot({ forceFrame: true })
+    if (!usingHttpProctorRef.current) {
+      sendLiveFrameSnapshot({ forceFrame: true })
+    }
     let tick = 0
     const timer = setInterval(() => {
       tick += 1
-      if (hasConnectedProctorWebRTC()) {
+      if (usingHttpProctorRef.current) {
+        // Calm telemetry cadence (~2.0s) decoupled from SDP/ICE signaling
+        if (tick % 5 === 0) {
+          sendLiveFrameSnapshot()
+        }
+      } else if (hasConnectedProctorWebRTC()) {
         // Lightweight telemetry heartbeat (~1.2s) while WebRTC streams video
         if (tick % 3 === 0) {
           sendLiveFrameSnapshot()
         }
       } else {
-        // Smooth async JPEG fallback (~2.5 FPS) with backpressure guard
+        // Smooth async JPEG fallback (~2.5 FPS) with backpressure guard (WS only)
         sendLiveFrameSnapshot()
       }
     }, 400)
@@ -1125,33 +1185,43 @@ export function useCameraMonitoring({
                   )) {
                     if (!nextSet.has(existingId)) {
                       activeWatcherIdsRef.current.delete(existingId)
-                      closeProctorPeer(existingId)
+                      void enqueueKeyedAsyncOp(
+                        proctorQueuesRef.current,
+                        existingId,
+                        async () => {
+                          closeProctorPeer(existingId)
+                        },
+                      )
                     }
                   }
                   for (const wid of nextSet) {
                     activeWatcherIdsRef.current.add(wid)
-                    if (!proctorPcsRef.current.has(wid)) {
-                      void startProctorWebRTCOffer(wid, msg.ice_servers)
-                    }
+                    void startProctorWebRTCOffer(wid, msg.ice_servers, {
+                      expectedSessionId: newSessionId,
+                    })
                   }
                 } else if (!watching) {
                   closeAllProctorPeers()
                 }
-                if (
-                  watching &&
-                  (!usingHttpProctorRef.current || !hadWatchers)
-                ) {
+                if (watching && !usingHttpProctorRef.current && !hadWatchers) {
                   sendLiveFrameSnapshot({ forceFrame: true })
                 }
               } else if (msg.type === "watcher_online" && msg.watcher_id) {
                 activeWatcherIdsRef.current.add(msg.watcher_id)
                 setIsTeacherWatching(true)
-                if (!proctorPcsRef.current.has(msg.watcher_id)) {
-                  void startProctorWebRTCOffer(msg.watcher_id, msg.ice_servers)
-                }
+                void startProctorWebRTCOffer(msg.watcher_id, msg.ice_servers, {
+                  expectedSessionId: newSessionId,
+                })
               } else if (msg.type === "watcher_offline" && msg.watcher_id) {
-                activeWatcherIdsRef.current.delete(msg.watcher_id)
-                closeProctorPeer(msg.watcher_id)
+                const wid = msg.watcher_id
+                activeWatcherIdsRef.current.delete(wid)
+                void enqueueKeyedAsyncOp(
+                  proctorQueuesRef.current,
+                  wid,
+                  async () => {
+                    closeProctorPeer(wid)
+                  },
+                )
                 if (activeWatcherIdsRef.current.size === 0) {
                   setIsTeacherWatching(false)
                 }
@@ -1161,49 +1231,59 @@ export function useCameraMonitoring({
               ) {
                 activeWatcherIdsRef.current.add(msg.watcher_id)
                 setIsTeacherWatching(true)
-                void startProctorWebRTCOffer(msg.watcher_id, msg.ice_servers)
+                void startProctorWebRTCOffer(msg.watcher_id, msg.ice_servers, {
+                  expectedSessionId: newSessionId,
+                })
               } else if (
                 msg.type === "proctor_webrtc_answer" &&
                 msg.watcher_id &&
                 msg.payload
               ) {
-                const pc = proctorPcsRef.current.get(msg.watcher_id)
-                if (pc?.signalingState === "have-local-offer") {
-                  void pc
-                    .setRemoteDescription(
-                      new RTCSessionDescription(
-                        msg.payload as RTCSessionDescriptionInit,
-                      ),
+                const wid = msg.watcher_id
+                const answerPayload = msg.payload as RTCSessionDescriptionInit
+                void enqueueKeyedAsyncOp(
+                  proctorQueuesRef.current,
+                  wid,
+                  async () => {
+                    if (sessionIdRef.current !== newSessionId) return
+                    const pc = proctorPcsRef.current.get(wid)
+                    if (pc?.signalingState !== "have-local-offer") return
+                    await pc.setRemoteDescription(
+                      new RTCSessionDescription(answerPayload),
                     )
-                    .then(async () => {
-                      const queued =
-                        proctorPendingIceRef.current.get(msg.watcher_id!) ?? []
-                      proctorPendingIceRef.current.delete(msg.watcher_id!)
-                      for (const cand of queued) {
-                        await pc
-                          .addIceCandidate(new RTCIceCandidate(cand))
-                          .catch(() => undefined)
-                      }
-                    })
-                    .catch(() => undefined)
-                }
+                    const queued = proctorPendingIceRef.current.get(wid) ?? []
+                    proctorPendingIceRef.current.delete(wid)
+                    for (const cand of queued) {
+                      await pc
+                        .addIceCandidate(new RTCIceCandidate(cand))
+                        .catch(() => undefined)
+                    }
+                  },
+                )
               } else if (
                 msg.type === "proctor_webrtc_ice" &&
                 msg.watcher_id &&
                 msg.payload
               ) {
+                const wid = msg.watcher_id
                 const cand = msg.payload as RTCIceCandidateInit
-                const pc = proctorPcsRef.current.get(msg.watcher_id)
-                if (pc?.remoteDescription) {
-                  void pc
-                    .addIceCandidate(new RTCIceCandidate(cand))
-                    .catch(() => undefined)
-                } else {
-                  const list =
-                    proctorPendingIceRef.current.get(msg.watcher_id) ?? []
-                  list.push(cand)
-                  proctorPendingIceRef.current.set(msg.watcher_id, list)
-                }
+                void enqueueKeyedAsyncOp(
+                  proctorQueuesRef.current,
+                  wid,
+                  async () => {
+                    if (sessionIdRef.current !== newSessionId) return
+                    const pc = proctorPcsRef.current.get(wid)
+                    if (pc?.remoteDescription) {
+                      await pc
+                        .addIceCandidate(new RTCIceCandidate(cand))
+                        .catch(() => undefined)
+                    } else {
+                      const list = proctorPendingIceRef.current.get(wid) ?? []
+                      list.push(cand)
+                      proctorPendingIceRef.current.set(wid, list)
+                    }
+                  },
+                )
               } else if (msg.type === "request_snapshot") {
                 sendLiveFrameSnapshot({ forceFrame: true })
               } else if (msg.type === "proctor_message") {
@@ -1248,10 +1328,56 @@ export function useCameraMonitoring({
                 safeCloseWebSocket(wsRef.current)
                 wsRef.current = null
               }
+              let httpTelemetryInFlight = false
+              let pendingHttpTelemetry: Record<string, unknown> | null = null
+              const flushHttpTelemetry = () => {
+                if (
+                  !isSubscribed ||
+                  wsManuallyClosedRef.current ||
+                  httpTelemetryInFlight ||
+                  !pendingHttpTelemetry
+                ) {
+                  return
+                }
+                const nextPayload = pendingHttpTelemetry
+                pendingHttpTelemetry = null
+                httpTelemetryInFlight = true
+                void MonitoringService.sendStudentProctorSignals(newSessionId, [
+                  { signal_type: "live_telemetry", payload: nextPayload },
+                ])
+                  .catch(() => undefined)
+                  .finally(() => {
+                    httpTelemetryInFlight = false
+                    if (
+                      pendingHttpTelemetry &&
+                      isSubscribed &&
+                      !wsManuallyClosedRef.current
+                    ) {
+                      flushHttpTelemetry()
+                    }
+                  })
+              }
+              sendHttpTelemetryRef.current = (telemetryPayload) => {
+                if (!isSubscribed || wsManuallyClosedRef.current) return
+                pendingHttpTelemetry = telemetryPayload
+                flushHttpTelemetry()
+              }
+
               sendProctorSignalRef.current = (
                 item: StudentProctorSignalPayloadItem,
               ) => {
+                if (item.signal_type === "live_telemetry") {
+                  const telPayload =
+                    item.payload && typeof item.payload === "object"
+                      ? (item.payload as Record<string, unknown>)
+                      : {}
+                  sendHttpTelemetryRef.current(telPayload)
+                  return
+                }
                 if (item.signal_type === "proctor_webrtc_ice") {
+                  if (httpIceQueue.length >= MAX_HTTP_ICE_QUEUE) {
+                    httpIceQueue.shift()
+                  }
                   httpIceQueue.push(item)
                   if (httpIceQueue.length >= HTTP_ICE_MAX_BATCH) {
                     flushHttpIce()
@@ -1267,6 +1393,7 @@ export function useCameraMonitoring({
               proctorChannelReadyRef.current = true
               setWsStatus("connected")
 
+              let httpBootstrapped = false
               let pollInFlight = false
               const computeDelay = () => {
                 if (activeWatcherIdsRef.current.size === 0) {
@@ -1274,7 +1401,12 @@ export function useCameraMonitoring({
                 }
                 for (const wid of activeWatcherIdsRef.current) {
                   const pc = proctorPcsRef.current.get(wid)
-                  if (!pc || pc.connectionState !== "connected") {
+                  if (
+                    !pc ||
+                    (pc.connectionState !== "connected" &&
+                      pc.iceConnectionState !== "connected" &&
+                      pc.iceConnectionState !== "completed")
+                  ) {
                     return HTTP_POLL_FAST_MS
                   }
                 }
@@ -1290,6 +1422,28 @@ export function useCameraMonitoring({
                   return
                 pollInFlight = true
                 try {
+                  if (!httpBootstrapped) {
+                    const bootRes =
+                      await MonitoringService.sendStudentProctorSignals(
+                        newSessionId,
+                        [{ signal_type: "student_online" }],
+                      )
+                    if (!isSubscribed || wsManuallyClosedRef.current) return
+                    httpBootstrapped = true
+                    httpCursorId = bootRes.latest_id
+                    if (Array.isArray(bootRes.ice_servers)) {
+                      proctorIceServersRef.current = bootRes.ice_servers
+                    }
+                    setWsStatus("connected")
+                    proctorChannelReadyRef.current = true
+                    handleProctorMessage({
+                      type: "proctor_watch_state",
+                      watching: bootRes.watching,
+                      watcher_ids: bootRes.watcher_ids,
+                      ice_servers: bootRes.ice_servers,
+                    })
+                    return
+                  }
                   const pollRes =
                     await MonitoringService.pollStudentProctorSignals(
                       newSessionId,
@@ -1343,6 +1497,7 @@ export function useCameraMonitoring({
                     [{ signal_type: "student_online" }],
                   )
                   if (!isSubscribed || wsManuallyClosedRef.current) return
+                  httpBootstrapped = true
                   httpCursorId = res.latest_id
                   if (Array.isArray(res.ice_servers)) {
                     proctorIceServersRef.current = res.ice_servers
@@ -1479,20 +1634,6 @@ export function useCameraMonitoring({
                   setWsStatus("disconnected")
                   setIsTeacherWatching(false)
                   closeAllProctorPeers()
-                  if (
-                    !everOpenedWs &&
-                    isSubscribed &&
-                    !wsManuallyClosedRef.current
-                  ) {
-                    initialWsFailures += 1
-                    if (
-                      initialWsFailures >=
-                      WS_MAX_INITIAL_FAILURES_BEFORE_HTTP_FALLBACK
-                    ) {
-                      startHttpProctorPolling()
-                      return
-                    }
-                  }
                   if (
                     !everOpenedWs &&
                     isSubscribed &&
@@ -1790,7 +1931,9 @@ export function useCameraMonitoring({
           Boolean(externalCameraEnabledRef.current),
       )
       for (const watcherId of Array.from(activeWatcherIdsRef.current)) {
-        void startProctorWebRTCOffer(watcherId)
+        void startProctorWebRTCOffer(watcherId, undefined, {
+          expectedSessionId: sessionId,
+        })
       }
     }
 

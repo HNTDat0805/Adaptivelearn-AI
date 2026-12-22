@@ -17,6 +17,7 @@ import {
   MediaPipeFaceMonitor,
   resolveReachableAssetUrl,
 } from "../src/lib/monitoring/mediapipeEngine"
+import { enqueueKeyedAsyncOp, iceServersHaveTurn } from "../src/utils/index"
 
 function buildSyntheticFaceLandmarks(overrides?: {
   noseX?: number
@@ -1416,5 +1417,68 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
       ).nextState
     }
     expect(sawRepeated).toBe(true)
+  })
+})
+
+test.describe("WebRTC Proctoring Shared Utility Unit Tests", () => {
+  test("enqueueKeyedAsyncOp serializes operations per key and cleans up map", async () => {
+    const queueMap = new Map<string, Promise<void>>()
+    const order: string[] = []
+
+    const p1 = enqueueKeyedAsyncOp(queueMap, "watcher-1", async () => {
+      order.push("start-1")
+      await new Promise((r) => setTimeout(r, 30))
+      order.push("end-1")
+    })
+    const p2 = enqueueKeyedAsyncOp(queueMap, "watcher-1", async () => {
+      order.push("start-2")
+      await new Promise((r) => setTimeout(r, 5))
+      order.push("end-2")
+    })
+    const pOther = enqueueKeyedAsyncOp(queueMap, "watcher-2", async () => {
+      order.push("other")
+    })
+
+    await Promise.all([p1, p2, pOther])
+    expect(order.indexOf("start-1")).toBeLessThan(order.indexOf("end-1"))
+    expect(order.indexOf("end-1")).toBeLessThan(order.indexOf("start-2"))
+    expect(order.indexOf("start-2")).toBeLessThan(order.indexOf("end-2"))
+    expect(order).toContain("other")
+    expect(queueMap.size).toBe(0)
+  })
+
+  test("enqueueKeyedAsyncOp recovers cleanly when an earlier op rejects", async () => {
+    const queueMap = new Map<string, Promise<void>>()
+    const ran: string[] = []
+
+    const p1 = enqueueKeyedAsyncOp(queueMap, "k", async () => {
+      ran.push("fail")
+      throw new Error("boom")
+    })
+    const p2 = enqueueKeyedAsyncOp(queueMap, "k", async () => {
+      ran.push("after")
+    })
+
+    await Promise.all([p1, p2])
+    expect(ran).toEqual(["fail", "after"])
+    expect(queueMap.size).toBe(0)
+  })
+
+  test("iceServersHaveTurn detects turn:/turns: entries across string and array forms", () => {
+    expect(iceServersHaveTurn(null)).toBe(false)
+    expect(iceServersHaveTurn([])).toBe(false)
+    expect(iceServersHaveTurn([{ urls: "stun:stun.l.google.com:19302" }])).toBe(
+      false,
+    )
+    expect(
+      iceServersHaveTurn([
+        {
+          urls: ["stun:stun.l.google.com:19302", "TURN:relay.example.com:3478"],
+        },
+      ]),
+    ).toBe(true)
+    expect(iceServersHaveTurn([{ urls: "turns:relay.example.com:5349" }])).toBe(
+      true,
+    )
   })
 })

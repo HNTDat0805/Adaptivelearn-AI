@@ -12,7 +12,7 @@ import {
   Users,
   Wifi,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { ErrorStateCard } from "@/components/DesignSystem/AdaptivePrimitives"
 import { LiveStudentInspectorSheet } from "@/components/Teacher/LiveStudentInspectorSheet"
 import { TeacherAttemptReviewDialog } from "@/components/Teacher/TeacherAttemptReviewDialog"
@@ -86,6 +86,7 @@ export function LiveExamProctoringTab({
   onOpenMonitoringReport,
 }: LiveExamProctoringTabProps) {
   const [inspectSessionId, setInspectSessionId] = useState<string | null>(null)
+  const [inspectAttemptId, setInspectAttemptId] = useState<string | null>(null)
   const [inspectSessionFallback, setInspectSessionFallback] =
     useState<LiveSessionMonitoringItem | null>(null)
   const [inspectorOpen, setInspectorOpen] = useState(false)
@@ -124,10 +125,30 @@ export function LiveExamProctoringTab({
 
   const activeAlerts = alertsData?.items ?? realtimeAlerts
 
-  const inspectSession = inspectSessionId
+  const matchedInspectSession = inspectSessionId
     ? (liveSessions.find((s) => s.session_id === inspectSessionId) ??
-      inspectSessionFallback)
+      (inspectAttemptId
+        ? liveSessions.find((s) => s.attempt_id === inspectAttemptId)
+        : undefined))
+    : undefined
+
+  const inspectSession = inspectSessionId
+    ? (matchedInspectSession ??
+      (inspectSessionFallback
+        ? { ...inspectSessionFallback, is_student_connected: false }
+        : null))
     : null
+
+  // Follow replacement session_id automatically when student reloads or restarts camera
+  useEffect(() => {
+    if (
+      matchedInspectSession &&
+      matchedInspectSession.session_id !== inspectSessionId
+    ) {
+      setInspectSessionId(matchedInspectSession.session_id)
+      setInspectSessionFallback(matchedInspectSession)
+    }
+  }, [matchedInspectSession, inspectSessionId])
 
   const flaggedCount = liveSessions.filter(
     (s) =>
@@ -384,6 +405,7 @@ export function LiveExamProctoringTab({
                       className="h-8 text-xs gap-1.5 font-semibold"
                       onClick={() => {
                         setInspectSessionId(item.session_id)
+                        setInspectAttemptId(item.attempt_id)
                         setInspectSessionFallback(item)
                         setInspectorOpen(true)
                       }}

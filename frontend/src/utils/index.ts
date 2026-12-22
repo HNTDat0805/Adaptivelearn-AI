@@ -94,4 +94,51 @@ export const getInitials = (name: string): string => {
     .toUpperCase()
 }
 
+/**
+ * Serializes asynchronous operations (e.g. WebRTC PeerConnection SDP/ICE steps)
+ * sharing the same key so concurrent events cannot race or clobber state.
+ */
+export function enqueueKeyedAsyncOp(
+  queueMap: Map<string, Promise<void>>,
+  key: string,
+  op: () => Promise<void>,
+): Promise<void> {
+  const prev = queueMap.get(key) ?? Promise.resolve()
+  const next = prev
+    .then(op)
+    .catch(() => undefined)
+    .finally(() => {
+      if (queueMap.get(key) === next) {
+        queueMap.delete(key)
+      }
+    })
+  queueMap.set(key, next)
+  return next
+}
+
+/**
+ * Returns true if at least one RTCIceServer entry exposes a turn: or turns: URL.
+ */
+export function iceServersHaveTurn(
+  servers: RTCIceServer[] | null | undefined,
+): boolean {
+  if (!Array.isArray(servers) || servers.length === 0) return false
+  for (const entry of servers) {
+    if (!entry) continue
+    const rawUrls = entry.urls
+    const candidates = Array.isArray(rawUrls)
+      ? rawUrls
+      : typeof rawUrls === "string"
+        ? [rawUrls]
+        : []
+    for (const url of candidates) {
+      const lowered = String(url).trim().toLowerCase()
+      if (lowered.startsWith("turn:") || lowered.startsWith("turns:")) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 export * from "./roles"
