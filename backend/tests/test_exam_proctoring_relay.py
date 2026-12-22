@@ -773,3 +773,347 @@ async def test_exam_proctor_http_signaling_fallback_rbac_cursor_and_privacy(
             ]
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_proctor_http_ice_resolution_throttling_and_fast_rbac(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ICE resolution and pruning run only on bootstrap/lifecycle; RBAC enforced."""
+    from datetime import UTC, datetime, timedelta
+
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import select
+
+    from backend.app.api.v1.endpoints import monitoring as monitoring_ep
+    from backend.app.models.monitoring import ProctorSignalMessage
+
+    db_file = tmp_path / "proctor_http_ice_opt.db"
+    db_url = f"sqlite+aiosqlite:///{db_file}"
+    settings = Settings(
+        APP_NAME="AdaptiveLearn AI (Proctor ICE Opt Test)",
+        APP_ENV="test",
+        SECRET_KEY="test-proctor-ice-opt-secret-key-min32chars",
+        JWT_SECRET_KEY="test-proctor-ice-opt-jwt-key-min32chars-long",
+        DATABASE_URL=db_url,
+        STORAGE_BACKEND="local",
+        STORAGE_LOCAL_ROOT=str(tmp_path / "storage"),
+        WEBRTC_ICE_SERVERS='[{"urls":["stun:stun.l.google.com:19302"]}]',
+    )
+    engine = create_async_engine(
+        db_url,
+        poolclass=NullPool,
+        connect_args={"check_same_thread": False},
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(
+        engine, expire_on_commit=False, class_=AsyncSession
+    )
+    jwt_svc = JWTService(settings=settings)
+
+    async with session_factory() as db:
+        r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
+        r_student = Role(name=SystemRole.STUDENT.value, description="Student")
+        db.add_all([r_teacher, r_student])
+        await db.flush()
+
+        teacher = User(
+            email="opt_owner@test.com",
+            password_hash=hash_password("Teacher123!"),
+            full_name="GV Owner",
+            is_active=True,
+        )
+        other_teacher = User(
+            email="opt_other@test.com",
+            password_hash=hash_password("Other123!"),
+            full_name="GV Khác",
+            is_active=True,
+        )
+        student = User(
+            email="opt_student@test.com",
+            password_hash=hash_password("Student123!"),
+            full_name="SV Opt",
+            is_active=True,
+        )
+        db.add_all([teacher, other_teacher, student])
+        await db.flush()
+        db.add(UserRole(user_id=teacher.id, role_id=r_teacher.id))
+        db.add(UserRole(user_id=other_teacher.id, role_id=r_teacher.id))
+        db.add(UserRole(user_id=student.id, role_id=r_student.id))
+
+        course = Course(
+            title="ICE Opt Course",
+            slug="ice-opt-course",
+            status=CourseStatus.PUBLISHED.value,
+            creator_id=teacher.id,
+        )
+        db.add(course)
+        await db.flush()
+        cls = Class(
+            name="ICE-OPT-1",
+            course_id=course.id,
+            teacher_id=teacher.id,
+            status=ClassStatus.PUBLISHED.value,
+        )
+        db.add(cls)
+        await db.flush()
+        assessment = Assessment(
+            title="ICE Opt Exam",
+            course_id=course.id,
+            class_id=cls.id,
+            creator_id=teacher.id,
+            assessment_type=AssessmentType.EXAM.value,
+            status=AssessmentStatus.PUBLISHED.value,
+            require_camera=True,
+            prevent_tab_switch=True,
+            max_violations=3,
+        )
+        db.add(assessment)
+        await db.flush()
+        attempt = AssessmentAttempt(
+            assessment_id=assessment.id,
+            student_id=student.id,
+            status=AttemptStatus.IN_PROGRESS.value,
+        )
+        db.add(attempt)
+        await db.flush()
+        mon_session = MonitoringSession(
+            attempt_id=attempt.id,
+            student_id=student.id,
+            status=MonitoringSessionStatus.ACTIVE.value,
+            camera_state="camera_stream_started",
+        )
+        db.add(mon_session)
+        await db.flush()
+        expired_row = ProctorSignalMessage(
+            session_id=mon_session.id,
+            sender_role="student",
+            signal_type="live_telemetry",
+            payload_json='{"face_count":1}',
+            created_at=datetime.now(UTC) - timedelta(seconds=300),
+        )
+        db.add(expired_row)
+        await db.commit()
+        session_id = mon_session.id
+        expired_id = expired_row.id
+
+    ice_calls = 0
+
+    async def _counting_resolve_ice(
+        _settings: Settings, *, user_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        nonlocal ice_calls
+        _ = (_settings, user_id)
+        ice_calls += 1
+        return [
+            {"urls": ["turn:turn.example.com:3478"], "username": "u", "credential": "c"}
+        ]
+
+    monkeypatch.setattr(
+        monitoring_ep, "resolve_webrtc_ice_servers", _counting_resolve_ice
+    )
+
+    app = create_app(custom_settings=settings)
+
+    async def override_get_db() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as s:
+            yield s
+
+    redis_svc = RedisService(client=InMemoryRedisClient())
+    app.dependency_overrides[get_db_session] = override_get_db
+    app.dependency_overrides[get_redis_service] = lambda: redis_svc
+    app.dependency_overrides[get_jwt_service] = lambda: jwt_svc
+
+    student_tok = jwt_svc.create_access_token(
+        subject=student.id,
+        email=student.email,
+        roles=[SystemRole.STUDENT.value],
+    )
+    teacher_tok = jwt_svc.create_access_token(
+        subject=teacher.id,
+        email=teacher.email,
+        roles=[SystemRole.TEACHER.value],
+    )
+    other_teacher_tok = jwt_svc.create_access_token(
+        subject=other_teacher.id,
+        email=other_teacher.email,
+        roles=[SystemRole.TEACHER.value],
+    )
+    student_headers = {"Authorization": f"Bearer {student_tok}"}
+    teacher_headers = {"Authorization": f"Bearer {teacher_tok}"}
+    other_teacher_headers = {"Authorization": f"Bearer {other_teacher_tok}"}
+    missing_session_id = uuid.uuid4()
+    watcher_id = "w-opt-1"
+
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            # Fast RBAC: unrelated teacher rejected with 403, missing session with 404
+            assert (
+                await client.post(
+                    f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                    json={
+                        "watcher_id": watcher_id,
+                        "signals": [{"signal_type": "watcher_online"}],
+                    },
+                    headers=other_teacher_headers,
+                )
+            ).status_code == 403
+            assert (
+                await client.get(
+                    f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                    params={"watcher_id": watcher_id},
+                    headers=other_teacher_headers,
+                )
+            ).status_code == 403
+            assert (
+                await client.post(
+                    f"/api/v1/monitoring/sessions/{missing_session_id}/proctor-signals/inspect",
+                    json={
+                        "watcher_id": watcher_id,
+                        "signals": [{"signal_type": "watcher_online"}],
+                    },
+                    headers=teacher_headers,
+                )
+            ).status_code == 404
+            assert (
+                await client.get(
+                    f"/api/v1/monitoring/sessions/{missing_session_id}/proctor-signals/inspect",
+                    params={"watcher_id": watcher_id},
+                    headers=teacher_headers,
+                )
+            ).status_code == 404
+            assert ice_calls == 0
+
+            # Non-lifecycle telemetry POST skips both ICE resolution and DELETE pruning
+            s_tel = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                json={
+                    "signals": [
+                        {"signal_type": "live_telemetry", "payload": {"face_count": 1}}
+                    ]
+                },
+                headers=student_headers,
+            )
+            assert s_tel.status_code == 200
+            assert s_tel.json()["ice_servers"] == []
+            assert ice_calls == 0
+            cursor = s_tel.json()["latest_id"]
+
+            async with session_factory() as db:
+                still_there = await db.scalar(
+                    select(ProctorSignalMessage.id).where(
+                        ProctorSignalMessage.id == expired_id
+                    )
+                )
+                assert still_there == expired_id
+
+            # Student steady-state poll skips ICE resolution; include_ice=true forces it
+            s_poll = await client.get(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                params={"after_id": cursor},
+                headers=student_headers,
+            )
+            assert s_poll.status_code == 200
+            assert s_poll.json()["ice_servers"] == []
+            assert ice_calls == 0
+
+            s_poll_ice = await client.get(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                params={"after_id": cursor, "include_ice": "true"},
+                headers=student_headers,
+            )
+            assert s_poll_ice.status_code == 200
+            assert len(s_poll_ice.json()["ice_servers"]) == 1
+            assert ice_calls == 1
+
+            # Student lifecycle POST resolves ICE and prunes expired signals
+            s_on = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/student",
+                json={"signals": [{"signal_type": "student_online"}]},
+                headers=student_headers,
+            )
+            assert s_on.status_code == 200
+            assert len(s_on.json()["ice_servers"]) == 1
+            assert ice_calls == 2
+
+            async with session_factory() as db:
+                pruned = await db.scalar(
+                    select(ProctorSignalMessage.id).where(
+                        ProctorSignalMessage.id == expired_id
+                    )
+                )
+                assert pruned is None
+
+            # Teacher watcher_online resolves ICE; steady-state requests skip it
+            t_on = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                json={
+                    "watcher_id": watcher_id,
+                    "signals": [{"signal_type": "watcher_online"}],
+                },
+                headers=teacher_headers,
+            )
+            assert t_on.status_code == 200
+            assert len(t_on.json()["ice_servers"]) == 1
+            assert ice_calls == 3
+            t_cursor = t_on.json()["latest_id"]
+
+            t_ans = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                json={
+                    "watcher_id": watcher_id,
+                    "signals": [
+                        {
+                            "signal_type": "proctor_webrtc_answer",
+                            "payload": {"type": "answer", "sdp": "v=0"},
+                        }
+                    ],
+                },
+                headers=teacher_headers,
+            )
+            assert t_ans.status_code == 200
+            assert t_ans.json()["ice_servers"] == []
+            assert ice_calls == 3
+
+            t_hb = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                json={
+                    "watcher_id": watcher_id,
+                    "signals": [{"signal_type": "watcher_heartbeat"}],
+                },
+                headers=teacher_headers,
+            )
+            assert t_hb.status_code == 200
+            assert t_hb.json()["ice_servers"] == []
+            assert ice_calls == 3
+
+            t_poll = await client.get(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                params={"watcher_id": watcher_id, "after_id": t_cursor},
+                headers=teacher_headers,
+            )
+            assert t_poll.status_code == 200
+            assert t_poll.json()["ice_servers"] == []
+            assert ice_calls == 3
+
+            # Explicit include_ice=false skips even on proctor_webrtc_request
+            t_req_no_ice = await client.post(
+                f"/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect",
+                params={"include_ice": "false"},
+                json={
+                    "watcher_id": watcher_id,
+                    "signals": [{"signal_type": "proctor_webrtc_request"}],
+                },
+                headers=teacher_headers,
+            )
+            assert t_req_no_ice.status_code == 200
+            assert t_req_no_ice.json()["ice_servers"] == []
+            assert ice_calls == 3
+    finally:
+        await engine.dispose()

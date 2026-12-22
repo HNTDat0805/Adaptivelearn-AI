@@ -2357,14 +2357,6 @@ function TeacherDashboardPage() {
                               </Button>
                             </div>
                           </div>
-                          {sess.latest_gemini_summary && (
-                            <div className="rounded bg-muted/50 border px-2.5 py-1.5 text-[11px] text-foreground leading-relaxed">
-                              <span className="font-semibold text-primary">
-                                Báo cáo AI tự động:{" "}
-                              </span>
-                              {sess.latest_gemini_summary}
-                            </div>
-                          )}
                         </div>
                       ))}
                   </div>

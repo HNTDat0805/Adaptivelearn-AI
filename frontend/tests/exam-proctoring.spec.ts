@@ -2964,4 +2964,317 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
       await tCtx.close()
     }
   })
+
+  test("Teacher Inspector preserves early ICE before offer, rejects stale offer_id ICE, and keeps TURN iceServers across empty polls", async ({
+    page,
+  }) => {
+    const turnServers = [
+      {
+        urls: ["turn:turn.example.com:3478"],
+        username: "u",
+        credential: "c",
+      },
+    ]
+    const postedSignals: Array<{
+      signal_type: string
+      payload?: Record<string, unknown>
+    }> = []
+    let pollCount = 0
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("access_token", "mock-teacher-offer-id")
+      const addedCandidates: Array<string> = []
+      const pcConfigs: Array<{ iceServers?: unknown }> = []
+      ;(window as unknown as Record<string, unknown>).__addedCandidates =
+        addedCandidates
+      ;(window as unknown as Record<string, unknown>).__pcConfigs = pcConfigs
+
+      class FakeRTCSessionDescription {
+        type: string
+        sdp: string
+        constructor(init: { type: string; sdp?: string }) {
+          this.type = init.type
+          this.sdp = init.sdp ?? ""
+        }
+      }
+      class FakeRTCIceCandidate {
+        candidate: string
+        sdpMid?: string | null
+        sdpMLineIndex?: number | null
+        constructor(init: {
+          candidate?: string
+          sdpMid?: string | null
+          sdpMLineIndex?: number | null
+        }) {
+          this.candidate = init.candidate ?? ""
+          this.sdpMid = init.sdpMid ?? null
+          this.sdpMLineIndex = init.sdpMLineIndex ?? null
+        }
+        toJSON() {
+          return {
+            candidate: this.candidate,
+            sdpMid: this.sdpMid,
+            sdpMLineIndex: this.sdpMLineIndex,
+          }
+        }
+      }
+      class FakeRTCPeerConnection {
+        connectionState = "new"
+        iceConnectionState = "new"
+        signalingState = "stable"
+        remoteDescription: FakeRTCSessionDescription | null = null
+        localDescription: FakeRTCSessionDescription | null = null
+        onicecandidate: ((e: { candidate: unknown }) => void) | null = null
+        ontrack: ((e: unknown) => void) | null = null
+        onconnectionstatechange: (() => void) | null = null
+        oniceconnectionstatechange: (() => void) | null = null
+        constructor(cfg?: { iceServers?: unknown }) {
+          pcConfigs.push({ iceServers: cfg?.iceServers ?? [] })
+        }
+        async setRemoteDescription(desc: FakeRTCSessionDescription) {
+          this.remoteDescription = desc
+          this.signalingState = "have-remote-offer"
+        }
+        async addIceCandidate(cand: FakeRTCIceCandidate) {
+          addedCandidates.push(cand.candidate)
+        }
+        async createAnswer() {
+          return new FakeRTCSessionDescription({
+            type: "answer",
+            sdp: "v=0-mock-answer",
+          })
+        }
+        async setLocalDescription(desc: FakeRTCSessionDescription) {
+          this.localDescription = desc
+          this.signalingState = "stable"
+          this.connectionState = "connecting"
+          this.iceConnectionState = "checking"
+        }
+        close() {
+          this.connectionState = "closed"
+          this.signalingState = "closed"
+        }
+      }
+      ;(window as unknown as Record<string, unknown>).RTCPeerConnection =
+        FakeRTCPeerConnection
+      ;(window as unknown as Record<string, unknown>).RTCSessionDescription =
+        FakeRTCSessionDescription
+      ;(window as unknown as Record<string, unknown>).RTCIceCandidate =
+        FakeRTCIceCandidate
+    })
+
+    await page.route("**/api/v1/**", async (route) => {
+      await route.fulfill({ json: { items: [], total: 0 } })
+    })
+    await page.route("**/api/v1/auth/me", async (route) => {
+      await route.fulfill({
+        json: {
+          id: TEACHER_ID,
+          email: "teacher@offerid.test",
+          full_name: "GV OfferID",
+          roles: ["TEACHER"],
+          permissions: ["profile:read", "course:read", "assessment:read"],
+          is_active: true,
+          is_verified: true,
+          created_at: "2026-10-01T00:00:00Z",
+        },
+      })
+    })
+    await page.route("**/api/v1/teacher/classes", async (route) => {
+      await route.fulfill({
+        json: [
+          {
+            id: CLASS_ID,
+            name: "Lớp OfferID",
+            course_id: COURSE_ID,
+            course_title: "Python",
+            status: "PUBLISHED",
+            student_count: 1,
+          },
+        ],
+      })
+    })
+    await page.route(
+      `**/api/v1/teacher/classes/${CLASS_ID}/live`,
+      async (route) => {
+        await route.fulfill({
+          json: [
+            {
+              attempt_id: ATTEMPT_ID,
+              session_id: SESSION_ID,
+              student_id: STUDENT_ID,
+              student_name: "SV OfferID",
+              assessment_id: ASSESSMENT_ID,
+              assessment_title: "Thi OfferID",
+              status: "ACTIVE",
+              camera_state: "camera_stream_started",
+              started_at: new Date().toISOString(),
+              recent_anomalies_count: 0,
+              attention_status: "NORMAL",
+              violation_count: 0,
+              max_violations: 3,
+              violation_events: [],
+              require_camera: true,
+              prevent_tab_switch: true,
+              is_student_connected: true,
+              proctoring_transport: "http_polling",
+            },
+          ],
+        })
+      },
+    )
+    await page.route(
+      `**/api/v1/monitoring/sessions/${SESSION_ID}/proctor-signals/inspect**`,
+      async (route) => {
+        const req = route.request()
+        if (req.method() === "POST") {
+          const body = (req.postDataJSON() ?? {}) as {
+            signals?: Array<{
+              signal_type: string
+              payload?: Record<string, unknown>
+            }>
+          }
+          for (const item of body.signals ?? []) {
+            postedSignals.push(item)
+          }
+          const isBootstrap = (body.signals ?? []).some(
+            (s) => s.signal_type === "watcher_online",
+          )
+          await route.fulfill({
+            json: {
+              accepted: body.signals?.length ?? 0,
+              latest_id: 10,
+              student_online: true,
+              delivered: true,
+              // Return TURN only on bootstrap to ensure steady-state empty array never wipes it
+              ice_servers: isBootstrap ? turnServers : [],
+            },
+          })
+          return
+        }
+
+        pollCount += 1
+        if (pollCount === 1) {
+          // Early ICE with matching offer_id BEFORE offer + stale ICE from another offer_id
+          await route.fulfill({
+            json: {
+              latest_id: 13,
+              student_online: true,
+              ice_servers: [],
+              signals: [
+                {
+                  id: 11,
+                  type: "proctor_webrtc_ice",
+                  session_id: SESSION_ID,
+                  payload: {
+                    candidate: "candidate:early-good",
+                    sdpMid: "0",
+                    sdpMLineIndex: 0,
+                    offer_id: "offer-2",
+                  },
+                  created_at: new Date().toISOString(),
+                },
+                {
+                  id: 12,
+                  type: "proctor_webrtc_ice",
+                  session_id: SESSION_ID,
+                  payload: {
+                    candidate: "candidate:stale-bad",
+                    sdpMid: "0",
+                    sdpMLineIndex: 0,
+                    offer_id: "offer-1",
+                  },
+                  created_at: new Date().toISOString(),
+                },
+                {
+                  id: 13,
+                  type: "proctor_webrtc_offer",
+                  session_id: SESSION_ID,
+                  payload: {
+                    type: "offer",
+                    sdp: "v=0-offer-2",
+                    offer_id: "offer-2",
+                  },
+                  created_at: new Date().toISOString(),
+                },
+              ],
+            },
+          })
+          return
+        }
+        if (pollCount === 2) {
+          // Late stale ICE arriving after offer-2 is active
+          await route.fulfill({
+            json: {
+              latest_id: 14,
+              student_online: true,
+              ice_servers: [],
+              signals: [
+                {
+                  id: 14,
+                  type: "proctor_webrtc_ice",
+                  session_id: SESSION_ID,
+                  payload: {
+                    candidate: "candidate:late-stale",
+                    sdpMid: "0",
+                    sdpMLineIndex: 0,
+                    offer_id: "offer-1",
+                  },
+                  created_at: new Date().toISOString(),
+                },
+              ],
+            },
+          })
+          return
+        }
+        await route.fulfill({
+          json: {
+            latest_id: 14,
+            student_online: true,
+            ice_servers: [],
+            signals: [],
+          },
+        })
+      },
+    )
+
+    await page.goto("/teacher?tab=proctoring")
+    const card = page.getByTestId("live-exam-student-card").first()
+    await card.getByRole("button", { name: /Kiểm tra trực tiếp/i }).click()
+    const inspector = page.getByTestId("live-student-inspector-sheet")
+    await expect(
+      inspector.getByText(
+        "Đã nhận tín hiệu từ sinh viên, đang thiết lập luồng video (ICE/TURN)...",
+      ),
+    ).toBeVisible({ timeout: 10000 })
+
+    // Verify answer echoes offer_id="offer-2"
+    await expect
+      .poll(
+        () =>
+          postedSignals.find((s) => s.signal_type === "proctor_webrtc_answer")
+            ?.payload?.offer_id,
+        { timeout: 10000 },
+      )
+      .toBe("offer-2")
+
+    // Verify poll 2 completed so stale late ICE was processed
+    await expect.poll(() => pollCount >= 2, { timeout: 10000 }).toBe(true)
+
+    const debugState = await page.evaluate(() => ({
+      addedCandidates: (window as unknown as { __addedCandidates: string[] })
+        .__addedCandidates,
+      pcConfigs: (
+        window as unknown as {
+          __pcConfigs: Array<{ iceServers: Array<{ urls: string[] }> }>
+        }
+      ).__pcConfigs,
+    }))
+
+    expect(debugState.addedCandidates).toContain("candidate:early-good")
+    expect(debugState.addedCandidates).not.toContain("candidate:stale-bad")
+    expect(debugState.addedCandidates).not.toContain("candidate:late-stale")
+    expect(debugState.pcConfigs).toHaveLength(1)
+    expect(debugState.pcConfigs[0].iceServers).toEqual(turnServers)
+  })
 })

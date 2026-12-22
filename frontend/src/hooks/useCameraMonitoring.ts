@@ -86,9 +86,9 @@ const HTTP_ICE_MAX_BATCH = 20
 const MAX_HTTP_ICE_QUEUE = 60
 const HTTP_POLL_FAST_MS = 500
 const HTTP_POLL_STEADY_MS = 1800
-const HTTP_POLL_IDLE_MS = 2500
+const HTTP_POLL_IDLE_MS = 1500
 const HTTP_HEARTBEAT_INTERVAL_MS = 20000
-const PROCTOR_OFFER_DEDUP_MS = 4000
+const PROCTOR_OFFER_DEDUP_MS = 10000
 const MAX_PROCTOR_WS_BUFFERED_BYTES = 128_000
 
 function buildMonitoringWsUrl(sessionId: string, token: string): string {
@@ -184,6 +184,7 @@ export function useCameraMonitoring({
   >(() => {})
   const wsManuallyClosedRef = useRef<boolean>(false)
   const proctorPcsRef = useRef<Map<string, RTCPeerConnection>>(new Map())
+  const proctorOfferIdsRef = useRef<Map<string, string>>(new Map())
   const proctorPcCreatedAtRef = useRef<Map<string, number>>(new Map())
   const proctorQueuesRef = useRef<Map<string, Promise<void>>>(new Map())
   const proctorPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(
@@ -289,6 +290,7 @@ export function useCameraMonitoring({
       }
       proctorPcsRef.current.delete(watcherId)
     }
+    proctorOfferIdsRef.current.delete(watcherId)
     proctorPcCreatedAtRef.current.delete(watcherId)
     proctorPendingIceRef.current.delete(watcherId)
   }, [])
@@ -298,6 +300,7 @@ export function useCameraMonitoring({
       closeProctorPeer(watcherId)
     }
     proctorQueuesRef.current.clear()
+    proctorOfferIdsRef.current.clear()
     proctorPcCreatedAtRef.current.clear()
     activeWatcherIdsRef.current.clear()
   }, [closeProctorPeer])
@@ -335,7 +338,7 @@ export function useCameraMonitoring({
           ) {
             return
           }
-          if (Array.isArray(iceServers)) {
+          if (Array.isArray(iceServers) && iceServers.length > 0) {
             proctorIceServersRef.current = iceServers
           }
           const activeStream =
@@ -368,10 +371,16 @@ export function useCameraMonitoring({
 
           closeProctorPeer(watcherId)
           try {
+            const offerId =
+              typeof crypto !== "undefined" &&
+              typeof crypto.randomUUID === "function"
+                ? crypto.randomUUID().slice(0, 12)
+                : `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
             const pc = new RTCPeerConnection({
               iceServers: proctorIceServersRef.current,
             })
             proctorPcsRef.current.set(watcherId, pc)
+            proctorOfferIdsRef.current.set(watcherId, offerId)
             proctorPcCreatedAtRef.current.set(watcherId, Date.now())
 
             let sender: RTCRtpSender | null = null
@@ -399,12 +408,17 @@ export function useCameraMonitoring({
             }
 
             pc.onicecandidate = (evt) => {
-              if (proctorPcsRef.current.get(watcherId) !== pc) return
+              if (
+                proctorPcsRef.current.get(watcherId) !== pc ||
+                proctorOfferIdsRef.current.get(watcherId) !== offerId
+              ) {
+                return
+              }
               if (evt.candidate && proctorChannelReadyRef.current) {
                 sendProctorSignalRef.current({
                   signal_type: "proctor_webrtc_ice",
                   watcher_id: watcherId,
-                  payload: evt.candidate.toJSON(),
+                  payload: { ...evt.candidate.toJSON(), offer_id: offerId },
                 })
               }
             }
@@ -429,12 +443,17 @@ export function useCameraMonitoring({
             await pc.setLocalDescription(offer)
             if (
               proctorPcsRef.current.get(watcherId) === pc &&
+              proctorOfferIdsRef.current.get(watcherId) === offerId &&
               proctorChannelReadyRef.current
             ) {
               sendProctorSignalRef.current({
                 signal_type: "proctor_webrtc_offer",
                 watcher_id: watcherId,
-                payload: { type: offer.type, sdp: offer.sdp },
+                payload: {
+                  type: offer.type,
+                  sdp: offer.sdp,
+                  offer_id: offerId,
+                },
               })
             }
           } catch {
@@ -476,9 +495,11 @@ export function useCameraMonitoring({
     if (usingHttpProctorRef.current && sessionIdRef.current) {
       const sid = sessionIdRef.current
       usingHttpProctorRef.current = false
-      void MonitoringService.sendStudentProctorSignals(sid, [
-        { signal_type: "student_offline" },
-      ]).catch(() => undefined)
+      void MonitoringService.sendStudentProctorSignals(
+        sid,
+        [{ signal_type: "student_offline" }],
+        { includeIce: false },
+      ).catch(() => undefined)
     }
     sendProctorSignalRef.current = () => {}
     sendHttpTelemetryRef.current = () => {}
@@ -1134,17 +1155,24 @@ export function useCameraMonitoring({
 
             const queueHttpBatch = (
               items: StudentProctorSignalPayloadItem[],
+              options?: { includeIce?: boolean },
             ) => {
               if (!isSubscribed || wsManuallyClosedRef.current || !items.length)
                 return
+              const includeIce =
+                options?.includeIce ?? proctorIceServersRef.current.length === 0
               httpSendInFlight = httpSendInFlight
                 .then(async () => {
                   if (!isSubscribed || wsManuallyClosedRef.current) return
                   const res = await MonitoringService.sendStudentProctorSignals(
                     newSessionId,
                     items,
+                    { includeIce },
                   )
-                  if (Array.isArray(res.ice_servers)) {
+                  if (
+                    Array.isArray(res.ice_servers) &&
+                    res.ice_servers.length > 0
+                  ) {
                     proctorIceServersRef.current = res.ice_servers
                   }
                 })
@@ -1156,9 +1184,19 @@ export function useCameraMonitoring({
                 clearTimeout(httpIceFlushTimerRef.current)
                 httpIceFlushTimerRef.current = null
               }
-              const batch = httpIceQueue.splice(0, httpIceQueue.length)
-              if (extra) batch.push(extra)
-              if (batch.length > 0) queueHttpBatch(batch)
+              const queued = httpIceQueue.splice(0, httpIceQueue.length)
+              // Ensure an offer is always persisted before its ICE candidates
+              const batch =
+                extra?.signal_type === "proctor_webrtc_offer"
+                  ? [extra, ...queued]
+                  : extra
+                    ? [...queued, extra]
+                    : queued
+              if (batch.length > 0) {
+                queueHttpBatch(batch, {
+                  includeIce: proctorIceServersRef.current.length === 0,
+                })
+              }
             }
 
             const handleProctorMessage = (msg: {
@@ -1175,7 +1213,10 @@ export function useCameraMonitoring({
                 const watching = Boolean(msg.watching)
                 const hadWatchers = activeWatcherIdsRef.current.size > 0
                 setIsTeacherWatching(watching)
-                if (Array.isArray(msg.ice_servers)) {
+                if (
+                  Array.isArray(msg.ice_servers) &&
+                  msg.ice_servers.length > 0
+                ) {
                   proctorIceServersRef.current = msg.ice_servers
                 }
                 if (Array.isArray(msg.watcher_ids)) {
@@ -1240,16 +1281,31 @@ export function useCameraMonitoring({
                 msg.payload
               ) {
                 const wid = msg.watcher_id
-                const answerPayload = msg.payload as RTCSessionDescriptionInit
+                const rawAnswer = msg.payload as RTCSessionDescriptionInit & {
+                  offer_id?: unknown
+                }
+                const incomingOfferId =
+                  typeof rawAnswer.offer_id === "string"
+                    ? rawAnswer.offer_id
+                    : undefined
+                const { offer_id: _ignoredOfferId, ...cleanAnswer } = rawAnswer
                 void enqueueKeyedAsyncOp(
                   proctorQueuesRef.current,
                   wid,
                   async () => {
                     if (sessionIdRef.current !== newSessionId) return
+                    const currentOfferId = proctorOfferIdsRef.current.get(wid)
+                    if (
+                      currentOfferId &&
+                      incomingOfferId &&
+                      currentOfferId !== incomingOfferId
+                    ) {
+                      return
+                    }
                     const pc = proctorPcsRef.current.get(wid)
                     if (pc?.signalingState !== "have-local-offer") return
                     await pc.setRemoteDescription(
-                      new RTCSessionDescription(answerPayload),
+                      new RTCSessionDescription(cleanAnswer),
                     )
                     const queued = proctorPendingIceRef.current.get(wid) ?? []
                     proctorPendingIceRef.current.delete(wid)
@@ -1266,20 +1322,35 @@ export function useCameraMonitoring({
                 msg.payload
               ) {
                 const wid = msg.watcher_id
-                const cand = msg.payload as RTCIceCandidateInit
+                const rawCand = msg.payload as RTCIceCandidateInit & {
+                  offer_id?: unknown
+                }
+                const incomingOfferId =
+                  typeof rawCand.offer_id === "string"
+                    ? rawCand.offer_id
+                    : undefined
+                const { offer_id: _ignoredIceOfferId, ...cleanCand } = rawCand
                 void enqueueKeyedAsyncOp(
                   proctorQueuesRef.current,
                   wid,
                   async () => {
                     if (sessionIdRef.current !== newSessionId) return
+                    const currentOfferId = proctorOfferIdsRef.current.get(wid)
+                    if (
+                      currentOfferId &&
+                      incomingOfferId &&
+                      currentOfferId !== incomingOfferId
+                    ) {
+                      return
+                    }
                     const pc = proctorPcsRef.current.get(wid)
                     if (pc?.remoteDescription) {
                       await pc
-                        .addIceCandidate(new RTCIceCandidate(cand))
+                        .addIceCandidate(new RTCIceCandidate(cleanCand))
                         .catch(() => undefined)
                     } else {
                       const list = proctorPendingIceRef.current.get(wid) ?? []
-                      list.push(cand)
+                      list.push(cleanCand)
                       proctorPendingIceRef.current.set(wid, list)
                     }
                   },
@@ -1342,9 +1413,11 @@ export function useCameraMonitoring({
                 const nextPayload = pendingHttpTelemetry
                 pendingHttpTelemetry = null
                 httpTelemetryInFlight = true
-                void MonitoringService.sendStudentProctorSignals(newSessionId, [
-                  { signal_type: "live_telemetry", payload: nextPayload },
-                ])
+                void MonitoringService.sendStudentProctorSignals(
+                  newSessionId,
+                  [{ signal_type: "live_telemetry", payload: nextPayload }],
+                  { includeIce: proctorIceServersRef.current.length === 0 },
+                )
                   .catch(() => undefined)
                   .finally(() => {
                     httpTelemetryInFlight = false
@@ -1427,11 +1500,15 @@ export function useCameraMonitoring({
                       await MonitoringService.sendStudentProctorSignals(
                         newSessionId,
                         [{ signal_type: "student_online" }],
+                        { includeIce: true },
                       )
                     if (!isSubscribed || wsManuallyClosedRef.current) return
                     httpBootstrapped = true
                     httpCursorId = bootRes.latest_id
-                    if (Array.isArray(bootRes.ice_servers)) {
+                    if (
+                      Array.isArray(bootRes.ice_servers) &&
+                      bootRes.ice_servers.length > 0
+                    ) {
                       proctorIceServersRef.current = bootRes.ice_servers
                     }
                     setWsStatus("connected")
@@ -1448,6 +1525,7 @@ export function useCameraMonitoring({
                     await MonitoringService.pollStudentProctorSignals(
                       newSessionId,
                       httpCursorId,
+                      { includeIce: proctorIceServersRef.current.length === 0 },
                     )
                   if (!isSubscribed || wsManuallyClosedRef.current) return
                   if (typeof pollRes.latest_id === "number") {
@@ -1456,7 +1534,10 @@ export function useCameraMonitoring({
                       pollRes.latest_id,
                     )
                   }
-                  if (Array.isArray(pollRes.ice_servers)) {
+                  if (
+                    Array.isArray(pollRes.ice_servers) &&
+                    pollRes.ice_servers.length > 0
+                  ) {
                     proctorIceServersRef.current = pollRes.ice_servers
                   }
                   setWsStatus("connected")
@@ -1495,11 +1576,15 @@ export function useCameraMonitoring({
                   const res = await MonitoringService.sendStudentProctorSignals(
                     newSessionId,
                     [{ signal_type: "student_online" }],
+                    { includeIce: true },
                   )
                   if (!isSubscribed || wsManuallyClosedRef.current) return
                   httpBootstrapped = true
                   httpCursorId = res.latest_id
-                  if (Array.isArray(res.ice_servers)) {
+                  if (
+                    Array.isArray(res.ice_servers) &&
+                    res.ice_servers.length > 0
+                  ) {
                     proctorIceServersRef.current = res.ice_servers
                   }
                   handleProctorMessage({
@@ -1518,6 +1603,7 @@ export function useCameraMonitoring({
                   void MonitoringService.sendStudentProctorSignals(
                     newSessionId,
                     [{ signal_type: "student_heartbeat" }],
+                    { includeIce: proctorIceServersRef.current.length === 0 },
                   ).catch(() => undefined)
                 }, HTTP_HEARTBEAT_INTERVAL_MS)
                 httpPollTimerRef.current = setTimeout(() => {

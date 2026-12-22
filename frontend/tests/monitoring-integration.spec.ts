@@ -245,7 +245,7 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
     expect(ingestedSignals.length).toBeGreaterThanOrEqual(1)
   })
 
-  test("Teacher Intelligence Dashboard displays timeline, Gemini analysis, recommendations, and zero cheating labels", async ({
+  test("Teacher Intelligence Dashboard displays timeline, deterministic summary, hides Gemini UI, and has zero cheating labels", async ({
     page,
   }) => {
     await page.route("**/api/v1/auth/me", async (route) => {
@@ -575,15 +575,18 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
     await expect(panel.getByText("Quan sát cần chú ý")).toBeVisible()
     await expect(
       panel.getByText(
-        "Phiên thi có tín hiệu nhiều khuôn mặt xuất hiện ngắn cần xem xét.",
+        "Ghi nhận 1 lần xuất hiện nhiều khuôn mặt trong khung hình.",
       ),
     ).toBeVisible()
     await expect(
-      panel.getByText("Trao đổi kiểm tra bối cảnh không gian làm bài"),
-    ).toBeVisible()
+      panel.getByText(
+        "Phiên thi có tín hiệu nhiều khuôn mặt xuất hiện ngắn cần xem xét.",
+      ),
+    ).toBeHidden()
+    await expect(panel.getByText(/Gemini/i)).toHaveCount(0)
     await expect(
-      panel.getByText("Không kết luận gian lận chỉ từ tín hiệu hình ảnh."),
-    ).toBeVisible()
+      panel.getByRole("button", { name: /Làm mới phân tích AI/i }),
+    ).toHaveCount(0)
 
     // Ensure no prohibited cheating accusations render in the panel
     const panelText = await panel.innerText()

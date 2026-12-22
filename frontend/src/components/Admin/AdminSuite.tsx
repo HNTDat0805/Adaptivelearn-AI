@@ -806,16 +806,13 @@ function AdminOverviewDashboard() {
                     />
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    {aiConfig.engine_mode}
+                    {formatDisplayEngineMode(aiConfig.engine_mode)}
                   </p>
                   <div className="flex items-center justify-between pt-1 font-mono text-[11px] text-muted-foreground">
                     <span>
                       MediaPipe:{" "}
                       {aiConfig.mediapipe_enabled === false ? "Tắt" : "Bật"} (
                       {aiConfig.mediapipe_processing_fps ?? 2} FPS)
-                    </span>
-                    <span>
-                      Gemini: {aiConfig.gemini_analysis_enabled ? "Bật" : "Tắt"}
                     </span>
                   </div>
                 </div>
@@ -3377,6 +3374,13 @@ function AdminPlatformAnalyticsSection() {
 /* 10. AI MONITORING (/admin/monitoring)                                     */
 /* ========================================================================= */
 
+function formatDisplayEngineMode(engineMode?: string | null): string {
+  if (!engineMode) return "MediaPipe Observational Attention Monitoring"
+  return /gemini/i.test(engineMode)
+    ? "MediaPipe Observational Attention Monitoring"
+    : engineMode
+}
+
 function AdminMonitoringSection() {
   const { data: monConfig } = useQuery({
     queryKey: ["adminMonitoringConfig"],
@@ -3386,7 +3390,7 @@ function AdminMonitoringSection() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Giám sát Quan sát AI (MediaPipe + Gemini)"
+        title="Giám sát Quan sát AI (MediaPipe)"
         description="Quản trị ngưỡng xử lý thị giác máy tính cục bộ và nguyên tắc vận hành chạy nền theo vòng đời phòng học (Tín hiệu quan sát ≠ Kết luận gian lận)."
         actions={
           <Button variant="outline" size="sm" asChild>
@@ -3404,14 +3408,14 @@ function AdminMonitoringSection() {
           <p className="text-xs text-muted-foreground leading-relaxed">
             Hệ thống không cung cấp màn hình soi webcam học viên tập trung cho
             quản trị viên. Xử lý khuôn mặt MediaPipe chạy cục bộ trong phiên
-            phòng học; Gemini chỉ tạo bản tóm tắt quan sát ẩn danh hỗ trợ giảng
-            viên phụ trách lớp khi phòng kết thúc.
+            phòng học nhằm cung cấp thông số quan sát ẩn danh hỗ trợ giảng viên
+            phụ trách lớp.
           </p>
         </CardContent>
       </Card>
 
       {monConfig && (
-        <div className="grid gap-4 sm:grid-cols-3 text-xs">
+        <div className="grid gap-4 sm:grid-cols-2 text-xs">
           <Card className="p-4 space-y-1 shadow-none">
             <div className="text-muted-foreground">MediaPipe Cục bộ</div>
             <div className="font-bold text-sm">
@@ -3421,17 +3425,6 @@ function AdminMonitoringSection() {
             <div className="text-[11px] text-muted-foreground font-mono">
               Yaw: ±{monConfig.head_yaw_threshold_degrees}° • Pitch: ±
               {monConfig.head_pitch_threshold_degrees}°
-            </div>
-          </Card>
-          <Card className="p-4 space-y-1 shadow-none">
-            <div className="text-muted-foreground">Phân tích Gemini AI</div>
-            <div className="font-bold text-sm">
-              {monConfig.gemini_analysis_enabled
-                ? "Đang bật"
-                : "Tắt / Chưa cấu hình key"}
-            </div>
-            <div className="text-[11px] text-muted-foreground font-mono">
-              Chu kỳ phân tích: {monConfig.gemini_analysis_interval_seconds}s
             </div>
           </Card>
           <Card className="p-4 space-y-1 shadow-none">
@@ -3506,7 +3499,7 @@ function AiConfigSection() {
                 </Badge>
               </div>
               <CardDescription className="text-xs">
-                {aiConfig?.engine_mode}
+                {formatDisplayEngineMode(aiConfig?.engine_mode)}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
@@ -3516,26 +3509,12 @@ function AiConfigSection() {
                   Attention Monitoring Only
                 </span>
               </div>
-              <div className="flex justify-between border-b pb-2">
+              <div className="flex justify-between">
                 <span className="text-muted-foreground">
                   Ngưỡng cảnh báo chệch hướng
                 </span>
                 <span className="font-mono font-semibold">
                   {aiConfig?.monitoring_attention_diverted_threshold_seconds}s
-                </span>
-              </div>
-              <div className="flex justify-between border-b pb-2">
-                <span className="text-muted-foreground">
-                  Chu kỳ phân tích Gemini
-                </span>
-                <span className="font-mono font-semibold">
-                  {aiConfig?.gemini_analysis_interval_seconds ?? 60}s
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Mô hình Gemini</span>
-                <span className="font-mono font-semibold">
-                  {aiConfig?.gemini_model}
                 </span>
               </div>
             </CardContent>
@@ -3584,16 +3563,6 @@ function AiConfigSection() {
                 <span className="font-mono font-semibold">
                   {aiConfig?.mediapipe_enabled === false ? "Tắt" : "Bật"} (
                   {aiConfig?.mediapipe_processing_fps ?? 2} FPS)
-                </span>
-              </div>
-              <div className="flex justify-between border-b pb-2">
-                <span className="text-muted-foreground">
-                  Gemini Phân tích Quan sát
-                </span>
-                <span className="font-mono font-semibold">
-                  {aiConfig?.gemini_analysis_enabled ? "Bật" : "Tắt"} • Timeout{" "}
-                  {aiConfig?.gemini_request_timeout_seconds ?? 10}s • Max{" "}
-                  {aiConfig?.gemini_max_input_size_bytes ?? 32768}B
                 </span>
               </div>
               <div className="flex justify-between">

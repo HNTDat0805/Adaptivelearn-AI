@@ -340,10 +340,16 @@ export const MonitoringService = {
   async sendStudentProctorSignals(
     sessionId: string,
     signals: StudentProctorSignalPayloadItem[],
+    options?: { includeIce?: boolean },
   ): Promise<StudentProctorSignalSendResponse> {
+    const params: Record<string, boolean> = {}
+    if (typeof options?.includeIce === "boolean") {
+      params.include_ice = options.includeIce
+    }
     const res = await client.instance.post<StudentProctorSignalSendResponse>(
       `/api/v1/monitoring/sessions/${sessionId}/proctor-signals/student`,
       { signals },
+      Object.keys(params).length > 0 ? { params } : undefined,
     )
     return res.data
   },
@@ -351,10 +357,14 @@ export const MonitoringService = {
   async pollStudentProctorSignals(
     sessionId: string,
     afterId?: number,
+    options?: { includeIce?: boolean },
   ): Promise<StudentProctorSignalPollResponse> {
-    const params: Record<string, number> = {}
+    const params: Record<string, number | boolean> = {}
     if (typeof afterId === "number") {
       params.after_id = afterId
+    }
+    if (typeof options?.includeIce === "boolean") {
+      params.include_ice = options.includeIce
     }
     const res = await client.instance.get<StudentProctorSignalPollResponse>(
       `/api/v1/monitoring/sessions/${sessionId}/proctor-signals/student`,
@@ -367,10 +377,16 @@ export const MonitoringService = {
     sessionId: string,
     watcherId: string,
     signals: WatcherProctorSignalPayloadItem[],
+    options?: { includeIce?: boolean },
   ): Promise<WatcherProctorSignalSendResponse> {
+    const params: Record<string, boolean> = {}
+    if (typeof options?.includeIce === "boolean") {
+      params.include_ice = options.includeIce
+    }
     const res = await client.instance.post<WatcherProctorSignalSendResponse>(
       `/api/v1/monitoring/sessions/${sessionId}/proctor-signals/inspect`,
       { watcher_id: watcherId, signals },
+      Object.keys(params).length > 0 ? { params } : undefined,
     )
     return res.data
   },
@@ -379,10 +395,16 @@ export const MonitoringService = {
     sessionId: string,
     watcherId: string,
     afterId?: number,
+    options?: { includeIce?: boolean },
   ): Promise<WatcherProctorSignalPollResponse> {
-    const params: Record<string, string | number> = { watcher_id: watcherId }
+    const params: Record<string, string | number | boolean> = {
+      watcher_id: watcherId,
+    }
     if (typeof afterId === "number") {
       params.after_id = afterId
+    }
+    if (typeof options?.includeIce === "boolean") {
+      params.include_ice = options.includeIce
     }
     const res = await client.instance.get<WatcherProctorSignalPollResponse>(
       `/api/v1/monitoring/sessions/${sessionId}/proctor-signals/inspect`,

@@ -96,9 +96,12 @@ const MAX_HTTP_ICE_QUEUE = 60
 const HTTP_POLL_FAST_MS = 500
 const HTTP_POLL_STEADY_MS = 1800
 const HTTP_HEARTBEAT_INTERVAL_MS = 20000
-const OFFER_WATCHDOG_MS = 4000
+const OFFER_WATCHDOG_MS = 8500
+const CONNECTING_TIMEOUT_MS = 12000
 const DISCONNECT_GRACE_MS = 5000
 const MAX_WEBRTC_RETRIES = 2
+
+type ProctorSignalingStage = "waiting_offer" | "negotiating_ice" | "streaming"
 
 type ProctorWebRTCState =
   | "idle"
@@ -130,6 +133,8 @@ export function LiveStudentInspectorSheet({
     useState<MediaStream | null>(null)
   const [webrtcConnected, setWebrtcConnected] = useState(false)
   const [webrtcState, setWebrtcState] = useState<ProctorWebRTCState>("idle")
+  const [signalingStage, setSignalingStage] =
+    useState<ProctorSignalingStage>("waiting_offer")
   const [hasLiveVideoTrack, setHasLiveVideoTrack] = useState(false)
   const [hasTurnConfig, setHasTurnConfig] = useState<boolean | null>(null)
   const [webrtcErrorDetail, setWebrtcErrorDetail] = useState<string | null>(
@@ -155,8 +160,11 @@ export function LiveStudentInspectorSheet({
   const pcRef = useRef<RTCPeerConnection | null>(null)
   const pcQueueRef = useRef<Map<string, Promise<void>>>(new Map())
   const lastRemoteOfferSdpRef = useRef<string | null>(null)
+  const activeOfferIdRef = useRef<string | null>(null)
   const activeTrackRef = useRef<MediaStreamTrack | null>(null)
-  const pendingIceRef = useRef<RTCIceCandidateInit[]>([])
+  const pendingIceRef = useRef<
+    Array<{ cand: RTCIceCandidateInit; offerId?: string }>
+  >([])
   const iceServersRef = useRef<RTCIceServer[]>([])
   const liveVideoRef = useRef<HTMLVideoElement | null>(null)
   const webrtcRetryCountRef = useRef<number>(0)
@@ -194,6 +202,7 @@ export function LiveStudentInspectorSheet({
     setRemoteVideoStream(null)
     setWebrtcConnected(false)
     setWebrtcState("idle")
+    setSignalingStage("waiting_offer")
     setHasLiveVideoTrack(false)
     setHasTurnConfig(null)
     setWebrtcErrorDetail(null)
@@ -204,6 +213,7 @@ export function LiveStudentInspectorSheet({
     setStudentOnline(initialOnlineRef.current)
     webrtcRetryCountRef.current = 0
     lastRemoteOfferSdpRef.current = null
+    activeOfferIdRef.current = null
     pendingIceRef.current = []
     iceServersRef.current = []
 
@@ -225,6 +235,7 @@ export function LiveStudentInspectorSheet({
     let httpHeartbeatTimer: ReturnType<typeof setInterval> | null = null
     let httpIceFlushTimer: ReturnType<typeof setTimeout> | null = null
     let offerWatchdogTimer: ReturnType<typeof setTimeout> | null = null
+    let connectingTimeoutTimer: ReturnType<typeof setTimeout> | null = null
     let disconnectGraceTimer: ReturnType<typeof setTimeout> | null = null
     let usingHttpFallback = false
     let everOpenedWs = false
@@ -254,6 +265,13 @@ export function LiveStudentInspectorSheet({
       }
     }
 
+    const clearConnectingTimeout = () => {
+      if (connectingTimeoutTimer) {
+        clearTimeout(connectingTimeoutTimer)
+        connectingTimeoutTimer = null
+      }
+    }
+
     const clearDisconnectGrace = () => {
       if (disconnectGraceTimer) {
         clearTimeout(disconnectGraceTimer)
@@ -276,10 +294,17 @@ export function LiveStudentInspectorSheet({
       }
     }
 
-    const applyIceServers = (servers: RTCIceServer[] | undefined) => {
+    const applyIceServers = (
+      servers: RTCIceServer[] | undefined,
+      isBootstrap = false,
+    ) => {
       if (!Array.isArray(servers)) return
-      iceServersRef.current = servers
-      setHasTurnConfig(iceServersHaveTurn(servers))
+      if (servers.length > 0) {
+        iceServersRef.current = servers
+        setHasTurnConfig(iceServersHaveTurn(servers))
+      } else if (isBootstrap && iceServersRef.current.length === 0) {
+        setHasTurnConfig(false)
+      }
     }
 
     const updateStudentOnline = (online: boolean) => {
@@ -297,8 +322,12 @@ export function LiveStudentInspectorSheet({
       }
     }
 
-    const closePcSync = (options?: { keepStream?: boolean }) => {
+    const closePcSync = (options?: {
+      keepStream?: boolean
+      preservePendingIceForOfferId?: string
+    }) => {
       clearDisconnectGrace()
+      clearConnectingTimeout()
       detachActiveTrack()
       if (pcRef.current) {
         const old = pcRef.current
@@ -314,7 +343,15 @@ export function LiveStudentInspectorSheet({
         }
       }
       lastRemoteOfferSdpRef.current = null
-      pendingIceRef.current = []
+      activeOfferIdRef.current = null
+      if (options?.preservePendingIceForOfferId) {
+        const targetOfferId = options.preservePendingIceForOfferId
+        pendingIceRef.current = pendingIceRef.current.filter(
+          (entry) => !entry.offerId || entry.offerId === targetOfferId,
+        )
+      } else {
+        pendingIceRef.current = []
+      }
       setWebrtcConnected(false)
       if (!options?.keepStream) {
         setRemoteVideoStream(null)
@@ -339,11 +376,58 @@ export function LiveStudentInspectorSheet({
         if (pc && pc.signalingState !== "closed") {
           return
         }
+        setSignalingStage("waiting_offer")
         setWebrtcState("connecting")
         sendInspectorSignalRef.current({
           signal_type: "proctor_webrtc_request",
         })
       }, OFFER_WATCHDOG_MS)
+    }
+
+    const startConnectingTimeout = (pc: RTCPeerConnection) => {
+      clearConnectingTimeout()
+      connectingTimeoutTimer = setTimeout(() => {
+        connectingTimeoutTimer = null
+        if (
+          disposed ||
+          pcRef.current !== pc ||
+          !inspectorChannelReadyRef.current
+        ) {
+          return
+        }
+        const isLive =
+          pc.connectionState === "connected" ||
+          pc.iceConnectionState === "connected" ||
+          pc.iceConnectionState === "completed"
+        if (isLive) return
+
+        if (webrtcRetryCountRef.current < MAX_WEBRTC_RETRIES) {
+          webrtcRetryCountRef.current += 1
+          setWebrtcState("reconnecting")
+          setSignalingStage("waiting_offer")
+          void enqueueKeyedAsyncOp(
+            pcQueueRef.current,
+            activeSessionId,
+            async () => {
+              if (disposed || pcRef.current !== pc) return
+              closePcSync({ keepStream: true })
+              sendInspectorSignalRef.current({
+                signal_type: "proctor_webrtc_request",
+              })
+              scheduleOfferWatchdog()
+            },
+          )
+        } else {
+          setWebrtcConnected(false)
+          setWebrtcState("failed")
+          const hasTurn = iceServersHaveTurn(iceServersRef.current)
+          setWebrtcErrorDetail(
+            iceServersRef.current.length === 0 || !hasTurn
+              ? "Hết thời gian thiết lập kết nối video (NAT/Firewall). Máy chủ chưa cấu hình TURN hoặc chưa nhận được cấu hình ICE."
+              : "Hết thời gian thiết lập kết nối video WebRTC. Nhấn 'Kết nối lại' để thử lại.",
+          )
+        }
+      }, CONNECTING_TIMEOUT_MS)
     }
 
     resetRecoveryRef.current = () => {
@@ -364,6 +448,7 @@ export function LiveStudentInspectorSheet({
           pc.iceConnectionState === "connected" ||
           pc.iceConnectionState === "completed")
       if (!isConnected) {
+        setSignalingStage("waiting_offer")
         setWebrtcState("connecting")
         void enqueueKeyedAsyncOp(
           pcQueueRef.current,
@@ -380,8 +465,13 @@ export function LiveStudentInspectorSheet({
       }
     }
 
-    const queueHttpBatch = (items: WatcherProctorSignalPayloadItem[]) => {
+    const queueHttpBatch = (
+      items: WatcherProctorSignalPayloadItem[],
+      options?: { includeIce?: boolean },
+    ) => {
       if (disposed || items.length === 0) return
+      const includeIce =
+        options?.includeIce ?? iceServersRef.current.length === 0
       httpSendInFlight = httpSendInFlight
         .then(async () => {
           if (disposed) return
@@ -389,9 +479,10 @@ export function LiveStudentInspectorSheet({
             activeSessionId,
             watcherId,
             items,
+            { includeIce },
           )
           if (disposed) return
-          applyIceServers(res.ice_servers)
+          applyIceServers(res.ice_servers, includeIce)
           updateStudentOnline(Boolean(res.student_online))
           if (items.some((i) => i.signal_type === "proctor_message")) {
             if (res.delivered) {
@@ -454,10 +545,11 @@ export function LiveStudentInspectorSheet({
       }
 
       if (msg.type === "inspector_connected") {
-        applyIceServers(msg.ice_servers)
+        applyIceServers(msg.ice_servers, true)
         const online = Boolean(msg.student_online)
         updateStudentOnline(online)
         if (online) {
+          setSignalingStage("waiting_offer")
           setWebrtcState("connecting")
           requestSnapshotOnly()
           // Backend connect_watcher already broadcasts proctor_watch_state;
@@ -470,6 +562,7 @@ export function LiveStudentInspectorSheet({
         if (online) {
           webrtcRetryCountRef.current = 0
           setWebrtcErrorDetail(null)
+          setSignalingStage("waiting_offer")
           setWebrtcState("connecting")
           requestSnapshotOnly()
           scheduleOfferWatchdog()
@@ -490,7 +583,12 @@ export function LiveStudentInspectorSheet({
         msg.payload &&
         typeof RTCPeerConnection !== "undefined"
       ) {
-        const offerPayload = msg.payload as RTCSessionDescriptionInit
+        const rawOffer = msg.payload as RTCSessionDescriptionInit & {
+          offer_id?: unknown
+        }
+        const incomingOfferId =
+          typeof rawOffer.offer_id === "string" ? rawOffer.offer_id : undefined
+        const { offer_id: _ignoredOfferId, ...cleanOffer } = rawOffer
         await enqueueKeyedAsyncOp(
           pcQueueRef.current,
           activeSessionId,
@@ -499,8 +597,8 @@ export function LiveStudentInspectorSheet({
             const existingPc = pcRef.current
             if (
               existingPc &&
-              offerPayload.sdp &&
-              lastRemoteOfferSdpRef.current === offerPayload.sdp &&
+              cleanOffer.sdp &&
+              lastRemoteOfferSdpRef.current === cleanOffer.sdp &&
               existingPc.connectionState !== "failed" &&
               existingPc.connectionState !== "closed"
             ) {
@@ -509,16 +607,18 @@ export function LiveStudentInspectorSheet({
 
             clearOfferWatchdog()
             setWebrtcErrorDetail(null)
+            setSignalingStage("negotiating_ice")
             setWebrtcState(
               webrtcRetryCountRef.current > 0 ? "reconnecting" : "connecting",
             )
-            closePcSync()
+            closePcSync({ preservePendingIceForOfferId: incomingOfferId })
 
             const pc = new RTCPeerConnection({
               iceServers: iceServersRef.current,
             })
             pcRef.current = pc
-            lastRemoteOfferSdpRef.current = offerPayload.sdp ?? null
+            lastRemoteOfferSdpRef.current = cleanOffer.sdp ?? null
+            activeOfferIdRef.current = incomingOfferId ?? null
 
             pc.ontrack = (trackEvt) => {
               if (pcRef.current !== pc || disposed) return
@@ -537,7 +637,9 @@ export function LiveStudentInspectorSheet({
                   pc.iceConnectionState === "completed" ||
                   pc.connectionState === "connected"
                 ) {
+                  clearConnectingTimeout()
                   setWebrtcConnected(true)
+                  setSignalingStage("streaming")
                   setWebrtcState("connected")
                   setWebrtcErrorDetail(null)
                 }
@@ -568,7 +670,10 @@ export function LiveStudentInspectorSheet({
               if (iceEvt.candidate && inspectorChannelReadyRef.current) {
                 sendInspectorSignalRef.current({
                   signal_type: "proctor_webrtc_ice",
-                  payload: iceEvt.candidate.toJSON(),
+                  payload: {
+                    ...iceEvt.candidate.toJSON(),
+                    ...(incomingOfferId ? { offer_id: incomingOfferId } : {}),
+                  },
                 })
               }
             }
@@ -585,7 +690,9 @@ export function LiveStudentInspectorSheet({
               ) {
                 clearDisconnectGrace()
                 clearOfferWatchdog()
+                clearConnectingTimeout()
                 setWebrtcConnected(true)
+                setSignalingStage("streaming")
                 setWebrtcState("connected")
                 setWebrtcErrorDetail(null)
                 webrtcRetryCountRef.current = 0
@@ -612,6 +719,7 @@ export function LiveStudentInspectorSheet({
                     if (stillNotLive) {
                       if (webrtcRetryCountRef.current < MAX_WEBRTC_RETRIES) {
                         webrtcRetryCountRef.current += 1
+                        setSignalingStage("waiting_offer")
                         sendInspectorSignalRef.current({
                           signal_type: "proctor_webrtc_request",
                         })
@@ -636,12 +744,14 @@ export function LiveStudentInspectorSheet({
 
               if (connState === "failed" || iceState === "failed") {
                 clearDisconnectGrace()
+                clearConnectingTimeout()
                 setWebrtcConnected(false)
                 if (
                   webrtcRetryCountRef.current < MAX_WEBRTC_RETRIES &&
                   inspectorChannelReadyRef.current
                 ) {
                   webrtcRetryCountRef.current += 1
+                  setSignalingStage("waiting_offer")
                   setWebrtcState("reconnecting")
                   void enqueueKeyedAsyncOp(
                     pcQueueRef.current,
@@ -669,6 +779,7 @@ export function LiveStudentInspectorSheet({
 
               if (connState === "closed") {
                 clearDisconnectGrace()
+                clearConnectingTimeout()
                 setWebrtcConnected(false)
                 if (pcRef.current === pc) {
                   setRemoteVideoStream(null)
@@ -682,14 +793,21 @@ export function LiveStudentInspectorSheet({
 
             try {
               await pc.setRemoteDescription(
-                new RTCSessionDescription(offerPayload),
+                new RTCSessionDescription(cleanOffer),
               )
               if (pcRef.current !== pc || disposed) return
               const queued = [...pendingIceRef.current]
               pendingIceRef.current = []
-              for (const cand of queued) {
+              for (const entry of queued) {
+                if (
+                  incomingOfferId &&
+                  entry.offerId &&
+                  entry.offerId !== incomingOfferId
+                ) {
+                  continue
+                }
                 await pc
-                  .addIceCandidate(new RTCIceCandidate(cand))
+                  .addIceCandidate(new RTCIceCandidate(entry.cand))
                   .catch(() => undefined)
               }
               const answer = await pc.createAnswer()
@@ -702,8 +820,13 @@ export function LiveStudentInspectorSheet({
               ) {
                 sendInspectorSignalRef.current({
                   signal_type: "proctor_webrtc_answer",
-                  payload: { type: answer.type, sdp: answer.sdp },
+                  payload: {
+                    type: answer.type,
+                    sdp: answer.sdp,
+                    ...(incomingOfferId ? { offer_id: incomingOfferId } : {}),
+                  },
                 })
+                startConnectingTimeout(pc)
               }
             } catch {
               if (pcRef.current === pc) {
@@ -717,19 +840,34 @@ export function LiveStudentInspectorSheet({
           },
         )
       } else if (msg.type === "proctor_webrtc_ice" && msg.payload) {
-        const cand = msg.payload as RTCIceCandidateInit
+        const rawCand = msg.payload as RTCIceCandidateInit & {
+          offer_id?: unknown
+        }
+        const candOfferId =
+          typeof rawCand.offer_id === "string" ? rawCand.offer_id : undefined
+        const { offer_id: _ignoredCandOfferId, ...cleanCand } = rawCand
         await enqueueKeyedAsyncOp(
           pcQueueRef.current,
           activeSessionId,
           async () => {
             if (disposed) return
+            if (
+              activeOfferIdRef.current &&
+              candOfferId &&
+              candOfferId !== activeOfferIdRef.current
+            ) {
+              return
+            }
             const pc = pcRef.current
             if (pc?.remoteDescription) {
               await pc
-                .addIceCandidate(new RTCIceCandidate(cand))
+                .addIceCandidate(new RTCIceCandidate(cleanCand))
                 .catch(() => undefined)
             } else {
-              pendingIceRef.current.push(cand)
+              pendingIceRef.current.push({
+                cand: cleanCand,
+                offerId: candOfferId,
+              })
             }
           },
         )
@@ -773,6 +911,7 @@ export function LiveStudentInspectorSheet({
         updateStudentOnline(true)
         webrtcRetryCountRef.current = 0
         setWebrtcErrorDetail(null)
+        setSignalingStage("waiting_offer")
         setWebrtcState("connecting")
         requestSnapshotOnly()
         scheduleOfferWatchdog()
@@ -870,15 +1009,17 @@ export function LiveStudentInspectorSheet({
             activeSessionId,
             watcherId,
             [{ signal_type: "watcher_online" }],
+            { includeIce: true },
           )
           if (disposed) return false
           httpBootstrapped = true
           httpCursorId = res.latest_id
-          applyIceServers(res.ice_servers)
+          applyIceServers(res.ice_servers, true)
           const online = Boolean(res.student_online)
           updateStudentOnline(online)
           setWsConnected(true)
           if (online) {
+            setSignalingStage("waiting_offer")
             setWebrtcState("connecting")
             scheduleOfferWatchdog()
           }
@@ -899,16 +1040,18 @@ export function LiveStudentInspectorSheet({
             await runBootstrapAttempt()
             return
           }
+          const needIce = iceServersRef.current.length === 0
           const pollRes = await MonitoringService.pollInspectorProctorSignals(
             activeSessionId,
             watcherId,
             httpCursorId,
+            { includeIce: needIce },
           )
           if (disposed) return
           if (typeof pollRes.latest_id === "number") {
             httpCursorId = Math.max(httpCursorId ?? 0, pollRes.latest_id)
           }
-          applyIceServers(pollRes.ice_servers)
+          applyIceServers(pollRes.ice_servers, needIce)
           updateStudentOnline(Boolean(pollRes.student_online))
           setWsConnected(true)
           for (const sig of pollRes.signals ?? []) {
@@ -942,6 +1085,7 @@ export function LiveStudentInspectorSheet({
             activeSessionId,
             watcherId,
             [{ signal_type: "watcher_heartbeat" }],
+            { includeIce: iceServersRef.current.length === 0 },
           ).catch(() => undefined)
         }, HTTP_HEARTBEAT_INTERVAL_MS)
         httpPollTimer = setTimeout(() => {
@@ -1087,6 +1231,7 @@ export function LiveStudentInspectorSheet({
       resetRecoveryRef.current = () => {}
       clearWsHandshakeTimer()
       clearOfferWatchdog()
+      clearConnectingTimeout()
       clearDisconnectGrace()
       if (pingTimer) {
         clearInterval(pingTimer)
@@ -1102,6 +1247,7 @@ export function LiveStudentInspectorSheet({
           activeSessionId,
           watcherId,
           [{ signal_type: "watcher_offline" }],
+          { includeIce: false },
         ).catch(() => undefined)
       } else if (usingHttpFallback) {
         clearHttpTimers()
@@ -1310,7 +1456,9 @@ export function LiveStudentInspectorSheet({
                     {webrtcErrorDetail
                       ? webrtcErrorDetail
                       : studentOnline
-                        ? "Đang chờ khung hình trực tiếp từ thiết bị sinh viên..."
+                        ? signalingStage === "negotiating_ice"
+                          ? "Đã nhận tín hiệu từ sinh viên, đang thiết lập luồng video (ICE/TURN)..."
+                          : "Đang chờ tín hiệu camera từ thiết bị sinh viên..."
                         : "Sinh viên chưa mở luồng camera trực tiếp hoặc đã rời phòng thi."}
                   </p>
                   {hasTurnConfig === false &&

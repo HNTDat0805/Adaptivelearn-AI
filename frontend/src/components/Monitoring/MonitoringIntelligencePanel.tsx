@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import {
   Activity,
   AlertCircle,
@@ -7,20 +7,13 @@ import {
   Clock,
   Compass,
   Eye,
-  Info,
-  RefreshCw,
   ShieldAlert,
-  Sparkles,
   Users,
 } from "lucide-react"
-import { useEffect, useRef } from "react"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import useCustomToast from "@/hooks/useCustomToast"
 import {
-  type GeminiAnalysisDTO,
   type MonitoringAggregateDTO,
   MonitoringService,
   type MonitoringSessionDetailDTO,
@@ -192,48 +185,29 @@ function buildRealtimeDeterministicReport(
   return parts.join(" ")
 }
 
-function GeminiAnalysisCard({
-  latest,
+function RealtimeSummaryCard({
   aggregate,
   detail,
-  onTrigger,
-  isPending,
 }: {
-  latest: GeminiAnalysisDTO | undefined
   aggregate: MonitoringAggregateDTO | null
   detail: MonitoringSessionDetailDTO | undefined
-  onTrigger: (force: boolean) => void
-  isPending: boolean
 }) {
   const autoReportText = buildRealtimeDeterministicReport(aggregate, detail)
   return (
     <Card className="p-4 space-y-4 border-primary/25 bg-card">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap">
-          <Sparkles className="size-4 text-primary" aria-hidden="true" />
+          <Brain className="size-4 text-primary" aria-hidden="true" />
           <h4 className="font-semibold text-sm text-foreground">
-            Tóm tắt Quan sát bằng Trợ lý AI
+            Tóm tắt Quan sát Thời gian thực
           </h4>
           <Badge variant="outline" className="text-[10px]">
-            Tự động thời gian thực
+            Tự động theo quy tắc
           </Badge>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 text-xs gap-1.5"
-          disabled={isPending}
-          onClick={() => onTrigger(true)}
-        >
-          <RefreshCw
-            className={`size-3.5 ${isPending ? "animate-spin" : ""}`}
-            aria-hidden="true"
-          />
-          {isPending ? "Đang phân tích..." : "Làm mới phân tích AI"}
-        </Button>
       </div>
 
-      {!latest && autoReportText && (
+      {autoReportText ? (
         <div className="rounded-lg bg-muted/50 border p-3 text-xs leading-relaxed text-foreground space-y-1">
           <div className="font-semibold text-primary flex items-center gap-1.5">
             <Brain className="size-3.5 shrink-0" aria-hidden="true" />
@@ -241,189 +215,16 @@ function GeminiAnalysisCard({
           </div>
           <p>{autoReportText}</p>
         </div>
-      )}
-
-      {!latest && !autoReportText && (
+      ) : (
         <div className="rounded-lg border border-dashed p-4 text-xs text-muted-foreground flex items-center gap-2">
           <Brain
             className="size-4 shrink-0 text-primary/70"
             aria-hidden="true"
           />
           <span>
-            Hệ thống đang theo dõi thời gian thực và sẽ tự động phân tích, báo
-            cáo ngay khi ghi nhận dấu hiệu bất thường.
+            Hệ thống đang theo dõi thời gian thực và sẽ tự động tổng hợp báo cáo
+            khi có dữ liệu quan sát.
           </span>
-        </div>
-      )}
-
-      {latest && latest.status !== "COMPLETED" && (
-        <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-foreground flex items-center gap-1.5">
-              <AlertCircle
-                className="size-3.5 text-warning"
-                aria-hidden="true"
-              />
-              Báo cáo phân tích tự động (Chế độ quy tắc thời gian thực)
-            </span>
-          </div>
-          {autoReportText && (
-            <p className="text-foreground leading-relaxed">{autoReportText}</p>
-          )}
-          <p className="text-muted-foreground text-[11px]">
-            {latest.error_message ||
-              "Trợ lý Gemini đang tạm tắt hoặc chưa phản hồi; hệ thống đang sử dụng bộ phân tích quy tắc thời gian thực."}
-          </p>
-        </div>
-      )}
-
-      {latest && latest.status === "COMPLETED" && (
-        <div className="space-y-4">
-          {latest.analyzed_at && (
-            <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] text-muted-foreground">
-              <span>
-                Cập nhật: {new Date(latest.analyzed_at).toLocaleString("vi-VN")}
-              </span>
-            </div>
-          )}
-
-          <div className="rounded-lg bg-muted/50 border p-3 text-xs leading-relaxed text-foreground">
-            {latest.structured_output?.analysis_summary ||
-              latest.analysis_summary}
-          </div>
-
-          {latest.structured_output && (
-            <>
-              {/* Engagement Signal Breakdown */}
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="rounded-lg border p-2.5 text-xs space-y-1">
-                  <div className="font-medium text-muted-foreground">
-                    Hiện diện khuôn mặt
-                  </div>
-                  <div className="text-foreground">
-                    {latest.structured_output.engagement_signals.face_presence}
-                  </div>
-                </div>
-                <div className="rounded-lg border p-2.5 text-xs space-y-1">
-                  <div className="font-medium text-muted-foreground">
-                    Hướng đầu
-                  </div>
-                  <div className="text-foreground">
-                    {latest.structured_output.engagement_signals.head_direction}
-                  </div>
-                </div>
-                <div className="rounded-lg border p-2.5 text-xs space-y-1">
-                  <div className="font-medium text-muted-foreground">
-                    Hướng nhìn ngoài màn hình (ước lượng)
-                  </div>
-                  <div className="text-foreground">
-                    {
-                      latest.structured_output.engagement_signals
-                        .possible_off_screen_gaze
-                    }
-                  </div>
-                </div>
-                <div className="rounded-lg border p-2.5 text-xs space-y-1">
-                  <div className="font-medium text-muted-foreground">
-                    Đánh giá chất lượng dữ liệu
-                  </div>
-                  <div className="text-foreground">
-                    {latest.structured_output.engagement_signals.data_quality}
-                  </div>
-                </div>
-              </div>
-
-              {/* Notable Observations */}
-              {latest.structured_output.observations.length > 0 && (
-                <div className="space-y-2">
-                  <h5 className="text-xs font-semibold text-foreground">
-                    Chuỗi tín hiệu đáng chú ý (
-                    {latest.structured_output.observations.length})
-                  </h5>
-                  <div className="space-y-1.5">
-                    {latest.structured_output.observations.map((obs, idx) => (
-                      <div
-                        key={`${obs.event_type}-${idx}`}
-                        className="rounded border p-2.5 text-xs space-y-1 bg-background"
-                      >
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className="font-semibold text-foreground">
-                            {EVENT_TYPE_LABELS[obs.event_type] ||
-                              obs.event_type}{" "}
-                            (x
-                            {obs.frequency})
-                          </span>
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] font-mono"
-                          >
-                            Tin cậy: {Math.round(obs.confidence * 100)}%
-                          </Badge>
-                        </div>
-                        <p className="text-muted-foreground">
-                          {obs.interpretation}
-                        </p>
-                        <div className="text-[10px] text-muted-foreground font-mono">
-                          {obs.time_range.start} → {obs.time_range.end}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Supportive Instructor Recommendations */}
-              {latest.structured_output.recommendations.length > 0 && (
-                <div className="space-y-2">
-                  <h5 className="text-xs font-semibold text-foreground">
-                    Đề xuất hỗ trợ cho giảng viên
-                  </h5>
-                  <div className="space-y-1.5">
-                    {latest.structured_output.recommendations.map(
-                      (rec, idx) => (
-                        <div
-                          key={`${rec.priority}-${idx}`}
-                          className="rounded border border-primary/20 bg-primary/5 p-2.5 text-xs space-y-1"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-foreground">
-                              {rec.action}
-                            </span>
-                            <Badge
-                              variant={
-                                rec.priority === "high"
-                                  ? "destructive"
-                                  : rec.priority === "medium"
-                                    ? "default"
-                                    : "secondary"
-                              }
-                              className="text-[10px] uppercase"
-                            >
-                              Ưu tiên: {rec.priority}
-                            </Badge>
-                          </div>
-                          <p className="text-muted-foreground">{rec.reason}</p>
-                        </div>
-                      ),
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Explicit Analysis Limitations */}
-              <div className="rounded-lg border bg-muted/40 p-3 text-xs space-y-1">
-                <div className="font-semibold text-foreground flex items-center gap-1.5">
-                  <Info className="size-3.5 text-primary" aria-hidden="true" />
-                  Giới hạn &amp; Lưu ý diễn giải dữ liệu
-                </div>
-                <ul className="list-disc pl-4 space-y-0.5 text-muted-foreground">
-                  {latest.structured_output.limitations.map((lim, idx) => (
-                    <li key={`${idx}-${lim.slice(0, 12)}`}>{lim}</li>
-                  ))}
-                </ul>
-              </div>
-            </>
-          )}
         </div>
       )}
     </Card>
@@ -435,10 +236,6 @@ export function MonitoringIntelligencePanel({
   studentName,
   assessmentTitle,
 }: MonitoringIntelligencePanelProps) {
-  const queryClient = useQueryClient()
-  const { showSuccessToast, showErrorToast } = useCustomToast()
-  const autoTriggeredKeyRef = useRef<string>("")
-
   const {
     data: detail,
     isLoading: loadingDetail,
@@ -463,67 +260,12 @@ export function MonitoringIntelligencePanel({
     data: analysesData,
     isLoading: loadingAnalyses,
     isError: errorAnalyses,
-    refetch,
   } = useQuery({
     queryKey: ["monitoringSessionAnalyses", sessionId],
     queryFn: () => MonitoringService.listSessionAnalyses(sessionId),
     enabled: Boolean(sessionId),
     refetchInterval: () => (detail?.status === "ACTIVE" ? 4000 : false),
   })
-
-  const analyzeMutation = useMutation({
-    mutationFn: (force: boolean) =>
-      MonitoringService.analyzeSessionWithGemini(sessionId, force),
-    onSuccess: (res) => {
-      if (res.status === "COMPLETED") {
-        showSuccessToast("Đã hoàn tất tóm tắt AI cho phiên quan sát.")
-      }
-      void queryClient.invalidateQueries({
-        queryKey: ["monitoringSessionAnalyses", sessionId],
-      })
-      void refetch()
-    },
-    onError: (err: unknown) => {
-      const msg =
-        err instanceof Error ? err.message : "Không thể kích hoạt tóm tắt AI."
-      showErrorToast(msg)
-    },
-  })
-
-  useEffect(() => {
-    if (
-      !sessionId ||
-      loadingDetail ||
-      loadingAnalyses ||
-      analyzeMutation.isPending
-    ) {
-      return
-    }
-    const anomalyCount = detail?.anomalies_count ?? 0
-    const requiresAttention =
-      analysesData?.aggregate?.observation_status ===
-        "OBSERVATION_REQUIRES_ATTENTION" || anomalyCount > 0
-    const hasCompletedAnalysis = analysesData?.analyses?.some(
-      (a) => a.status === "COMPLETED",
-    )
-    const triggerKey = `${sessionId}:${anomalyCount}`
-    if (
-      requiresAttention &&
-      !hasCompletedAnalysis &&
-      autoTriggeredKeyRef.current !== triggerKey
-    ) {
-      autoTriggeredKeyRef.current = triggerKey
-      analyzeMutation.mutate(false)
-    }
-  }, [
-    sessionId,
-    loadingDetail,
-    loadingAnalyses,
-    detail?.anomalies_count,
-    analysesData?.aggregate?.observation_status,
-    analysesData?.analyses,
-    analyzeMutation,
-  ])
 
   if (loadingDetail || loadingAnalyses) {
     return (
@@ -556,7 +298,6 @@ export function MonitoringIntelligencePanel({
 
   const aggregate: MonitoringAggregateDTO | null =
     analysesData?.aggregate ?? null
-  const latestGemini = analysesData?.analyses?.[0]
   const totalSegDur = Math.max(
     1,
     (aggregate?.timeline_segments ?? []).reduce(
@@ -578,7 +319,7 @@ export function MonitoringIntelligencePanel({
         </div>
         <p className="text-[11px] text-muted-foreground leading-relaxed">
           Mọi thông số quan sát qua camera (khuôn mặt, hướng đầu, hướng nhìn) và
-          bản tóm tắt AI chỉ phục vụ giảng viên xem xét hỗ trợ người học. Hệ
+          báo cáo tổng hợp chỉ phục vụ giảng viên xem xét hỗ trợ người học. Hệ
           thống không tự động trừ điểm hay kết luận vi phạm.
         </p>
       </div>
@@ -720,14 +461,8 @@ export function MonitoringIntelligencePanel({
           )}
       </Card>
 
-      {/* Gemini AI Analysis Card */}
-      <GeminiAnalysisCard
-        latest={latestGemini}
-        aggregate={aggregate}
-        detail={detail}
-        onTrigger={(force) => analyzeMutation.mutate(force)}
-        isPending={analyzeMutation.isPending}
-      />
+      {/* Realtime Deterministic Summary Card */}
+      <RealtimeSummaryCard aggregate={aggregate} detail={detail} />
 
       {/* Chronological Canonical Monitoring Events */}
       {eventsData && eventsData.items.length > 0 && (
