@@ -6,7 +6,7 @@ export const Route = createFileRoute("/_layout/user/analytics")({
   head: () => ({
     meta: [
       {
-        title: "Phân tích Học tập & Mức độ Thành thạo - AdaptiveLearn AI",
+        title: "Phân tích Học tập & Mức độ Thành thạo - eduFocus",
       },
     ],
   }),

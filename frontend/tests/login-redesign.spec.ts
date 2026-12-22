@@ -29,8 +29,8 @@ test.describe("Centered LMS Login Page Redesign", () => {
     await expect(footer).toBeVisible()
 
     // Brand content & tagline above card
-    await expect(brand.getByText("Adaptive")).toBeVisible()
-    await expect(brand.getByText("Learn")).toBeVisible()
+    await expect(brand.getByText("edu")).toBeVisible()
+    await expect(brand.getByText("Focus")).toBeVisible()
     await expect(
       brand.getByText("Nền tảng học tập trực tuyến thông minh"),
     ).toBeVisible()
@@ -52,7 +52,7 @@ test.describe("Centered LMS Login Page Redesign", () => {
 
     // Footer outside login card
     const currentYear = String(new Date().getFullYear())
-    await expect(footer.getByText("AdaptiveLearn AI")).toBeVisible()
+    await expect(footer.getByText("eduFocus")).toBeVisible()
     await expect(footer.getByText(`© ${currentYear}`)).toBeVisible()
     await expect(
       footer.getByText(

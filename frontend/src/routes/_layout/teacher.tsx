@@ -38,6 +38,7 @@ import {
   type LessonResponse,
   LessonsService,
 } from "@/client"
+import { client } from "@/client/client.gen"
 import {
   BackNavButton,
   ErrorStateCard,
@@ -103,7 +104,7 @@ export const Route = createFileRoute("/_layout/teacher")({
   head: () => ({
     meta: [
       {
-        title: "Quản lý Lớp học - AdaptiveLearn AI",
+        title: "Quản lý Lớp học - eduFocus",
       },
     ],
   }),
@@ -175,6 +176,8 @@ function TeacherDashboardPage() {
   const [newLessonDesc, setNewLessonDesc] = useState("")
   const [newVideoTitle, setNewVideoTitle] = useState("")
   const [newVideoPath, setNewVideoPath] = useState("")
+  const [uploadVideoFile, setUploadVideoFile] = useState<File | null>(null)
+  const uploadVideoInputRef = useRef<HTMLInputElement | null>(null)
   const [uploadDocTitle, setUploadDocTitle] = useState("")
   const [uploadDocFile, setUploadDocFile] = useState<File | null>(null)
   const uploadDocInputRef = useRef<HTMLInputElement | null>(null)
@@ -706,6 +709,72 @@ function TeacherDashboardPage() {
       void refetchAuthorLessonDetail()
     },
     onError: () => toast.error("Không thể đính kèm video"),
+  })
+
+  const uploadVideoMutation = useMutation({
+    mutationFn: async (fileOverride?: File) => {
+      const targetFile = fileOverride ?? uploadVideoFile
+      if (!targetFile) {
+        throw new Error("Vui lòng chọn tệp video để tải lên")
+      }
+      let targetLessonId =
+        effectiveAuthorLessonId || authorLessonsData?.items?.[0]?.id || ""
+      if (!targetLessonId) {
+        if (!authorCourseId) {
+          throw new Error("Chưa chọn khóa học để tải video lên")
+        }
+        const autoLessonTitle =
+          newLessonTitle.trim() || newVideoTitle.trim() || "Bài học 1"
+        const createdLessonRes =
+          await CoursesService.createLessonApiV1CoursesCourseIdLessonsPost({
+            path: { course_id: authorCourseId },
+            body: {
+              title: autoLessonTitle,
+              description: newLessonDesc.trim() || null,
+            },
+          })
+        targetLessonId = createdLessonRes.data.id
+        registerCreatedAuthorLesson(createdLessonRes.data)
+        setNewLessonTitle("")
+        setNewLessonDesc("")
+        void refetchAuthorLessons()
+      }
+      const formData = new FormData()
+      formData.append("file", targetFile)
+      formData.append("title", newVideoTitle.trim() || targetFile.name)
+      const res = await client.instance.post(
+        `/api/v1/lessons/${targetLessonId}/videos/upload`,
+        formData,
+        { headers: { "Content-Type": "multipart/form-data" } },
+      )
+      return res.data
+    },
+    onSuccess: () => {
+      toast.success("Đã tải lên video bài giảng")
+      setNewVideoTitle("")
+      setNewVideoPath("")
+      setUploadVideoFile(null)
+      if (uploadVideoInputRef.current) {
+        uploadVideoInputRef.current.value = ""
+      }
+      void refetchAuthorLessons()
+      void refetchAuthorLessonDetail()
+    },
+    onError: () => toast.error("Không thể tải lên video bài giảng"),
+  })
+
+  const deleteVideoMutation = useMutation({
+    mutationFn: async (videoId: string) => {
+      await ContentService.deleteVideoApiV1VideosVideoIdDelete({
+        path: { video_id: videoId },
+      })
+    },
+    onSuccess: () => {
+      toast.success("Đã xóa video bài giảng")
+      void refetchAuthorLessons()
+      void refetchAuthorLessonDetail()
+    },
+    onError: () => toast.error("Không thể xóa video"),
   })
 
   const uploadDocumentMutation = useMutation({
@@ -1853,7 +1922,7 @@ function TeacherDashboardPage() {
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                           <Input
                             aria-label="Đường dẫn lưu trữ hoặc URL video"
-                            placeholder="Đường dẫn lưu trữ / URL video"
+                            placeholder="URL video (YouTube/MP4) hoặc tải tệp lên bên dưới"
                             value={newVideoPath}
                             onChange={(e) => setNewVideoPath(e.target.value)}
                             className="h-9 text-xs"
@@ -1872,6 +1941,48 @@ function TeacherDashboardPage() {
                           >
                             <Video className="size-3.5" aria-hidden="true" />
                             Đính kèm
+                          </Button>
+                        </div>
+                        <input
+                          ref={uploadVideoInputRef}
+                          type="file"
+                          accept=".mp4,.webm,.mov,.ogg"
+                          aria-label="Chọn tệp video để tải lên"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0] || null
+                            setUploadVideoFile(file)
+                            if (file) {
+                              uploadVideoMutation.mutate(file)
+                            }
+                          }}
+                          className="hidden"
+                        />
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs gap-1.5"
+                            disabled={uploadVideoMutation.isPending}
+                            onClick={() => uploadVideoInputRef.current?.click()}
+                          >
+                            {uploadVideoMutation.isPending ? (
+                              <>
+                                <Loader2
+                                  className="size-3.5 animate-spin"
+                                  aria-hidden="true"
+                                />
+                                Đang tải video...
+                              </>
+                            ) : (
+                              <>
+                                <Upload
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                                Tải tệp video (MP4/WEBM/MOV/OGG)
+                              </>
+                            )}
                           </Button>
                         </div>
                       </div>
@@ -2150,9 +2261,23 @@ function TeacherDashboardPage() {
                               {authorLessonDetail.videos.map((vid) => (
                                 <div
                                   key={vid.id}
-                                  className="text-xs text-muted-foreground bg-secondary/40 rounded px-2.5 py-1.5 truncate"
+                                  className="flex items-center justify-between gap-2 text-xs text-muted-foreground bg-secondary/40 rounded px-2.5 py-1.5"
                                 >
-                                  {vid.title} — {vid.storage_path}
+                                  <span className="truncate">
+                                    {vid.title} — {vid.storage_path}
+                                  </span>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label={`Xóa video ${vid.title}`}
+                                    className="size-7 text-destructive shrink-0"
+                                    disabled={deleteVideoMutation.isPending}
+                                    onClick={() =>
+                                      deleteVideoMutation.mutate(vid.id)
+                                    }
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </Button>
                                 </div>
                               ))}
                             </div>

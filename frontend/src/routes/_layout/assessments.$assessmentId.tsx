@@ -49,7 +49,7 @@ export const Route = createFileRoute("/_layout/assessments/$assessmentId")({
   head: () => ({
     meta: [
       {
-        title: "Bài kiểm tra - AdaptiveLearn AI",
+        title: "Bài kiểm tra - eduFocus",
       },
     ],
   }),

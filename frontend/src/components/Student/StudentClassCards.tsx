@@ -109,10 +109,7 @@ export function EnrolledCourseCard({
     <Card
       data-testid={`enrolled-course-card-${course.course_id}`}
       className={cn(
-        "group flex h-full flex-col justify-between gap-0 overflow-hidden rounded-xl border border-border border-t-2 bg-surface py-0 shadow-none transition-colors duration-150 hover:border-border-strong",
-        isDone
-          ? "border-t-success"
-          : "border-t-brand-navy/85 dark:border-t-primary/70",
+        "group flex h-full flex-col justify-between gap-0 overflow-hidden rounded-xl border border-border/90 bg-surface py-0 shadow-none transition-colors duration-150 hover:border-primary/40",
       )}
     >
       <CardContent className="flex flex-1 flex-col justify-between gap-5 p-5">

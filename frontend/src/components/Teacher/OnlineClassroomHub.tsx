@@ -873,9 +873,9 @@ export function OnlineClassroomHub({
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 space-y-0.5">
-                          <h4 className="font-semibold text-base text-foreground truncate">
+                          <h3 className="font-semibold text-base text-foreground truncate">
                             {cls.name}
-                          </h4>
+                          </h3>
                           {cls.description && (
                             <p className="text-xs text-muted-foreground line-clamp-2">
                               {cls.description}

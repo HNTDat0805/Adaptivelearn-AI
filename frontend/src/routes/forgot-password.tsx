@@ -12,7 +12,7 @@ export const Route = createFileRoute("/forgot-password")({
   head: () => ({
     meta: [
       {
-        title: "Quên mật khẩu - AdaptiveLearn AI",
+        title: "Quên mật khẩu - eduFocus",
       },
     ],
   }),

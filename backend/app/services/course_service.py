@@ -74,6 +74,25 @@ def generate_slug(title: str) -> str:
     return slug or "course"
 
 
+def _is_external_url(path: str | None) -> bool:
+    """Return True if path is an external HTTP(S) URL rather than a storage key."""
+    if not path:
+        return False
+    lowered = path.strip().lower()
+    return lowered.startswith("http://") or lowered.startswith("https://")
+
+
+def _infer_video_media_type(path: str) -> str:
+    """Infer MIME type for an uploaded video file based on extension."""
+    ext = Path(path).suffix.lower()
+    return {
+        ".mp4": "video/mp4",
+        ".webm": "video/webm",
+        ".mov": "video/quicktime",
+        ".ogg": "video/ogg",
+    }.get(ext, "application/octet-stream")
+
+
 class CourseService:
     """Service orchestrating course, class, lesson, and content use-cases."""
 
@@ -265,6 +284,17 @@ class CourseService:
                         course_id,
                         exc,
                     )
+            for video in lesson.videos:
+                if not _is_external_url(video.storage_path):
+                    try:
+                        await self._storage.delete(video.storage_path)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to delete video %s during course delete %s: %s",
+                            video.storage_path,
+                            course_id,
+                            exc,
+                        )
         await self._repo.delete_course(course)
         logger.info("Course deleted: id=%s by user=%s", course_id, current_user.id)
 
@@ -729,6 +759,19 @@ class CourseService:
                     exc,
                 )
 
+        # Clean up storage for internally uploaded videos
+        for video in lesson.videos:
+            if not _is_external_url(video.storage_path):
+                try:
+                    await self._storage.delete(video.storage_path)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to delete storage video %s for video %s: %s",
+                        video.storage_path,
+                        video.id,
+                        exc,
+                    )
+
         await self._repo.delete_lesson(lesson)
         logger.info("Lesson deleted: id=%s by user=%s", lesson_id, current_user.id)
 
@@ -827,17 +870,145 @@ class CourseService:
 
         return await self._repo.update_video(video)
 
+    def _validate_uploaded_video(
+        self,
+        filename: str,
+        content_type: str,
+        file_size: int,
+    ) -> str:
+        """Verify uploaded video security: MIME, extension, size, path traversal."""
+        if any(ord(c) < 32 for c in filename):
+            raise ValidationError("Invalid characters detected in filename.")
+
+        safe_name = Path(filename).name.strip()
+        if not safe_name or ".." in filename or "/" in filename or "\\" in filename:
+            raise ValidationError("Invalid or unsafe filename detected.")
+
+        ext = Path(safe_name).suffix.lower()
+        if ext not in self._settings.ALLOWED_VIDEO_EXTENSIONS:
+            raise ValidationError(
+                f"Video extension '{ext}' is not permitted. Allowed: "
+                f"{', '.join(self._settings.ALLOWED_VIDEO_EXTENSIONS)}"
+            )
+
+        stem = Path(safe_name).stem
+        clean_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", stem) or "video"
+        sanitized_name = f"{clean_stem}{ext}"
+
+        clean_content_type = content_type.lower().split(";")[0].strip()
+        if (
+            clean_content_type != "application/octet-stream"
+            and clean_content_type not in self._settings.ALLOWED_VIDEO_MIME_TYPES
+        ):
+            raise ValidationError(
+                f"Video MIME type '{clean_content_type}' is not supported."
+            )
+
+        if file_size <= 0:
+            raise ValidationError("Uploaded video file is empty.")
+
+        if file_size > self._settings.MAX_VIDEO_UPLOAD_SIZE_BYTES:
+            max_mb = self._settings.MAX_VIDEO_UPLOAD_SIZE_BYTES // (1024 * 1024)
+            raise ValidationError(
+                f"Video size exceeds maximum permitted limit of {max_mb} MB."
+            )
+
+        return sanitized_name
+
+    async def upload_video(
+        self,
+        lesson_id: uuid.UUID,
+        file: UploadFile,
+        title: str,
+        description: str | None,
+        current_user: User,
+    ) -> Video:
+        """Securely validate, store, and attach an uploaded video file to a lesson."""
+        lesson = await self._repo.get_lesson_by_id(lesson_id, include_content=False)
+        if lesson is None:
+            raise NotFoundError(f"Lesson with ID {lesson_id} not found")
+
+        self._check_course_ownership(lesson.course, current_user)
+
+        chunk_size = 1024 * 1024
+        file_bytes = bytearray()
+        while chunk := await file.read(chunk_size):
+            file_bytes.extend(chunk)
+            if len(file_bytes) > self._settings.MAX_VIDEO_UPLOAD_SIZE_BYTES:
+                max_mb = self._settings.MAX_VIDEO_UPLOAD_SIZE_BYTES // (1024 * 1024)
+                raise ValidationError(
+                    f"Video size exceeds maximum permitted limit of {max_mb} MB."
+                )
+
+        contents = bytes(file_bytes)
+        raw_name = file.filename or "video.mp4"
+        content_type = file.content_type or "video/mp4"
+        safe_name = self._validate_uploaded_video(raw_name, content_type, len(contents))
+        resolved_mime = (
+            _infer_video_media_type(safe_name)
+            if content_type.lower().startswith("application/octet-stream")
+            else content_type.lower().split(";")[0].strip()
+        )
+
+        storage_key = (
+            f"courses/{lesson.course_id}/lessons/{lesson_id}/videos/"
+            f"{uuid.uuid4().hex}_{safe_name}"
+        )
+        await self._storage.upload(
+            file_data=contents,
+            destination_path=storage_key,
+            content_type=resolved_mime,
+        )
+
+        existing_videos = await self._repo.list_videos_by_lesson(lesson_id)
+        video = Video(
+            lesson_id=lesson_id,
+            title=title.strip(),
+            description=description.strip() if description else None,
+            storage_path=storage_key,
+            position=len(existing_videos) + 1,
+            status=ContentStatus.PUBLISHED.value,
+        )
+        return await self._repo.create_video(video)
+
+    async def stream_video(
+        self,
+        video_id: uuid.UUID,
+        current_user: User,
+    ) -> tuple[Video, AsyncIterator[bytes], int | None, str]:
+        """Authorize access and return a streaming handle for an uploaded video."""
+        video = await self.get_video(video_id, current_user)
+        if _is_external_url(video.storage_path):
+            raise ValidationError(
+                "External video URLs cannot be streamed through internal storage."
+            )
+        media_type = _infer_video_media_type(video.storage_path)
+        stream, content_length = await self._storage.open_download_stream(
+            video.storage_path
+        )
+        return video, stream, content_length, media_type
+
     async def delete_video(
         self,
         video_id: uuid.UUID,
         current_user: User,
     ) -> None:
-        """Delete video metadata record."""
+        """Delete video metadata record and remove uploaded storage file if internal."""
         video = await self._repo.get_video_by_id(video_id)
         if video is None:
             raise NotFoundError(f"Video with ID {video_id} not found")
 
         self._check_course_ownership(video.lesson.course, current_user)
+        if not _is_external_url(video.storage_path):
+            try:
+                await self._storage.delete(video.storage_path)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to delete storage video %s for video %s: %s",
+                    video.storage_path,
+                    video_id,
+                    exc,
+                )
         await self._repo.delete_video(video)
 
     # ==========================================================================

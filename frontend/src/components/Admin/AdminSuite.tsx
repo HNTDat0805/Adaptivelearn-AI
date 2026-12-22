@@ -18,7 +18,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import {
@@ -64,6 +64,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PasswordInput } from "@/components/ui/password-input"
 import {
   Select,
   SelectContent,
@@ -88,6 +89,7 @@ import {
   AdminService,
   type AdminUserItem,
 } from "@/services/adminService"
+import type { ServerMonitoringConfigDTO } from "@/lib/monitoring/config"
 import { MonitoringService } from "@/services/monitoringService"
 import {
   type TeacherClassItem,
@@ -1947,13 +1949,38 @@ function AdminClassesManagementSection() {
 function UserManagementSection() {
   const isCompactViewport = useMediaBelow(1024)
   const queryClient = useQueryClient()
+  const { user: currentAdmin } = useAuth()
   const [searchTerm, setSearchTerm] = useState("")
   const [roleFilter, setRoleFilter] = useState<string>("ALL")
   const [page, setPage] = useState<number>(1)
   const [selectedUser, setSelectedUser] = useState<AdminUserItem | null>(null)
+  const [editFullName, setEditFullName] = useState<string>("")
+  const [editEmail, setEditEmail] = useState<string>("")
+  const [editNewPassword, setEditNewPassword] = useState<string>("")
   const [editRole, setEditRole] = useState<string>(SystemRole.STUDENT)
   const [editActive, setEditActive] = useState<boolean>(true)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
+
+  // Create User Dialog State
+  const [isCreateUserOpen, setIsCreateUserOpen] = useState(false)
+  const [newUserFullName, setNewUserFullName] = useState("")
+  const [newUserEmail, setNewUserEmail] = useState("")
+  const [newUserPassword, setNewUserPassword] = useState("")
+  const [newUserRole, setNewUserRole] = useState<string>(SystemRole.STUDENT)
+  const [newUserActive, setNewUserActive] = useState<boolean>(true)
+
+  // Delete User Dialog State
+  const [deletingUser, setDeletingUser] = useState<AdminUserItem | null>(null)
+
+  const openManageUserDialog = (u: AdminUserItem) => {
+    setSelectedUser(u)
+    setEditFullName(u.full_name ?? "")
+    setEditEmail(u.email)
+    setEditNewPassword("")
+    setEditRole(resolveEditableRole(u))
+    setEditActive(u.is_active)
+    setIsDetailOpen(true)
+  }
 
   const resolveEditableRole = (u: AdminUserItem): string => {
     if (hasRole(u, SystemRole.ADMIN)) return SystemRole.ADMIN
@@ -1979,28 +2006,75 @@ function UserManagementSection() {
       }),
   })
 
+  const createUserMutation = useMutation({
+    mutationFn: () =>
+      AdminService.createUser({
+        email: newUserEmail.trim(),
+        password: newUserPassword,
+        full_name: newUserFullName.trim() || null,
+        roles: [newUserRole],
+        is_active: newUserActive,
+      }),
+    onSuccess: (created) => {
+      toast.success(`Đã tạo tài khoản ${created.email}`)
+      setIsCreateUserOpen(false)
+      setNewUserFullName("")
+      setNewUserEmail("")
+      setNewUserPassword("")
+      setNewUserRole(SystemRole.STUDENT)
+      setNewUserActive(true)
+      queryClient.invalidateQueries({ queryKey: ["adminUsers"] })
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getApiErrorMessage(err, "Không thể tạo tài khoản người dùng"),
+      )
+    },
+  })
+
   const updateUserMutation = useMutation({
     mutationFn: (params: {
       userId: string
+      full_name: string | null
+      email: string
+      new_password?: string
       roles: string[]
       is_active: boolean
     }) =>
       AdminService.updateUser(params.userId, {
+        full_name: params.full_name,
+        email: params.email,
+        ...(params.new_password ? { new_password: params.new_password } : {}),
         roles: params.roles,
         is_active: params.is_active,
       }),
     onSuccess: (updated) => {
       toast.success(`Đã cập nhật tài khoản ${updated.email}`)
       setSelectedUser(updated)
+      setEditNewPassword("")
       setIsDetailOpen(false)
       queryClient.invalidateQueries({ queryKey: ["adminUsers"] })
     },
     onError: (err: unknown) => {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Không thể cập nhật tài khoản người dùng"
-      toast.error(msg)
+      toast.error(
+        getApiErrorMessage(err, "Không thể cập nhật tài khoản người dùng"),
+      )
+    },
+  })
+
+  const deleteUserMutation = useMutation({
+    mutationFn: (userId: string) => AdminService.deleteUser(userId),
+    onSuccess: () => {
+      toast.success("Đã xóa tài khoản người dùng")
+      setDeletingUser(null)
+      setIsDetailOpen(false)
+      setSelectedUser(null)
+      queryClient.invalidateQueries({ queryKey: ["adminUsers"] })
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getApiErrorMessage(err, "Không thể xóa tài khoản người dùng"),
+      )
     },
   })
 
@@ -2014,14 +2088,24 @@ function UserManagementSection() {
         title="Người dùng"
         meta={`${totalUsers} Đã đăng ký`}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => refetch()}
-            className="gap-1.5 text-xs"
-          >
-            <RefreshCw className="size-3.5" aria-hidden="true" /> Làm mới
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              onClick={() => setIsCreateUserOpen(true)}
+              className="gap-1.5 text-xs"
+            >
+              <UserPlus className="size-3.5" aria-hidden="true" /> Tạo người
+              dùng
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => refetch()}
+              className="gap-1.5 text-xs"
+            >
+              <RefreshCw className="size-3.5" aria-hidden="true" /> Làm mới
+            </Button>
+          </div>
         }
       />
 
@@ -2157,12 +2241,7 @@ function UserManagementSection() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      setSelectedUser(u)
-                      setEditRole(resolveEditableRole(u))
-                      setEditActive(u.is_active)
-                      setIsDetailOpen(true)
-                    }}
+                    onClick={() => openManageUserDialog(u)}
                     className="w-full h-9 text-xs"
                   >
                     Quản lý
@@ -2229,12 +2308,7 @@ function UserManagementSection() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => {
-                          setSelectedUser(u)
-                          setEditRole(resolveEditableRole(u))
-                          setEditActive(u.is_active)
-                          setIsDetailOpen(true)
-                        }}
+                        onClick={() => openManageUserDialog(u)}
                         className="h-8 px-2.5 text-xs"
                       >
                         Quản lý
@@ -2274,30 +2348,160 @@ function UserManagementSection() {
         </div>
       )}
 
+      <Dialog open={isCreateUserOpen} onOpenChange={setIsCreateUserOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Tạo Tài khoản Người dùng</DialogTitle>
+            <DialogDescription className="text-xs">
+              Thêm tài khoản mới trực tiếp vào hệ thống với vai trò được chỉ
+              định.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2 text-xs">
+            <div className="space-y-1.5">
+              <Label htmlFor="create-user-name" className="text-xs">
+                Họ và tên
+              </Label>
+              <Input
+                id="create-user-name"
+                value={newUserFullName}
+                onChange={(e) => setNewUserFullName(e.target.value)}
+                placeholder="Nguyễn Văn A"
+                className="text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="create-user-email" className="text-xs">
+                Email
+              </Label>
+              <Input
+                id="create-user-email"
+                type="email"
+                value={newUserEmail}
+                onChange={(e) => setNewUserEmail(e.target.value)}
+                placeholder="user@example.com"
+                className="text-xs"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="create-user-password" className="text-xs">
+                Mật khẩu khởi tạo (tối thiểu 8 ký tự)
+              </Label>
+              <PasswordInput
+                id="create-user-password"
+                value={newUserPassword}
+                onChange={(e) => setNewUserPassword(e.target.value)}
+                placeholder="Nhập mật khẩu khởi tạo"
+                className="text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Vai trò Hệ thống</Label>
+              <Select value={newUserRole} onValueChange={setNewUserRole}>
+                <SelectTrigger
+                  aria-label="Vai trò Hệ thống"
+                  className="text-xs"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={SystemRole.STUDENT}>
+                    Học viên ({SystemRole.STUDENT})
+                  </SelectItem>
+                  <SelectItem value={SystemRole.TEACHER}>
+                    Giảng viên ({SystemRole.TEACHER})
+                  </SelectItem>
+                  <SelectItem value={SystemRole.ADMIN}>
+                    Quản trị viên ({SystemRole.ADMIN})
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <Checkbox
+                id="create-user-active"
+                checked={newUserActive}
+                onCheckedChange={(checked) =>
+                  setNewUserActive(Boolean(checked))
+                }
+              />
+              <Label htmlFor="create-user-active" className="text-xs">
+                Kích hoạt tài khoản ngay
+              </Label>
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsCreateUserOpen(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              size="sm"
+              disabled={
+                !newUserEmail.trim() ||
+                newUserPassword.length < 8 ||
+                createUserMutation.isPending
+              }
+              onClick={() => createUserMutation.mutate()}
+            >
+              {createUserMutation.isPending ? "Đang tạo..." : "Tạo tài khoản"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Quản lý Tài khoản Người dùng</DialogTitle>
             <DialogDescription className="text-xs">
-              Cập nhật vai trò hệ thống (STUDENT / TEACHER / ADMIN) hoặc trạng
-              thái tài khoản
+              Cập nhật hồ sơ, đặt lại mật khẩu, thay đổi vai trò hệ thống hoặc
+              trạng thái tài khoản
             </DialogDescription>
           </DialogHeader>
           {selectedUser && (
             <div className="space-y-4 py-2 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <span className="text-muted-foreground">Họ và tên:</span>
-                  <div className="font-semibold text-foreground">
-                    {selectedUser.full_name || "Người dùng chưa đặt tên"}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-muted-foreground">Email:</span>
-                  <div className="font-mono text-foreground truncate">
-                    {selectedUser.email}
-                  </div>
-                </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-user-name" className="text-xs">
+                  Họ và tên
+                </Label>
+                <Input
+                  id="edit-user-name"
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  placeholder="Chưa đặt tên"
+                  className="text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-user-email" className="text-xs">
+                  Email
+                </Label>
+                <Input
+                  id="edit-user-email"
+                  type="email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  className="text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-user-password" className="text-xs">
+                  Mật khẩu mới (để trống nếu không đổi)
+                </Label>
+                <PasswordInput
+                  id="edit-user-password"
+                  value={editNewPassword}
+                  onChange={(e) => setEditNewPassword(e.target.value)}
+                  placeholder="Tối thiểu 8 ký tự để đặt lại"
+                  className="text-xs"
+                />
               </div>
 
               <div className="space-y-2">
@@ -2335,29 +2539,97 @@ function UserManagementSection() {
               </div>
             </div>
           )}
+          <DialogFooter className="gap-2 sm:justify-between">
+            {selectedUser ? (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={
+                  selectedUser.id === currentAdmin?.id ||
+                  deleteUserMutation.isPending
+                }
+                onClick={() => setDeletingUser(selectedUser)}
+                className="gap-1"
+              >
+                <Trash2 className="size-3.5" aria-hidden="true" />
+                Xóa tài khoản
+              </Button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsDetailOpen(false)}
+              >
+                Hủy
+              </Button>
+              {selectedUser && (
+                <Button
+                  size="sm"
+                  disabled={
+                    !editEmail.trim() ||
+                    (editNewPassword.length > 0 &&
+                      editNewPassword.length < 8) ||
+                    updateUserMutation.isPending
+                  }
+                  onClick={() =>
+                    updateUserMutation.mutate({
+                      userId: selectedUser.id,
+                      full_name: editFullName.trim() || null,
+                      email: editEmail.trim(),
+                      new_password: editNewPassword || undefined,
+                      roles: [editRole],
+                      is_active: editActive,
+                    })
+                  }
+                >
+                  Lưu thay đổi
+                </Button>
+              )}
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deletingUser !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingUser(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xác nhận xóa người dùng</DialogTitle>
+            <DialogDescription className="text-xs">
+              Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản{" "}
+              <span className="font-mono font-semibold text-foreground">
+                {deletingUser?.email}
+              </span>
+              ? Hành động này không thể hoàn tác.
+            </DialogDescription>
+          </DialogHeader>
           <DialogFooter className="gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setIsDetailOpen(false)}
+              onClick={() => setDeletingUser(null)}
+              disabled={deleteUserMutation.isPending}
             >
               Hủy
             </Button>
-            {selectedUser && (
-              <Button
-                size="sm"
-                disabled={updateUserMutation.isPending}
-                onClick={() =>
-                  updateUserMutation.mutate({
-                    userId: selectedUser.id,
-                    roles: [editRole],
-                    is_active: editActive,
-                  })
-                }
-              >
-                Lưu thay đổi
-              </Button>
-            )}
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={deleteUserMutation.isPending}
+              onClick={() =>
+                deletingUser && deleteUserMutation.mutate(deletingUser.id)
+              }
+            >
+              {deleteUserMutation.isPending ? "Đang xóa..." : "Xác nhận xóa"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -3575,7 +3847,221 @@ function AiConfigSection() {
           </Card>
         </div>
       )}
+
+      <RuntimeMonitoringConfigCard />
     </div>
+  )
+}
+
+function RuntimeMonitoringConfigCard() {
+  const queryClient = useQueryClient()
+  const { data: runtimeConfig, isLoading } = useQuery<ServerMonitoringConfigDTO>({
+    queryKey: ["adminRuntimeMonitoringConfig"],
+    queryFn: () => MonitoringService.getConfig(),
+  })
+
+  const [mediapipeEnabled, setMediapipeEnabled] = useState(true)
+  const [processingFps, setProcessingFps] = useState("2")
+  const [faceAbsenceSeconds, setFaceAbsenceSeconds] = useState("5")
+  const [offScreenGazeSeconds, setOffScreenGazeSeconds] = useState("6")
+  const [headYawDeg, setHeadYawDeg] = useState("25")
+  const [headPitchDeg, setHeadPitchDeg] = useState("20")
+  const [confidenceThreshold, setConfidenceThreshold] = useState("0.5")
+  const [retentionDays, setRetentionDays] = useState("90")
+
+  useEffect(() => {
+    if (!runtimeConfig) return
+    setMediapipeEnabled(Boolean(runtimeConfig.mediapipe_enabled))
+    setProcessingFps(String(runtimeConfig.processing_fps))
+    setFaceAbsenceSeconds(String(runtimeConfig.face_absence_threshold_seconds))
+    setOffScreenGazeSeconds(
+      String(runtimeConfig.off_screen_gaze_threshold_seconds),
+    )
+    setHeadYawDeg(String(runtimeConfig.head_yaw_threshold_degrees))
+    setHeadPitchDeg(String(runtimeConfig.head_pitch_threshold_degrees))
+    setConfidenceThreshold(String(runtimeConfig.confidence_threshold))
+    setRetentionDays(String(runtimeConfig.retention_days))
+  }, [runtimeConfig])
+
+  const saveConfigMutation = useMutation({
+    mutationFn: () =>
+      MonitoringService.updateConfig({
+        mediapipe_enabled: mediapipeEnabled,
+        processing_fps: Number(processingFps),
+        face_absence_threshold_seconds: Number(faceAbsenceSeconds),
+        off_screen_gaze_threshold_seconds: Number(offScreenGazeSeconds),
+        head_yaw_threshold_degrees: Number(headYawDeg),
+        head_pitch_threshold_degrees: Number(headPitchDeg),
+        confidence_threshold: Number(confidenceThreshold),
+        retention_days: Math.round(Number(retentionDays)),
+      }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["adminRuntimeMonitoringConfig"], updated)
+      toast.success("Đã lưu cấu hình ngưỡng giám sát hoạt động.")
+    },
+    onError: (err: unknown) => {
+      toast.error(
+        getApiErrorMessage(err, "Không thể cập nhật cấu hình giám sát."),
+      )
+    },
+  })
+
+  return (
+    <Card className="shadow-none">
+      <CardHeader>
+        <CardTitle className="text-base font-semibold">
+          Cấu hình ngưỡng giám sát hoạt động (Runtime)
+        </CardTitle>
+        <CardDescription className="text-xs">
+          Điều chỉnh trực tiếp các ngưỡng phát hiện toàn cục áp dụng ngay qua{" "}
+          <span className="font-mono">PUT /api/v1/monitoring/config</span>.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <Skeleton className="h-40 w-full" />
+        ) : (
+          <form
+            className="space-y-4 text-xs"
+            onSubmit={(e) => {
+              e.preventDefault()
+              saveConfigMutation.mutate()
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="runtime-mediapipe-enabled"
+                checked={mediapipeEnabled}
+                onCheckedChange={(checked) =>
+                  setMediapipeEnabled(Boolean(checked))
+                }
+              />
+              <Label htmlFor="runtime-mediapipe-enabled" className="text-xs">
+                Bật phân tích MediaPipe CV phía trình duyệt
+              </Label>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-fps" className="text-xs">
+                  Tốc độ xử lý (FPS: 0.2–15)
+                </Label>
+                <Input
+                  id="cfg-fps"
+                  type="number"
+                  step="0.1"
+                  min={0.2}
+                  max={15}
+                  value={processingFps}
+                  onChange={(e) => setProcessingFps(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-absence" className="text-xs">
+                  Ngưỡng vắng mặt (giây)
+                </Label>
+                <Input
+                  id="cfg-absence"
+                  type="number"
+                  step="0.5"
+                  min={1}
+                  max={300}
+                  value={faceAbsenceSeconds}
+                  onChange={(e) => setFaceAbsenceSeconds(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-gaze" className="text-xs">
+                  Ngưỡng nhìn lệch (giây)
+                </Label>
+                <Input
+                  id="cfg-gaze"
+                  type="number"
+                  step="0.5"
+                  min={1}
+                  max={300}
+                  value={offScreenGazeSeconds}
+                  onChange={(e) => setOffScreenGazeSeconds(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-confidence" className="text-xs">
+                  Ngưỡng độ tin cậy (0–1)
+                </Label>
+                <Input
+                  id="cfg-confidence"
+                  type="number"
+                  step="0.05"
+                  min={0}
+                  max={1}
+                  value={confidenceThreshold}
+                  onChange={(e) => setConfidenceThreshold(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-yaw" className="text-xs">
+                  Góc quay đầu ngang (°: 5–75)
+                </Label>
+                <Input
+                  id="cfg-yaw"
+                  type="number"
+                  step="1"
+                  min={5}
+                  max={75}
+                  value={headYawDeg}
+                  onChange={(e) => setHeadYawDeg(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-pitch" className="text-xs">
+                  Góc cúi/ngửa đầu (°: 5–75)
+                </Label>
+                <Input
+                  id="cfg-pitch"
+                  type="number"
+                  step="1"
+                  min={5}
+                  max={75}
+                  value={headPitchDeg}
+                  onChange={(e) => setHeadPitchDeg(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-retention" className="text-xs">
+                  Thời hạn lưu trữ (ngày)
+                </Label>
+                <Input
+                  id="cfg-retention"
+                  type="number"
+                  step="1"
+                  min={1}
+                  max={3650}
+                  value={retentionDays}
+                  onChange={(e) => setRetentionDays(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end pt-1">
+              <Button
+                type="submit"
+                size="sm"
+                disabled={saveConfigMutation.isPending}
+              >
+                {saveConfigMutation.isPending
+                  ? "Đang lưu..."
+                  : "Lưu cấu hình"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 

@@ -12,7 +12,7 @@ export const Route = createFileRoute("/_layout/admin/")({
   head: () => ({
     meta: [
       {
-        title: "Tổng quan Quản trị - AdaptiveLearn AI",
+        title: "Tổng quan Quản trị - eduFocus",
       },
     ],
   }),

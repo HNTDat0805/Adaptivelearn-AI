@@ -7,22 +7,33 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.api.deps import get_current_user, require_admin
+from backend.app.api.v1.endpoints.auth import check_user_deletion_blockers
 from backend.app.core.authorization import (
+    ADMIN_PERMISSIONS,
     ALLOWED_SYSTEM_ROLES,
+    STUDENT_PERMISSIONS,
+    TEACHER_PERMISSIONS,
     SystemPermission,
     SystemRole,
     is_valid_role,
     normalize_role_name,
 )
 from backend.app.core.config import Settings, get_settings
-from backend.app.core.errors import ForbiddenError, NotFoundError, ValidationError
+from backend.app.core.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 from backend.app.core.rate_limit import build_ip_rate_limit_dependency
+from backend.app.core.security import hash_password
 from backend.app.db.session import get_db_session
-from backend.app.models.auth import Permission, Role, User
+from backend.app.models.auth import Permission, Role, RolePermission, User
 from backend.app.schemas.admin import (
     AdminAiPolicyConfigResponse,
     AdminAuditLogItem,
@@ -31,6 +42,7 @@ from backend.app.schemas.admin import (
     AdminRoleItem,
     AdminRolePermissionsUpdateRequest,
     AdminRolesListResponse,
+    AdminUserCreateRequest,
     AdminUserItem,
     AdminUserListResponse,
     AdminUserUpdateRequest,
@@ -110,11 +122,125 @@ async def list_admin_users(
     )
 
 
+async def _resolve_or_create_role(db: AsyncSession, role_name: str) -> Role:
+    """Fetch a system Role with permissions, creating it with defaults if missing."""
+    r_obj = await db.scalar(
+        select(Role)
+        .options(selectinload(Role.permissions))
+        .where(Role.name == role_name)
+    )
+    if r_obj is not None:
+        return r_obj
+
+    r_obj = Role(name=role_name, description=f"System role {role_name}")
+    db.add(r_obj)
+    await db.flush()
+
+    if role_name == SystemRole.ADMIN.value:
+        default_perms = ADMIN_PERMISSIONS
+    elif role_name == SystemRole.TEACHER.value:
+        default_perms = TEACHER_PERMISSIONS
+    else:
+        default_perms = STUDENT_PERMISSIONS
+
+    existing_perms = {
+        p.name: p
+        for p in (
+            await db.scalars(
+                select(Permission).where(
+                    Permission.name.in_([perm.value for perm in default_perms])
+                )
+            )
+        ).all()
+    }
+    for perm_enum in default_perms:
+        p_obj = existing_perms.get(perm_enum.value)
+        if p_obj is None:
+            p_obj = Permission(
+                name=perm_enum.value,
+                description=f"Permission for {perm_enum.value}",
+            )
+            db.add(p_obj)
+            await db.flush()
+        db.add(RolePermission(role_id=r_obj.id, permission_id=p_obj.id))
+    await db.flush()
+    reloaded = await db.scalar(
+        select(Role).options(selectinload(Role.permissions)).where(Role.id == r_obj.id)
+    )
+    return reloaded or r_obj
+
+
+@router.post(
+    "/users",
+    response_model=AdminUserItem,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new user account as administrator",
+    dependencies=[
+        Depends(require_admin),
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="admin_user_create",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        ),
+    ],
+)
+async def create_admin_user(
+    payload: AdminUserCreateRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AdminUserItem:
+    """Allow an administrator to provision a new user account directly."""
+    normalized_email = User.normalize_email(str(payload.email))
+    existing = await db.scalar(select(User).where(User.email == normalized_email))
+    if existing is not None:
+        raise ConflictError(
+            message="Email này đã được sử dụng bởi một tài khoản khác",
+            code="USER_ALREADY_EXISTS",
+        )
+
+    role_objs = [await _resolve_or_create_role(db, r_name) for r_name in payload.roles]
+    new_user = User(
+        email=normalized_email,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name.strip() if payload.full_name else None,
+        is_active=payload.is_active,
+        is_verified=True,
+    )
+    new_user.roles = role_objs
+    db.add(new_user)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError(
+            message="Email này đã được sử dụng bởi một tài khoản khác",
+            code="USER_ALREADY_EXISTS",
+        ) from exc
+
+    await audit_service.record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        action="ADMIN_USER_CREATED",
+        resource_type="User",
+        resource_id=str(new_user.id),
+        metadata={"roles": payload.roles, "is_active": payload.is_active},
+    )
+    reloaded = await db.scalar(
+        select(User)
+        .options(selectinload(User.roles).selectinload(Role.permissions))
+        .where(User.id == new_user.id)
+    )
+    return AdminUserItem.from_entity(reloaded or new_user)
+
+
 @router.patch(
     "/users/{user_id}",
     response_model=AdminUserItem,
     status_code=status.HTTP_200_OK,
-    summary="Update a user's assigned system roles or active status",
+    summary="Update a user's profile, password, assigned roles, or active status",
     dependencies=[
         Depends(require_admin),
         Depends(
@@ -133,7 +259,7 @@ async def update_admin_user(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AdminUserItem:
-    """Allow an administrator to update user roles (USER, ADMIN) or account status."""
+    """Allow an administrator to update user profile, password, roles, or status."""
     stmt = (
         select(User)
         .options(selectinload(User.roles).selectinload(Role.permissions))
@@ -156,25 +282,47 @@ async def update_admin_user(
                 code="SELF_DEMOTION_FORBIDDEN",
             )
 
-    if payload.roles is not None:
-        role_objs: list[Role] = []
-        for r_name in payload.roles:
-            r_obj = await db.scalar(
-                select(Role)
-                .options(selectinload(Role.permissions))
-                .where(Role.name == r_name)
+    if "full_name" in payload.model_fields_set:
+        target_user.full_name = (
+            payload.full_name.strip() or None if payload.full_name is not None else None
+        )
+
+    if payload.email is not None:
+        normalized_email = User.normalize_email(str(payload.email))
+        if normalized_email != target_user.email:
+            duplicate = await db.scalar(
+                select(User).where(
+                    User.email == normalized_email,
+                    User.id != target_user.id,
+                )
             )
-            if r_obj is None:
-                r_obj = Role(name=r_name, description=f"System role {r_name}")
-                db.add(r_obj)
-                await db.flush()
-            role_objs.append(r_obj)
-        target_user.roles = role_objs
+            if duplicate is not None:
+                raise ConflictError(
+                    message="Email này đã được sử dụng bởi một tài khoản khác",
+                    code="USER_ALREADY_EXISTS",
+                )
+            target_user.email = normalized_email
+
+    if payload.new_password is not None:
+        target_user.password_hash = hash_password(payload.new_password)
+
+    if payload.roles is not None:
+        target_user.roles = [
+            await _resolve_or_create_role(db, r_name) for r_name in payload.roles
+        ]
 
     if payload.is_active is not None:
         target_user.is_active = payload.is_active
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError(
+            message="Email này đã được sử dụng bởi một tài khoản khác",
+            code="USER_ALREADY_EXISTS",
+        ) from exc
+
     await audit_service.record_audit_event(
         db,
         actor_user_id=current_user.id,
@@ -184,6 +332,9 @@ async def update_admin_user(
         metadata={
             "roles": payload.roles,
             "is_active": payload.is_active,
+            "full_name_updated": "full_name" in payload.model_fields_set,
+            "email_updated": payload.email is not None,
+            "password_reset": payload.new_password is not None,
         },
     )
     reloaded = await db.scalar(
@@ -192,6 +343,59 @@ async def update_admin_user(
         .where(User.id == target_user.id)
     )
     return AdminUserItem.from_entity(reloaded or target_user)
+
+
+@router.delete(
+    "/users/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Permanently delete a user account",
+    dependencies=[
+        Depends(require_admin),
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="admin_user_delete",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        ),
+    ],
+)
+async def delete_admin_user(
+    user_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> None:
+    """Allow an administrator to permanently remove a non-owning user account."""
+    if user_id == current_user.id:
+        raise ForbiddenError(
+            message="Administrators cannot delete their own active account",
+            code="SELF_DELETION_FORBIDDEN",
+        )
+
+    stmt = select(User).options(selectinload(User.roles)).where(User.id == user_id)
+    target_user = await db.scalar(stmt)
+    if target_user is None:
+        raise NotFoundError(message="Target user account not found")
+
+    try:
+        await check_user_deletion_blockers(db, target_user, check_last_admin=True)
+    except ConflictError as exc:
+        raise ConflictError(
+            message=exc.message,
+            code="USER_HAS_OWNED_RESOURCES",
+        ) from exc
+
+    deleted_id = str(target_user.id)
+    await db.delete(target_user)
+    await db.commit()
+    await audit_service.record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        action="ADMIN_USER_DELETED",
+        resource_type="User",
+        resource_id=deleted_id,
+    )
 
 
 @router.get(

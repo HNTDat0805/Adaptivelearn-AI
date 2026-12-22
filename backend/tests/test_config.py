@@ -9,7 +9,7 @@ from backend.app.core.config import Settings
 def test_default_settings_instantiation() -> None:
     """Verify that default settings can be instantiated without errors."""
     settings = Settings(APP_ENV="local")
-    assert settings.APP_NAME == "AdaptiveLearn AI"
+    assert settings.APP_NAME == "eduFocus"
     assert settings.APP_ENV == "local"
     assert settings.API_PREFIX == "/api/v1"
     assert settings.PORT == 8000

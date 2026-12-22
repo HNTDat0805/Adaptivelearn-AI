@@ -37,17 +37,17 @@ export function AdminSidebar({
   return (
     <div
       className={cn(
-        "flex h-full flex-col bg-[#0f172a] text-slate-100 select-none",
+        "flex h-full flex-col bg-[#0B1F26] text-[#E6F1F4] select-none",
         className,
       )}
     >
       {/* Brand Section */}
       <div
         className={cn(
-          "flex shrink-0 border-b border-slate-800/90",
+          "flex shrink-0 border-b border-[#183540]",
           collapsed
-            ? "h-14 items-center justify-center px-2"
-            : "min-h-14 flex-col justify-center gap-0.5 px-4 py-2.5 pr-10 md:pr-4",
+            ? "h-15 items-center justify-center px-2"
+            : "min-h-15 flex-col justify-center gap-0.5 px-4 py-2.5 pr-10 md:pr-4",
         )}
       >
         {collapsed ? (
@@ -67,7 +67,7 @@ export function AdminSidebar({
               onClick={onNavigate}
               asLink
             />
-            <span className="pl-[42px] text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+            <span className="pl-[42px] text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8BB0BC]">
               Administration
             </span>
           </>
@@ -92,18 +92,18 @@ export function AdminSidebar({
       </nav>
 
       {/* Sidebar Footer: Admin Profile & Logout */}
-      <div className="shrink-0 border-t border-slate-800/90 p-2.5">
+      <div className="shrink-0 border-t border-[#183540] p-2.5">
         {collapsed ? (
           <div className="flex flex-col items-center gap-2">
             <Tooltip delayDuration={120}>
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  className="flex items-center justify-center rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                  className="flex items-center justify-center rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#90D0E5]"
                   aria-label={`${displayName} (${SystemRole.ADMIN})`}
                 >
-                  <Avatar className="size-8 border border-slate-700">
-                    <AvatarFallback className="bg-primary text-primary-foreground text-[11px] font-semibold">
+                  <Avatar className="size-8 border border-[#183540]">
+                    <AvatarFallback className="bg-[#0F5C6E] text-white text-[11px] font-semibold">
                       {initials}
                     </AvatarFallback>
                   </Avatar>
@@ -112,10 +112,10 @@ export function AdminSidebar({
               <TooltipContent
                 side="right"
                 sideOffset={10}
-                className="bg-slate-900 text-slate-50 border border-slate-700"
+                className="bg-[#0B1F26] text-[#E6F1F4] border border-[#183540]"
               >
                 <div className="text-xs font-semibold">{displayName}</div>
-                <div className="text-[10px] text-slate-300 font-mono">
+                <div className="text-[10px] text-[#8BB0BC] font-mono">
                   {SystemRole.ADMIN}
                 </div>
               </TooltipContent>
@@ -130,7 +130,7 @@ export function AdminSidebar({
                   data-testid="admin-sidebar-logout"
                   aria-label="Đăng xuất"
                   onClick={logout}
-                  className="size-9 text-slate-300 hover:bg-red-500/15 hover:text-red-300"
+                  className="size-9 text-[#C3D8DE] hover:bg-red-500/15 hover:text-red-300"
                 >
                   <LogOut className="size-4" aria-hidden="true" />
                 </Button>
@@ -138,7 +138,7 @@ export function AdminSidebar({
               <TooltipContent
                 side="right"
                 sideOffset={10}
-                className="bg-slate-900 text-slate-50 border border-slate-700"
+                className="bg-[#0B1F26] text-[#E6F1F4] border border-[#183540]"
               >
                 Đăng xuất
               </TooltipContent>
@@ -146,9 +146,9 @@ export function AdminSidebar({
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="flex items-center gap-2.5 rounded-lg bg-slate-900/70 px-2.5 py-2 border border-slate-800/80">
-              <Avatar className="size-8 shrink-0 border border-slate-700">
-                <AvatarFallback className="bg-primary text-primary-foreground text-[11px] font-semibold">
+            <div className="flex items-center gap-2.5 rounded-lg bg-[#08171D]/80 px-2.5 py-2 border border-[#183540]">
+              <Avatar className="size-8 shrink-0 border border-[#183540]">
+                <AvatarFallback className="bg-[#0F5C6E] text-white text-[11px] font-semibold">
                   {initials}
                 </AvatarFallback>
               </Avatar>
@@ -159,7 +159,7 @@ export function AdminSidebar({
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 mt-0.5">
-                  <Badge className="h-4 px-1.5 text-[9px] font-mono bg-primary/25 text-sky-300 border border-primary/40 hover:bg-primary/25">
+                  <Badge className="h-4 px-1.5 text-[9px] font-mono bg-[#0F5C6E]/60 text-[#90D0E5] border border-[#90D0E5]/30 hover:bg-[#0F5C6E]/60">
                     {SystemRole.ADMIN}
                   </Badge>
                 </div>
@@ -172,7 +172,7 @@ export function AdminSidebar({
               size="sm"
               data-testid="admin-sidebar-logout"
               onClick={logout}
-              className="w-full justify-start gap-2 h-8 text-xs text-slate-300 hover:bg-red-500/15 hover:text-red-300"
+              className="w-full justify-start gap-2 h-8 text-xs text-[#C3D8DE] hover:bg-red-500/15 hover:text-red-300"
             >
               <LogOut className="size-3.5 shrink-0" aria-hidden="true" />
               <span>Đăng xuất</span>

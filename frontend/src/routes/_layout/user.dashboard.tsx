@@ -6,7 +6,7 @@ export const Route = createFileRoute("/_layout/user/dashboard")({
   head: () => ({
     meta: [
       {
-        title: "Bảng điều khiển học tập - AdaptiveLearn AI",
+        title: "Bảng điều khiển học tập - eduFocus",
       },
     ],
   }),

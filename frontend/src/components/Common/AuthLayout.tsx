@@ -24,18 +24,18 @@ export function AuthLayout({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden select-none"
       >
-        <div className="absolute inset-0 bg-[linear-gradient(155deg,#F8FAFC_0%,#F1F6FF_48%,#EAF2FF_100%)] dark:bg-[linear-gradient(155deg,#0B1120_0%,#0E172A_55%,#111E3A_100%)]" />
+        <div className="absolute inset-0 bg-[linear-gradient(155deg,#F8F9FB_0%,#F0F6F8_50%,#E6F2F5_100%)] dark:bg-[linear-gradient(155deg,#111415_0%,#0F1A1D_55%,#0D1F24_100%)]" />
 
         {/* Soft ambient depth glows */}
-        <div className="hidden sm:block absolute -top-28 -left-24 h-96 w-96 rounded-full bg-brand-blue/[0.07] blur-3xl dark:bg-brand-blue/[0.14]" />
-        <div className="hidden sm:block absolute -bottom-28 -right-24 h-[26rem] w-[26rem] rounded-full bg-brand-sky/[0.12] blur-3xl dark:bg-brand-sky/[0.10]" />
+        <div className="hidden sm:block absolute -top-28 -left-24 h-96 w-96 rounded-full bg-brand-blue/[0.08] blur-3xl dark:bg-brand-blue/[0.16]" />
+        <div className="hidden sm:block absolute -bottom-28 -right-24 h-[26rem] w-[26rem] rounded-full bg-brand-amber/[0.06] blur-3xl dark:bg-brand-sky/[0.10]" />
 
         {/* Radial-masked architectural dot grid leaving card area clean */}
         <div
-          className="absolute inset-0 opacity-[0.38] dark:opacity-[0.18]"
+          className="absolute inset-0 opacity-[0.42] dark:opacity-[0.18]"
           style={{
             backgroundImage:
-              "radial-gradient(rgba(23, 37, 84, 0.14) 1px, transparent 1px)",
+              "radial-gradient(rgba(0, 67, 82, 0.14) 1px, transparent 1px)",
             backgroundSize: "28px 28px",
             maskImage:
               "radial-gradient(ellipse 72% 62% at 50% 48%, transparent 22%, black 88%)",
@@ -194,7 +194,7 @@ export function AuthLayout({
           data-testid="auth-card"
           aria-label="Xác thực tài khoản"
           className={cn(
-            "w-full max-w-[440px] rounded-[18px] border border-border/90 bg-card text-card-foreground p-6 sm:p-8 shadow-[0_14px_40px_-14px_rgba(23,37,84,0.12),0_2px_10px_-2px_rgba(15,23,42,0.05)] dark:border-border-strong/70 dark:shadow-[0_20px_50px_-12px_rgba(2,6,23,0.65)]",
+            "w-full max-w-[440px] rounded-2xl border border-border/90 bg-card text-card-foreground p-6 sm:p-8 shadow-[0_16px_42px_-16px_rgba(0,67,82,0.14),0_2px_10px_-2px_rgba(25,28,29,0.05)] dark:border-border-strong/70 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.65)]",
             cardClassName,
           )}
         >

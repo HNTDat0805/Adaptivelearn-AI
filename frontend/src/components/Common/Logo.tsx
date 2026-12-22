@@ -20,30 +20,37 @@ export function AdaptiveLogoIcon({ className }: { className?: string }) {
       className={cn("size-8 shrink-0", className)}
       aria-hidden="true"
     >
-      <rect width="36" height="36" rx="9" fill="#172554" />
+      <rect width="36" height="36" rx="9" fill="#004352" />
       <rect
         x="1"
         y="1"
         width="34"
         height="34"
         rx="8"
-        stroke="#2563EB"
-        strokeOpacity="0.45"
+        stroke="#0F5C6E"
+        strokeOpacity="0.85"
       />
       <path
-        d="M9.5 25.5V14.2C9.5 13.1 10.3 12.2 11.4 12.2C14.4 12.2 16.6 13.5 18 15C19.4 13.5 21.6 12.2 24.6 12.2C25.7 12.2 26.5 13.1 26.5 14.2V25.5C24 24 20.5 23.8 18 25.5C15.5 23.8 12 24 9.5 25.5Z"
+        d="M9.5 24.5V14.2C9.5 13.1 10.3 12.2 11.4 12.2C14.2 12.2 16.5 13.4 18 15C19.5 13.4 21.8 12.2 24.6 12.2C25.7 12.2 26.5 13.1 26.5 14.2V24.5C24 23.1 20.5 23 18 24.6C15.5 23 12 23.1 9.5 24.5Z"
         stroke="#FFFFFF"
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
-        d="M18 15.2V25"
-        stroke="#38BDF8"
+        d="M18 15V24.2"
+        stroke="#90D0E5"
         strokeWidth="1.75"
         strokeLinecap="round"
       />
-      <circle cx="18" cy="8.5" r="2.2" fill="#38BDF8" />
+      <path
+        d="M12.5 9.2C14.8 7.5 21.2 7.5 23.5 9.2"
+        stroke="#90D0E5"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeOpacity="0.85"
+      />
+      <circle cx="18" cy="10.2" r="2.2" fill="#FAB981" />
     </svg>
   )
 }
@@ -61,29 +68,18 @@ export function Logo({
   const isLarge = size === "lg"
   const primaryWordClass = isLightText ? "text-white" : "text-foreground"
   const secondaryWordClass = isLightText ? "text-brand-sky" : "text-primary"
-  const badgeClass = isLightText
-    ? "bg-white/12 text-brand-sky border border-white/25"
-    : "bg-primary-soft text-primary border border-primary/25"
 
   const wordmark = (
     <span
       className={cn(
         "font-bold tracking-tight items-center leading-none select-none",
-        isLarge ? "text-xl sm:text-[22px]" : "text-[16px] sm:text-[17px]",
+        isLarge ? "text-[24px] sm:text-[26px]" : "text-[18px] sm:text-[19px]",
         primaryWordClass,
         variant === "responsive" ? "hidden sm:flex" : "flex",
       )}
     >
-      <span>Adaptive</span>
-      <span className={secondaryWordClass}>Learn</span>
-      <span
-        className={cn(
-          "ml-1.5 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider",
-          badgeClass,
-        )}
-      >
-        AI
-      </span>
+      <span>edu</span>
+      <span className={secondaryWordClass}>Focus</span>
     </span>
   )
 
@@ -111,9 +107,7 @@ export function Logo({
     <Link
       to={to}
       onClick={onClick}
-      aria-label={
-        variant !== "full" ? "AdaptiveLearn AI - Trang chủ" : undefined
-      }
+      aria-label={variant !== "full" ? "eduFocus - Trang chủ" : undefined}
       className="inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg transition-opacity hover:opacity-90"
     >
       {content}

@@ -98,7 +98,7 @@ export function AdminLayout({
           data-state={collapsed ? "collapsed" : "expanded"}
           aria-label="Thanh điều hướng Quản trị"
           className={cn(
-            "hidden md:flex flex-col shrink-0 sticky top-0 h-screen border-r border-slate-800/90 transition-[width] duration-200 ease-out z-30",
+            "hidden md:flex flex-col shrink-0 sticky top-0 h-screen border-r border-[#183540] transition-[width] duration-200 ease-out z-30",
             collapsed ? "w-[68px]" : "w-64",
           )}
         >

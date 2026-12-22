@@ -265,6 +265,28 @@ export const MonitoringService = {
     return res.data
   },
 
+  async updateConfig(
+    payload: Partial<{
+      class_id: string | null
+      mediapipe_enabled: boolean
+      processing_fps: number
+      face_absence_threshold_seconds: number
+      off_screen_gaze_threshold_seconds: number
+      head_yaw_threshold_degrees: number
+      head_pitch_threshold_degrees: number
+      confidence_threshold: number
+      gemini_analysis_enabled: boolean
+      gemini_analysis_interval_seconds: number
+      retention_days: number
+    }>,
+  ): Promise<ServerMonitoringConfigDTO> {
+    const res = await client.instance.put<ServerMonitoringConfigDTO>(
+      "/api/v1/monitoring/config",
+      payload,
+    )
+    return res.data
+  },
+
   async getSessionDetail(
     sessionId: string,
   ): Promise<MonitoringSessionDetailDTO> {

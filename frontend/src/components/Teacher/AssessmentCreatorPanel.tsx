@@ -646,7 +646,7 @@ export function AssessmentCreatorPanel({
                 </div>
               </div>
 
-              <div className="rounded-lg border border-border/80 bg-muted/25 p-3 space-y-2">
+              <div className="rounded-lg bg-muted/35 p-3 space-y-2">
                 <p className="font-medium text-foreground">
                   Quy chế giám sát phòng thi
                 </p>
@@ -706,7 +706,7 @@ export function AssessmentCreatorPanel({
                 <span className="font-semibold text-foreground text-sm">
                   Thêm câu hỏi
                 </span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Chọn nhập trực tiếp hoặc import từ file câu hỏi
                 </span>
               </div>
@@ -732,7 +732,7 @@ export function AssessmentCreatorPanel({
 
                 {/* MODE A: Direct manual question + answer options */}
                 <TabsContent value="manual" className="space-y-3 mt-0">
-                  <div className="rounded-lg border border-border bg-card p-3.5 space-y-3">
+                  <div className="space-y-3 pt-1">
                     <div className="space-y-1.5">
                       <Label
                         htmlFor="manual-question-text"
@@ -755,7 +755,7 @@ export function AssessmentCreatorPanel({
                         <Label className="text-xs font-medium">
                           Các phương án trả lời
                         </Label>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                           Tích vào ô bên trái để đánh dấu đáp án đúng (có thể
                           chọn nhiều)
                         </span>
@@ -820,7 +820,7 @@ export function AssessmentCreatorPanel({
                               {opt.is_correct && (
                                 <Badge
                                   variant="secondary"
-                                  className="text-[10px] shrink-0"
+                                  className="text-xs shrink-0"
                                 >
                                   Đúng
                                 </Badge>
@@ -849,14 +849,14 @@ export function AssessmentCreatorPanel({
 
                 {/* MODE B: Import from question file (.docx, .pdf, .txt, .md) with bold answer recognition */}
                 <TabsContent value="import" className="space-y-3 mt-0">
-                  <div className="rounded-lg border border-border bg-muted/25 p-3.5 space-y-2.5">
+                  <div className="rounded-lg bg-muted/40 p-3.5 space-y-2.5">
                     <Label
                       htmlFor="question-bank-file"
                       className="text-xs font-medium"
                     >
                       Chọn tệp câu hỏi (.docx, .pdf, .txt, .md)
                     </Label>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Hỗ trợ tự động nhận diện câu trả lời đúng được{" "}
                       <span className="font-semibold text-foreground">
                         in đậm
@@ -1254,15 +1254,12 @@ export function AssessmentCreatorPanel({
                         <span className="font-semibold text-foreground">
                           {a.title}
                         </span>
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] shrink-0"
-                        >
+                        <Badge variant="outline" className="text-xs shrink-0">
                           {getAssessmentTypeLabel(a.assessment_type)}
                         </Badge>
                       </div>
 
-                      <div className="flex items-center justify-between text-muted-foreground text-[11px]">
+                      <div className="flex items-center justify-between text-muted-foreground text-xs">
                         <span>
                           {a.time_limit_minutes
                             ? `${a.time_limit_minutes} phút`
@@ -1274,12 +1271,12 @@ export function AssessmentCreatorPanel({
                       {(a.require_camera || a.prevent_tab_switch) && (
                         <div className="flex flex-wrap gap-1.5">
                           {a.require_camera && (
-                            <Badge variant="secondary" className="text-[10px]">
+                            <Badge variant="secondary" className="text-xs">
                               Bắt buộc camera
                             </Badge>
                           )}
                           {a.prevent_tab_switch && (
-                            <Badge variant="secondary" className="text-[10px]">
+                            <Badge variant="secondary" className="text-xs">
                               Chống chuyển tab
                             </Badge>
                           )}
@@ -1291,7 +1288,7 @@ export function AssessmentCreatorPanel({
                           type="button"
                           size="sm"
                           variant={isInspecting ? "secondary" : "outline"}
-                          className="h-7 text-[11px] gap-1"
+                          className="h-7 text-xs gap-1"
                           onClick={() =>
                             setInspectingAssessmentId(isInspecting ? "" : a.id)
                           }
@@ -1305,7 +1302,7 @@ export function AssessmentCreatorPanel({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-7 text-[11px] text-destructive ml-auto gap-1"
+                          className="h-7 text-xs text-destructive ml-auto gap-1"
                           disabled={deleteAssessmentMutation.isPending}
                           onClick={() => deleteAssessmentMutation.mutate(a.id)}
                         >

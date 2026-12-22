@@ -79,7 +79,7 @@ export const Route = createFileRoute("/_layout/classroom/$sessionId")({
   head: () => ({
     meta: [
       {
-        title: "Phòng học Trực tuyến - AdaptiveLearn AI",
+        title: "Phòng học Trực tuyến - eduFocus",
       },
     ],
   }),

@@ -46,7 +46,7 @@ export const Route = createFileRoute("/_layout/user/assessments/")({
   head: () => ({
     meta: [
       {
-        title: "Kiểm tra & Thi trực tuyến - AdaptiveLearn AI",
+        title: "Kiểm tra & Thi trực tuyến - eduFocus",
       },
     ],
   }),

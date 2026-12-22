@@ -356,9 +356,9 @@ export function TopNavbar() {
   return (
     <header
       data-testid="top-navbar"
-      className="sticky top-0 z-30 border-b border-border bg-surface"
+      className="sticky top-0 z-30 border-b border-border/85 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85"
     >
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 md:px-6">
+      <div className="mx-auto flex h-15 max-w-7xl items-center justify-between gap-3 px-4 md:px-6">
         {/* Left: Mobile drawer button + Brand + Desktop Primary Navigation */}
         <div className="flex items-center gap-2 sm:gap-5 min-w-0">
           <Button
@@ -408,7 +408,7 @@ export function TopNavbar() {
                       search={node.search as never}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         active
                           ? "bg-primary-soft text-primary font-semibold"
                           : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
@@ -437,7 +437,7 @@ export function TopNavbar() {
                     <button
                       type="button"
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         groupActive
                           ? "bg-primary-soft text-primary font-semibold"
                           : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
@@ -503,7 +503,7 @@ export function TopNavbar() {
           {isAdmin ? (
             <Badge
               variant="outline"
-              className="hidden sm:inline-flex gap-1 font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
+              className="hidden sm:inline-flex gap-1 font-medium text-xs px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
             >
               <ShieldCheck className="size-3" aria-hidden="true" />
               Quản trị
@@ -511,7 +511,7 @@ export function TopNavbar() {
           ) : isTeacher ? (
             <Badge
               variant="outline"
-              className="hidden sm:inline-flex gap-1 font-medium text-[10px] px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
+              className="hidden sm:inline-flex gap-1 font-medium text-xs px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
             >
               <GraduationCap className="size-3" aria-hidden="true" />
               Giảng viên
@@ -519,7 +519,7 @@ export function TopNavbar() {
           ) : isStudent ? (
             <Badge
               variant="outline"
-              className="hidden sm:inline-flex gap-1 font-medium text-[10px] px-2 py-0.5 border-border bg-surface-secondary text-muted-foreground"
+              className="hidden sm:inline-flex gap-1 font-medium text-xs px-2 py-0.5 border-border bg-surface-secondary text-muted-foreground"
             >
               <BookOpen className="size-3" aria-hidden="true" />
               Sinh viên
@@ -535,11 +535,11 @@ export function TopNavbar() {
                   data-testid="user-menu"
                   variant="ghost"
                   size="sm"
-                  className="h-8 gap-2 px-1.5 sm:px-2 text-xs font-normal hover:bg-surface-secondary"
+                  className="h-8 gap-2 rounded-full sm:rounded-lg px-1.5 sm:px-2 text-xs font-normal hover:bg-surface-secondary"
                   aria-label="Menu tài khoản"
                 >
-                  <Avatar className="size-6 border border-border">
-                    <AvatarFallback className="bg-primary text-primary-foreground text-[10px] font-semibold">
+                  <Avatar className="size-7 border border-border">
+                    <AvatarFallback className="bg-primary text-primary-foreground text-xs font-semibold">
                       {getInitials(user.full_name || user.email || "U")}
                     </AvatarFallback>
                   </Avatar>

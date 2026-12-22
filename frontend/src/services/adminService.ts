@@ -26,7 +26,18 @@ export interface AdminUserListResponse {
   total_pages: number
 }
 
+export interface AdminUserCreateRequest {
+  email: string
+  password: string
+  full_name?: string | null
+  roles: string[]
+  is_active?: boolean
+}
+
 export interface AdminUserUpdateRequest {
+  full_name?: string | null
+  email?: string
+  new_password?: string
   roles?: string[]
   is_active?: boolean
 }
@@ -111,6 +122,14 @@ export const AdminService = {
     return res.data
   },
 
+  async createUser(payload: AdminUserCreateRequest): Promise<AdminUserItem> {
+    const res = await client.instance.post<AdminUserItem>(
+      "/api/v1/admin/users",
+      payload,
+    )
+    return res.data
+  },
+
   async updateUser(
     userId: string,
     payload: AdminUserUpdateRequest,
@@ -120,6 +139,10 @@ export const AdminService = {
       payload,
     )
     return res.data
+  },
+
+  async deleteUser(userId: string): Promise<void> {
+    await client.instance.delete(`/api/v1/admin/users/${userId}`)
   },
 
   async getRoles(): Promise<AdminRolesListResponse> {

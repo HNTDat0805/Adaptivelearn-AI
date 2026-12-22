@@ -25,13 +25,11 @@ export function AdminMobileDrawer({
         side="left"
         id="admin-mobile-drawer"
         data-testid="admin-mobile-drawer"
-        className="w-72 max-w-[85vw] p-0 bg-[#0f172a] border-r border-slate-800 text-slate-100 gap-0"
+        className="w-72 max-w-[85vw] p-0 bg-[#0B1F26] border-r border-[#183540] text-[#E6F1F4] gap-0"
       >
         <SheetHeader className="sr-only">
           <SheetTitle>Điều hướng Quản trị Hệ thống</SheetTitle>
-          <SheetDescription>
-            Danh mục trang quản trị AdaptiveLearn AI
-          </SheetDescription>
+          <SheetDescription>Danh mục trang quản trị eduFocus</SheetDescription>
         </SheetHeader>
         <AdminSidebar
           pathname={pathname}

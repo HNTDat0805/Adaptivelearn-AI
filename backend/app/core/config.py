@@ -161,7 +161,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "AdaptiveLearn AI"
+    APP_NAME: str = "eduFocus"
     APP_ENV: Literal["local", "development", "staging", "production", "test"] = "local"
     APP_VERSION: str = "0.1.0"
     DEBUG: bool = False
@@ -322,6 +322,28 @@ class Settings(BaseSettings):
     ALLOWED_DOCUMENT_EXTENSIONS: list[str] = Field(
         default_factory=lambda: [".pdf", ".docx", ".doc", ".txt"]
     )
+    MAX_VIDEO_UPLOAD_SIZE_BYTES: int = 200 * 1024 * 1024  # 200 MB
+    ALLOWED_VIDEO_EXTENSIONS: list[str] = Field(
+        default_factory=lambda: [".mp4", ".webm", ".mov", ".ogg"]
+    )
+    ALLOWED_VIDEO_MIME_TYPES: list[str] = Field(
+        default_factory=lambda: [
+            "video/mp4",
+            "video/webm",
+            "video/quicktime",
+            "video/ogg",
+        ]
+    )
+
+    # Password Reset & Optional SMTP Email Configuration
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 15
+    FRONTEND_BASE_URL: str = "http://localhost:5173"
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = 587
+    SMTP_USER: str | None = None
+    SMTP_PASSWORD: SecretStr | None = Field(default=None, repr=False)
+    SMTP_USE_TLS: bool = True
+    SMTP_FROM_EMAIL: str = "no-reply@edufocus.local"
 
     # Phase 9: AI Observational Monitoring Configuration
     # (Values below are configurable experimental defaults, NOT scientific truths.)

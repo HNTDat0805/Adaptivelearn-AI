@@ -33,19 +33,19 @@ export function AdminSidebarItem({
       aria-label={collapsed ? item.label : undefined}
       data-testid={`admin-nav-${item.section}`}
       className={cn(
-        "group flex items-center rounded-lg text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400",
+        "group flex items-center rounded-lg text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#90D0E5]",
         collapsed
           ? "h-10 w-10 mx-auto justify-center"
           : "h-9 gap-2.5 px-3 w-full",
         active
-          ? "bg-primary text-primary-foreground font-semibold shadow-xs"
-          : "font-medium text-slate-300 hover:bg-white/8 hover:text-white",
+          ? "bg-[#0F5C6E] text-white font-semibold shadow-xs"
+          : "font-medium text-[#C3D8DE] hover:bg-white/8 hover:text-white",
       )}
     >
       <Icon
         className={cn(
           "size-4 shrink-0 transition-colors",
-          active ? "text-white" : "text-slate-400 group-hover:text-slate-100",
+          active ? "text-[#90D0E5]" : "text-[#8BB0BC] group-hover:text-white",
         )}
         aria-hidden="true"
       />
@@ -63,7 +63,7 @@ export function AdminSidebarItem({
       <TooltipContent
         side="right"
         sideOffset={10}
-        className="font-medium bg-slate-900 text-slate-50 border border-slate-700"
+        className="font-medium bg-[#0B1F26] text-[#E6F1F4] border border-[#183540]"
       >
         {item.label}
       </TooltipContent>

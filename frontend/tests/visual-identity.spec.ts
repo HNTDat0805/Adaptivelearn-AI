@@ -61,7 +61,7 @@ async function assertNoHorizontalOverflow(page: Page) {
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.innerWidth + 1)
 }
 
-test.describe("AdaptiveLearn AI Visual Identity & Devtools Removal", () => {
+test.describe("eduFocus Visual Identity & Devtools Removal", () => {
   test("login screen enforces default light identity colors and zero TanStack devtools", async ({
     page,
   }) => {
@@ -77,7 +77,7 @@ test.describe("AdaptiveLearn AI Visual Identity & Devtools Removal", () => {
       bodyBg: getComputedStyle(document.body).backgroundColor,
     }))
     expect(themeInfo.htmlClass).toContain("light")
-    expect(themeInfo.bodyBg).toBe("rgb(248, 250, 252)") // #F8FAFC Application background
+    expect(themeInfo.bodyBg).toBe("rgb(248, 249, 251)") // #F8F9FB Application background
 
     await assertNoTanStackDevtools(page)
     await assertNoHorizontalOverflow(page)
@@ -110,10 +110,10 @@ test.describe("AdaptiveLearn AI Visual Identity & Devtools Removal", () => {
         h1Font: h1 ? getComputedStyle(h1).fontFamily : "",
       }
     })
-    expect(paletteStyles.bodyBg).toBe("rgb(248, 250, 252)") // #F8FAFC
+    expect(paletteStyles.bodyBg).toBe("rgb(248, 249, 251)") // #F8F9FB
     expect(paletteStyles.topNavBg).toBe("rgb(255, 255, 255)") // #FFFFFF
     expect(paletteStyles.cardBg).toBe("rgb(255, 255, 255)") // #FFFFFF
-    expect(paletteStyles.h1Font.toLowerCase()).toContain("manrope")
+    expect(paletteStyles.h1Font.toLowerCase()).toContain("afacad flux")
 
     // Verify no internal RBAC/legacy role codes leak in UI
     await expect(page.getByText(/^(STUDENT|TEACHER|INSTRUCTOR)$/)).toHaveCount(

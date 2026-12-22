@@ -59,7 +59,7 @@ export function AdminTopbar({
       data-testid="admin-topbar"
       className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85"
     >
-      <div className="flex h-14 items-center justify-between gap-3 px-4 md:px-6 lg:px-8">
+      <div className="flex h-15 items-center justify-between gap-3 px-4 md:px-6 lg:px-8">
         {/* Left: Sidebar Toggle + Breadcrumb */}
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <Button

@@ -233,9 +233,9 @@ export function LiveExamProctoringTab({
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-foreground">
+            <h2 className="text-sm font-bold text-foreground">
               Sinh viên đang thi trực tiếp ({liveSessions.length})
-            </h3>
+            </h2>
             <p className="text-xs text-muted-foreground">
               Chọn &ldquo;Kiểm tra trực tiếp&rdquo; để xem camera, ánh mắt, biểu
               cảm và gửi nhắc nhở theo thời gian thực.
@@ -305,7 +305,7 @@ export function LiveExamProctoringTab({
                         {item.is_student_connected && (
                           <Badge
                             variant="outline"
-                            className="text-[10px] border-success/40 bg-success/10 text-success gap-1"
+                            className="text-xs border-success/40 bg-success/10 text-success gap-1"
                           >
                             <Wifi className="size-2.5" aria-hidden="true" />
                             Trực tuyến
@@ -325,7 +325,7 @@ export function LiveExamProctoringTab({
                     </Badge>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <Badge variant="secondary" className="gap-1">
                       <Camera className="size-3" aria-hidden="true" />
                       {CAMERA_STATE_LABELS[item.camera_state] ||
@@ -425,15 +425,15 @@ export function LiveExamProctoringTab({
       {activeAlerts.length > 0 && (
         <Card className="p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold flex items-center gap-1.5">
+            <h2 className="text-sm font-bold flex items-center gap-1.5">
               <AlertTriangle
                 className="size-4 text-warning"
                 aria-hidden="true"
               />
               Cảnh báo AI &amp; Giám sát thi đang mở ({activeAlerts.length})
-            </h3>
+            </h2>
           </div>
-          <div className="space-y-2 max-h-64 overflow-y-auto">
+          <div className="divide-y divide-border/70 max-h-64 overflow-y-auto">
             {activeAlerts.map((alert) => {
               const monSessId =
                 alert.signal_data?.monitoring_session_id ||
@@ -441,7 +441,7 @@ export function LiveExamProctoringTab({
               return (
                 <div
                   key={alert.id}
-                  className="rounded-lg border p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  className="py-3 first:pt-1 last:pb-1 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -452,7 +452,7 @@ export function LiveExamProctoringTab({
                             ? "destructive"
                             : "outline"
                         }
-                        className="text-[10px]"
+                        className="text-xs"
                       >
                         {SEVERITY_LABELS[alert.severity] || alert.severity}
                       </Badge>
@@ -515,34 +515,34 @@ export function LiveExamProctoringTab({
       {/* Historical / Recent Exam Sessions */}
       {!isHistoryLoading && classSessions.length > 0 && (
         <Card className="p-4 space-y-3">
-          <h3 className="text-sm font-bold text-foreground">
+          <h2 className="text-sm font-bold text-foreground">
             Phiên giám sát gần đây ({classSessions.length})
-          </h3>
-          <div className="space-y-2 max-h-72 overflow-y-auto">
+          </h2>
+          <div className="divide-y divide-border/70 max-h-72 overflow-y-auto">
             {classSessions.map((sess: ClassMonitoringSessionItem) => (
               <div
                 key={sess.session_id}
-                className="rounded-lg border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+                className="py-2.5 first:pt-1 last:pb-1 text-xs flex flex-wrap items-center justify-between gap-2"
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-foreground">
                       {sess.student_name}
                     </span>
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-xs">
                       {SESSION_STATUS_LABELS[sess.status] || sess.status}
                     </Badge>
                     {(sess.violation_count ?? 0) > 0 && (
                       <Badge
                         variant="destructive"
-                        className="text-[10px] font-mono"
+                        className="text-xs font-mono"
                       >
                         Vi phạm: {sess.violation_count}/
                         {sess.max_violations ?? 3}
                       </Badge>
                     )}
                     {sess.auto_submitted_reason && (
-                      <Badge variant="destructive" className="text-[10px]">
+                      <Badge variant="destructive" className="text-xs">
                         Tự động nộp bài (
                         {formatAutoSubmittedReason(sess.auto_submitted_reason)})
                       </Badge>

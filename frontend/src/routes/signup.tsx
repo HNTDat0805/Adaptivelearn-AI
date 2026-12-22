@@ -55,7 +55,7 @@ export const Route = createFileRoute("/signup")({
   head: () => ({
     meta: [
       {
-        title: "Đăng ký - AdaptiveLearn AI",
+        title: "Đăng ký - eduFocus",
       },
     ],
   }),

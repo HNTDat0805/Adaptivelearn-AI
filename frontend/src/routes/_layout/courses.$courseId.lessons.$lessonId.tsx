@@ -14,6 +14,8 @@ import {
 import { useState } from "react"
 
 import { CoursesService, LessonsService } from "@/client"
+import { client } from "@/client/client.gen"
+import { getAccessToken } from "@/services/authSession"
 import {
   BACK_NAV_CLASSNAME,
   EmptyStateCard,
@@ -26,6 +28,42 @@ import useCustomToast from "@/hooks/useCustomToast"
 import { cn } from "@/lib/utils"
 import { downloadDocumentFile } from "@/services/documentService"
 
+function toEmbedUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl)
+    const host = parsed.hostname.toLowerCase()
+    if (host.includes("youtube.com") && parsed.pathname === "/watch") {
+      const videoId = parsed.searchParams.get("v")
+      if (videoId) {
+        return `https://www.youtube.com/embed/${videoId}`
+      }
+    }
+    if (host === "youtu.be" && parsed.pathname.length > 1) {
+      return `https://www.youtube.com/embed/${parsed.pathname.slice(1)}`
+    }
+  } catch {
+    return rawUrl
+  }
+  return rawUrl
+}
+
+function isDirectVideoUrl(rawUrl: string): boolean {
+  const clean = rawUrl.split("?")[0].toLowerCase()
+  return (
+    clean.endsWith(".mp4") ||
+    clean.endsWith(".webm") ||
+    clean.endsWith(".mov") ||
+    clean.endsWith(".ogg")
+  )
+}
+
+function buildInternalVideoStreamUrl(videoId: string): string {
+  const baseUrl = (client.getConfig().baseURL || "").replace(/\/+$/, "")
+  const token = getAccessToken()
+  const query = token ? `?token=${encodeURIComponent(token)}` : ""
+  return `${baseUrl}/api/v1/videos/${videoId}/stream${query}`
+}
+
 export const Route = createFileRoute(
   "/_layout/courses/$courseId/lessons/$lessonId",
 )({
@@ -33,7 +71,7 @@ export const Route = createFileRoute(
   head: () => ({
     meta: [
       {
-        title: "Học bài giảng - AdaptiveLearn AI",
+        title: "Học bài giảng - eduFocus",
       },
     ],
   }),
@@ -302,42 +340,68 @@ export function LessonLearningPage() {
             </details>
           )}
 
-          {videos.map((vid) => (
-            <div
-              key={vid.id}
-              className="space-y-2 overflow-hidden rounded-xl border border-border bg-surface"
-            >
-              <div className="flex aspect-video w-full items-center justify-center bg-brand-navy">
-                {vid.storage_path?.includes("http") ? (
-                  <iframe
-                    src={vid.storage_path}
-                    title={vid.title}
-                    className="h-full w-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                ) : (
-                  <div className="space-y-2 p-6 text-center">
-                    <PlayCircle
-                      className="mx-auto size-11 text-primary-soft"
-                      aria-hidden="true"
+          {videos.map((vid) => {
+            const rawPath = (vid.storage_path || "").trim()
+            const isExternal = /^https?:\/\//i.test(rawPath)
+            const internalStreamUrl = !isExternal && rawPath
+              ? buildInternalVideoStreamUrl(vid.id)
+              : null
+
+            return (
+              <div
+                key={vid.id}
+                className="space-y-2 overflow-hidden rounded-xl border border-border bg-surface"
+              >
+                <div className="flex aspect-video w-full items-center justify-center bg-brand-navy">
+                  {internalStreamUrl ? (
+                    <video
+                      src={internalStreamUrl}
+                      controls
+                      preload="metadata"
+                      className="h-full w-full"
+                    >
+                      Trình duyệt của bạn không hỗ trợ phát video.
+                    </video>
+                  ) : isExternal && isDirectVideoUrl(rawPath) ? (
+                    <video
+                      src={rawPath}
+                      controls
+                      preload="metadata"
+                      className="h-full w-full"
+                    >
+                      Trình duyệt của bạn không hỗ trợ phát video.
+                    </video>
+                  ) : isExternal ? (
+                    <iframe
+                      src={toEmbedUrl(rawPath)}
+                      title={vid.title}
+                      className="h-full w-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
                     />
-                    <p className="text-sm font-medium text-white">
-                      {vid.title}
-                    </p>
-                  </div>
-                )}
+                  ) : (
+                    <div className="space-y-2 p-6 text-center">
+                      <PlayCircle
+                        className="mx-auto size-11 text-primary-soft"
+                        aria-hidden="true"
+                      />
+                      <p className="text-sm font-medium text-white">
+                        {vid.title}
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <p className="px-4 pb-3 text-sm font-medium text-foreground">
+                  {vid.title}
+                  {vid.description && (
+                    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                      {vid.description}
+                    </span>
+                  )}
+                </p>
               </div>
-              <p className="px-4 pb-3 text-sm font-medium text-foreground">
-                {vid.title}
-                {vid.description && (
-                  <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                    {vid.description}
-                  </span>
-                )}
-              </p>
-            </div>
-          ))}
+            )
+          })}
 
           <Card className="gap-0 py-0">
             <CardHeader className="border-b border-border/70 px-5 py-3.5">

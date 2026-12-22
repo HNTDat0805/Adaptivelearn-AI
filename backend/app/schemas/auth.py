@@ -132,3 +132,83 @@ class LogoutResponse(BaseModel):
     """Standard acknowledgment response for session logout."""
 
     message: str = "Successfully logged out"
+
+
+class UpdateProfileRequest(BaseModel):
+    """Payload schema for self-service user profile updates."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = Field(
+        default=None,
+        max_length=255,
+        description="Updated display name (empty string clears the field).",
+    )
+    email: EmailStr | None = Field(
+        default=None,
+        description="Updated email address (normalized to lowercase).",
+    )
+
+
+class ChangePasswordRequest(BaseModel):
+    """Payload schema for authenticated self-service password change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_PASSWORD_BYTES,
+        description="Current account password for verification.",
+    )
+    new_password: str = Field(
+        ...,
+        min_length=8,
+        max_length=MAX_PASSWORD_BYTES,
+        description="New password meeting minimum 8 characters requirement.",
+    )
+
+
+class DeleteAccountRequest(BaseModel):
+    """Payload schema confirming self-service account deletion."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_PASSWORD_BYTES,
+        description="Current password confirming permanent account deletion.",
+    )
+
+
+class PasswordRecoveryRequest(BaseModel):
+    """Payload schema to request a password reset link by email."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    """Payload schema to reset password using a signed single-use token."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(
+        ...,
+        min_length=1,
+        description="Signed single-use password reset token.",
+    )
+    new_password: str = Field(
+        ...,
+        min_length=8,
+        max_length=MAX_PASSWORD_BYTES,
+        description="New password meeting minimum 8 characters requirement.",
+    )
+
+
+class ActionMessageResponse(BaseModel):
+    """Simple message acknowledgment response."""
+
+    message: str

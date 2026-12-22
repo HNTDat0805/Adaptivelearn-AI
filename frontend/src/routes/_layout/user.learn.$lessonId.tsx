@@ -6,7 +6,7 @@ export const Route = createFileRoute("/_layout/user/learn/$lessonId")({
   head: () => ({
     meta: [
       {
-        title: "Học bài giảng - AdaptiveLearn AI",
+        title: "Học bài giảng - eduFocus",
       },
     ],
   }),

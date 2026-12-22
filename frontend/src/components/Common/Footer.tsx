@@ -25,7 +25,7 @@ export function Footer({ variant = "default", className }: FooterProps) {
         )}
       >
         <div className="flex items-center gap-2">
-          <span className="font-medium text-foreground">AdaptiveLearn AI</span>
+          <span className="font-semibold text-foreground">eduFocus</span>
           <span className="text-border-strong" aria-hidden="true">
             •
           </span>

@@ -39,7 +39,7 @@ export const Route = createFileRoute("/_layout/")({
   head: () => ({
     meta: [
       {
-        title: "Bảng điều khiển học tập - AdaptiveLearn AI",
+        title: "Bảng điều khiển học tập - eduFocus",
       },
     ],
   }),
@@ -274,7 +274,7 @@ function LearningDashboardPageContent() {
       {/* Group 1: Immediate Actionable Tasks (Live classroom, Continue lesson, Available assessments) */}
       <div className="space-y-4">
         {liveOrUpcomingRoom && (
-          <Card className="p-4 border-primary/30 bg-primary-soft/35 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Card className="p-4 border-primary/35 bg-primary-soft/60 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-0.5">
               <p className="text-xs font-medium text-primary flex items-center gap-1.5">
                 <Video className="size-3.5" aria-hidden="true" />
@@ -301,7 +301,7 @@ function LearningDashboardPageContent() {
         )}
 
         {continueCandidate && (
-          <Card className="gap-4 p-5">
+          <Card className="relative gap-4 overflow-hidden border-primary/25 bg-card p-5 pl-6 before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-primary">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1">
                 <p className="text-xs font-medium text-primary">
@@ -459,7 +459,7 @@ function LearningDashboardPageContent() {
               return (
                 <Card
                   key={`${course.course_id}-${course.class_id}`}
-                  className="p-0 overflow-hidden hover:border-primary/40 transition-colors"
+                  className="p-0 overflow-hidden hover:border-primary/40 transition-colors duration-150"
                 >
                   <Link
                     to="/courses/$courseId"

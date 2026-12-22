@@ -140,6 +140,45 @@ async def create_video(
 
 
 @router.post(
+    "/{lesson_id}/videos/upload",
+    response_model=VideoResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload video file to lesson",
+    dependencies=[
+        Depends(require_teacher),
+        Depends(
+            build_ip_rate_limit_dependency(
+                scope="video_upload",
+                max_requests_attr="RATE_LIMIT_SENSITIVE_MAX_REQUESTS",
+                window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
+                fail_closed=False,
+            )
+        ),
+    ],
+)
+async def upload_video(
+    lesson_id: uuid.UUID,
+    file: Annotated[
+        UploadFile,
+        File(description="Video binary file (MP4/WEBM/MOV/OGG)"),
+    ],
+    title: Annotated[str, Form(min_length=1, max_length=255)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[CourseService, Depends(get_course_service)],
+    description: Annotated[str | None, Form()] = None,
+) -> VideoResponse:
+    """Securely upload a lesson video file into object storage and register metadata."""
+    video = await service.upload_video(
+        lesson_id=lesson_id,
+        file=file,
+        title=title,
+        description=description,
+        current_user=current_user,
+    )
+    return VideoResponse.model_validate(video)
+
+
+@router.post(
     "/{lesson_id}/documents",
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,

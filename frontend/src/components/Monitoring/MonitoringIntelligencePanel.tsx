@@ -198,22 +198,22 @@ function RealtimeSummaryCard({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap">
           <Brain className="size-4 text-primary" aria-hidden="true" />
-          <h4 className="font-semibold text-sm text-foreground">
+          <h3 className="font-semibold text-sm text-foreground">
             Tóm tắt Quan sát Thời gian thực
-          </h4>
-          <Badge variant="outline" className="text-[10px]">
+          </h3>
+          <Badge variant="outline" className="text-xs">
             Tự động theo quy tắc
           </Badge>
         </div>
       </div>
 
       {autoReportText ? (
-        <div className="rounded-lg bg-muted/50 border p-3 text-xs leading-relaxed text-foreground space-y-1">
-          <div className="font-semibold text-primary flex items-center gap-1.5">
+        <div className="rounded-lg bg-muted/50 border p-3.5 text-sm leading-relaxed text-foreground space-y-1.5">
+          <div className="font-semibold text-xs text-primary flex items-center gap-1.5">
             <Brain className="size-3.5 shrink-0" aria-hidden="true" />
             <span>Báo cáo phân tích thời gian thực tự động</span>
           </div>
-          <p>{autoReportText}</p>
+          <p className="max-w-[50ch]">{autoReportText}</p>
         </div>
       ) : (
         <div className="rounded-lg border border-dashed p-4 text-xs text-muted-foreground flex items-center gap-2">
@@ -317,7 +317,7 @@ export function MonitoringIntelligencePanel({
           <ShieldAlert className="size-4 text-warning" aria-hidden="true" />
           Nguyên tắc Đạo đức Giám sát: Tín hiệu Quan sát ≠ Kết luận Gian lận
         </div>
-        <p className="text-[11px] text-muted-foreground leading-relaxed">
+        <p className="text-xs text-muted-foreground leading-relaxed">
           Mọi thông số quan sát qua camera (khuôn mặt, hướng đầu, hướng nhìn) và
           báo cáo tổng hợp chỉ phục vụ giảng viên xem xét hỗ trợ người học. Hệ
           thống không tự động trừ điểm hay kết luận vi phạm.
@@ -396,10 +396,10 @@ export function MonitoringIntelligencePanel({
       {/* Face Presence Timeline */}
       <Card className="p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h4 className="font-semibold text-sm flex items-center gap-1.5">
+          <h3 className="font-semibold text-sm flex items-center gap-1.5">
             <Activity className="size-4 text-primary" aria-hidden="true" />
             Dòng thời gian Hiện diện Khuôn mặt &amp; Hướng đầu
-          </h4>
+          </h3>
           <span className="text-xs text-muted-foreground">
             Đổi hướng đầu: {aggregate?.head_direction_changes ?? 0} lần
           </span>
@@ -427,7 +427,7 @@ export function MonitoringIntelligencePanel({
                 )
               })}
             </div>
-            <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
               {Object.entries(SEGMENT_COLORS).map(([key, item]) => (
                 <span key={key} className="inline-flex items-center gap-1.5">
                   <span className={`size-2.5 rounded-sm ${item.bg}`} />
@@ -452,7 +452,7 @@ export function MonitoringIntelligencePanel({
               </span>
               {Object.entries(aggregate.head_direction_distribution).map(
                 ([dir, cnt]) => (
-                  <Badge key={dir} variant="secondary" className="text-[11px]">
+                  <Badge key={dir} variant="secondary" className="text-xs">
                     {DIRECTION_LABELS[dir] || dir}: {cnt}
                   </Badge>
                 ),
@@ -468,10 +468,10 @@ export function MonitoringIntelligencePanel({
       {eventsData && eventsData.items.length > 0 && (
         <Card className="p-4 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="font-semibold text-sm">
+            <h3 className="font-semibold text-sm">
               Sự kiện Chuẩn hóa ({eventsData.total})
-            </h4>
-            <span className="text-[11px] text-muted-foreground">
+            </h3>
+            <span className="text-xs text-muted-foreground">
               Tóm tắt bằng chứng thời gian (chỉ tham khảo)
             </span>
           </div>
@@ -486,16 +486,16 @@ export function MonitoringIntelligencePanel({
                     {EVENT_TYPE_LABELS[ev.legacy_signal_type || ev.type] ||
                       ev.type}
                   </span>
-                  <span className="text-[11px] text-muted-foreground font-mono">
+                  <span className="text-xs text-muted-foreground font-mono">
                     {Math.round(ev.confidence * 100)}% ·{" "}
                     {new Date(ev.occurred_at).toLocaleTimeString("vi-VN")}
                   </span>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {ev.evidence_summary}
                 </p>
                 {ev.source_observation_ids.length > 0 && (
-                  <p className="text-[10px] font-mono text-muted-foreground">
+                  <p className="text-xs font-mono text-muted-foreground">
                     Bằng chứng ({ev.source_observation_ids.length}):{" "}
                     {ev.source_observation_ids.slice(0, 3).join(", ")}
                   </p>
@@ -509,10 +509,10 @@ export function MonitoringIntelligencePanel({
       {/* Chronological Observation Events Timeline */}
       <Card className="p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h4 className="font-semibold text-sm">
+          <h3 className="font-semibold text-sm">
             Nhật ký Tín hiệu Quan sát Gần đây ({detail?.signals_count ?? 0})
-          </h4>
-          <span className="text-[11px] text-muted-foreground">
+          </h3>
+          <span className="text-xs text-muted-foreground">
             Không lưu hình ảnh hay dữ liệu sinh trắc học
           </span>
         </div>
@@ -529,12 +529,12 @@ export function MonitoringIntelligencePanel({
                     {EVENT_TYPE_LABELS[sig.signal_type] || sig.signal_type}
                   </span>
                   {sig.signal_value && (
-                    <span className="text-muted-foreground ml-1.5 font-mono text-[11px]">
+                    <span className="text-muted-foreground ml-1.5 font-mono text-xs">
                       ({sig.signal_value})
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0 text-[11px] text-muted-foreground font-mono">
+                <div className="flex items-center gap-2 shrink-0 text-xs text-muted-foreground font-mono">
                   <span>{Math.round(sig.confidence * 100)}%</span>
                   <span>
                     {new Date(sig.timestamp).toLocaleTimeString("vi-VN")}

@@ -51,6 +51,7 @@ class TokenType(StrEnum):
 
     ACCESS = "access"
     REFRESH = "refresh"
+    PASSWORD_RESET = "password_reset"
 
 
 class JWTPayload(BaseModel):
@@ -274,6 +275,25 @@ class JWTService:
             email=email,
             roles=roles,
             token_type=TokenType.REFRESH,
+            expires_delta=expires_delta,
+        )
+
+    def create_password_reset_token(
+        self,
+        *,
+        subject: str | uuid.UUID,
+        email: str,
+        roles: Sequence[str] | None = None,
+    ) -> str:
+        """Create a short-lived signed JWT token for single-use password reset."""
+        expires_delta = timedelta(
+            minutes=self._settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
+        )
+        return self._create_token(
+            subject=subject,
+            email=email,
+            roles=roles,
+            token_type=TokenType.PASSWORD_RESET,
             expires_delta=expires_delta,
         )
 

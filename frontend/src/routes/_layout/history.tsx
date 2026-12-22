@@ -34,7 +34,7 @@ export const Route = createFileRoute("/_layout/history")({
   head: () => ({
     meta: [
       {
-        title: "Lịch sử Học tập - AdaptiveLearn AI",
+        title: "Lịch sử Học tập - eduFocus",
       },
     ],
   }),

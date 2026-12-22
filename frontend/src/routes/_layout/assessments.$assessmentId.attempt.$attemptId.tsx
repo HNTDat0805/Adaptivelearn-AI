@@ -46,7 +46,7 @@ export const Route = createFileRoute(
   head: () => ({
     meta: [
       {
-        title: "Đang làm bài kiểm tra - AdaptiveLearn AI",
+        title: "Đang làm bài kiểm tra - eduFocus",
       },
     ],
   }),

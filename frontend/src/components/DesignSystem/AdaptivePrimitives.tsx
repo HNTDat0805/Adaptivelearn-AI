@@ -44,12 +44,12 @@ export function PageHeader({
     <header
       className={cn(
         "flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between",
-        !hideBorder && "border-b border-border/80 pb-4",
+        !hideBorder && "border-b border-border/75 pb-5",
       )}
     >
       <div className="space-y-1 min-w-0">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground leading-tight">
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-foreground leading-tight">
             {title}
           </h1>
           {badge}
@@ -132,7 +132,7 @@ export function AiBadge({
 export function AiInsightCard({
   title,
   subtitle,
-  badgeLabel = "Giám sát AI",
+  badgeLabel = "Quan sát",
   icon: Icon = Sparkles,
   headerAction,
   children,
@@ -149,11 +149,11 @@ export function AiInsightCard({
   return (
     <Card
       className={cn(
-        "shadow-none border-border bg-surface overflow-hidden py-0 gap-0",
+        "shadow-none border-border/90 bg-surface overflow-hidden py-0 gap-0",
         className,
       )}
     >
-      <CardHeader className="bg-primary-soft/45 border-b border-border/80 px-5 py-3.5">
+      <CardHeader className="bg-surface-secondary/70 border-b border-border/75 px-5 py-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="flex items-start gap-2.5">
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface text-primary border border-border">
@@ -202,10 +202,22 @@ export function KpiMetricCard({
   isLoading?: boolean
   className?: string
 }) {
-  const valueToneClass = tone === "success" ? "text-success" : "text-foreground"
+  const valueToneClass =
+    tone === "success"
+      ? "text-success"
+      : tone === "learning"
+        ? "text-primary"
+        : tone === "ai"
+          ? "text-brand-amber"
+          : "text-foreground"
 
   return (
-    <Card className={cn("gap-1.5 py-4 shadow-none", className)}>
+    <Card
+      className={cn(
+        "gap-1.5 py-4 shadow-none bg-card border-border/90 hover:border-border-strong transition-colors duration-150",
+        className,
+      )}
+    >
       <CardContent className="px-5">
         <span className="block text-xs font-medium text-muted-foreground truncate">
           {label}
@@ -216,7 +228,7 @@ export function KpiMetricCard({
           ) : (
             <div
               className={cn(
-                "text-2xl font-semibold tracking-tight tabular-nums",
+                "text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums",
                 valueToneClass,
               )}
             >

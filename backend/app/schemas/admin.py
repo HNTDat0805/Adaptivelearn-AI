@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from backend.app.core.authorization import (
     ALLOWED_SYSTEM_PERMISSIONS,
@@ -12,6 +12,7 @@ from backend.app.core.authorization import (
     get_user_permission_names,
     get_user_role_names,
 )
+from backend.app.core.security import MAX_PASSWORD_BYTES
 from backend.app.models.auth import Role, User
 
 ALLOWED_ROLE_VALUES = ALLOWED_SYSTEM_ROLES
@@ -59,11 +60,50 @@ class AdminUserListResponse(BaseModel):
     total_pages: int
 
 
-class AdminUserUpdateRequest(BaseModel):
-    """Payload schema for administrative updates to user roles or active status."""
+class AdminUserCreateRequest(BaseModel):
+    """Payload schema for administrative user account creation."""
 
     model_config = ConfigDict(extra="forbid")
 
+    email: EmailStr
+    password: str = Field(
+        ...,
+        min_length=8,
+        max_length=MAX_PASSWORD_BYTES,
+        description="Initial password meeting minimum 8 characters requirement.",
+    )
+    full_name: str | None = Field(default=None, max_length=255)
+    roles: list[str] = Field(default_factory=lambda: ["STUDENT"])
+    is_active: bool = True
+
+    @field_validator("roles")
+    @classmethod
+    def validate_roles(cls, v: list[str]) -> list[str]:
+        """Ensure only valid system roles are assigned."""
+        if not v:
+            raise ValueError("At least one valid role must be assigned")
+        normalized: list[str] = []
+        for role_str in v:
+            upper_role = role_str.strip().upper()
+            if upper_role not in ALLOWED_ROLE_VALUES:
+                raise ValueError(f"Invalid system role '{role_str}'.")
+            if upper_role not in normalized:
+                normalized.append(upper_role)
+        return normalized
+
+
+class AdminUserUpdateRequest(BaseModel):
+    """Payload schema for administrative updates to user accounts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = Field(default=None, max_length=255)
+    email: EmailStr | None = None
+    new_password: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=MAX_PASSWORD_BYTES,
+    )
     roles: list[str] | None = None
     is_active: bool | None = None
 
