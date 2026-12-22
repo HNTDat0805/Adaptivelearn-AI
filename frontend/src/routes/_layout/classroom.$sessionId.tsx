@@ -21,14 +21,27 @@ import {
   MicOff,
   MonitorUp,
   PhoneOff,
+  Pin,
+  PinOff,
   Send,
   ShieldCheck,
   Users,
   Video,
   VideoOff,
 } from "lucide-react"
-import { type FormEvent, useEffect, useRef, useState } from "react"
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import { toast } from "sonner"
+import {
+  MediaStreamAudio,
+  MediaStreamVideo,
+} from "@/components/Classroom/MediaStreamElements"
+import { ScreenShareTile } from "@/components/Classroom/ScreenShareTile"
 import { BACK_NAV_CLASSNAME } from "@/components/DesignSystem/AdaptivePrimitives"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -71,123 +84,6 @@ export const Route = createFileRoute("/_layout/classroom/$sessionId")({
     ],
   }),
 })
-
-function MediaStreamVideo({
-  stream,
-  muted = false,
-  className = "",
-}: {
-  stream: MediaStream | null
-  muted?: boolean
-  className?: string
-}) {
-  const videoRef = useRef<HTMLVideoElement | null>(null)
-
-  useEffect(() => {
-    const el = videoRef.current
-    if (!el) return
-    if (el.srcObject !== stream) {
-      el.srcObject = stream
-    }
-    const tryPlay = () => {
-      void el.play().catch(() => {})
-    }
-    el.addEventListener("loadedmetadata", tryPlay)
-    if (stream) {
-      tryPlay()
-    }
-    return () => {
-      el.removeEventListener("loadedmetadata", tryPlay)
-    }
-  }, [stream])
-
-  if (!stream) return null
-  return (
-    <video
-      ref={videoRef}
-      autoPlay
-      playsInline
-      muted={muted}
-      className={className}
-    />
-  )
-}
-
-function MediaStreamAudio({
-  stream,
-  unlockEpoch = 0,
-  onAutoplayBlocked,
-}: {
-  stream: MediaStream | null
-  unlockEpoch?: number
-  onAutoplayBlocked?: () => void
-}) {
-  const audioRef = useRef<HTMLAudioElement | null>(null)
-  const onBlockedRef = useRef(onAutoplayBlocked)
-  onBlockedRef.current = onAutoplayBlocked
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: unlockEpoch intentionally triggers retry playback after user gesture
-  useEffect(() => {
-    const el = audioRef.current
-    if (!el) return
-    if (el.srcObject !== stream) {
-      el.srcObject = stream
-    }
-    if (!stream) return
-
-    const tryPlay = () => {
-      const liveAudioTracks = stream
-        .getAudioTracks()
-        .filter((t) => t.readyState === "live")
-      if (liveAudioTracks.length === 0) return
-      void el.play().catch((err: unknown) => {
-        const name =
-          err && typeof err === "object" && "name" in err
-            ? String((err as { name: string }).name)
-            : ""
-        if (name === "NotAllowedError") {
-          onBlockedRef.current?.()
-        }
-      })
-    }
-
-    const trackedAudio = new Set<MediaStreamTrack>()
-    const bindTrack = (track: MediaStreamTrack) => {
-      if (track.kind !== "audio" || trackedAudio.has(track)) return
-      trackedAudio.add(track)
-      track.addEventListener("unmute", tryPlay)
-    }
-
-    for (const t of stream.getAudioTracks()) {
-      bindTrack(t)
-    }
-
-    const handleAddTrack = (evt: MediaStreamTrackEvent) => {
-      if (evt.track.kind === "audio") {
-        bindTrack(evt.track)
-        tryPlay()
-      }
-    }
-
-    el.addEventListener("loadedmetadata", tryPlay)
-    stream.addEventListener("addtrack", handleAddTrack)
-    tryPlay()
-
-    return () => {
-      el.removeEventListener("loadedmetadata", tryPlay)
-      stream.removeEventListener("addtrack", handleAddTrack)
-      for (const t of trackedAudio) {
-        t.removeEventListener("unmute", tryPlay)
-      }
-    }
-  }, [stream, unlockEpoch])
-
-  if (!stream || stream.getAudioTracks().length === 0) return null
-  return (
-    // biome-ignore lint/a11y/useMediaCaption: live WebRTC peer audio stream has no pre-recorded captions
-    <audio ref={audioRef} autoPlay playsInline className="sr-only" />
-  )
-}
 
 function formatDateTime(iso?: string | null): string {
   if (!iso) return "—"
@@ -240,12 +136,16 @@ function ClassroomRoomPage() {
     useState<ClassroomAttentionNoticeItem | null>(null)
   const [audioAutoplayBlocked, setAudioAutoplayBlocked] = useState(false)
   const [audioUnlockEpoch, setAudioUnlockEpoch] = useState(0)
+  const [pinnedTileId, setPinnedTileId] = useState<string | null>(null)
+  const [fullscreenTileId, setFullscreenTileId] = useState<string | null>(null)
   const lobbyEnteredRef = useRef(false)
   const explicitlyLeftRef = useRef(false)
   const reenterMediaSyncedRef = useRef(false)
   const seenNoticeIdsRef = useRef<Set<string>>(new Set())
   const noticesHydratedRef = useRef(false)
   const attentionAlertsMutedRef = useRef(attentionAlertsMuted)
+  const seenRemoteScreenIdsRef = useRef<Set<string>>(new Set())
+  const manuallyUnpinnedIdsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     attentionAlertsMutedRef.current = attentionAlertsMuted
@@ -546,6 +446,87 @@ function ClassroomRoomPage() {
     sessionDetail?.participants ??
     []
   ).filter((p) => p.participant_status === "JOINED" && p.user_id !== user?.id)
+
+  const activeSessionIsLive = Boolean(
+    inMeeting && sessionDetail && sessionDetail.status === "LIVE",
+  )
+  const currentRemoteScreenShares = activeSessionIsLive
+    ? remoteParticipantsForSync.filter((p) => p.screen_sharing)
+    : []
+  const currentHasLocalScreen = Boolean(
+    activeSessionIsLive && rtc.screenSharing && rtc.screenStream,
+  )
+  const remoteScreenIdsKey = currentRemoteScreenShares
+    .map((p) => `screen:${p.user_id}`)
+    .join("|")
+  const activeTileIdsKey = [
+    ...(currentHasLocalScreen ? ["screen:local"] : []),
+    ...currentRemoteScreenShares.map((p) => `screen:${p.user_id}`),
+    "camera:local",
+    ...remoteParticipantsForSync.map((p) => `camera:${p.user_id}`),
+  ].join("|")
+
+  // Auto-spotlight newly shared remote screens & clean up ended pinned/fullscreen tiles
+  useEffect(() => {
+    if (!activeSessionIsLive) {
+      seenRemoteScreenIdsRef.current.clear()
+      manuallyUnpinnedIdsRef.current.clear()
+      setPinnedTileId(null)
+      setFullscreenTileId(null)
+      return
+    }
+
+    const remoteScreenIds = remoteScreenIdsKey
+      ? remoteScreenIdsKey.split("|")
+      : []
+    const remoteScreenIdSet = new Set(remoteScreenIds)
+    const activeTileIdSet = new Set(
+      activeTileIdsKey ? activeTileIdsKey.split("|") : [],
+    )
+
+    for (const id of Array.from(seenRemoteScreenIdsRef.current)) {
+      if (!remoteScreenIdSet.has(id)) {
+        seenRemoteScreenIdsRef.current.delete(id)
+      }
+    }
+    for (const id of Array.from(manuallyUnpinnedIdsRef.current)) {
+      if (!remoteScreenIdSet.has(id)) {
+        manuallyUnpinnedIdsRef.current.delete(id)
+      }
+    }
+
+    let newlyArrivedRemoteScreenId: string | null = null
+    for (const id of remoteScreenIds) {
+      if (!seenRemoteScreenIdsRef.current.has(id)) {
+        seenRemoteScreenIdsRef.current.add(id)
+        if (!newlyArrivedRemoteScreenId) {
+          newlyArrivedRemoteScreenId = id
+        }
+      }
+    }
+
+    setFullscreenTileId((cur) =>
+      cur && !activeTileIdSet.has(cur) ? null : cur,
+    )
+
+    setPinnedTileId((cur) => {
+      const currentStillActive = Boolean(cur && activeTileIdSet.has(cur))
+      if (
+        newlyArrivedRemoteScreenId &&
+        !manuallyUnpinnedIdsRef.current.has(newlyArrivedRemoteScreenId) &&
+        (!currentStillActive || !cur?.startsWith("screen:"))
+      ) {
+        return newlyArrivedRemoteScreenId
+      }
+      if (currentStillActive) {
+        return cur
+      }
+      const fallbackRemoteScreen = remoteScreenIds.find(
+        (id) => !manuallyUnpinnedIdsRef.current.has(id),
+      )
+      return fallbackRemoteScreen ?? null
+    })
+  }, [activeSessionIsLive, remoteScreenIdsKey, activeTileIdsKey])
   const missingPeerConnection = remoteParticipantsForSync.some((p) => {
     if (rtc.failedPeers[p.user_id]) return false
     const state = rtc.peerConnectionStates[p.user_id]
@@ -1160,18 +1141,306 @@ function ClassroomRoomPage() {
   // STAGE 2: ACTIVE MEETING INTERFACE (ZOOM / GOOGLE MEET INSPIRED)
   // =========================================================================
   const remoteScreenShares = remoteParticipants.filter((p) => p.screen_sharing)
-  const totalGridTiles =
-    1 +
-    remoteParticipants.length +
-    (rtc.screenSharing && rtc.screenStream ? 1 : 0) +
-    remoteScreenShares.length
+  const hasLocalScreen = Boolean(rtc.screenSharing && rtc.screenStream)
 
+  const activeTileIdList = [
+    ...(hasLocalScreen ? ["screen:local"] : []),
+    ...remoteScreenShares.map((p) => `screen:${p.user_id}`),
+    "camera:local",
+    ...remoteParticipants.map((p) => `camera:${p.user_id}`),
+  ]
+
+  const effectivePinnedId =
+    (fullscreenTileId && activeTileIdList.includes(fullscreenTileId)
+      ? fullscreenTileId
+      : null) ??
+    (pinnedTileId && activeTileIdList.includes(pinnedTileId)
+      ? pinnedTileId
+      : null)
+
+  const handleTogglePin = (tileId: string) => {
+    if (effectivePinnedId === tileId) {
+      if (tileId.startsWith("screen:")) {
+        manuallyUnpinnedIdsRef.current.add(tileId)
+      }
+      setPinnedTileId(null)
+      if (fullscreenTileId === tileId) {
+        setFullscreenTileId(null)
+      }
+    } else {
+      manuallyUnpinnedIdsRef.current.delete(tileId)
+      setPinnedTileId(tileId)
+    }
+  }
+
+  const handleToggleFullscreen = (tileId: string) => {
+    if (fullscreenTileId === tileId) {
+      setFullscreenTileId(null)
+    } else {
+      manuallyUnpinnedIdsRef.current.delete(tileId)
+      setPinnedTileId(tileId)
+      setFullscreenTileId(tileId)
+    }
+  }
+
+  const handleExitFullscreen = (tileId: string) => {
+    setFullscreenTileId((cur) => (cur === tileId ? null : cur))
+  }
+
+  const stageTiles: Array<{ id: string; node: ReactNode }> = []
+
+  // Local Screen Share Tile
+  if (hasLocalScreen && rtc.screenStream) {
+    const localScreenId = "screen:local"
+    const isPinned = effectivePinnedId === localScreenId
+    const isFullscreen = fullscreenTileId === localScreenId
+    stageTiles.push({
+      id: localScreenId,
+      node: (
+        <ScreenShareTile
+          key={localScreenId}
+          stream={rtc.screenStream}
+          hasLiveVideo={rtc.screenStream
+            .getVideoTracks()
+            .some((t) => t.readyState === "live")}
+          label="Màn hình chia sẻ của bạn"
+          testId="local-screen-tile"
+          isPinned={isPinned}
+          isFullscreen={isFullscreen}
+          onTogglePin={() => handleTogglePin(localScreenId)}
+          onToggleFullscreen={() => handleToggleFullscreen(localScreenId)}
+          onExitFullscreen={() => handleExitFullscreen(localScreenId)}
+        />
+      ),
+    })
+  }
+
+  // Dedicated Remote Screen Share Tiles
+  for (const p of remoteScreenShares) {
+    const remoteScreenId = `screen:${p.user_id}`
+    const remoteScreen = rtc.remoteScreenStreams[p.user_id] ?? null
+    const pcState = rtc.peerConnectionStates[p.user_id]
+    const isPeerFailed = Boolean(rtc.failedPeers[p.user_id])
+    const hasLiveScreen =
+      Boolean(remoteScreen) &&
+      remoteScreen!.getVideoTracks().some((t) => t.readyState === "live")
+    const isPinned = effectivePinnedId === remoteScreenId
+    const isFullscreen = fullscreenTileId === remoteScreenId
+    stageTiles.push({
+      id: remoteScreenId,
+      node: (
+        <ScreenShareTile
+          key={remoteScreenId}
+          stream={remoteScreen}
+          hasLiveVideo={hasLiveScreen}
+          label={`Màn hình chia sẻ · ${p.full_name}`}
+          testId={`participant-screen-tile-${p.user_id}`}
+          isPinned={isPinned}
+          isFullscreen={isFullscreen}
+          isPeerFailed={isPeerFailed}
+          pcState={pcState}
+          hasTurn={Boolean(sessionDetail.media_capabilities.has_turn)}
+          onRetryPeer={() => rtc.retryPeerConnection(p.user_id)}
+          onTogglePin={() => handleTogglePin(remoteScreenId)}
+          onToggleFullscreen={() => handleToggleFullscreen(remoteScreenId)}
+          onExitFullscreen={() => handleExitFullscreen(remoteScreenId)}
+        />
+      ),
+    })
+  }
+
+  // Local Self Tile
+  const localCamId = "camera:local"
+  const localCamPinned = effectivePinnedId === localCamId
+  stageTiles.push({
+    id: localCamId,
+    node: (
+      <div
+        key={localCamId}
+        data-pinned={localCamPinned ? "true" : "false"}
+        className={`relative aspect-video rounded-xl overflow-hidden bg-foreground/95 border border-border flex items-center justify-center group ${
+          localCamPinned ? "w-full max-h-[70vh]" : ""
+        }`}
+      >
+        {rtc.cameraEnabled && rtc.localMediaStream ? (
+          <MediaStreamVideo
+            stream={rtc.localMediaStream}
+            muted
+            className="size-full object-cover"
+          />
+        ) : (
+          <div className="flex flex-col items-center gap-2">
+            <div className="flex size-16 items-center justify-center rounded-full bg-primary text-primary-foreground text-lg font-bold">
+              {getInitials(user?.full_name || user?.email || "B")}
+            </div>
+            <span className="text-xs text-surface/80">Camera đang tắt</span>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => handleTogglePin(localCamId)}
+          aria-label={
+            localCamPinned ? "Bỏ ghim video của bạn" : "Ghim video của bạn"
+          }
+          title={localCamPinned ? "Bỏ ghim" : "Ghim lên chính"}
+          className={`absolute top-2 right-2 z-10 inline-flex size-7 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-opacity cursor-pointer ${
+            localCamPinned
+              ? "opacity-100 text-primary"
+              : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+          }`}
+        >
+          {localCamPinned ? (
+            <PinOff className="size-3.5" aria-hidden="true" />
+          ) : (
+            <Pin className="size-3.5" aria-hidden="true" />
+          )}
+        </button>
+
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+          <span className="rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white truncate">
+            Bạn ({isHost ? "Giảng viên" : "Học viên"})
+          </span>
+          <span className="rounded-md bg-black/70 p-1.5 text-white">
+            {rtc.micEnabled ? (
+              <Mic className="size-3.5 text-success" />
+            ) : (
+              <MicOff className="size-3.5 text-destructive" />
+            )}
+          </span>
+        </div>
+      </div>
+    ),
+  })
+
+  // Remote Joined Participants
+  for (const p of remoteParticipants) {
+    const remoteCamId = `camera:${p.user_id}`
+    const stream = rtc.remoteStreams[p.user_id] ?? null
+    const pcState = rtc.peerConnectionStates[p.user_id]
+    const isPeerFailed = Boolean(rtc.failedPeers[p.user_id])
+    const hasLiveVideo =
+      Boolean(stream) &&
+      stream!.getVideoTracks().some((t) => t.readyState === "live")
+    const showRemoteVideo =
+      p.camera_enabled &&
+      Boolean(stream) &&
+      (hasLiveVideo || (stream?.getVideoTracks().length ?? 0) > 0)
+    const remoteCamPinned = effectivePinnedId === remoteCamId
+
+    stageTiles.push({
+      id: remoteCamId,
+      node: (
+        <div
+          key={p.user_id}
+          data-testid={`participant-tile-${p.user_id}`}
+          data-pinned={remoteCamPinned ? "true" : "false"}
+          className={`relative aspect-video rounded-xl overflow-hidden bg-foreground/95 border border-border flex items-center justify-center group ${
+            remoteCamPinned ? "w-full max-h-[70vh]" : ""
+          }`}
+        >
+          {showRemoteVideo ? (
+            <MediaStreamVideo
+              stream={stream}
+              muted
+              className="size-full object-cover"
+            />
+          ) : (
+            <div className="flex flex-col items-center gap-2 px-3 text-center">
+              <div className="flex size-16 items-center justify-center rounded-full bg-secondary text-secondary-foreground text-lg font-bold">
+                {getInitials(p.full_name || p.email || "U")}
+              </div>
+              <span className="text-[11px] text-surface/75">
+                {isPeerFailed
+                  ? "Không thể kết nối trực tiếp (NAT/Firewall)"
+                  : !p.camera_enabled
+                    ? "Đang tắt camera"
+                    : pcState === "connected"
+                      ? "Đang nhận hình ảnh..."
+                      : "Đang kết nối..."}
+              </span>
+              {isPeerFailed && (
+                <div className="flex flex-col items-center gap-1">
+                  {!sessionDetail.media_capabilities.has_turn && (
+                    <span className="text-[10px] text-surface/60">
+                      Chưa cấu hình máy chủ TURN
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 px-3 text-xs"
+                    onClick={() => rtc.retryPeerConnection(p.user_id)}
+                  >
+                    Thử lại
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {p.screen_sharing && (
+            <div className="absolute top-2.5 left-2.5 rounded-md bg-primary/90 px-2 py-0.5 text-[10px] font-semibold text-primary-foreground flex items-center gap-1">
+              <MonitorUp className="size-3" aria-hidden="true" />
+              Đang chia sẻ màn hình
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => handleTogglePin(remoteCamId)}
+            aria-label={
+              remoteCamPinned ? `Bỏ ghim ${p.full_name}` : `Ghim ${p.full_name}`
+            }
+            title={remoteCamPinned ? "Bỏ ghim" : "Ghim lên chính"}
+            className={`absolute top-2 right-2 z-10 inline-flex size-7 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-opacity cursor-pointer ${
+              remoteCamPinned
+                ? "opacity-100 text-primary"
+                : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            }`}
+          >
+            {remoteCamPinned ? (
+              <PinOff className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Pin className="size-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+            <span className="rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white truncate">
+              {p.full_name} {p.room_role === "HOST" ? "· Giảng viên" : ""}
+            </span>
+            <div className="flex items-center gap-1 rounded-md bg-black/70 p-1.5 text-white">
+              {p.screen_sharing && (
+                <MonitorUp className="size-3.5 text-primary" />
+              )}
+              {p.mic_enabled ? (
+                <Mic className="size-3.5 text-success" />
+              ) : (
+                <MicOff className="size-3.5 text-destructive" />
+              )}
+            </div>
+          </div>
+        </div>
+      ),
+    })
+  }
+
+  const totalGridTiles = stageTiles.length
   const gridColsClass =
     totalGridTiles <= 1
       ? "grid-cols-1 max-w-3xl mx-auto"
       : totalGridTiles === 2
         ? "grid-cols-1 md:grid-cols-2"
         : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+
+  const spotlightTile = effectivePinnedId
+    ? (stageTiles.find((t) => t.id === effectivePinnedId) ?? null)
+    : null
+  const filmstripTiles = spotlightTile
+    ? stageTiles.filter((t) => t.id !== spotlightTile.id)
+    : []
 
   const activeNotices = attentionNotices.filter(
     (n) => n.status === "ACTIVE" || n.status === "ACKNOWLEDGED",
@@ -1182,6 +1451,16 @@ function ClassroomRoomPage() {
       data-testid="classroom-active-meeting"
       className="flex flex-col gap-3 min-h-[calc(100vh-11rem)]"
     >
+      {/* Always-mounted remote microphone audio playback (never interrupted by layout switches) */}
+      {remoteParticipants.map((p) => (
+        <MediaStreamAudio
+          key={`audio-${p.user_id}`}
+          testId={`participant-audio-${p.user_id}`}
+          stream={rtc.remoteStreams[p.user_id] ?? null}
+          unlockEpoch={audioUnlockEpoch}
+          onAutoplayBlocked={() => setAudioAutoplayBlocked(true)}
+        />
+      ))}
       {!isHost && (
         <video
           ref={studentMonitoring.videoRef}
@@ -1483,214 +1762,37 @@ function ClassroomRoomPage() {
         <div
           className={
             sidePanel === "none"
-              ? "lg:col-span-12"
-              : "lg:col-span-8 xl:col-span-9"
+              ? "lg:col-span-12 min-w-0"
+              : "lg:col-span-8 xl:col-span-9 min-w-0"
           }
         >
-          <div className={`grid gap-3 h-full ${gridColsClass}`}>
-            {/* Local Screen Share Tile */}
-            {rtc.screenSharing && rtc.screenStream && (
-              <div className="relative aspect-video rounded-xl overflow-hidden bg-foreground border border-primary/50">
-                <MediaStreamVideo
-                  stream={rtc.screenStream}
-                  muted
-                  className="size-full object-contain bg-black"
-                />
-                <div className="absolute bottom-2.5 left-2.5 rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white flex items-center gap-1.5">
-                  <MonitorUp className="size-3.5 text-primary" />
-                  Màn hình chia sẻ của bạn
-                </div>
-              </div>
-            )}
-
-            {/* Dedicated Remote Screen Share Tiles */}
-            {remoteScreenShares.map((p) => {
-              const remoteScreen = rtc.remoteScreenStreams[p.user_id] ?? null
-              const pcState = rtc.peerConnectionStates[p.user_id]
-              const isPeerFailed = Boolean(rtc.failedPeers[p.user_id])
-              const hasLiveScreen =
-                Boolean(remoteScreen) &&
-                remoteScreen!
-                  .getVideoTracks()
-                  .some((t) => t.readyState === "live")
-              return (
+          {spotlightTile ? (
+            <div
+              data-testid="classroom-spotlight-stage"
+              className="flex flex-col gap-3 min-w-0"
+            >
+              <div className="w-full min-w-0">{spotlightTile.node}</div>
+              {filmstripTiles.length > 0 && (
                 <div
-                  key={`screen-${p.user_id}`}
-                  data-testid={`participant-screen-tile-${p.user_id}`}
-                  className="relative aspect-video rounded-xl overflow-hidden bg-black border border-primary/50 flex items-center justify-center"
+                  data-testid="classroom-filmstrip"
+                  className="flex items-stretch gap-2.5 overflow-x-auto pb-1 min-w-0"
                 >
-                  {hasLiveScreen ? (
-                    <MediaStreamVideo
-                      stream={remoteScreen}
-                      muted
-                      className="size-full object-contain bg-black"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center gap-2 px-3 text-center text-white/80">
-                      <MonitorUp
-                        className="size-8 text-primary"
-                        aria-hidden="true"
-                      />
-                      <span className="text-xs">
-                        {isPeerFailed
-                          ? "Không thể kết nối trực tiếp (NAT/Firewall)"
-                          : pcState === "connected"
-                            ? "Đang nhận màn hình chia sẻ..."
-                            : "Đang kết nối..."}
-                      </span>
-                      {isPeerFailed && (
-                        <>
-                          {!sessionDetail.media_capabilities.has_turn && (
-                            <span className="text-[10px] text-white/60">
-                              Chưa cấu hình máy chủ TURN
-                            </span>
-                          )}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            className="h-7 px-3 text-xs mt-0.5"
-                            onClick={() => rtc.retryPeerConnection(p.user_id)}
-                          >
-                            Thử lại
-                          </Button>
-                        </>
-                      )}
+                  {filmstripTiles.map((tile) => (
+                    <div
+                      key={tile.id}
+                      className="w-40 sm:w-44 md:w-48 shrink-0"
+                    >
+                      {tile.node}
                     </div>
-                  )}
-                  <div className="absolute bottom-2.5 left-2.5 rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white flex items-center gap-1.5">
-                    <MonitorUp className="size-3.5 text-primary" />
-                    Màn hình chia sẻ · {p.full_name}
-                  </div>
-                </div>
-              )
-            })}
-
-            {/* Local Self Tile */}
-            <div className="relative aspect-video rounded-xl overflow-hidden bg-foreground/95 border border-border flex items-center justify-center">
-              {rtc.cameraEnabled && rtc.localMediaStream ? (
-                <MediaStreamVideo
-                  stream={rtc.localMediaStream}
-                  muted
-                  className="size-full object-cover"
-                />
-              ) : (
-                <div className="flex flex-col items-center gap-2">
-                  <div className="flex size-16 items-center justify-center rounded-full bg-primary text-primary-foreground text-lg font-bold">
-                    {getInitials(user?.full_name || user?.email || "B")}
-                  </div>
-                  <span className="text-xs text-surface/80">
-                    Camera đang tắt
-                  </span>
+                  ))}
                 </div>
               )}
-
-              <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-                <span className="rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white truncate">
-                  Bạn ({isHost ? "Giảng viên" : "Học viên"})
-                </span>
-                <span className="rounded-md bg-black/70 p-1.5 text-white">
-                  {rtc.micEnabled ? (
-                    <Mic className="size-3.5 text-success" />
-                  ) : (
-                    <MicOff className="size-3.5 text-destructive" />
-                  )}
-                </span>
-              </div>
             </div>
-
-            {/* Remote Joined Participants */}
-            {remoteParticipants.map((p) => {
-              const stream = rtc.remoteStreams[p.user_id] ?? null
-              const pcState = rtc.peerConnectionStates[p.user_id]
-              const isPeerFailed = Boolean(rtc.failedPeers[p.user_id])
-              const hasLiveVideo =
-                Boolean(stream) &&
-                stream!.getVideoTracks().some((t) => t.readyState === "live")
-              const showRemoteVideo =
-                p.camera_enabled &&
-                Boolean(stream) &&
-                (hasLiveVideo || (stream?.getVideoTracks().length ?? 0) > 0)
-              return (
-                <div
-                  key={p.user_id}
-                  data-testid={`participant-tile-${p.user_id}`}
-                  className="relative aspect-video rounded-xl overflow-hidden bg-foreground/95 border border-border flex items-center justify-center"
-                >
-                  {/* Always play remote microphone audio even when camera is off */}
-                  <MediaStreamAudio
-                    stream={stream}
-                    unlockEpoch={audioUnlockEpoch}
-                    onAutoplayBlocked={() => setAudioAutoplayBlocked(true)}
-                  />
-                  {showRemoteVideo ? (
-                    <MediaStreamVideo
-                      stream={stream}
-                      muted
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center gap-2 px-3 text-center">
-                      <div className="flex size-16 items-center justify-center rounded-full bg-secondary text-secondary-foreground text-lg font-bold">
-                        {getInitials(p.full_name || p.email || "U")}
-                      </div>
-                      <span className="text-[11px] text-surface/75">
-                        {isPeerFailed
-                          ? "Không thể kết nối trực tiếp (NAT/Firewall)"
-                          : !p.camera_enabled
-                            ? "Đang tắt camera"
-                            : pcState === "connected"
-                              ? "Đang nhận hình ảnh..."
-                              : "Đang kết nối..."}
-                      </span>
-                      {isPeerFailed && (
-                        <div className="flex flex-col items-center gap-1">
-                          {!sessionDetail.media_capabilities.has_turn && (
-                            <span className="text-[10px] text-surface/60">
-                              Chưa cấu hình máy chủ TURN
-                            </span>
-                          )}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            className="h-7 px-3 text-xs"
-                            onClick={() => rtc.retryPeerConnection(p.user_id)}
-                          >
-                            Thử lại
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {p.screen_sharing && (
-                    <div className="absolute top-2.5 left-2.5 rounded-md bg-primary/90 px-2 py-0.5 text-[10px] font-semibold text-primary-foreground flex items-center gap-1">
-                      <MonitorUp className="size-3" aria-hidden="true" />
-                      Đang chia sẻ màn hình
-                    </div>
-                  )}
-
-                  <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-                    <span className="rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white truncate">
-                      {p.full_name}{" "}
-                      {p.room_role === "HOST" ? "· Giảng viên" : ""}
-                    </span>
-                    <div className="flex items-center gap-1 rounded-md bg-black/70 p-1.5 text-white">
-                      {p.screen_sharing && (
-                        <MonitorUp className="size-3.5 text-primary" />
-                      )}
-                      {p.mic_enabled ? (
-                        <Mic className="size-3.5 text-success" />
-                      ) : (
-                        <MicOff className="size-3.5 text-destructive" />
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+          ) : (
+            <div className={`grid gap-3 h-full ${gridColsClass}`}>
+              {stageTiles.map((tile) => tile.node)}
+            </div>
+          )}
         </div>
 
         {/* Collapsible Side Panel: Participants or Chat */}

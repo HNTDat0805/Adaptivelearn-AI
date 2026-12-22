@@ -1733,6 +1733,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         .toBe(true)
 
       // 5. Offerer (Teacher) shares screen simultaneously with camera -> Student sees BOTH
+      //    and auto-spotlights the shared screen in Google Meet-style presentation stage
       await teacherPage
         .getByRole("button", { name: "Chia sẻ màn hình" })
         .click()
@@ -1763,6 +1764,106 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
           { timeout: 15000 },
         )
         .toBe(true)
+
+      // 5a. Auto-spotlight stage with shared screen enlarged and camera tile in filmstrip
+      const spotlightStage = studentPage.getByTestId(
+        "classroom-spotlight-stage",
+      )
+      const filmstrip = studentPage.getByTestId("classroom-filmstrip")
+      await expect(spotlightStage).toBeVisible()
+      await expect(filmstrip).toBeVisible()
+      await expect(studentScreenTile).toHaveAttribute("data-pinned", "true")
+      await expect(studentRemoteTile).toBeVisible()
+      const screenBox = await studentScreenTile.boundingBox()
+      const camBox = await studentRemoteTile.boundingBox()
+      expect(screenBox).not.toBeNull()
+      expect(camBox).not.toBeNull()
+      expect(screenBox!.width).toBeGreaterThan(camBox!.width)
+
+      // 5b. Responsive overflow checks while screen share is spotlighted
+      for (const vp of [
+        { width: 1440, height: 900 },
+        { width: 768, height: 1024 },
+        { width: 375, height: 812 },
+      ]) {
+        await studentPage.setViewportSize(vp)
+        await assertNoHorizontalOverflow(studentPage)
+      }
+      await studentPage.setViewportSize({ width: 1280, height: 720 })
+
+      // 5c. Interactive zoom controls & drag-to-pan (100% -> 125% -> 150% -> 200%)
+      const zoomLevelBtn = studentScreenTile.getByTestId("screen-zoom-level")
+      const zoomInBtn = studentScreenTile.getByTestId("screen-zoom-in")
+      const zoomOutBtn = studentScreenTile.getByTestId("screen-zoom-out")
+      const zoomTransformEl = studentScreenTile.getByTestId(
+        "screen-zoom-transform",
+      )
+      await expect(zoomLevelBtn).toHaveText("100%")
+      await expect(zoomOutBtn).toBeDisabled()
+
+      await zoomInBtn.click()
+      await expect(zoomLevelBtn).toHaveText("125%")
+      await expect(studentScreenTile).toHaveAttribute("data-zoom", "125")
+      await zoomInBtn.click()
+      await expect(zoomLevelBtn).toHaveText("150%")
+      await zoomInBtn.click()
+      await expect(zoomLevelBtn).toHaveText("200%")
+      await expect(studentScreenTile).toHaveAttribute("data-zoom", "200")
+
+      // Drag to pan while zoomed at 200%
+      const panBox = await studentScreenTile.boundingBox()
+      expect(panBox).not.toBeNull()
+      const startX = panBox!.x + panBox!.width / 2
+      const startY = panBox!.y + panBox!.height / 2
+      await studentPage.mouse.move(startX, startY)
+      await studentPage.mouse.down()
+      await studentPage.mouse.move(startX + 80, startY + 50, { steps: 5 })
+      await studentPage.mouse.up()
+      const pannedTransform = await zoomTransformEl.evaluate(
+        (el) => getComputedStyle(el).transform,
+      )
+      expect(pannedTransform).not.toBe("none")
+      expect(pannedTransform).toContain("matrix(")
+
+      // Extract translateX/translateY from matrix(a, b, c, d, tx, ty)
+      const matrixMatch = pannedTransform.match(/matrix\(([^)]+)\)/)
+      expect(matrixMatch).not.toBeNull()
+      const matrixParts = matrixMatch![1]
+        .split(",")
+        .map((v) => Number.parseFloat(v.trim()))
+      expect(
+        Math.abs(matrixParts[4]) + Math.abs(matrixParts[5]),
+      ).toBeGreaterThan(0)
+
+      // Zoom out step & reset button
+      await zoomOutBtn.click()
+      await expect(zoomLevelBtn).toHaveText("150%")
+      await studentScreenTile.getByTestId("screen-zoom-reset").click()
+      await expect(zoomLevelBtn).toHaveText("100%")
+      await expect(studentScreenTile).toHaveAttribute("data-zoom", "100")
+
+      // 5d. Fullscreen presentation mode & Escape exit
+      await studentScreenTile.getByTestId("screen-fullscreen-toggle").click()
+      await expect(studentScreenTile).toHaveAttribute("data-fullscreen", "true")
+      const fsBox = await studentScreenTile.boundingBox()
+      expect(fsBox).not.toBeNull()
+      expect(fsBox!.width).toBeGreaterThanOrEqual(1270)
+      expect(fsBox!.height).toBeGreaterThanOrEqual(710)
+      await studentPage.keyboard.press("Escape")
+      await expect(studentScreenTile).toHaveAttribute(
+        "data-fullscreen",
+        "false",
+      )
+
+      // 5e. Manual unpin returns to Grid view & stays unpinned across poll, then re-pin
+      await studentScreenTile.getByTestId("screen-pin-toggle").click()
+      await expect(spotlightStage).toHaveCount(0)
+      await expect(studentScreenTile).toHaveAttribute("data-pinned", "false")
+      await studentPage.waitForTimeout(2700)
+      await expect(spotlightStage).toHaveCount(0)
+      await studentScreenTile.getByTestId("screen-pin-toggle").click()
+      await expect(spotlightStage).toBeVisible()
+      await expect(studentScreenTile).toHaveAttribute("data-pinned", "true")
 
       // 6. Answerer (Student) reloads page -> auto-reenters and STILL sees Teacher's camera & screen
       await studentPage.reload()
@@ -1796,11 +1897,12 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         )
         .toBe(true)
 
-      // 7. Teacher stops screen share -> remote screen tile disappears, camera remains live
+      // 7. Teacher stops screen share -> remote screen tile & spotlight disappear, camera remains live
       await teacherPage
         .getByRole("button", { name: "Dừng chia sẻ màn hình" })
         .click()
       await expect(studentScreenTile).toHaveCount(0, { timeout: 10000 })
+      await expect(spotlightStage).toHaveCount(0)
       await expect(studentRemoteTile.locator("video")).toBeVisible()
 
       // 8. Student turns camera ON, then Offerer (Teacher) reloads -> Teacher sees Student's camera
@@ -2258,28 +2360,34 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       await expect
         .poll(
           async () =>
-            teacherRemoteTile.locator("audio").evaluate((el) => {
-              const a = el as HTMLAudioElement
-              const stream = a.srcObject as MediaStream | null
-              return (
-                stream?.getAudioTracks().some((t) => t.readyState === "live") ??
-                false
-              )
-            }),
+            teacherPage
+              .getByTestId(`participant-audio-${STUDENT_USER.id}`)
+              .evaluate((el) => {
+                const a = el as HTMLAudioElement
+                const stream = a.srcObject as MediaStream | null
+                return (
+                  stream
+                    ?.getAudioTracks()
+                    .some((t) => t.readyState === "live") ?? false
+                )
+              }),
           { timeout: 15000 },
         )
         .toBe(true)
       await expect
         .poll(
           async () =>
-            studentRemoteTile.locator("audio").evaluate((el) => {
-              const a = el as HTMLAudioElement
-              const stream = a.srcObject as MediaStream | null
-              return (
-                stream?.getAudioTracks().some((t) => t.readyState === "live") ??
-                false
-              )
-            }),
+            studentPage
+              .getByTestId(`participant-audio-${TEACHER_USER.id}`)
+              .evaluate((el) => {
+                const a = el as HTMLAudioElement
+                const stream = a.srcObject as MediaStream | null
+                return (
+                  stream
+                    ?.getAudioTracks()
+                    .some((t) => t.readyState === "live") ?? false
+                )
+              }),
           { timeout: 15000 },
         )
         .toBe(true)
@@ -2302,14 +2410,17 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       await expect
         .poll(
           async () =>
-            studentRemoteTile.locator("audio").evaluate((el) => {
-              const a = el as HTMLAudioElement
-              const stream = a.srcObject as MediaStream | null
-              return (
-                stream?.getAudioTracks().some((t) => t.readyState === "live") ??
-                false
-              )
-            }),
+            studentPage
+              .getByTestId(`participant-audio-${TEACHER_USER.id}`)
+              .evaluate((el) => {
+                const a = el as HTMLAudioElement
+                const stream = a.srcObject as MediaStream | null
+                return (
+                  stream
+                    ?.getAudioTracks()
+                    .some((t) => t.readyState === "live") ?? false
+                )
+              }),
           { timeout: 15000 },
         )
         .toBe(true)
