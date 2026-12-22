@@ -397,7 +397,7 @@ export function LiveExamProctoringTab({
                       }
                     >
                       <Sparkles className="size-3.5" aria-hidden="true" />
-                      Báo cáo AI
+                      Báo cáo
                     </Button>
                     <Button
                       type="button"
@@ -587,7 +587,7 @@ export function LiveExamProctoringTab({
                     }
                   >
                     <Sparkles className="size-3" aria-hidden="true" />
-                    Báo cáo AI
+                    Báo cáo
                   </Button>
                 </div>
               </div>

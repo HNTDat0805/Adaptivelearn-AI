@@ -1599,7 +1599,7 @@ export function LiveStudentInspectorSheet({
                   }
                 >
                   <Sparkles className="size-3" aria-hidden="true" />
-                  Báo cáo AI đầy đủ
+                  Báo cáo đầy đủ
                 </Button>
               )}
             </div>
