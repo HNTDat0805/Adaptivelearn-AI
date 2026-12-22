@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   createFileRoute,
   Link as RouterLink,
@@ -13,8 +13,8 @@ import { AuthLayout } from "@/components/Common/AuthLayout"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { PasswordInput } from "@/components/ui/password-input"
-import { isLoggedIn } from "@/hooks/useAuth"
 import { AccountService } from "@/services/accountService"
+import { clearSessionTokens } from "@/services/authSession"
 import { getApiErrorMessage } from "@/utils"
 
 z.config({ jitless: true })
@@ -27,9 +27,6 @@ export const Route = createFileRoute("/reset-password")({
   component: ResetPassword,
   validateSearch: searchSchema,
   beforeLoad: async ({ search }) => {
-    if (isLoggedIn()) {
-      throw redirect({ to: "/" })
-    }
     if (!search.token) {
       throw redirect({ to: "/login" })
     }
@@ -46,6 +43,7 @@ export const Route = createFileRoute("/reset-password")({
 function ResetPassword() {
   const { token } = Route.useSearch()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [newPassword, setNewPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
 
@@ -56,6 +54,8 @@ function ResetPassword() {
         new_password: newPassword,
       }),
     onSuccess: (res) => {
+      clearSessionTokens()
+      queryClient.clear()
       toast.success(res.message || "Đặt lại mật khẩu thành công.")
       navigate({ to: "/login" })
     },

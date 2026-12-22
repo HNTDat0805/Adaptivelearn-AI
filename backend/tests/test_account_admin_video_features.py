@@ -509,3 +509,96 @@ async def test_lesson_video_upload_range_stream_and_cleanup(
     )
     assert del_res.status_code == 204
     assert not stored_file.exists()
+
+
+@pytest.mark.asyncio
+async def test_smtp_email_service_starttls_and_ssl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify SMTP email delivery over STARTTLS (587), SMTPS (465), and unconfigured."""
+    from unittest.mock import MagicMock
+
+    from pydantic import SecretStr
+
+    from backend.app.services import email_service
+
+    # Unconfigured SMTP returns False safely without raising
+    no_smtp = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        APP_ENV="test",
+        SECRET_KEY="test-smtp-secret-key-at-least-32-chars-long-value",
+        JWT_SECRET_KEY="test-smtp-jwt-secret-key-at-least-32-chars-long",
+    )
+    assert (
+        await email_service.send_password_reset_email(
+            to_email="user@edufocus.ai",
+            reset_url="https://app.edufocus.ai/reset-password?token=abc",
+            settings=no_smtp,
+        )
+        is False
+    )
+
+    # STARTTLS on port 587
+    starttls_client = MagicMock()
+    starttls_ctx = MagicMock()
+    starttls_ctx.__enter__.return_value = starttls_client
+    monkeypatch.setattr(
+        email_service.smtplib, "SMTP", lambda *_args, **_kwargs: starttls_ctx
+    )
+
+    smtp_587 = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        APP_ENV="test",
+        SECRET_KEY="test-smtp-secret-key-at-least-32-chars-long-value",
+        JWT_SECRET_KEY="test-smtp-jwt-secret-key-at-least-32-chars-long",
+        SMTP_HOST="https://smtp.gmail.com/",
+        SMTP_PORT=587,
+        SMTP_USER="sender@edufocus.ai",
+        SMTP_PASSWORD=SecretStr("app-password-16ch"),
+        SMTP_USE_TLS=True,
+        SMTP_FROM_EMAIL="sender@edufocus.ai",
+    )
+    sent_587 = await email_service.send_password_reset_email(
+        to_email="user@edufocus.ai",
+        reset_url="https://app.edufocus.ai/reset-password?token=tok123",
+        settings=smtp_587,
+    )
+    assert sent_587 is True
+    starttls_client.starttls.assert_called_once()
+    starttls_client.login.assert_called_once_with(
+        "sender@edufocus.ai", "app-password-16ch"
+    )
+    sent_msg = starttls_client.send_message.call_args.args[0]
+    assert sent_msg.is_multipart()
+    body_text = sent_msg.get_body(preferencelist=("plain",)).get_content()
+    body_html = sent_msg.get_body(preferencelist=("html",)).get_content()
+    assert "tok123" in body_text
+    assert "tok123" in body_html
+
+    # SMTPS on port 465
+    ssl_client = MagicMock()
+    ssl_ctx = MagicMock()
+    ssl_ctx.__enter__.return_value = ssl_client
+    monkeypatch.setattr(
+        email_service.smtplib, "SMTP_SSL", lambda *_args, **_kwargs: ssl_ctx
+    )
+
+    smtp_465 = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        APP_ENV="test",
+        SECRET_KEY="test-smtp-secret-key-at-least-32-chars-long-value",
+        JWT_SECRET_KEY="test-smtp-jwt-secret-key-at-least-32-chars-long",
+        SMTP_HOST="smtp.gmail.com",
+        SMTP_PORT=465,
+        SMTP_USER="sender@edufocus.ai",
+        SMTP_PASSWORD=SecretStr("app-password-16ch"),
+        SMTP_USE_TLS=True,
+        SMTP_FROM_EMAIL="sender@edufocus.ai",
+    )
+    sent_465 = await email_service.send_password_changed_email(
+        to_email="user@edufocus.ai",
+        settings=smtp_465,
+    )
+    assert sent_465 is True
+    ssl_client.login.assert_called_once_with("sender@edufocus.ai", "app-password-16ch")
+    ssl_client.send_message.assert_called_once()

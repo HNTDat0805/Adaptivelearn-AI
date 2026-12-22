@@ -358,9 +358,9 @@ export function TopNavbar() {
       data-testid="top-navbar"
       className="sticky top-0 z-30 border-b border-border/85 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85"
     >
-      <div className="mx-auto flex h-15 max-w-7xl items-center justify-between gap-3 px-4 md:px-6">
-        {/* Left: Mobile drawer button + Brand + Desktop Primary Navigation */}
-        <div className="flex items-center gap-2 sm:gap-5 min-w-0">
+      <div className="mx-auto flex h-15 max-w-7xl items-center justify-between gap-3 px-4 md:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]">
+        {/* Left: Mobile drawer button + Brand */}
+        <div className="flex items-center gap-2 min-w-0 justify-self-start">
           <Button
             type="button"
             variant="ghost"
@@ -381,11 +381,13 @@ export function TopNavbar() {
           </Button>
 
           <Logo variant="responsive" to={homeHref} className="shrink-0" />
+        </div>
 
-          <nav
-            aria-label="Điều hướng chính"
-            className="hidden lg:flex items-center gap-1"
-          >
+        {/* Center: Desktop Primary Navigation */}
+        <nav
+          aria-label="Điều hướng chính"
+          className="hidden lg:flex items-center justify-center gap-1 justify-self-center"
+        >
             {navNodes.map((node) => {
               if (node.type === "link") {
                 const active = isPathMatch(
@@ -496,11 +498,10 @@ export function TopNavbar() {
               )
             })}
           </nav>
-        </div>
 
         {/* Right: Role Indicator + Theme Utility + Account Dropdown */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {isAdmin ? (
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-self-end">
+          {isAdmin && (
             <Badge
               variant="outline"
               className="hidden sm:inline-flex gap-1 font-medium text-xs px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
@@ -508,23 +509,7 @@ export function TopNavbar() {
               <ShieldCheck className="size-3" aria-hidden="true" />
               Quản trị
             </Badge>
-          ) : isTeacher ? (
-            <Badge
-              variant="outline"
-              className="hidden sm:inline-flex gap-1 font-medium text-xs px-2 py-0.5 border-primary/25 bg-primary-soft text-primary"
-            >
-              <GraduationCap className="size-3" aria-hidden="true" />
-              Giảng viên
-            </Badge>
-          ) : isStudent ? (
-            <Badge
-              variant="outline"
-              className="hidden sm:inline-flex gap-1 font-medium text-xs px-2 py-0.5 border-border bg-surface-secondary text-muted-foreground"
-            >
-              <BookOpen className="size-3" aria-hidden="true" />
-              Sinh viên
-            </Badge>
-          ) : null}
+          )}
 
           <ThemeMenuButton />
 

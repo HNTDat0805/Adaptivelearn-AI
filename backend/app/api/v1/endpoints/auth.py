@@ -69,7 +69,10 @@ from backend.app.schemas.auth import (
     UserResponse,
 )
 from backend.app.services.audit_service import record_audit_event
-from backend.app.services.email_service import send_password_reset_email
+from backend.app.services.email_service import (
+    send_password_changed_email,
+    send_password_reset_email,
+)
 
 router = APIRouter()
 
@@ -701,6 +704,7 @@ async def change_password(
     payload: ChangePasswordRequest,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ActionMessageResponse:
     """Verify current password and update the user's Argon2id password hash."""
     if not verify_password(payload.current_password, current_user.password_hash):
@@ -717,6 +721,10 @@ async def change_password(
 
     current_user.password_hash = hash_password(payload.new_password)
     await db.commit()
+    await send_password_changed_email(
+        to_email=current_user.email,
+        settings=settings,
+    )
     await record_audit_event(
         db,
         actor_user_id=current_user.id,
@@ -869,6 +877,7 @@ async def reset_password(
     db: Annotated[AsyncSession, Depends(get_db_session)],
     jwt_svc: Annotated[JWTService, Depends(get_jwt_service)],
     redis_svc: Annotated[RedisService, Depends(get_redis_service)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ActionMessageResponse:
     """Validate single-use reset token and update the account password."""
     try:
@@ -921,6 +930,10 @@ async def reset_password(
     _consumed_reset_jtis[token_payload.jti] = token_payload.exp.timestamp()
     user.password_hash = hash_password(payload.new_password)
     await db.commit()
+    await send_password_changed_email(
+        to_email=user.email,
+        settings=settings,
+    )
     await record_audit_event(
         db,
         actor_user_id=user.id,
