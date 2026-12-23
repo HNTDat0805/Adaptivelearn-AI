@@ -284,3 +284,21 @@ export function hasAllPermissions(
   const userPermSet = new Set(getUserPermissions(user))
   return targets.every((t) => userPermSet.has(t))
 }
+
+/**
+ * Single authoritative default home route for an authenticated user based on role.
+ * - ADMIN -> /admin/dashboard
+ * - Pure TEACHER (without STUDENT) -> /teacher
+ * - STUDENT or dual-role TEACHER+STUDENT -> /user/dashboard
+ */
+export function getDefaultHomeRoute(
+  user: UserWithRoles | null | undefined,
+): "/admin/dashboard" | "/teacher" | "/user/dashboard" {
+  if (isAdmin(user)) {
+    return "/admin/dashboard"
+  }
+  if (isTeacher(user) && !isStudent(user)) {
+    return "/teacher"
+  }
+  return "/user/dashboard"
+}

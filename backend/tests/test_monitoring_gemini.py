@@ -218,6 +218,9 @@ async def phase9_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         role_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
         session.add_all([role_teacher, role_student, role_admin])
         await session.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(session)
 
         admin = User(
             email="admin_mon@test.com",
@@ -878,6 +881,7 @@ async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
                 uuid.UUID(session_id),
                 ids["teacher_id"],
                 is_privileged=False,
+                is_teacher_role=True,
                 force=True,
             )
             assert analyzed.status == GeminiAnalysisStatus.COMPLETED.value
@@ -2017,6 +2021,9 @@ async def test_high01_multi_process_uvicorn_concurrency_and_reconnect(
         role = Role(name=SystemRole.STUDENT.value, description="Student")
         db.add(role)
         await db.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(db)
         stu = User(
             email="mp_stu@test.com",
             password_hash=hash_password("MpPass123!"),
@@ -2341,6 +2348,9 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
         role = Role(name=SystemRole.STUDENT.value, description="Student")
         db.add(role)
         await db.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(db)
         stu = User(
             email="ep_verif@test.com",
             password_hash=hash_password("VerifPass123!"),
@@ -2735,6 +2745,7 @@ async def test_realtime_auto_anomaly_analysis_and_teacher_alert_no_manual_click(
             session_id=mon_sess.id,
             user_id=ids["teacher_id"],
             is_privileged=False,
+            is_teacher_role=True,
         )
         assert analyses_resp.aggregate is not None
         assert analyses_resp.aggregate.multiple_face_occurrences == 2

@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
-    require_student,
-    require_teacher,
+    require_permissions,
+    require_role_and_permissions,
 )
+from backend.app.core.authorization import SystemPermission, SystemRole
 from backend.app.db.session import get_db_session
 from backend.app.models.auth import User
 from backend.app.models.course import CourseStatus
@@ -35,13 +36,32 @@ from backend.app.services.course_service import CourseService
 
 router = APIRouter()
 
+require_teacher_course_create = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.COURSE_CREATE,)
+)
+require_teacher_course_update = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.COURSE_UPDATE,)
+)
+require_teacher_course_delete = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.COURSE_DELETE,)
+)
+require_teacher_lesson_create = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.LESSON_CREATE,)
+)
+require_teacher_lesson_update = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.LESSON_UPDATE,)
+)
+require_student_course_read = require_role_and_permissions(
+    (SystemRole.STUDENT, SystemRole.ADMIN), (SystemPermission.COURSE_READ,)
+)
+
 
 @router.post(
     "",
     response_model=CourseResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new course",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_create)],
 )
 async def create_course(
     payload: CourseCreate,
@@ -67,6 +87,7 @@ async def create_course(
     response_model=CourseListResponse,
     status_code=status.HTTP_200_OK,
     summary="List available courses",
+    dependencies=[Depends(require_permissions(SystemPermission.COURSE_READ))],
 )
 async def list_courses(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -98,6 +119,7 @@ async def list_courses(
     response_model=CourseResponse,
     status_code=status.HTTP_200_OK,
     summary="Get course by ID",
+    dependencies=[Depends(require_permissions(SystemPermission.COURSE_READ))],
 )
 async def get_course(
     course_id: uuid.UUID,
@@ -114,7 +136,7 @@ async def get_course(
     response_model=CourseResponse,
     status_code=status.HTTP_200_OK,
     summary="Update course metadata or status",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_update)],
 )
 async def update_course(
     course_id: uuid.UUID,
@@ -140,7 +162,7 @@ async def update_course(
     "/{course_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a course",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_delete)],
 )
 async def delete_course(
     course_id: uuid.UUID,
@@ -161,7 +183,7 @@ async def delete_course(
     response_model=ClassResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new class for a course",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_update)],
 )
 async def create_class(
     course_id: uuid.UUID,
@@ -179,6 +201,7 @@ async def create_class(
     response_model=ClassListResponse,
     status_code=status.HTTP_200_OK,
     summary="List classes belonging to a course",
+    dependencies=[Depends(require_permissions(SystemPermission.COURSE_READ))],
 )
 async def list_course_classes(
     course_id: uuid.UUID,
@@ -207,7 +230,7 @@ async def list_course_classes(
     response_model=LessonResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a lesson in a course",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_create)],
 )
 async def create_lesson(
     course_id: uuid.UUID,
@@ -225,6 +248,7 @@ async def create_lesson(
     response_model=LessonListResponse,
     status_code=status.HTTP_200_OK,
     summary="List lessons for a course",
+    dependencies=[Depends(require_permissions(SystemPermission.LESSON_READ))],
 )
 async def list_course_lessons(
     course_id: uuid.UUID,
@@ -244,7 +268,7 @@ async def list_course_lessons(
     response_model=LessonListResponse,
     status_code=status.HTTP_200_OK,
     summary="Reorder course lessons",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_update)],
 )
 async def reorder_lessons(
     course_id: uuid.UUID,
@@ -267,7 +291,7 @@ async def reorder_lessons(
     response_model=CourseProgressResponse,
     status_code=status.HTTP_200_OK,
     summary="Get course learning progress for student",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_course_read)],
 )
 async def get_course_progress(
     course_id: uuid.UUID,

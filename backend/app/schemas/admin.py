@@ -110,18 +110,18 @@ class AdminUserUpdateRequest(BaseModel):
     @field_validator("roles")
     @classmethod
     def validate_roles(cls, v: list[str] | None) -> list[str] | None:
-        """Ensure only valid system roles (USER, ADMIN) are accepted."""
+        """Ensure only valid system roles are accepted."""
         if v is None:
             return None
         if not v:
-            raise ValueError("At least one valid role (USER or ADMIN) must be assigned")
+            raise ValueError("At least one valid role must be assigned")
         normalized: list[str] = []
         for role_str in v:
             upper_role = role_str.strip().upper()
             if upper_role not in ALLOWED_ROLE_VALUES:
                 raise ValueError(
                     f"Invalid system role '{role_str}'. "
-                    "Only USER and ADMIN are permitted."
+                    "Allowed roles: STUDENT, TEACHER, ADMIN (or legacy USER)."
                 )
             if upper_role not in normalized:
                 normalized.append(upper_role)

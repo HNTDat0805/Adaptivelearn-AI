@@ -90,6 +90,9 @@ async def student_learning_env(
         r_student = Role(name=SystemRole.STUDENT.value, description="Student")
         session.add_all([r_teacher, r_student])
         await session.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(session)
 
         # Teacher
         teacher = User(

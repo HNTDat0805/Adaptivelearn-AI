@@ -121,6 +121,9 @@ async def synthetic_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         r_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
         session.add_all([r_teacher, r_student, r_admin])
         await session.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(session)
 
         teacher = User(
             email="syn_teacher@adaptivelearn.ai",

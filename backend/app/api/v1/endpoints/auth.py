@@ -10,8 +10,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.api.deps import get_current_user, get_jwt_service
-from backend.app.core.authorization import STUDENT_PERMISSIONS, TEACHER_PERMISSIONS
+from backend.app.api.deps import get_current_user, get_jwt_service, require_permissions
+from backend.app.core.authorization import (
+    STUDENT_PERMISSIONS,
+    TEACHER_PERMISSIONS,
+    SystemPermission,
+)
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.errors import (
     AuthenticationError,
@@ -604,6 +608,7 @@ async def logout(
     response_model=UserResponse,
     status_code=status.HTTP_200_OK,
     summary="Get authenticated user profile",
+    dependencies=[Depends(require_permissions(SystemPermission.PROFILE_READ))],
 )
 async def get_me(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -618,6 +623,7 @@ async def get_me(
     status_code=status.HTTP_200_OK,
     summary="Update authenticated user profile",
     dependencies=[
+        Depends(require_permissions(SystemPermission.PROFILE_UPDATE)),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="auth_profile_update",
@@ -625,7 +631,7 @@ async def get_me(
                 window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
                 fail_closed=False,
             )
-        )
+        ),
     ],
 )
 async def update_me(
@@ -690,6 +696,7 @@ async def update_me(
     status_code=status.HTTP_200_OK,
     summary="Change authenticated user's password",
     dependencies=[
+        Depends(require_permissions(SystemPermission.PROFILE_UPDATE)),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="auth_change_password",
@@ -697,7 +704,7 @@ async def update_me(
                 window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
                 fail_closed=False,
             )
-        )
+        ),
     ],
 )
 async def change_password(
@@ -741,6 +748,7 @@ async def change_password(
     status_code=status.HTTP_200_OK,
     summary="Delete authenticated user's own account",
     dependencies=[
+        Depends(require_permissions(SystemPermission.PROFILE_UPDATE)),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="auth_delete_account",
@@ -748,7 +756,7 @@ async def change_password(
                 window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
                 fail_closed=False,
             )
-        )
+        ),
     ],
 )
 async def delete_me(

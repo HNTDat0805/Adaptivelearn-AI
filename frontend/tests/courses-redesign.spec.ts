@@ -138,7 +138,7 @@ test.describe("Course & Class Page Redesign", () => {
     ).toBeVisible()
     await expect(
       page.getByText(
-        "Các lớp học bạn đã tham gia. Nhập mã lớp từ giảng viên để tham gia lớp mới.",
+        "Các lớp học bạn đã tham gia. Nhập mã lớp từ giảng viên để tham gia lớp mới",
       ),
     ).toBeVisible()
 

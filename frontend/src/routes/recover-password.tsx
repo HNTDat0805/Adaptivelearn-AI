@@ -20,7 +20,7 @@ export const Route = createFileRoute("/recover-password")({
   component: RecoverPassword,
   beforeLoad: async () => {
     if (isLoggedIn()) {
-      throw redirect({ to: "/" })
+      throw redirect({ to: "/user/dashboard" })
     }
   },
   head: () => ({
@@ -64,8 +64,10 @@ export function RecoverPassword() {
   return (
     <AuthLayout>
       <div className="flex flex-col gap-6">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="text-2xl font-bold">Khôi phục mật khẩu</h1>
+        <div className="flex flex-col items-start gap-1.5 text-left">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Khôi phục mật khẩu
+          </h1>
           <p className="text-sm text-muted-foreground">
             Nhập email tài khoản để nhận liên kết đặt lại mật khẩu
           </p>

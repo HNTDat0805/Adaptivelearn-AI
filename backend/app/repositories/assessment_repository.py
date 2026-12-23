@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -180,10 +180,15 @@ class AssessmentRepository:
         class_id: uuid.UUID | None = None,
         status: AssessmentStatus | str | None = None,
         assessment_type: AssessmentType | str | None = None,
+        managed_course_ids: set[uuid.UUID] | None = None,
+        managed_class_ids: set[uuid.UUID] | None = None,
+        enrolled_course_ids: set[uuid.UUID] | None = None,
+        enrolled_class_ids: set[uuid.UUID] | None = None,
+        apply_scope_filter: bool = False,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[Assessment], int]:
-        """List paginated assessments with flexible scoping filters."""
+        """List paginated assessments with strict tenant/enrollment scoping filters."""
         query = select(Assessment)
         count_query = select(func.count(Assessment.id))
 
@@ -193,12 +198,9 @@ class AssessmentRepository:
 
         if class_id is not None:
             # Matches specific cohort or general course assessments (class_id is null)
-            query = query.where(
-                (Assessment.class_id == class_id) | (Assessment.class_id.is_(None))
-            )
-            count_query = count_query.where(
-                (Assessment.class_id == class_id) | (Assessment.class_id.is_(None))
-            )
+            clause = (Assessment.class_id == class_id) | (Assessment.class_id.is_(None))
+            query = query.where(clause)
+            count_query = count_query.where(clause)
 
         if status is not None:
             stat_val = (
@@ -215,6 +217,35 @@ class AssessmentRepository:
             )
             query = query.where(Assessment.assessment_type == type_val)
             count_query = count_query.where(Assessment.assessment_type == type_val)
+
+        if apply_scope_filter:
+            scope_clauses: list[ColumnElement[bool]] = []
+            if managed_course_ids:
+                scope_clauses.append(Assessment.course_id.in_(managed_course_ids))
+            if managed_class_ids:
+                scope_clauses.append(Assessment.class_id.in_(managed_class_ids))
+            student_clauses: list[ColumnElement[bool]] = []
+            if enrolled_class_ids:
+                student_clauses.append(Assessment.class_id.in_(enrolled_class_ids))
+            if enrolled_course_ids:
+                student_clauses.append(
+                    and_(
+                        Assessment.class_id.is_(None),
+                        Assessment.course_id.in_(enrolled_course_ids),
+                    )
+                )
+            if student_clauses:
+                scope_clauses.append(
+                    and_(
+                        Assessment.status == AssessmentStatus.PUBLISHED.value,
+                        or_(*student_clauses),
+                    )
+                )
+            if not scope_clauses:
+                return [], 0
+            combined_scope = or_(*scope_clauses)
+            query = query.where(combined_scope)
+            count_query = count_query.where(combined_scope)
 
         total = await self._session.scalar(count_query) or 0
         query = (

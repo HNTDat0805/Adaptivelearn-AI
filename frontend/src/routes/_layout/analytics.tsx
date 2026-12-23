@@ -318,9 +318,9 @@ function LearningAnalyticsPageContent() {
 
         {/* TAB 1: Score & Performance */}
         <TabsContent value="overview" className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6">
             {/* Score Trend Visualizer */}
-            <Card className="lg:col-span-2 shadow-none">
+            <Card className="shadow-none">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
                   <TrendingUp
@@ -444,9 +444,9 @@ function LearningAnalyticsPageContent() {
 
         {/* TAB 2: Accuracy & Speed */}
         <TabsContent value="accuracy-speed" className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Accuracy Breakdown Card */}
-            <Card className="shadow-none">
+            <Card className="lg:col-span-7 shadow-none">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
                   <Target className="w-5 h-5 text-success" aria-hidden="true" />
@@ -469,7 +469,7 @@ function LearningAnalyticsPageContent() {
                         <span className="text-muted-foreground">
                           Độ chính xác Tổng thể
                         </span>
-                        <span className="font-mono font-bold text-success tabular-nums">
+                        <span className="font-mono font-semibold text-success tabular-nums">
                           {accuracy.overall_accuracy}%
                         </span>
                       </div>
@@ -482,7 +482,7 @@ function LearningAnalyticsPageContent() {
 
                     <div className="grid grid-cols-3 gap-3 text-center">
                       <div className="p-3 rounded-lg border border-border bg-surface-secondary">
-                        <div className="text-lg font-mono font-bold text-foreground tabular-nums">
+                        <div className="text-lg font-mono font-semibold text-foreground tabular-nums">
                           {accuracy.total_questions_evaluated}
                         </div>
                         <div className="text-xs text-muted-foreground mt-0.5">
@@ -490,7 +490,7 @@ function LearningAnalyticsPageContent() {
                         </div>
                       </div>
                       <div className="p-3 rounded-lg border border-success/25 bg-success-soft">
-                        <div className="text-lg font-mono font-bold text-success tabular-nums">
+                        <div className="text-lg font-mono font-semibold text-success tabular-nums">
                           {accuracy.total_correct_answers}
                         </div>
                         <div className="text-xs text-muted-foreground mt-0.5">
@@ -498,7 +498,7 @@ function LearningAnalyticsPageContent() {
                         </div>
                       </div>
                       <div className="p-3 rounded-lg border border-danger/25 bg-danger-soft">
-                        <div className="text-lg font-mono font-bold text-danger tabular-nums">
+                        <div className="text-lg font-mono font-semibold text-danger tabular-nums">
                           {accuracy.total_incorrect_answers}
                         </div>
                         <div className="text-xs text-muted-foreground mt-0.5">
@@ -509,8 +509,8 @@ function LearningAnalyticsPageContent() {
 
                     {accuracyByAssList.length > 0 && (
                       <div className="space-y-3 pt-2">
-                        <h4 className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">
-                          Chi tiết theo Bài kiểm tra
+                        <h4 className="text-xs font-medium text-muted-foreground">
+                          Chi tiết theo bài kiểm tra
                         </h4>
                         <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                           {accuracyByAssList.map(
@@ -551,7 +551,7 @@ function LearningAnalyticsPageContent() {
             </Card>
 
             {/* Response Time Breakdown Card */}
-            <Card className="shadow-none">
+            <Card className="lg:col-span-5 shadow-none">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
                   <Clock className="w-5 h-5 text-primary" aria-hidden="true" />
@@ -572,7 +572,7 @@ function LearningAnalyticsPageContent() {
                   <>
                     <div className="grid grid-cols-2 gap-3 text-center">
                       <div className="p-3 rounded-lg border border-border bg-surface-secondary">
-                        <div className="text-lg font-mono font-bold tabular-nums">
+                        <div className="text-lg font-mono font-semibold tabular-nums">
                           {formatDuration(
                             response_time.fastest_response_time_seconds,
                           )}
@@ -582,7 +582,7 @@ function LearningAnalyticsPageContent() {
                         </div>
                       </div>
                       <div className="p-3 rounded-lg border border-border bg-surface-secondary">
-                        <div className="text-lg font-mono font-bold tabular-nums">
+                        <div className="text-lg font-mono font-semibold tabular-nums">
                           {formatDuration(
                             response_time.slowest_response_time_seconds,
                           )}
@@ -595,7 +595,7 @@ function LearningAnalyticsPageContent() {
 
                     <div className="grid grid-cols-2 gap-3 text-center">
                       <div className="p-3 rounded-lg border border-primary/20 bg-primary-soft">
-                        <div className="text-lg font-mono font-bold text-primary tabular-nums">
+                        <div className="text-lg font-mono font-semibold text-primary tabular-nums">
                           {formatDuration(
                             response_time.average_response_time_seconds,
                           )}
@@ -605,7 +605,7 @@ function LearningAnalyticsPageContent() {
                         </div>
                       </div>
                       <div className="p-3 rounded-lg border border-primary/20 bg-primary-soft">
-                        <div className="text-lg font-mono font-bold text-primary tabular-nums">
+                        <div className="text-lg font-mono font-semibold text-primary tabular-nums">
                           {formatDuration(
                             response_time.median_response_time_seconds,
                           )}
@@ -618,7 +618,7 @@ function LearningAnalyticsPageContent() {
 
                     {responseTimeByAssList.length > 0 && (
                       <div className="space-y-3 pt-2">
-                        <h4 className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">
+                        <h4 className="text-xs font-medium text-muted-foreground">
                           Thời lượng các lượt làm bài gần đây
                         </h4>
                         <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
@@ -706,7 +706,7 @@ function LearningAnalyticsPageContent() {
                           </p>
                         </div>
                         <div className="text-right">
-                          <span className="text-xl font-mono font-bold text-primary tabular-nums">
+                          <span className="text-xl font-mono font-semibold text-primary tabular-nums">
                             {item.mastery_percentage}%
                           </span>
                           <span className="text-xs text-muted-foreground block">
@@ -774,9 +774,9 @@ function LearningAnalyticsPageContent() {
 
         {/* TAB 4: Activity & Engagement */}
         <TabsContent value="engagement" className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6">
             {/* Daily Activity Frequency Chart */}
-            <Card className="lg:col-span-2 shadow-none">
+            <Card className="shadow-none">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
                   <Calendar
@@ -824,7 +824,7 @@ function LearningAnalyticsPageContent() {
 
                             <div
                               style={{ height: `${Math.max(heightPct, 6)}%` }}
-                              className={`w-full max-w-[28px] rounded-t-sm transition-all duration-300 ${
+                              className={`w-full max-w-[28px] rounded-t-sm transition-[height,background-color] duration-300 ${
                                 day.total_interactions > 0
                                   ? "bg-primary hover:bg-primary/85"
                                   : "bg-muted hover:bg-muted/80"
@@ -870,7 +870,7 @@ function LearningAnalyticsPageContent() {
                     <div className="text-xs text-muted-foreground">
                       Chuỗi hiện tại
                     </div>
-                    <div className="text-xl font-mono font-bold text-foreground tabular-nums">
+                    <div className="text-xl font-mono font-semibold text-foreground tabular-nums">
                       {engagement.current_streak_days} Ngày
                     </div>
                   </div>

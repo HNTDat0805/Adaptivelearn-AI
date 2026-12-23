@@ -1,7 +1,7 @@
-"""Centralized 2-role authorization and resource ownership policy module.
+"""Centralized authorization and resource ownership policy module.
 
 This module is the single authoritative source for:
-- Canonical RBAC roles (USER, ADMIN)
+- Canonical RBAC roles (STUDENT, TEACHER, ADMIN, plus legacy USER compatibility)
 - Fine-grained SystemPermission definitions and default role mappings
 - Role and permission normalization/validation helpers
 - Subject role/permission inspection helpers
@@ -137,7 +137,7 @@ def normalize_role_name(role: SystemRole | str) -> str:
 
 
 def is_valid_role(role: SystemRole | str) -> bool:
-    """Return True if role resolves strictly to USER or ADMIN."""
+    """Return True if role resolves to a supported SystemRole."""
     return normalize_role_name(role) in ALLOWED_SYSTEM_ROLES
 
 

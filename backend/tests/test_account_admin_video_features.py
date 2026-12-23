@@ -64,6 +64,9 @@ async def feature_env(
         role_student = Role(name=SystemRole.STUDENT.value, description="Student")
         session.add_all([role_admin, role_teacher, role_student])
         await session.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(session)
 
         admin_user = User(
             email="admin@edufocus.ai",

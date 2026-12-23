@@ -1,11 +1,5 @@
 import type { LucideIcon } from "lucide-react"
-import {
-  AlertTriangle,
-  ArrowLeft,
-  RefreshCw,
-  Search,
-  Sparkles,
-} from "lucide-react"
+import { AlertTriangle, ArrowLeft, Eye, RefreshCw, Search } from "lucide-react"
 import type React from "react"
 
 import { Badge } from "@/components/ui/badge"
@@ -49,7 +43,7 @@ export function PageHeader({
     >
       <div className="space-y-1 min-w-0">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-foreground leading-tight">
+          <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-foreground leading-tight">
             {title}
           </h1>
           {badge}
@@ -123,7 +117,7 @@ export function AiBadge({
         className,
       )}
     >
-      <Sparkles className="size-3 text-primary shrink-0" aria-hidden="true" />
+      <Eye className="size-3 text-primary shrink-0" aria-hidden="true" />
       <span>{label}</span>
     </span>
   )
@@ -133,7 +127,7 @@ export function AiInsightCard({
   title,
   subtitle,
   badgeLabel = "Quan sát",
-  icon: Icon = Sparkles,
+  icon: Icon = Eye,
   headerAction,
   children,
   className,
@@ -228,7 +222,7 @@ export function KpiMetricCard({
           ) : (
             <div
               className={cn(
-                "text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums",
+                "text-2xl sm:text-[26px] font-semibold tracking-tight tabular-nums",
                 valueToneClass,
               )}
             >
@@ -291,7 +285,7 @@ export function MasteryIndicator({
       >
         <div
           className={cn(
-            "h-full rounded-full transition-all duration-300 ease-out",
+            "h-full rounded-full transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
             barToneClass,
           )}
           style={{ width: `${clamped}%` }}

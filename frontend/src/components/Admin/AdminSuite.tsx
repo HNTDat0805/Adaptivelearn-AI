@@ -83,13 +83,13 @@ import {
 } from "@/components/ui/table"
 import useAuth from "@/hooks/useAuth"
 import { useMediaBelow } from "@/hooks/useMobile"
+import type { ServerMonitoringConfigDTO } from "@/lib/monitoring/config"
 import {
   type AdminAiPolicyConfigResponse,
   type AdminRolesListResponse,
   AdminService,
   type AdminUserItem,
 } from "@/services/adminService"
-import type { ServerMonitoringConfigDTO } from "@/lib/monitoring/config"
 import { MonitoringService } from "@/services/monitoringService"
 import {
   type TeacherClassItem,
@@ -248,7 +248,7 @@ function AdminOverviewDashboard() {
     isLoading: isUsersLoading,
     refetch: refetchUsers,
   } = useQuery({
-    queryKey: ["adminUsers", 1, "", "ALL"],
+    queryKey: ["adminUsers", 1, "", "ALL", 6],
     queryFn: () => AdminService.getUsers({ page: 1, pageSize: 6 }),
   })
 
@@ -291,7 +291,7 @@ function AdminOverviewDashboard() {
     isLoading: isCoursesLoading,
     refetch: refetchCourses,
   } = useQuery({
-    queryKey: ["adminCoursesList"],
+    queryKey: ["adminCoursesList", 100],
     queryFn: async () => {
       const res = await CoursesService.listCoursesApiV1CoursesGet({
         query: { page: 1, page_size: 100 },
@@ -364,7 +364,7 @@ function AdminOverviewDashboard() {
     queryKey: ["adminReady"],
     queryFn: async () => {
       try {
-        const res = await HealthService.getReadyReadyGet({
+        const res = await HealthService.getReadyApiV1ReadyGet({
           throwOnError: false,
         })
         return (res.data as ReadyStatusResponse | undefined) ?? null
@@ -911,7 +911,7 @@ function AdminClassesManagementSection() {
 
   // 2. Fetch courses for filtering and class creation association
   const { data: coursesData } = useQuery({
-    queryKey: ["adminCoursesList"],
+    queryKey: ["adminCoursesList", 100],
     queryFn: async () => {
       const res = await CoursesService.listCoursesApiV1CoursesGet({
         query: { page: 1, page_size: 100 },
@@ -1957,7 +1957,7 @@ function UserManagementSection() {
   const [editFullName, setEditFullName] = useState<string>("")
   const [editEmail, setEditEmail] = useState<string>("")
   const [editNewPassword, setEditNewPassword] = useState<string>("")
-  const [editRole, setEditRole] = useState<string>(SystemRole.STUDENT)
+  const [editRole, setEditRole] = useState<string[]>([SystemRole.STUDENT])
   const [editActive, setEditActive] = useState<boolean>(true)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
 
@@ -1966,27 +1966,38 @@ function UserManagementSection() {
   const [newUserFullName, setNewUserFullName] = useState("")
   const [newUserEmail, setNewUserEmail] = useState("")
   const [newUserPassword, setNewUserPassword] = useState("")
-  const [newUserRole, setNewUserRole] = useState<string>(SystemRole.STUDENT)
+  const [newUserRoles, setNewUserRoles] = useState<string[]>([
+    SystemRole.STUDENT,
+  ])
   const [newUserActive, setNewUserActive] = useState<boolean>(true)
 
   // Delete User Dialog State
   const [deletingUser, setDeletingUser] = useState<AdminUserItem | null>(null)
+
+  const resolveEditableRoles = (u: AdminUserItem): string[] => {
+    const valid = [
+      SystemRole.ADMIN,
+      SystemRole.TEACHER,
+      SystemRole.STUDENT,
+    ].filter((r) => hasRole(u, r))
+    return valid.length > 0 ? valid : [SystemRole.STUDENT]
+  }
+
+  const toggleRoleInList = (list: string[], role: string): string[] => {
+    if (list.includes(role)) {
+      return list.filter((r) => r !== role)
+    }
+    return [...list, role]
+  }
 
   const openManageUserDialog = (u: AdminUserItem) => {
     setSelectedUser(u)
     setEditFullName(u.full_name ?? "")
     setEditEmail(u.email)
     setEditNewPassword("")
-    setEditRole(resolveEditableRole(u))
+    setEditRole(resolveEditableRoles(u))
     setEditActive(u.is_active)
     setIsDetailOpen(true)
-  }
-
-  const resolveEditableRole = (u: AdminUserItem): string => {
-    if (hasRole(u, SystemRole.ADMIN)) return SystemRole.ADMIN
-    if (hasRole(u, SystemRole.TEACHER)) return SystemRole.TEACHER
-    if (hasRole(u, SystemRole.STUDENT)) return SystemRole.STUDENT
-    return SystemRole.STUDENT
   }
 
   const {
@@ -1996,7 +2007,7 @@ function UserManagementSection() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ["adminUsers", page, searchTerm.trim(), roleFilter],
+    queryKey: ["adminUsers", page, searchTerm.trim(), roleFilter, 20],
     queryFn: () =>
       AdminService.getUsers({
         page,
@@ -2012,7 +2023,7 @@ function UserManagementSection() {
         email: newUserEmail.trim(),
         password: newUserPassword,
         full_name: newUserFullName.trim() || null,
-        roles: [newUserRole],
+        roles: newUserRoles,
         is_active: newUserActive,
       }),
     onSuccess: (created) => {
@@ -2021,14 +2032,12 @@ function UserManagementSection() {
       setNewUserFullName("")
       setNewUserEmail("")
       setNewUserPassword("")
-      setNewUserRole(SystemRole.STUDENT)
+      setNewUserRoles([SystemRole.STUDENT])
       setNewUserActive(true)
       queryClient.invalidateQueries({ queryKey: ["adminUsers"] })
     },
     onError: (err: unknown) => {
-      toast.error(
-        getApiErrorMessage(err, "Không thể tạo tài khoản người dùng"),
-      )
+      toast.error(getApiErrorMessage(err, "Không thể tạo tài khoản người dùng"))
     },
   })
 
@@ -2072,9 +2081,7 @@ function UserManagementSection() {
       queryClient.invalidateQueries({ queryKey: ["adminUsers"] })
     },
     onError: (err: unknown) => {
-      toast.error(
-        getApiErrorMessage(err, "Không thể xóa tài khoản người dùng"),
-      )
+      toast.error(getApiErrorMessage(err, "Không thể xóa tài khoản người dùng"))
     },
   })
 
@@ -2396,28 +2403,43 @@ function UserManagementSection() {
                 className="text-xs"
               />
             </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Vai trò Hệ thống</Label>
-              <Select value={newUserRole} onValueChange={setNewUserRole}>
-                <SelectTrigger
-                  aria-label="Vai trò Hệ thống"
-                  className="text-xs"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={SystemRole.STUDENT}>
-                    Học viên ({SystemRole.STUDENT})
-                  </SelectItem>
-                  <SelectItem value={SystemRole.TEACHER}>
-                    Giảng viên ({SystemRole.TEACHER})
-                  </SelectItem>
-                  <SelectItem value={SystemRole.ADMIN}>
-                    Quản trị viên ({SystemRole.ADMIN})
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <fieldset className="space-y-2 border-0 p-0 m-0">
+              <legend className="text-xs font-medium mb-1">
+                Vai trò Hệ thống (chọn một hoặc nhiều)
+              </legend>
+              <div className="space-y-2">
+                {(
+                  [
+                    { role: SystemRole.STUDENT, label: "Học viên" },
+                    { role: SystemRole.TEACHER, label: "Giảng viên" },
+                    { role: SystemRole.ADMIN, label: "Quản trị viên" },
+                  ] as const
+                ).map(({ role, label }) => {
+                  const id = `create-user-role-${role.toLowerCase()}`
+                  return (
+                    <div key={role} className="flex items-center gap-2">
+                      <Checkbox
+                        id={id}
+                        checked={newUserRoles.includes(role)}
+                        onCheckedChange={() =>
+                          setNewUserRoles((prev) =>
+                            toggleRoleInList(prev, role),
+                          )
+                        }
+                      />
+                      <Label htmlFor={id} className="text-xs font-normal">
+                        {label} ({role})
+                      </Label>
+                    </div>
+                  )
+                })}
+              </div>
+              {newUserRoles.length === 0 && (
+                <p className="text-[11px] text-destructive">
+                  Phải chọn ít nhất một vai trò.
+                </p>
+              )}
+            </fieldset>
             <div className="flex items-center gap-2 pt-1">
               <Checkbox
                 id="create-user-active"
@@ -2444,6 +2466,7 @@ function UserManagementSection() {
               disabled={
                 !newUserEmail.trim() ||
                 newUserPassword.length < 8 ||
+                newUserRoles.length === 0 ||
                 createUserMutation.isPending
               }
               onClick={() => createUserMutation.mutate()}
@@ -2504,28 +2527,45 @@ function UserManagementSection() {
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label className="text-xs">Vai trò Hệ thống được gán</Label>
-                <Select value={editRole} onValueChange={setEditRole}>
-                  <SelectTrigger
-                    aria-label="Vai trò Hệ thống được gán"
-                    className="text-xs"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={SystemRole.STUDENT}>
-                      Học viên ({SystemRole.STUDENT})
-                    </SelectItem>
-                    <SelectItem value={SystemRole.TEACHER}>
-                      Giảng viên ({SystemRole.TEACHER})
-                    </SelectItem>
-                    <SelectItem value={SystemRole.ADMIN}>
-                      Quản trị viên ({SystemRole.ADMIN})
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <fieldset className="space-y-2 border-0 p-0 m-0">
+                <legend className="text-xs font-medium mb-1">
+                  Vai trò Hệ thống được gán (chọn một hoặc nhiều)
+                </legend>
+                <div className="space-y-2">
+                  {(
+                    [
+                      { role: SystemRole.STUDENT, label: "Học viên" },
+                      { role: SystemRole.TEACHER, label: "Giảng viên" },
+                      { role: SystemRole.ADMIN, label: "Quản trị viên" },
+                    ] as const
+                  ).map(({ role, label }) => {
+                    const id = `edit-user-role-${role.toLowerCase()}`
+                    const isSelfAdminLock =
+                      selectedUser.id === currentAdmin?.id &&
+                      role === SystemRole.ADMIN
+                    return (
+                      <div key={role} className="flex items-center gap-2">
+                        <Checkbox
+                          id={id}
+                          checked={editRole.includes(role)}
+                          disabled={isSelfAdminLock}
+                          onCheckedChange={() =>
+                            setEditRole((prev) => toggleRoleInList(prev, role))
+                          }
+                        />
+                        <Label htmlFor={id} className="text-xs font-normal">
+                          {label} ({role})
+                        </Label>
+                      </div>
+                    )
+                  })}
+                </div>
+                {editRole.length === 0 && (
+                  <p className="text-[11px] text-destructive">
+                    Phải chọn ít nhất một vai trò.
+                  </p>
+                )}
+              </fieldset>
 
               <div className="flex items-center gap-2 pt-1">
                 <Checkbox
@@ -2571,6 +2611,7 @@ function UserManagementSection() {
                   size="sm"
                   disabled={
                     !editEmail.trim() ||
+                    editRole.length === 0 ||
                     (editNewPassword.length > 0 &&
                       editNewPassword.length < 8) ||
                     updateUserMutation.isPending
@@ -2581,7 +2622,7 @@ function UserManagementSection() {
                       full_name: editFullName.trim() || null,
                       email: editEmail.trim(),
                       new_password: editNewPassword || undefined,
-                      roles: [editRole],
+                      roles: editRole,
                       is_active: editActive,
                     })
                   }
@@ -2906,7 +2947,7 @@ function AdminCourseOversightSection() {
   )
 
   const { data: coursesData, isLoading } = useQuery({
-    queryKey: ["adminCoursesList"],
+    queryKey: ["adminCoursesList", 100],
     queryFn: async () => {
       const res = await CoursesService.listCoursesApiV1CoursesGet({
         query: { page: 1, page_size: 100 },
@@ -3255,7 +3296,7 @@ function AdminCourseOversightSection() {
 
 function AdminLessonsManagementSection() {
   const { data: coursesData, isLoading } = useQuery({
-    queryKey: ["adminCoursesList"],
+    queryKey: ["adminCoursesList", 50],
     queryFn: async () => {
       const res = await CoursesService.listCoursesApiV1CoursesGet({
         query: { page: 1, page_size: 50 },
@@ -3312,7 +3353,7 @@ function AdminLessonsManagementSection() {
 
 function AdminQuestionBankSection() {
   const { data: coursesData } = useQuery({
-    queryKey: ["adminCoursesList"],
+    queryKey: ["adminCoursesList", 50],
     queryFn: async () => {
       const res = await CoursesService.listCoursesApiV1CoursesGet({
         query: { page: 1, page_size: 50 },
@@ -3416,7 +3457,7 @@ function AdminQuestionBankSection() {
 
 function AdminAssessmentsSection() {
   const { data: coursesData } = useQuery({
-    queryKey: ["adminCoursesList"],
+    queryKey: ["adminCoursesList", 50],
     queryFn: async () => {
       const res = await CoursesService.listCoursesApiV1CoursesGet({
         query: { page: 1, page_size: 50 },
@@ -3855,10 +3896,11 @@ function AiConfigSection() {
 
 function RuntimeMonitoringConfigCard() {
   const queryClient = useQueryClient()
-  const { data: runtimeConfig, isLoading } = useQuery<ServerMonitoringConfigDTO>({
-    queryKey: ["adminRuntimeMonitoringConfig"],
-    queryFn: () => MonitoringService.getConfig(),
-  })
+  const { data: runtimeConfig, isLoading } =
+    useQuery<ServerMonitoringConfigDTO>({
+      queryKey: ["adminRuntimeMonitoringConfig"],
+      queryFn: () => MonitoringService.getConfig(),
+    })
 
   const [mediapipeEnabled, setMediapipeEnabled] = useState(true)
   const [processingFps, setProcessingFps] = useState("2")
@@ -4053,9 +4095,7 @@ function RuntimeMonitoringConfigCard() {
                 size="sm"
                 disabled={saveConfigMutation.isPending}
               >
-                {saveConfigMutation.isPending
-                  ? "Đang lưu..."
-                  : "Lưu cấu hình"}
+                {saveConfigMutation.isPending ? "Đang lưu..." : "Lưu cấu hình"}
               </Button>
             </div>
           </form>
@@ -4091,7 +4131,7 @@ function SystemMonitoringSection() {
     queryKey: ["adminReady"],
     queryFn: async () => {
       try {
-        const res = await HealthService.getReadyReadyGet({
+        const res = await HealthService.getReadyApiV1ReadyGet({
           throwOnError: false,
         })
         return (res.data as ReadyStatusResponse | undefined) ?? null

@@ -88,17 +88,12 @@ async def course_client(
             role_map[r_enum.value] = r
         await session.flush()
 
-        for perm_enum in (
-            SystemPermission.PROFILE_READ,
-            SystemPermission.COURSE_READ,
-            SystemPermission.COURSE_CREATE,
-            SystemPermission.COURSE_UPDATE,
-            SystemPermission.COURSE_DELETE,
-            SystemPermission.LESSON_READ,
-            SystemPermission.LESSON_CREATE,
-            SystemPermission.LESSON_UPDATE,
-            SystemPermission.LESSON_DELETE,
-        ):
+        from backend.app.core.authorization import (
+            ADMIN_PERMISSIONS,
+            TEACHER_PERMISSIONS,
+        )
+
+        for perm_enum in TEACHER_PERMISSIONS:
             session.add(
                 RolePermission(
                     role_id=role_map[SystemRole.TEACHER.value].id,
@@ -117,13 +112,14 @@ async def course_client(
                 )
             )
 
-        # Admin gets system admin
-        session.add(
-            RolePermission(
-                role_id=role_map[SystemRole.ADMIN.value].id,
-                permission_id=perm_map[SystemPermission.SYSTEM_ADMIN.value].id,
+        # Admin gets all baseline permissions matching production seed
+        for perm_enum in ADMIN_PERMISSIONS:
+            session.add(
+                RolePermission(
+                    role_id=role_map[SystemRole.ADMIN.value].id,
+                    permission_id=perm_map[perm_enum.value].id,
+                )
             )
-        )
         await session.flush()
 
         # Seed Users: Teacher 1, Teacher 2, Student 1, Student 2, Admin

@@ -40,7 +40,7 @@ export const Route = createFileRoute("/login")({
   beforeLoad: async () => {
     if (isLoggedIn()) {
       throw redirect({
-        to: "/",
+        to: "/user/dashboard",
       })
     }
   },
@@ -91,12 +91,12 @@ function Login() {
           className="flex flex-col gap-6"
           noValidate
         >
-          <div className="space-y-1.5 text-center">
-            <h1 className="text-2xl font-bold tracking-tight text-brand-navy dark:text-foreground">
-              Chào mừng trở lại!
+          <div className="space-y-1.5 text-left">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+              Chào mừng trở lại
             </h1>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Đăng nhập để tiếp tục hành trình học tập của bạn.
+              Nhập email và mật khẩu để vào không gian học tập
             </p>
           </div>
 

@@ -109,7 +109,7 @@ export const AdminService = {
       page: params?.page ?? 1,
       page_size: params?.pageSize ?? 20,
     }
-    if (params?.search && params.search.trim()) {
+    if (params?.search?.trim()) {
       query.search = params.search.trim()
     }
     if (params?.role && params.role !== "ALL") {

@@ -373,8 +373,7 @@ export const TeacherService = {
       page_size: params?.pageSize ?? 50,
     }
     if (params?.courseId) query.course_id = params.courseId
-    if (params?.search && params.search.trim())
-      query.search = params.search.trim()
+    if (params?.search?.trim()) query.search = params.search.trim()
     const res = await client.instance.get<AvailableClassListResponse>(
       "/api/v1/classes",
       { params: query },

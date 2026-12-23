@@ -241,6 +241,43 @@ def require_permissions(
     return permission_dependency
 
 
+def require_role_and_permissions(
+    roles: tuple[SystemRole | str, ...],
+    permissions: tuple[SystemPermission | str, ...],
+) -> Callable[[User], User]:
+    """Enforce BOTH role membership (ANY of roles) and ALL specified permissions.
+
+    Raises 403 FORBIDDEN_ROLE if the user lacks a required role, or
+    403 FORBIDDEN_PERMISSION if the role's current DB permission set omits a
+    required SystemPermission (enabling live permission revocation).
+    """
+    if not roles:
+        raise ValueError("At least one valid system role must be specified")
+    if not permissions:
+        raise ValueError("At least one valid system permission must be specified")
+    validated_roles = tuple(validate_role_name(role) for role in roles)
+    validated_permissions = tuple(
+        validate_permission_name(permission) for permission in permissions
+    )
+
+    def combined_dependency(
+        current_user: Annotated[User, Depends(get_current_user)],
+    ) -> User:
+        if not has_any_role(current_user, *validated_roles):
+            raise ForbiddenError(
+                message="User does not possess the required role for this action",
+                code="FORBIDDEN_ROLE",
+            )
+        if not has_all_permissions(current_user, *validated_permissions):
+            raise ForbiddenError(
+                message="User lacks required permissions to perform this action",
+                code="FORBIDDEN_PERMISSION",
+            )
+        return current_user
+
+    return combined_dependency
+
+
 require_admin = require_roles(SystemRole.ADMIN)
 require_teacher = require_roles(SystemRole.TEACHER, SystemRole.ADMIN)
 require_student = require_roles(SystemRole.STUDENT, SystemRole.ADMIN)

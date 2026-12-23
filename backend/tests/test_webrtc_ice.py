@@ -281,6 +281,9 @@ async def test_classroom_service_exposes_resolved_coturn_hmac_and_has_turn(
         role_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
         session.add(role_teacher)
         await session.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(session)
 
         teacher = User(
             email="turn_teacher@test.com",

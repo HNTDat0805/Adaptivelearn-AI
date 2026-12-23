@@ -28,7 +28,7 @@ export function Progress({
     >
       <div
         className={cn(
-          "h-full w-full flex-1 bg-primary transition-all duration-300 ease-in-out",
+          "h-full w-full flex-1 bg-primary transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
           indicatorClassName
         )}
         style={{ transform: `translateX(-${100 - percentage}%)` }}

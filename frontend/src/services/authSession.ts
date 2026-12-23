@@ -5,6 +5,7 @@ import axios, {
 } from "axios"
 
 import type { TokenResponse } from "@/client/types.gen"
+import { setActiveClassroom } from "@/utils/activeClassroom"
 
 const ACCESS_TOKEN_KEY = "access_token"
 const REFRESH_TOKEN_KEY = "refresh_token"
@@ -102,6 +103,7 @@ export function clearSessionTokens(): void {
   if (typeof window === "undefined") return
   window.localStorage.removeItem(ACCESS_TOKEN_KEY)
   window.localStorage.removeItem(REFRESH_TOKEN_KEY)
+  setActiveClassroom(null)
 }
 
 function isPublicAuthPath(url: string | undefined): boolean {
@@ -110,7 +112,9 @@ function isPublicAuthPath(url: string | undefined): boolean {
     url.includes("/auth/login") ||
     url.includes("/auth/register") ||
     url.includes("/auth/refresh") ||
-    url.includes("/auth/logout")
+    url.includes("/auth/logout") ||
+    url.includes("/auth/password-recovery") ||
+    url.includes("/auth/reset-password")
   )
 }
 
@@ -176,7 +180,9 @@ export function installAuthInterceptors(
     if (
       !url.includes("/auth/login") &&
       !url.includes("/auth/register") &&
-      !url.includes("/auth/refresh")
+      !url.includes("/auth/refresh") &&
+      !url.includes("/auth/password-recovery") &&
+      !url.includes("/auth/reset-password")
     ) {
       let token = getAccessToken()
       const refreshToken = getRefreshToken()

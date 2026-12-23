@@ -15,17 +15,19 @@ import { useState } from "react"
 
 import { CoursesService, LessonsService } from "@/client"
 import { client } from "@/client/client.gen"
-import { getAccessToken } from "@/services/authSession"
 import {
   BACK_NAV_CLASSNAME,
   EmptyStateCard,
   MasteryIndicator,
 } from "@/components/DesignSystem/AdaptivePrimitives"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
 import { cn } from "@/lib/utils"
+import { getAccessToken } from "@/services/authSession"
 import { downloadDocumentFile } from "@/services/documentService"
 
 function toEmbedUrl(rawUrl: string): string {
@@ -95,6 +97,8 @@ export function LessonLearningPage() {
   }
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  const { isTeacher, isStudent, isAdmin } = useAuth()
+  const isPureTeacher = isTeacher && !isStudent && !isAdmin
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null)
 
   const {
@@ -289,28 +293,34 @@ export function LessonLearningPage() {
           Quay lại lớp học
         </Link>
 
-        <Button
-          variant={isCompleted ? "outline" : "default"}
-          size="sm"
-          onClick={() => progressMutation.mutate(!isCompleted)}
-          disabled={progressMutation.isPending}
-          className="hidden gap-2 sm:inline-flex"
-        >
-          {isCompleted ? (
-            <>
-              <CheckCircle2
-                className="size-4 text-success"
-                aria-hidden="true"
-              />
-              Đã hoàn thành (nhấn để hoàn tác)
-            </>
-          ) : (
-            <>
-              <Circle className="size-4" aria-hidden="true" />
-              Đánh dấu hoàn thành
-            </>
-          )}
-        </Button>
+        {isPureTeacher ? (
+          <Badge variant="outline" className="hidden sm:inline-flex text-xs">
+            Chế độ xem giảng viên
+          </Badge>
+        ) : (
+          <Button
+            variant={isCompleted ? "outline" : "default"}
+            size="sm"
+            onClick={() => progressMutation.mutate(!isCompleted)}
+            disabled={progressMutation.isPending}
+            className="hidden gap-2 sm:inline-flex"
+          >
+            {isCompleted ? (
+              <>
+                <CheckCircle2
+                  className="size-4 text-success"
+                  aria-hidden="true"
+                />
+                Đã hoàn thành (nhấn để hoàn tác)
+              </>
+            ) : (
+              <>
+                <Circle className="size-4" aria-hidden="true" />
+                Đánh dấu hoàn thành
+              </>
+            )}
+          </Button>
+        )}
       </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -343,9 +353,10 @@ export function LessonLearningPage() {
           {videos.map((vid) => {
             const rawPath = (vid.storage_path || "").trim()
             const isExternal = /^https?:\/\//i.test(rawPath)
-            const internalStreamUrl = !isExternal && rawPath
-              ? buildInternalVideoStreamUrl(vid.id)
-              : null
+            const internalStreamUrl =
+              !isExternal && rawPath
+                ? buildInternalVideoStreamUrl(vid.id)
+                : null
 
             return (
               <div
@@ -415,7 +426,7 @@ export function LessonLearningPage() {
                   {lesson.description}
                 </div>
               ) : (
-                <p className="py-2 text-xs italic text-muted-foreground">
+                <p className="py-2 text-xs text-muted-foreground">
                   Chưa có ghi chú văn bản cho bài học này.
                 </p>
               )}
@@ -577,27 +588,35 @@ export function LessonLearningPage() {
           </Button>
         )}
 
-        <Button
-          variant={isCompleted ? "outline" : "default"}
-          onClick={() => progressMutation.mutate(!isCompleted)}
-          disabled={progressMutation.isPending}
-          className="flex-1 gap-2"
-        >
-          {isCompleted ? (
-            <>
-              <CheckCircle2
-                className="size-4 text-success"
-                aria-hidden="true"
-              />
-              Đã hoàn thành
-            </>
-          ) : (
-            <>
-              <Circle className="size-4" aria-hidden="true" />
-              Hoàn thành bài
-            </>
-          )}
-        </Button>
+        {isPureTeacher ? (
+          <div className="flex flex-1 justify-center">
+            <Badge variant="outline" className="text-xs">
+              Chế độ xem giảng viên
+            </Badge>
+          </div>
+        ) : (
+          <Button
+            variant={isCompleted ? "outline" : "default"}
+            onClick={() => progressMutation.mutate(!isCompleted)}
+            disabled={progressMutation.isPending}
+            className="flex-1 gap-2"
+          >
+            {isCompleted ? (
+              <>
+                <CheckCircle2
+                  className="size-4 text-success"
+                  aria-hidden="true"
+                />
+                Đã hoàn thành
+              </>
+            ) : (
+              <>
+                <Circle className="size-4" aria-hidden="true" />
+                Hoàn thành bài
+              </>
+            )}
+          </Button>
+        )}
 
         {nextLesson ? (
           <Link

@@ -85,6 +85,9 @@ async def classroom_test_env(
         r_admin = Role(name=SystemRole.ADMIN.value, description="Admin")
         session.add_all([r_teacher, r_student, r_admin])
         await session.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(session)
 
         teacher = User(
             email="classroom_teacher@test.com",

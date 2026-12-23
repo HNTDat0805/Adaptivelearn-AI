@@ -25,7 +25,13 @@ async function loginWithCredentials(
   await page.getByTestId("email-input").fill(email)
   await page.getByTestId("password-input").fill(password)
   await page.getByRole("button", { name: "Đăng nhập" }).click()
-  await page.waitForURL((url) => url.pathname === "/", { timeout: 15000 })
+  await page.waitForURL(
+    (url) =>
+      ["/user/dashboard", "/teacher", "/admin/dashboard"].includes(
+        url.pathname,
+      ),
+    { timeout: 15000 },
+  )
 }
 
 async function assertNoTanStackDevtools(page: Page) {

@@ -74,4 +74,3 @@ def downgrade() -> None:
     op.drop_index("ix_proctor_signals_watcher_id", table_name="proctor_signals")
     op.drop_index("ix_proctor_signals_session_id", table_name="proctor_signals")
     op.drop_table("proctor_signals")
-

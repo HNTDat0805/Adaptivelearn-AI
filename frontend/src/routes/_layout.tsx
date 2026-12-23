@@ -71,7 +71,7 @@ function Layout() {
           data-testid="active-classroom-banner"
           className="border-b border-primary/25 bg-primary-soft/50 px-4 py-2"
         >
-          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 font-medium text-foreground">
               <Video
                 className="size-4 text-primary shrink-0"
@@ -106,8 +106,8 @@ function Layout() {
           </div>
         </div>
       )}
-      <main className="flex-1 min-w-0 px-4 py-5 md:px-6 md:py-7 lg:py-8">
-        <div className="mx-auto w-full max-w-7xl min-w-0">
+      <main className="flex-1 min-w-0 px-4 py-5 md:px-6 md:py-7 lg:px-8 lg:py-8">
+        <div className="mx-auto w-full max-w-[1400px] min-w-0">
           <Outlet />
         </div>
       </main>

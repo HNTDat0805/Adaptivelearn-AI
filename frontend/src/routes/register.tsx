@@ -7,7 +7,7 @@ export const Route = createFileRoute("/register")({
   beforeLoad: async () => {
     if (isLoggedIn()) {
       throw redirect({
-        to: "/",
+        to: "/user/dashboard",
       })
     }
   },

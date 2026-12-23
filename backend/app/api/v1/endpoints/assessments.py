@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends, Query, status
 from backend.app.api.deps import (
     get_assessment_service,
     get_current_user,
-    require_student,
-    require_teacher,
+    require_permissions,
+    require_role_and_permissions,
 )
+from backend.app.core.authorization import SystemPermission, SystemRole
 from backend.app.models.assessment import AssessmentType
 from backend.app.models.auth import User
 from backend.app.schemas.assessment import (
@@ -40,6 +41,20 @@ from backend.app.services.assessment_service import AssessmentService
 
 router = APIRouter()
 
+require_teacher_assessment_create = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.ASSESSMENT_CREATE,)
+)
+require_teacher_assessment_update = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.ASSESSMENT_UPDATE,)
+)
+require_teacher_assessment_grade = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.ASSESSMENT_GRADE,)
+)
+require_student_assessment_submit = require_role_and_permissions(
+    (SystemRole.STUDENT, SystemRole.ADMIN), (SystemPermission.ASSESSMENT_SUBMIT,)
+)
+require_assessment_read = require_permissions(SystemPermission.ASSESSMENT_READ)
+
 
 # ==============================================================================
 # ASSESSMENT CRUD ENDPOINTS
@@ -51,7 +66,7 @@ router = APIRouter()
     response_model=AssessmentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create an assessment",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_create)],
 )
 async def create_assessment(
     payload: AssessmentCreate,
@@ -68,6 +83,7 @@ async def create_assessment(
     response_model=StudentAssessmentListResponse | AssessmentListResponse,
     status_code=status.HTTP_200_OK,
     summary="List available assessments",
+    dependencies=[Depends(require_assessment_read)],
 )
 async def list_assessments(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -104,6 +120,7 @@ async def list_assessments(
     response_model=AssessmentResponse | StudentAssessmentResponse,
     status_code=status.HTTP_200_OK,
     summary="Get assessment details",
+    dependencies=[Depends(require_assessment_read)],
 )
 async def get_assessment(
     assessment_id: uuid.UUID,
@@ -122,7 +139,7 @@ async def get_assessment(
     response_model=AssessmentResponse,
     status_code=status.HTTP_200_OK,
     summary="Update assessment configuration",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_update)],
 )
 async def update_assessment(
     assessment_id: uuid.UUID,
@@ -139,7 +156,7 @@ async def update_assessment(
     "/{assessment_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete an assessment",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_update)],
 )
 async def delete_assessment(
     assessment_id: uuid.UUID,
@@ -160,7 +177,7 @@ async def delete_assessment(
     response_model=AssessmentQuestionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Attach question snapshot to assessment",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_update)],
 )
 async def add_question_to_assessment(
     assessment_id: uuid.UUID,
@@ -179,7 +196,7 @@ async def add_question_to_assessment(
     "/{assessment_id}/questions/{question_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove question from assessment",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_update)],
 )
 async def remove_question_from_assessment(
     assessment_id: uuid.UUID,
@@ -203,7 +220,7 @@ async def remove_question_from_assessment(
     response_model=AssessmentQuestionBulkAddResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Bulk attach questions to an assessment in one transaction",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_update)],
 )
 async def add_questions_to_assessment_bulk(
     assessment_id: uuid.UUID,
@@ -228,7 +245,7 @@ async def add_questions_to_assessment_bulk(
     response_model=AssessmentSubmissionListResponse,
     status_code=status.HTTP_200_OK,
     summary="List finalized student submissions with scores for an assessment",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_grade)],
 )
 async def list_assessment_submissions(
     assessment_id: uuid.UUID,
@@ -247,7 +264,7 @@ async def list_assessment_submissions(
     response_model=AttemptStartResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Start an assessment attempt",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_assessment_submit)],
 )
 async def start_attempt(
     assessment_id: uuid.UUID,
@@ -289,6 +306,7 @@ async def start_attempt(
     response_model=AttemptListResponse,
     status_code=status.HTTP_200_OK,
     summary="List attempts for an assessment",
+    dependencies=[Depends(require_assessment_read)],
 )
 async def list_assessment_attempts(
     assessment_id: uuid.UUID,
@@ -324,7 +342,7 @@ attempts_router = APIRouter()
     response_model=AttemptStartResponse,
     status_code=status.HTTP_200_OK,
     summary="Get active attempt questions",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_assessment_read)],
 )
 async def get_attempt(
     attempt_id: uuid.UUID,
@@ -366,7 +384,7 @@ async def get_attempt(
     response_model=AttemptViolationResponse,
     status_code=status.HTTP_200_OK,
     summary="Record exam proctoring violation and auto-submit at limit",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_assessment_submit)],
 )
 async def record_attempt_violation(
     attempt_id: uuid.UUID,
@@ -383,7 +401,7 @@ async def record_attempt_violation(
     response_model=AssessmentResultResponse,
     status_code=status.HTTP_200_OK,
     summary="Submit attempt answers for grading",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_assessment_submit)],
 )
 async def submit_attempt(
     attempt_id: uuid.UUID,
@@ -404,6 +422,7 @@ async def submit_attempt(
     response_model=AttemptReviewResponse,
     status_code=status.HTTP_200_OK,
     summary="Review graded attempt answers and score breakdown",
+    dependencies=[Depends(require_assessment_read)],
 )
 async def get_attempt_review(
     attempt_id: uuid.UUID,
@@ -420,6 +439,7 @@ async def get_attempt_review(
     response_model=AssessmentResultResponse,
     status_code=status.HTTP_200_OK,
     summary="Get assessment result",
+    dependencies=[Depends(require_assessment_read)],
 )
 async def get_assessment_result(
     attempt_id: uuid.UUID,

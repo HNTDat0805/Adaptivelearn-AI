@@ -16,10 +16,17 @@ from backend.app.api.deps import (
     get_course_service,
     get_current_user,
     get_jwt_service,
-    require_teacher,
+    require_permissions,
+    require_role_and_permissions,
+)
+from backend.app.core.authorization import (
+    SystemPermission,
+    SystemRole,
+    has_permission,
 )
 from backend.app.core.errors import (
     AuthenticationError,
+    ForbiddenError,
     InvalidTokenError,
     TokenExpiredError,
     TokenTypeMismatchError,
@@ -38,6 +45,13 @@ from backend.app.schemas.course import (
 from backend.app.services.course_service import CourseService
 
 router = APIRouter()
+
+require_teacher_lesson_update = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.LESSON_UPDATE,)
+)
+require_teacher_lesson_delete = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.LESSON_DELETE,)
+)
 
 
 # ==============================================================================
@@ -97,10 +111,16 @@ async def _resolve_video_stream_user(
         .options(selectinload(User.roles).selectinload(Role.permissions))
         .where(User.id == user_uuid)
     )
-    if user is None or not user.is_active:
+    if user is None:
         raise AuthenticationError(
-            message="User account not found or deactivated",
+            message="User account associated with this token does not exist",
             code="USER_NOT_FOUND",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    if not user.is_active:
+        raise AuthenticationError(
+            message="User account is deactivated",
+            code="USER_INACTIVE",
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
     return user
@@ -172,6 +192,11 @@ async def stream_video(
     current_user = await _resolve_video_stream_user(
         request, token, db, jwt_svc, redis_svc
     )
+    if not has_permission(current_user, SystemPermission.LESSON_READ):
+        raise ForbiddenError(
+            message="User lacks required permissions to perform this action",
+            code="FORBIDDEN_PERMISSION",
+        )
     _video, stream, content_length, media_type = await service.stream_video(
         video_id, current_user
     )
@@ -222,6 +247,7 @@ async def stream_video(
     response_model=VideoResponse,
     status_code=status.HTTP_200_OK,
     summary="Get video metadata",
+    dependencies=[Depends(require_permissions(SystemPermission.LESSON_READ))],
 )
 async def get_video(
     video_id: uuid.UUID,
@@ -238,7 +264,7 @@ async def get_video(
     response_model=VideoResponse,
     status_code=status.HTTP_200_OK,
     summary="Update video metadata",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_update)],
 )
 async def update_video(
     video_id: uuid.UUID,
@@ -255,7 +281,7 @@ async def update_video(
     "/videos/{video_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete video",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_delete)],
 )
 async def delete_video(
     video_id: uuid.UUID,
@@ -285,6 +311,7 @@ def _build_content_disposition(filename: str) -> str:
     summary="Download document binary content",
     response_class=StreamingResponse,
     dependencies=[
+        Depends(require_permissions(SystemPermission.LESSON_READ)),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="document_download",
@@ -292,7 +319,7 @@ def _build_content_disposition(filename: str) -> str:
                 window_seconds_attr="RATE_LIMIT_SENSITIVE_WINDOW_SECONDS",
                 fail_closed=False,
             )
-        )
+        ),
     ],
 )
 async def download_document(
@@ -325,6 +352,7 @@ async def download_document(
     response_model=DocumentResponse,
     status_code=status.HTTP_200_OK,
     summary="Get document metadata and access URL",
+    dependencies=[Depends(require_permissions(SystemPermission.LESSON_READ))],
 )
 async def get_document(
     document_id: uuid.UUID,
@@ -343,7 +371,7 @@ async def get_document(
     response_model=DocumentResponse,
     status_code=status.HTTP_200_OK,
     summary="Update document metadata",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_update)],
 )
 async def update_document(
     document_id: uuid.UUID,
@@ -360,7 +388,7 @@ async def update_document(
     "/documents/{document_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete document",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_delete)],
 )
 async def delete_document(
     document_id: uuid.UUID,

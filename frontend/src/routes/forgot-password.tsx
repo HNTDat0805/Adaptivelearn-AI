@@ -6,7 +6,7 @@ export const Route = createFileRoute("/forgot-password")({
   component: RecoverPassword,
   beforeLoad: async () => {
     if (isLoggedIn()) {
-      throw redirect({ to: "/" })
+      throw redirect({ to: "/user/dashboard" })
     }
   },
   head: () => ({

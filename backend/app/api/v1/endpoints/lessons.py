@@ -8,10 +8,15 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
-    require_student,
-    require_teacher,
+    require_permissions,
+    require_role_and_permissions,
 )
-from backend.app.core.authorization import can_manage_course, is_admin
+from backend.app.core.authorization import (
+    SystemPermission,
+    SystemRole,
+    can_manage_course,
+    is_admin,
+)
 from backend.app.core.rate_limit import build_ip_rate_limit_dependency
 from backend.app.models.auth import User
 from backend.app.schemas.course import (
@@ -31,12 +36,23 @@ from backend.app.services.course_service import CourseService
 
 router = APIRouter()
 
+require_student_lesson_read = require_role_and_permissions(
+    (SystemRole.STUDENT, SystemRole.ADMIN), (SystemPermission.LESSON_READ,)
+)
+require_teacher_lesson_update = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.LESSON_UPDATE,)
+)
+require_teacher_lesson_delete = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.LESSON_DELETE,)
+)
+
 
 @router.get(
     "/{lesson_id}",
     response_model=LessonDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Get lesson details by ID",
+    dependencies=[Depends(require_permissions(SystemPermission.LESSON_READ))],
 )
 async def get_lesson(
     lesson_id: uuid.UUID,
@@ -68,7 +84,7 @@ async def get_lesson(
     response_model=LessonProgressResponse,
     status_code=status.HTTP_200_OK,
     summary="Record or toggle lesson progress",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_lesson_read)],
 )
 async def update_lesson_progress(
     lesson_id: uuid.UUID,
@@ -88,7 +104,7 @@ async def update_lesson_progress(
     response_model=LessonResponse,
     status_code=status.HTTP_200_OK,
     summary="Update lesson content",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_update)],
 )
 async def update_lesson(
     lesson_id: uuid.UUID,
@@ -105,7 +121,7 @@ async def update_lesson(
     "/{lesson_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a lesson",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_delete)],
 )
 async def delete_lesson(
     lesson_id: uuid.UUID,
@@ -126,7 +142,7 @@ async def delete_lesson(
     response_model=VideoResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Attach video metadata to lesson",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_update)],
 )
 async def create_video(
     lesson_id: uuid.UUID,
@@ -145,7 +161,7 @@ async def create_video(
     status_code=status.HTTP_201_CREATED,
     summary="Upload video file to lesson",
     dependencies=[
-        Depends(require_teacher),
+        Depends(require_teacher_lesson_update),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="video_upload",
@@ -183,7 +199,7 @@ async def upload_video(
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register document metadata for lesson",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_lesson_update)],
 )
 async def register_document_metadata(
     lesson_id: uuid.UUID,
@@ -204,7 +220,7 @@ async def register_document_metadata(
     status_code=status.HTTP_201_CREATED,
     summary="Upload document file to lesson",
     dependencies=[
-        Depends(require_teacher),
+        Depends(require_teacher_lesson_update),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="document_upload",

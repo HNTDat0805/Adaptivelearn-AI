@@ -72,7 +72,7 @@ class JWTPayload(BaseModel):
     @field_validator("roles")
     @classmethod
     def validate_roles(cls, v: list[str]) -> list[str]:
-        """Ensure JWT claims only contain active RBAC roles (USER, ADMIN)."""
+        """Ensure JWT claims only contain active supported RBAC roles."""
         for role in v:
             if role not in ALLOWED_SYSTEM_ROLES:
                 raise ValueError(f"Unsupported or legacy RBAC role in token: {role}")

@@ -2875,10 +2875,14 @@ class MonitoringService:
         mon_session: MonitoringSession,
         user_id: uuid.UUID,
         is_privileged: bool,
+        *,
+        is_teacher_role: bool = False,
     ) -> bool:
-        """Check whether user_id is the authorized instructor or admin."""
+        """Check whether user_id is an active ADMIN or assigned TEACHER instructor."""
         if is_privileged:
             return True
+        if not is_teacher_role:
+            return False
         attempt = mon_session.attempt
         if attempt and attempt.assessment:
             assessment = attempt.assessment
@@ -2904,12 +2908,17 @@ class MonitoringService:
         mon_session: MonitoringSession,
         user_id: uuid.UUID,
         is_privileged: bool,
+        *,
+        is_teacher_role: bool = False,
     ) -> bool:
-        """Check whether user_id is the monitored learner, instructor, or admin."""
+        """Check whether user_id is the monitored learner, active teacher, or admin."""
         if mon_session.student_id == user_id:
             return True
         return MonitoringService._is_instructor_or_admin(
-            mon_session, user_id, is_privileged
+            mon_session,
+            user_id,
+            is_privileged,
+            is_teacher_role=is_teacher_role,
         )
 
     async def _record_audit(
@@ -3081,6 +3090,7 @@ class MonitoringService:
         user_id: uuid.UUID,
         is_privileged: bool = False,
         *,
+        is_teacher_role: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> MonitoringEventListResponse:
@@ -3096,7 +3106,10 @@ class MonitoringService:
             if not is_privileged:
                 full_session = await self._repo.get_session_by_id(session_id)
                 if not full_session or not self._is_session_owner_or_instructor(
-                    full_session, user_id, is_privileged
+                    full_session,
+                    user_id,
+                    is_privileged,
+                    is_teacher_role=is_teacher_role,
                 ):
                     raise ForbiddenError(
                         message=(
@@ -3216,6 +3229,8 @@ class MonitoringService:
         session_id: uuid.UUID,
         user_id: uuid.UUID,
         is_privileged: bool = False,
+        *,
+        is_teacher_role: bool = False,
     ) -> MonitoringSessionDetailResponse:
         """Fetch session detail with signal count and recent observations."""
         mon_session = await self._repo.get_session_by_id(session_id)
@@ -3223,7 +3238,10 @@ class MonitoringService:
             raise NotFoundError(message=f"Monitoring session {session_id} not found.")
 
         if not self._is_session_owner_or_instructor(
-            mon_session, user_id, is_privileged
+            mon_session,
+            user_id,
+            is_privileged,
+            is_teacher_role=is_teacher_role,
         ):
             raise ForbiddenError(
                 message="You do not have permission to view this monitoring session."
@@ -3270,6 +3288,8 @@ class MonitoringService:
         session_id: uuid.UUID,
         user_id: uuid.UUID,
         is_privileged: bool = False,
+        *,
+        is_teacher_role: bool = False,
     ) -> MonitoringSummaryResponse:
         """Aggregate session telemetry counts, anomalies, and Gemini summary."""
         mon_session = await self._repo.get_session_by_id(session_id)
@@ -3277,7 +3297,10 @@ class MonitoringService:
             raise NotFoundError(message=f"Monitoring session {session_id} not found.")
 
         if not self._is_session_owner_or_instructor(
-            mon_session, user_id, is_privileged
+            mon_session,
+            user_id,
+            is_privileged,
+            is_teacher_role=is_teacher_role,
         ):
             raise ForbiddenError(
                 message="You do not have permission to view this monitoring session."
@@ -3335,6 +3358,7 @@ class MonitoringService:
         user_id: uuid.UUID,
         is_privileged: bool = False,
         *,
+        is_teacher_role: bool = False,
         persist: bool = True,
     ) -> MonitoringAggregateResponse:
         """Compute time-windowed observational metrics for a monitoring session."""
@@ -3343,7 +3367,10 @@ class MonitoringService:
             raise NotFoundError(message=f"Monitoring session {session_id} not found.")
 
         if not self._is_session_owner_or_instructor(
-            mon_session, user_id, is_privileged
+            mon_session,
+            user_id,
+            is_privileged,
+            is_teacher_role=is_teacher_role,
         ):
             raise ForbiddenError(
                 message=(
@@ -3395,6 +3422,7 @@ class MonitoringService:
         actor_user_id: uuid.UUID,
         is_privileged: bool = False,
         *,
+        is_teacher_role: bool = False,
         force: bool = False,
     ) -> GeminiAnalysisResponse:
         """Run Google Gemini analysis on aggregated non-PII session telemetry."""
@@ -3402,7 +3430,12 @@ class MonitoringService:
         if not mon_session:
             raise NotFoundError(message=f"Monitoring session {session_id} not found.")
 
-        if not self._is_instructor_or_admin(mon_session, actor_user_id, is_privileged):
+        if not self._is_instructor_or_admin(
+            mon_session,
+            actor_user_id,
+            is_privileged,
+            is_teacher_role=is_teacher_role,
+        ):
             raise ForbiddenError(
                 message=(
                     "Only authorized class instructors or admins may run "
@@ -3494,13 +3527,20 @@ class MonitoringService:
         session_id: uuid.UUID,
         user_id: uuid.UUID,
         is_privileged: bool = False,
+        *,
+        is_teacher_role: bool = False,
     ) -> MonitoringSessionAnalysesResponse:
         """Retrieve aggregate and Gemini analysis history for teacher/admin."""
         mon_session = await self._repo.get_session_by_id(session_id)
         if not mon_session:
             raise NotFoundError(message=f"Monitoring session {session_id} not found.")
 
-        if not self._is_instructor_or_admin(mon_session, user_id, is_privileged):
+        if not self._is_instructor_or_admin(
+            mon_session,
+            user_id,
+            is_privileged,
+            is_teacher_role=is_teacher_role,
+        ):
             raise ForbiddenError(
                 message=(
                     "Only authorized class instructors or admins may inspect "

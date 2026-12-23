@@ -11,11 +11,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.api.deps import get_current_user, require_admin
+from backend.app.api.deps import get_current_user, require_role_and_permissions
 from backend.app.api.v1.endpoints.auth import check_user_deletion_blockers
 from backend.app.core.authorization import (
     ADMIN_PERMISSIONS,
     ALLOWED_SYSTEM_ROLES,
+    DEFAULT_USER_PERMISSIONS,
     STUDENT_PERMISSIONS,
     TEACHER_PERMISSIONS,
     SystemPermission,
@@ -52,12 +53,23 @@ from backend.app.services import audit_service
 router = APIRouter()
 
 
+require_admin_user_read = require_role_and_permissions(
+    (SystemRole.ADMIN,), (SystemPermission.USER_READ,)
+)
+require_admin_user_manage = require_role_and_permissions(
+    (SystemRole.ADMIN,), (SystemPermission.USER_MANAGE,)
+)
+require_admin_system = require_role_and_permissions(
+    (SystemRole.ADMIN,), (SystemPermission.SYSTEM_ADMIN,)
+)
+
+
 @router.get(
     "/users",
     response_model=AdminUserListResponse,
     status_code=status.HTTP_200_OK,
     summary="List platform users with search, role filtering, and pagination",
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin_user_read)],
 )
 async def list_admin_users(
     _current_user: Annotated[User, Depends(get_current_user)],
@@ -71,7 +83,7 @@ async def list_admin_users(
     ),
     role: str | None = Query(
         default=None,
-        description="Optional system role filter (USER, ADMIN)",
+        description="Optional system role filter (STUDENT, TEACHER, ADMIN, USER)",
     ),
 ) -> AdminUserListResponse:
     """Return paginated directory of registered platform accounts for administrators."""
@@ -92,7 +104,7 @@ async def list_admin_users(
             raise ValidationError(
                 message=(
                     f"Invalid role filter '{role}'. "
-                    "Only USER and ADMIN roles exist in the system."
+                    "Allowed roles: STUDENT, TEACHER, ADMIN (or legacy USER)."
                 ),
             )
         stmt = stmt.join(User.roles).where(Role.name == normalized_role).distinct()
@@ -140,6 +152,8 @@ async def _resolve_or_create_role(db: AsyncSession, role_name: str) -> Role:
         default_perms = ADMIN_PERMISSIONS
     elif role_name == SystemRole.TEACHER.value:
         default_perms = TEACHER_PERMISSIONS
+    elif role_name == SystemRole.USER.value:
+        default_perms = DEFAULT_USER_PERMISSIONS
     else:
         default_perms = STUDENT_PERMISSIONS
 
@@ -176,7 +190,7 @@ async def _resolve_or_create_role(db: AsyncSession, role_name: str) -> Role:
     status_code=status.HTTP_201_CREATED,
     summary="Create a new user account as administrator",
     dependencies=[
-        Depends(require_admin),
+        Depends(require_admin_user_manage),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="admin_user_create",
@@ -242,7 +256,7 @@ async def create_admin_user(
     status_code=status.HTTP_200_OK,
     summary="Update a user's profile, password, assigned roles, or active status",
     dependencies=[
-        Depends(require_admin),
+        Depends(require_admin_user_manage),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="admin_user_update",
@@ -350,7 +364,7 @@ async def update_admin_user(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Permanently delete a user account",
     dependencies=[
-        Depends(require_admin),
+        Depends(require_admin_user_manage),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="admin_user_delete",
@@ -402,14 +416,14 @@ async def delete_admin_user(
     "/roles",
     response_model=AdminRolesListResponse,
     status_code=status.HTTP_200_OK,
-    summary="List the two system roles (USER, ADMIN) and their permission mappings",
-    dependencies=[Depends(require_admin)],
+    summary="List system roles and their permission mappings",
+    dependencies=[Depends(require_admin_system)],
 )
 async def list_admin_roles(
     _current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AdminRolesListResponse:
-    """Return all active system roles (USER, ADMIN) with assigned permissions."""
+    """Return all active system roles with assigned permissions."""
     roles = list(
         (
             await db.scalars(
@@ -432,7 +446,7 @@ async def list_admin_roles(
     status_code=status.HTTP_200_OK,
     summary="Update backend permissions assigned to a system role",
     dependencies=[
-        Depends(require_admin),
+        Depends(require_admin_system),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="admin_role_permissions_update",
@@ -449,21 +463,30 @@ async def update_admin_role_permissions(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AdminRoleItem:
-    """Update the set of permissions granted to USER or ADMIN."""
+    """Update the set of permissions granted to a system role."""
     normalized_name = normalize_role_name(role_name)
     if not is_valid_role(normalized_name):
         raise ValidationError(
-            message="Only USER and ADMIN roles exist in the system",
+            message="Allowed roles: STUDENT, TEACHER, ADMIN (or legacy USER)",
         )
 
-    if (
-        normalized_name == SystemRole.ADMIN.value
-        and SystemPermission.SYSTEM_ADMIN.value not in payload.permissions
-    ):
-        raise ForbiddenError(
-            message="The ADMIN role must retain the system:admin permission",
-            code="ADMIN_PERMISSION_LOCKOUT_FORBIDDEN",
+    if normalized_name == SystemRole.ADMIN.value:
+        required_admin_perms = (
+            SystemPermission.SYSTEM_ADMIN.value,
+            SystemPermission.USER_READ.value,
+            SystemPermission.USER_MANAGE.value,
         )
+        missing_admin_perms = [
+            p for p in required_admin_perms if p not in payload.permissions
+        ]
+        if missing_admin_perms:
+            raise ForbiddenError(
+                message=(
+                    "The ADMIN role must retain critical governance permissions: "
+                    + ", ".join(missing_admin_perms)
+                ),
+                code="ADMIN_PERMISSION_LOCKOUT_FORBIDDEN",
+            )
 
     role = await db.scalar(
         select(Role)
@@ -508,7 +531,7 @@ async def update_admin_role_permissions(
     response_model=AdminAiPolicyConfigResponse,
     status_code=status.HTTP_200_OK,
     summary="Inspect active startup-configured AI attention monitoring policies",
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin_system)],
 )
 async def get_admin_ai_config(
     _current_user: Annotated[User, Depends(get_current_user)],
@@ -544,7 +567,7 @@ async def get_admin_ai_config(
     response_model=AdminAuditLogsListResponse,
     status_code=status.HTTP_200_OK,
     summary="List sanitized platform audit logs",
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin_system)],
 )
 async def list_admin_audit_logs(
     _current_user: Annotated[User, Depends(get_current_user)],
@@ -593,7 +616,7 @@ async def list_admin_audit_logs(
     status_code=status.HTTP_200_OK,
     summary="Execute DATA_RETENTION_* policy cleanup",
     dependencies=[
-        Depends(require_admin),
+        Depends(require_admin_system),
         Depends(
             build_ip_rate_limit_dependency(
                 scope="admin_retention_purge",

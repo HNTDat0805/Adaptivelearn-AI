@@ -225,10 +225,10 @@ function CoursesPageContent() {
   ) : undefined
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Lớp học của tôi"
-        description="Các lớp học bạn đã tham gia. Nhập mã lớp từ giảng viên để tham gia lớp mới."
+        description="Các lớp học bạn đã tham gia. Nhập mã lớp từ giảng viên để tham gia lớp mới"
         actions={
           <Button
             size="sm"
@@ -258,7 +258,10 @@ function CoursesPageContent() {
         <div className="space-y-5">
           <div className="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-medium text-foreground">
-              {enrolledCourses.length} lớp đã tham gia
+              <span className="font-mono tabular-nums">
+                {enrolledCourses.length}
+              </span>{" "}
+              lớp đã tham gia
             </p>
 
             <div className="relative w-full sm:w-72">
@@ -298,7 +301,7 @@ function CoursesPageContent() {
             </Card>
           ) : (
             <div
-              className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
+              className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3"
               data-testid="enrolled-courses-grid"
             >
               {filteredEnrolled.map((course: StudentEnrolledCourseItem) => (

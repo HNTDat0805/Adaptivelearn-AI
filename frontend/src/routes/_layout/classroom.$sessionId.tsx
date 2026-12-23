@@ -55,7 +55,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import useAuth from "@/hooks/useAuth"
+import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { useCameraMonitoring } from "@/hooks/useCameraMonitoring"
 import { useClassroomWebRTC } from "@/hooks/useClassroomWebRTC"
 import {
@@ -71,8 +71,7 @@ import { setActiveClassroom } from "@/utils/activeClassroom"
 export const Route = createFileRoute("/_layout/classroom/$sessionId")({
   component: ClassroomRoomPage,
   beforeLoad: async () => {
-    const token = localStorage.getItem("access_token")
-    if (!token) {
+    if (!isLoggedIn()) {
       throw redirect({ to: "/login" })
     }
   },

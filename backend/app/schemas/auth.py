@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import inspect as sa_inspect
 
 from backend.app.core.security import MAX_PASSWORD_BYTES
 from backend.app.models.auth import User
@@ -89,22 +88,19 @@ class UserResponse(BaseModel):
     @classmethod
     def from_entity(cls, user: User) -> "UserResponse":
         """Construct UserResponse safely from a SQLAlchemy User domain model."""
-        role_names = [role.name for role in user.roles] if user.roles else []
-        perm_set: set[str] = set()
-        if user.roles:
-            for role in user.roles:
-                role_state = sa_inspect(role, raiseerr=False)
-                if role_state is not None and "permissions" not in role_state.unloaded:
-                    for perm in role.permissions or []:
-                        perm_set.add(perm.name)
+        from backend.app.core.authorization import (
+            get_user_permission_names,
+            get_user_role_names,
+        )
+
         return cls(
             id=user.id,
             email=user.email,
             full_name=user.full_name,
             is_active=user.is_active,
             is_verified=user.is_verified,
-            roles=role_names,
-            permissions=sorted(perm_set),
+            roles=sorted(get_user_role_names(user)),
+            permissions=sorted(get_user_permission_names(user)),
             created_at=user.created_at,
         )
 

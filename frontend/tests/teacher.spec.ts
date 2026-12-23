@@ -217,7 +217,9 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await expect(topNav.getByRole("link", { name: "Khóa học" })).toHaveCount(0)
 
     // Flat class card grid with quick class-scoped actions
-    await expect(page.getByText("Calculus I - Cohort A")).toBeVisible()
+    await expect(
+      page.getByRole("heading", { name: "Calculus I - Cohort A" }),
+    ).toBeVisible()
     await expect(page.getByText("24 học viên")).toBeVisible()
     await expect(
       page.locator('[data-testid^="course-class-group-"]'),

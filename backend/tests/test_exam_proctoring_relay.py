@@ -267,6 +267,9 @@ def test_monitoring_ws_webrtc_signaling_and_non_blocking_ingest(
             r_student = Role(name=SystemRole.STUDENT.value, description="Student")
             db.add_all([r_teacher, r_student])
             await db.flush()
+            from backend.tests.conftest import ensure_default_rbac_permissions
+
+            await ensure_default_rbac_permissions(db)
 
             teacher = User(
                 email="proctor_t@test.com",
@@ -500,6 +503,9 @@ async def test_exam_proctor_http_signaling_fallback_rbac_cursor_and_privacy(
         r_student = Role(name=SystemRole.STUDENT.value, description="Student")
         db.add_all([r_teacher, r_student])
         await db.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(db)
 
         teacher = User(
             email="phttp_teacher@test.com",
@@ -819,6 +825,9 @@ async def test_proctor_http_ice_resolution_throttling_and_fast_rbac(
         r_student = Role(name=SystemRole.STUDENT.value, description="Student")
         db.add_all([r_teacher, r_student])
         await db.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(db)
 
         teacher = User(
             email="opt_owner@test.com",

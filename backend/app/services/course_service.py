@@ -10,8 +10,12 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.authorization import (
+    SystemPermission,
+    SystemRole,
     assert_class_ownership,
     assert_course_ownership,
+    has_any_role,
+    has_permission,
     is_admin,
     is_teacher,
 )
@@ -102,6 +106,7 @@ class CourseService:
         storage: StorageService,
         settings: Settings | None = None,
     ) -> None:
+        self._session = session
         self._repo = CourseRepository(session)
         self._storage = storage
         self._settings = settings or get_settings()
@@ -302,6 +307,26 @@ class CourseService:
     # CLASS DOMAIN USE-CASES
     # ==========================================================================
 
+    async def _validate_user_exists(self, user_id: uuid.UUID) -> User:
+        """Load target user with roles or raise 404 NotFoundError."""
+        from sqlalchemy import select
+        from sqlalchemy.orm import selectinload
+
+        target = await self._session.scalar(
+            select(User).options(selectinload(User.roles)).where(User.id == user_id)
+        )
+        if target is None:
+            raise NotFoundError(f"User with ID {user_id} not found")
+        return target
+
+    async def _validate_teacher_assignment(self, teacher_id: uuid.UUID) -> None:
+        """Ensure assigned class teacher exists, is active, and is TEACHER/ADMIN."""
+        target = await self._validate_user_exists(teacher_id)
+        if not target.is_active:
+            raise ValidationError("Assigned teacher account must be active")
+        if not (is_teacher(target) or is_admin(target)):
+            raise ValidationError("Assigned teacher must possess TEACHER or ADMIN role")
+
     async def create_class(
         self,
         course_id: uuid.UUID,
@@ -316,6 +341,8 @@ class CourseService:
         self._check_course_ownership(course, current_user)
 
         teacher_id = payload.teacher_id or current_user.id
+        if teacher_id != current_user.id:
+            await self._validate_teacher_assignment(teacher_id)
         class_ = Class(
             course_id=course_id,
             teacher_id=teacher_id,
@@ -344,10 +371,17 @@ class CourseService:
 
         # Allow creator, assigned teacher, admin, or enrolled students
         if not self._is_admin(current_user):
+            is_course_owner = (
+                class_.course is not None
+                and class_.course.creator_id == current_user.id
+            )
             if (
-                class_.teacher_id != current_user.id
-                and class_.course.creator_id != current_user.id
+                class_.course is not None
+                and class_.course.status == CourseStatus.DRAFT.value
+                and not is_course_owner
             ):
+                raise NotFoundError(f"Class with ID {class_id} not found")
+            if class_.teacher_id != current_user.id and not is_course_owner:
                 enrollment = await self._repo.get_enrollment(
                     student_id=current_user.id, class_id=class_id
                 )
@@ -368,6 +402,13 @@ class CourseService:
         """List classes belonging to a course."""
         course = await self._repo.get_course_by_id(course_id)
         if course is None:
+            raise NotFoundError(f"Course with ID {course_id} not found")
+
+        if (
+            course.status == CourseStatus.DRAFT.value
+            and not self._is_admin(current_user)
+            and course.creator_id != current_user.id
+        ):
             raise NotFoundError(f"Course with ID {course_id} not found")
 
         # Students can only view classes they already joined (must use class code)
@@ -456,6 +497,8 @@ class CourseService:
         if payload.description is not None:
             class_.description = payload.description
         if payload.teacher_id is not None:
+            if payload.teacher_id != class_.teacher_id:
+                await self._validate_teacher_assignment(payload.teacher_id)
             class_.teacher_id = payload.teacher_id
         if payload.status is not None:
             class_.status = payload.status.value
@@ -495,9 +538,27 @@ class CourseService:
         target_student_id = payload.student_id or current_user.id
 
         # If enrolling another user, requester must be teacher of class or admin
+        # with COURSE_UPDATE permission and the target user must exist.
         if target_student_id != current_user.id:
+            if not has_permission(current_user, SystemPermission.COURSE_UPDATE):
+                raise ForbiddenError(
+                    "User lacks required permissions to enroll another student",
+                    code="FORBIDDEN_PERMISSION",
+                )
             self._check_class_ownership(class_, current_user)
+            await self._validate_user_exists(target_student_id)
         else:
+            # Self-enrollment requires STUDENT (or ADMIN) role + COURSE_READ perm
+            if not has_any_role(current_user, SystemRole.STUDENT, SystemRole.ADMIN):
+                raise ForbiddenError(
+                    "Only student accounts may self-enroll in a class",
+                    code="FORBIDDEN_ROLE",
+                )
+            if not has_permission(current_user, SystemPermission.COURSE_READ):
+                raise ForbiddenError(
+                    "User lacks required permissions to enroll in a class",
+                    code="FORBIDDEN_PERMISSION",
+                )
             # Self-enrollment: both class and parent course must be published
             if (
                 class_.course is None
@@ -575,7 +636,23 @@ class CourseService:
 
         # Allow student self-drop or teacher/admin removal
         if student_id != current_user.id:
+            if not has_permission(current_user, SystemPermission.COURSE_UPDATE):
+                raise ForbiddenError(
+                    "User lacks required permissions to remove another student",
+                    code="FORBIDDEN_PERMISSION",
+                )
             self._check_class_ownership(class_, current_user)
+        else:
+            if not has_any_role(current_user, SystemRole.STUDENT, SystemRole.ADMIN):
+                raise ForbiddenError(
+                    "Only student accounts may self-unenroll from a class",
+                    code="FORBIDDEN_ROLE",
+                )
+            if not has_permission(current_user, SystemPermission.COURSE_READ):
+                raise ForbiddenError(
+                    "User lacks required permissions to unenroll from a class",
+                    code="FORBIDDEN_PERMISSION",
+                )
 
         enrollment = await self._repo.get_enrollment(student_id, class_id)
         if enrollment is None:

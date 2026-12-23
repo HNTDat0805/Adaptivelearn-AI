@@ -21,9 +21,9 @@ export function AdminSidebarGroup({
   return (
     <div className="space-y-1">
       {collapsed ? (
-        !isFirst && <Separator className="my-2 bg-[#183540]" />
+        !isFirst && <Separator className="my-2 bg-sidebar-border" />
       ) : (
-        <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#8BB0BC]">
+        <div className="px-3 pb-1.5 text-xs font-medium text-sidebar-foreground/55">
           {group.label}
         </div>
       )}

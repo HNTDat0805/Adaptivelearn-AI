@@ -420,7 +420,7 @@ export function MonitoringIntelligencePanel({
                 return (
                   <div
                     key={`${seg.status}-${idx}`}
-                    className={`${style.bg} h-full transition-all`}
+                    className={`${style.bg} h-full transition-[width] duration-300`}
                     style={{ width: `${pct}%` }}
                     title={`${style.label}: ${seg.duration_seconds}s (${seg.events_count} tín hiệu)`}
                   />

@@ -492,8 +492,11 @@ test.describe("UX/UI Redesign — 3-Role Flows & 5-Viewport Responsive Verificat
     await page.getByRole("button", { name: "Quản lý" }).first().click()
     const userDialog = page.getByRole("dialog")
     await expect(
-      userDialog.getByRole("combobox", { name: "Vai trò Hệ thống được gán" }),
-    ).toContainText("Giảng viên (TEACHER)")
+      userDialog.getByRole("checkbox", { name: "Giảng viên (TEACHER)" }),
+    ).toBeChecked()
+    await expect(
+      userDialog.getByRole("checkbox", { name: "Học viên (STUDENT)" }),
+    ).not.toBeChecked()
     await userDialog.getByRole("button", { name: "Lưu thay đổi" }).click()
     await expect.poll(() => lastPatchedRoles).toEqual(["TEACHER"])
 

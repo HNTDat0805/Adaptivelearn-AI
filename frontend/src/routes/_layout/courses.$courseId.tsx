@@ -369,14 +369,19 @@ export function CourseOverviewPage() {
     )
   }
 
+  const isPureTeacher = isTeacher && !isStudent && !isAdmin
   const lessons: LessonResponse[] = lessonsData?.items || []
   const rawAssessments: StudentAssessmentResponse[] =
     assessmentsData?.items || []
-  const assessments: StudentAssessmentResponse[] = activeEnrollment
-    ? rawAssessments.filter(
-        (a) => !a.class_id || a.class_id === activeEnrollment.class_id,
-      )
-    : rawAssessments
+  const assessments: StudentAssessmentResponse[] = canViewAllClasses
+    ? rawAssessments
+    : activeEnrollment
+      ? rawAssessments.filter(
+          (a) =>
+            (!a.class_id || a.class_id === activeEnrollment.class_id) &&
+            a.status === "PUBLISHED",
+        )
+      : []
   const completedLessonIds = new Set(progress?.completed_lesson_ids ?? [])
   const progressPercent = progress?.progress_percentage ?? 0
   const completedCount = progress?.completed_lessons ?? completedLessonIds.size
@@ -755,22 +760,43 @@ export function CourseOverviewPage() {
                             )}
                           </div>
                         )}
-                        <Link
-                          to="/assessments/$assessmentId"
-                          params={{ assessmentId: ass.id }}
-                          className="block pt-0.5"
-                        >
-                          <Button
-                            size="sm"
-                            className="w-full gap-1.5 text-xs h-8 font-medium"
+                        {!isPureTeacher && (
+                          <Link
+                            to="/assessments/$assessmentId"
+                            params={{ assessmentId: ass.id }}
+                            className="block pt-0.5"
                           >
-                            <PlayCircle
-                              className="size-3.5"
-                              aria-hidden="true"
-                            />
-                            Bắt đầu làm bài
-                          </Button>
-                        </Link>
+                            <Button
+                              size="sm"
+                              className="w-full gap-1.5 text-xs h-8 font-medium"
+                            >
+                              <PlayCircle
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                              Bắt đầu làm bài
+                            </Button>
+                          </Link>
+                        )}
+                        {isPureTeacher && (
+                          <Link
+                            to="/assessments/$assessmentId"
+                            params={{ assessmentId: ass.id }}
+                            className="block pt-0.5"
+                          >
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="w-full gap-1.5 text-xs h-8 font-medium"
+                            >
+                              Xem chi tiết
+                              <ArrowRight
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                            </Button>
+                          </Link>
+                        )}
                       </div>
                     )
                   })}

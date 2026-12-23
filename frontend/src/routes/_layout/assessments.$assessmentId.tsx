@@ -62,6 +62,7 @@ export function AssessmentLaunchPage() {
   const navigate = useNavigate()
   const { showErrorToast } = useCustomToast()
   const { isAdmin, isTeacher, isStudent } = useAuth()
+  const isPureTeacher = isTeacher && !isStudent && !isAdmin
   const roleBackTarget: {
     to: string
     params?: Record<string, string>
@@ -340,7 +341,14 @@ export function AssessmentLaunchPage() {
                 : "Bạn đã sử dụng hết số lượt làm bài tối đa."}
           </p>
 
-          {inProgressAttempt ? (
+          {isPureTeacher ? (
+            <Badge
+              variant="outline"
+              className="w-full sm:w-auto justify-center py-2 px-3 text-xs font-medium"
+            >
+              Chế độ xem giảng viên (chỉ xem trước)
+            </Badge>
+          ) : inProgressAttempt ? (
             <Link
               to="/assessments/$assessmentId/attempt/$attemptId"
               params={{

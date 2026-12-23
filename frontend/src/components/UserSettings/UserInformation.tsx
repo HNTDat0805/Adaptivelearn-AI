@@ -1,8 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
-import { AuthService, type UserResponse } from "@/client"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -18,21 +17,8 @@ import { AccountService } from "@/services/accountService"
 import { getApiErrorMessage } from "@/utils"
 
 const UserInformation = () => {
-  const { user: currentUser } = useAuth()
+  const { user: userDetail } = useAuth()
   const queryClient = useQueryClient()
-
-  const { data: userDetail } = useQuery<UserResponse | null>({
-    queryKey: ["currentUser"],
-    queryFn: async () => {
-      try {
-        const response = await AuthService.getMeApiV1AuthMeGet()
-        return response.data
-      } catch {
-        return null
-      }
-    },
-    initialData: currentUser ?? undefined,
-  })
 
   const [fullName, setFullName] = useState(userDetail?.full_name ?? "")
   const [email, setEmail] = useState(userDetail?.email ?? "")
@@ -58,7 +44,9 @@ const UserInformation = () => {
       toast.success("Đã cập nhật thông tin hồ sơ.")
     },
     onError: (err: unknown) => {
-      toast.error(getApiErrorMessage(err, "Không thể cập nhật thông tin hồ sơ."))
+      toast.error(
+        getApiErrorMessage(err, "Không thể cập nhật thông tin hồ sơ."),
+      )
     },
   })
 
@@ -147,7 +135,9 @@ const UserInformation = () => {
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-sm text-muted-foreground w-24">Email</span>
+                <span className="text-sm text-muted-foreground w-24">
+                  Email
+                </span>
                 <span className="text-sm font-medium">{userDetail.email}</span>
               </div>
               <div className="pt-2">

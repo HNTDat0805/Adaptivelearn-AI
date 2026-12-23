@@ -43,7 +43,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import useAuth from "@/hooks/useAuth"
 import { cn } from "@/lib/utils"
-import { getInitials } from "@/utils"
+import { getDefaultHomeRoute, getInitials } from "@/utils"
 
 type NavLeaf = {
   id: string
@@ -347,18 +347,14 @@ export function TopNavbar() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [mobileMenuOpen])
 
-  const homeHref = isAdmin
-    ? "/admin/dashboard"
-    : isTeacher && !isStudent
-      ? "/teacher"
-      : "/"
+  const homeHref = getDefaultHomeRoute(user)
 
   return (
     <header
       data-testid="top-navbar"
       className="sticky top-0 z-30 border-b border-border/85 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85"
     >
-      <div className="mx-auto flex h-15 max-w-7xl items-center justify-between gap-3 px-4 md:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]">
+      <div className="mx-auto flex h-15 max-w-[1400px] items-center justify-between gap-3 px-4 md:px-6 lg:px-8 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:justify-normal">
         {/* Left: Mobile drawer button + Brand */}
         <div className="flex items-center gap-2 min-w-0 justify-self-start">
           <Button
@@ -388,116 +384,114 @@ export function TopNavbar() {
           aria-label="Điều hướng chính"
           className="hidden lg:flex items-center justify-center gap-1 justify-self-center"
         >
-            {navNodes.map((node) => {
-              if (node.type === "link") {
-                const active = isPathMatch(
-                  pathname,
-                  node.to,
-                  node.matchPaths,
-                  node.search,
-                  currentSearchTab,
-                )
-                return (
-                  <div key={node.id} className="flex items-center">
-                    {node.separatorBefore && (
-                      <span
-                        aria-hidden="true"
-                        className="mx-1.5 h-4 w-px bg-border"
-                      />
-                    )}
-                    <Link
-                      to={node.to}
-                      search={node.search as never}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        active
-                          ? "bg-primary-soft text-primary font-semibold"
-                          : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
-                      )}
-                    >
-                      <node.icon
-                        className={cn(
-                          "size-4 shrink-0",
-                          active ? "text-primary" : "text-muted-foreground",
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span>{node.label}</span>
-                    </Link>
-                  </div>
-                )
-              }
-
-              const groupActive = node.items.some((item) =>
-                isPathMatch(pathname, item.to, item.matchPaths),
+          {navNodes.map((node) => {
+            if (node.type === "link") {
+              const active = isPathMatch(
+                pathname,
+                node.to,
+                node.matchPaths,
+                node.search,
+                currentSearchTab,
               )
-
               return (
-                <DropdownMenu key={node.id} modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
+                <div key={node.id} className="flex items-center">
+                  {node.separatorBefore && (
+                    <span
+                      aria-hidden="true"
+                      className="mx-1.5 h-4 w-px bg-border"
+                    />
+                  )}
+                  <Link
+                    to={node.to}
+                    search={node.search as never}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "bg-primary-soft text-primary font-semibold"
+                        : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
+                    )}
+                  >
+                    <node.icon
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        groupActive
-                          ? "bg-primary-soft text-primary font-semibold"
-                          : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
+                        "size-4 shrink-0",
+                        active ? "text-primary" : "text-muted-foreground",
                       )}
-                    >
-                      <span>{node.label}</span>
-                      <ChevronDown
-                        className={cn(
-                          "size-3.5 shrink-0 transition-transform",
-                          groupActive
-                            ? "text-primary"
-                            : "text-muted-foreground",
-                        )}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-52 p-1.5">
-                    {node.items.map((item) => {
-                      const itemActive = isPathMatch(
-                        pathname,
-                        item.to,
-                        item.matchPaths,
-                      )
-                      return (
-                        <DropdownMenuItem
-                          key={item.id}
-                          asChild
-                          className={cn(
-                            "cursor-pointer text-xs py-2",
-                            itemActive &&
-                              "bg-primary-soft text-primary font-semibold focus:bg-primary-soft focus:text-primary",
-                          )}
-                        >
-                          <Link
-                            to={item.to}
-                            aria-current={itemActive ? "page" : undefined}
-                            className="flex items-center gap-2"
-                          >
-                            <item.icon
-                              className={cn(
-                                "size-3.5 shrink-0",
-                                itemActive
-                                  ? "text-primary"
-                                  : "text-muted-foreground",
-                              )}
-                              aria-hidden="true"
-                            />
-                            <span>{item.label}</span>
-                          </Link>
-                        </DropdownMenuItem>
-                      )
-                    })}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                      aria-hidden="true"
+                    />
+                    <span>{node.label}</span>
+                  </Link>
+                </div>
               )
-            })}
-          </nav>
+            }
+
+            const groupActive = node.items.some((item) =>
+              isPathMatch(pathname, item.to, item.matchPaths),
+            )
+
+            return (
+              <DropdownMenu key={node.id} modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      groupActive
+                        ? "bg-primary-soft text-primary font-semibold"
+                        : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
+                    )}
+                  >
+                    <span>{node.label}</span>
+                    <ChevronDown
+                      className={cn(
+                        "size-3.5 shrink-0 transition-transform",
+                        groupActive ? "text-primary" : "text-muted-foreground",
+                      )}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="center" className="w-52 p-1.5">
+                  {node.items.map((item) => {
+                    const itemActive = isPathMatch(
+                      pathname,
+                      item.to,
+                      item.matchPaths,
+                    )
+                    return (
+                      <DropdownMenuItem
+                        key={item.id}
+                        asChild
+                        className={cn(
+                          "cursor-pointer text-xs py-2",
+                          itemActive &&
+                            "bg-primary-soft text-primary font-semibold focus:bg-primary-soft focus:text-primary",
+                        )}
+                      >
+                        <Link
+                          to={item.to}
+                          aria-current={itemActive ? "page" : undefined}
+                          className="flex items-center gap-2"
+                        >
+                          <item.icon
+                            className={cn(
+                              "size-3.5 shrink-0",
+                              itemActive
+                                ? "text-primary"
+                                : "text-muted-foreground",
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span>{item.label}</span>
+                        </Link>
+                      </DropdownMenuItem>
+                    )
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )
+          })}
+        </nav>
 
         {/* Right: Role Indicator + Theme Utility + Account Dropdown */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-self-end">
@@ -612,7 +606,7 @@ export function TopNavbar() {
         >
           <nav
             aria-label="Menu điều hướng di động"
-            className="mx-auto max-w-7xl px-4 py-3 space-y-3"
+            className="mx-auto max-w-[1400px] px-4 py-3 space-y-3 md:px-6"
           >
             {navNodes.map((node) => {
               if (node.type === "link") {
@@ -651,7 +645,7 @@ export function TopNavbar() {
 
               return (
                 <div key={node.id} className="space-y-1 pt-1">
-                  <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <p className="px-3 text-xs font-medium text-muted-foreground">
                     {node.label}
                   </p>
                   <div className="space-y-0.5">
@@ -692,7 +686,7 @@ export function TopNavbar() {
 
             {user && (
               <div className="border-t border-border pt-3 space-y-1">
-                <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <p className="px-3 text-xs font-medium text-muted-foreground">
                   Tài khoản
                 </p>
                 <Link

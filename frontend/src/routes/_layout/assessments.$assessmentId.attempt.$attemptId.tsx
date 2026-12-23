@@ -558,7 +558,7 @@ function AssessmentRunnerPageContent() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-semibold text-primary uppercase tracking-wider">
+              <span className="text-xs font-medium text-primary">
                 Lần làm bài #{attempt.attempt_number}
               </span>
               {remainingSeconds !== null && (

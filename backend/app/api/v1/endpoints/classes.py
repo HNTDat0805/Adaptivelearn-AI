@@ -8,9 +8,10 @@ from fastapi import APIRouter, Depends, Query, status
 from backend.app.api.deps import (
     get_course_service,
     get_current_user,
-    require_student,
-    require_teacher,
+    require_permissions,
+    require_role_and_permissions,
 )
+from backend.app.core.authorization import SystemPermission, SystemRole
 from backend.app.models.auth import User
 from backend.app.models.course import EnrollmentStatus
 from backend.app.schemas.course import (
@@ -25,13 +26,29 @@ from backend.app.services.course_service import CourseService
 
 router = APIRouter()
 
+require_teacher_course_read = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.COURSE_READ,)
+)
+require_teacher_course_update = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.COURSE_UPDATE,)
+)
+require_teacher_course_delete = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.COURSE_DELETE,)
+)
+require_teacher_student_read = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.STUDENT_READ,)
+)
+require_student_course_read = require_role_and_permissions(
+    (SystemRole.STUDENT, SystemRole.ADMIN), (SystemPermission.COURSE_READ,)
+)
+
 
 @router.get(
     "",
     response_model=AvailableClassListResponse,
     status_code=status.HTTP_200_OK,
     summary="List open published classes available for enrollment",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_read)],
 )
 async def list_available_classes(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -57,6 +74,7 @@ async def list_available_classes(
     response_model=ClassResponse,
     status_code=status.HTTP_200_OK,
     summary="Get class details by ID",
+    dependencies=[Depends(require_permissions(SystemPermission.COURSE_READ))],
 )
 async def get_class(
     class_id: uuid.UUID,
@@ -73,7 +91,7 @@ async def get_class(
     response_model=ClassResponse,
     status_code=status.HTTP_200_OK,
     summary="Update class metadata",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_update)],
 )
 async def update_class(
     class_id: uuid.UUID,
@@ -90,7 +108,7 @@ async def update_class(
     "/{class_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a class",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_delete)],
 )
 async def delete_class(
     class_id: uuid.UUID,
@@ -111,7 +129,7 @@ async def delete_class(
     response_model=EnrollmentListResponse,
     status_code=status.HTTP_200_OK,
     summary="List authenticated student enrollments",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_course_read)],
 )
 async def list_my_enrollments(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -160,7 +178,7 @@ async def enroll_student(
     response_model=EnrollmentListResponse,
     status_code=status.HTTP_200_OK,
     summary="List students enrolled in class",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_student_read)],
 )
 async def list_class_enrollments(
     class_id: uuid.UUID,

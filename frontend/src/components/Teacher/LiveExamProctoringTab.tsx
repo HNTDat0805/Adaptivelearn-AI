@@ -4,11 +4,11 @@ import {
   Camera,
   CheckCircle2,
   Eye,
+  FileText,
   Info,
   RefreshCw,
   ShieldAlert,
   Smile,
-  Sparkles,
   Users,
   Wifi,
 } from "lucide-react"
@@ -396,7 +396,7 @@ export function LiveExamProctoringTab({
                         )
                       }
                     >
-                      <Sparkles className="size-3.5" aria-hidden="true" />
+                      <FileText className="size-3.5" aria-hidden="true" />
                       Báo cáo
                     </Button>
                     <Button
@@ -477,7 +477,7 @@ export function LiveExamProctoringTab({
                           )
                         }
                       >
-                        <Sparkles className="size-3" aria-hidden="true" />
+                        <FileText className="size-3" aria-hidden="true" />
                         Xem chi tiết
                       </Button>
                     )}
@@ -586,7 +586,7 @@ export function LiveExamProctoringTab({
                       )
                     }
                   >
-                    <Sparkles className="size-3" aria-hidden="true" />
+                    <FileText className="size-3" aria-hidden="true" />
                     Báo cáo
                   </Button>
                 </div>

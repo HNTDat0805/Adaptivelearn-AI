@@ -15,6 +15,8 @@ from backend.app.core.authorization import (
     can_manage_class,
     can_manage_course,
     is_admin,
+    is_student,
+    is_teacher,
 )
 from backend.app.core.errors import (
     ConflictError,
@@ -74,6 +76,7 @@ class AssessmentService:
     """
 
     def __init__(self, session: AsyncSession) -> None:
+        self._session = session
         self._repo = AssessmentRepository(session)
         self._course_repo = CourseRepository(session)
 
@@ -459,20 +462,100 @@ class AssessmentService:
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[Assessment], PaginationMeta]:
-        """List assessments with resource-ownership visibility."""
+        """List assessments with strict resource-ownership & enrollment visibility."""
+        effective_course_id = course_id
+        if class_id is not None:
+            target_class = await self._course_repo.get_class_by_id(
+                class_id, include_relations=True
+            )
+            if target_class is None:
+                raise NotFoundError(f"Class with ID {class_id} not found")
+            if course_id is not None and target_class.course_id != course_id:
+                empty_meta = PaginationMeta(
+                    page=page, page_size=page_size, total=0, pages=0
+                )
+                return [], empty_meta
+            # CRITICAL: constrain class_id IS NULL lookup to the class's own course
+            effective_course_id = target_class.course_id
+
+        is_admin_user = is_admin(current_user)
         is_instructor = await self.is_scope_instructor(
-            current_user, course_id=course_id, class_id=class_id
+            current_user, course_id=effective_course_id, class_id=class_id
         )
 
+        # Specific course/class scope requested by a non-admin, non-instructor caller:
+        # require active enrollment (matching get_assessment IDOR rules).
         status_filter = None
-        if not is_instructor:
-            # Learners only see published assessments
-            status_filter = AssessmentStatus.PUBLISHED.value
+        if not is_admin_user and not is_instructor:
+            if class_id is not None:
+                enrollment = await self._course_repo.get_enrollment(
+                    student_id=current_user.id, class_id=class_id
+                )
+                if not enrollment or enrollment.status != EnrollmentStatus.ACTIVE.value:
+                    raise ForbiddenError(
+                        "You must be enrolled in this class to list its assessments",
+                        code="NOT_ENROLLED",
+                    )
+                status_filter = AssessmentStatus.PUBLISHED.value
+            elif effective_course_id is not None:
+                enrolled = await self._course_repo.is_student_enrolled_in_course(
+                    student_id=current_user.id, course_id=effective_course_id
+                )
+                if not enrolled:
+                    raise ForbiddenError(
+                        "You must be enrolled in this course to list its assessments",
+                        code="NOT_ENROLLED",
+                    )
+                status_filter = AssessmentStatus.PUBLISHED.value
+
+        # Unscoped list (course_id=None, class_id=None): restrict non-admins to
+        # strictly their managed courses/classes and/or actively enrolled cohorts.
+        apply_scope_filter = False
+        managed_course_ids: set[uuid.UUID] | None = None
+        managed_class_ids: set[uuid.UUID] | None = None
+        enrolled_course_ids: set[uuid.UUID] | None = None
+        enrolled_class_ids: set[uuid.UUID] | None = None
+
+        if not is_admin_user and effective_course_id is None and class_id is None:
+            apply_scope_filter = True
+            managed_course_ids = set()
+            managed_class_ids = set()
+            enrolled_course_ids = set()
+            enrolled_class_ids = set()
+
+            if is_teacher(current_user):
+                owned_courses = await self._session.scalars(
+                    select(Course.id).where(Course.creator_id == current_user.id)
+                )
+                managed_course_ids.update(owned_courses.all())
+                taught_classes = await self._session.scalars(
+                    select(Class.id).where(Class.teacher_id == current_user.id)
+                )
+                managed_class_ids.update(taught_classes.all())
+
+            if is_student(current_user) or is_teacher(current_user):
+                if is_student(current_user):
+                    enroll_rows = await self._session.execute(
+                        select(Enrollment.class_id, Class.course_id)
+                        .join(Class, Class.id == Enrollment.class_id)
+                        .where(
+                            Enrollment.student_id == current_user.id,
+                            Enrollment.status == EnrollmentStatus.ACTIVE.value,
+                        )
+                    )
+                    for e_class_id, e_course_id in enroll_rows.all():
+                        enrolled_class_ids.add(e_class_id)
+                        enrolled_course_ids.add(e_course_id)
 
         items, total = await self._repo.list_assessments(
-            course_id=course_id,
+            course_id=effective_course_id,
             class_id=class_id,
             status=status_filter,
+            managed_course_ids=managed_course_ids,
+            managed_class_ids=managed_class_ids,
+            enrolled_course_ids=enrolled_course_ids,
+            enrolled_class_ids=enrolled_class_ids,
+            apply_scope_filter=apply_scope_filter,
             page=page,
             page_size=page_size,
         )

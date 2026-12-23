@@ -26,10 +26,14 @@ from backend.app.api.deps import (
     get_classroom_service,
     get_current_user,
     get_jwt_service,
-    require_authenticated_role,
-    require_teacher,
+    require_role_and_permissions,
 )
-from backend.app.core.authorization import has_authenticated_role
+from backend.app.core.authorization import (
+    SystemPermission,
+    SystemRole,
+    has_authenticated_role,
+    has_permission,
+)
 from backend.app.core.config import get_settings
 from backend.app.core.errors import AppException
 from backend.app.core.security import (
@@ -43,7 +47,7 @@ from backend.app.db.blob_sync import (
 )
 from backend.app.db.session import get_db_session
 from backend.app.infrastructure.redis import RedisService, get_redis_service
-from backend.app.models.auth import User
+from backend.app.models.auth import Role, User
 from backend.app.models.classroom import ClassroomSessionStatus
 from backend.app.schemas.classroom import (
     ClassroomChatMessageCreate,
@@ -66,6 +70,14 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+require_teacher_course_update = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.COURSE_UPDATE,)
+)
+require_auth_course_read = require_role_and_permissions(
+    (SystemRole.STUDENT, SystemRole.TEACHER, SystemRole.USER, SystemRole.ADMIN),
+    (SystemPermission.COURSE_READ,),
+)
+
 _SIGNALING_EVENTS = frozenset(
     {
         "webrtc_offer",
@@ -81,7 +93,7 @@ _SIGNALING_EVENTS = frozenset(
     response_model=ClassroomSessionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create or schedule an online classroom session",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_update)],
 )
 async def create_classroom_session(
     payload: ClassroomSessionCreate,
@@ -97,7 +109,7 @@ async def create_classroom_session(
     response_model=ClassroomSessionListResponse,
     status_code=status.HTTP_200_OK,
     summary="List online classroom sessions accessible to the caller",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def list_classroom_sessions(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -120,7 +132,7 @@ async def list_classroom_sessions(
     response_model=ClassroomSessionDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Look up an online classroom session by invite code",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def get_classroom_session_by_code(
     room_code: str,
@@ -139,7 +151,7 @@ async def get_classroom_session_by_code(
     response_model=ClassroomSessionDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Get classroom session details, participants, and chat history",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def get_classroom_session(
     session_id: uuid.UUID,
@@ -158,7 +170,7 @@ async def get_classroom_session(
     response_model=ClassroomSessionResponse,
     status_code=status.HTTP_200_OK,
     summary="Update scheduled/waiting classroom session",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_update)],
 )
 async def update_classroom_session(
     session_id: uuid.UUID,
@@ -179,7 +191,7 @@ async def update_classroom_session(
     response_model=ClassroomSessionDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Enter waiting lobby of an online classroom session",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def enter_classroom_lobby(
     session_id: uuid.UUID,
@@ -195,7 +207,7 @@ async def enter_classroom_lobby(
     response_model=ClassroomSessionDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Start a scheduled or lobby classroom session",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_update)],
 )
 async def start_classroom_session(
     session_id: uuid.UUID,
@@ -211,7 +223,7 @@ async def start_classroom_session(
     response_model=ClassroomSessionDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Join an online classroom session",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def join_classroom_session(
     session_id: uuid.UUID,
@@ -232,7 +244,7 @@ async def join_classroom_session(
     response_model=ClassroomParticipantResponse,
     status_code=status.HTTP_200_OK,
     summary="Update caller microphone, camera, and screen share status",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def update_classroom_media_state(
     session_id: uuid.UUID,
@@ -253,7 +265,7 @@ async def update_classroom_media_state(
     response_model=ClassroomSessionDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="Leave an online classroom session",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def leave_classroom_session(
     session_id: uuid.UUID,
@@ -269,7 +281,7 @@ async def leave_classroom_session(
     response_model=ClassroomSessionDetailResponse,
     status_code=status.HTTP_200_OK,
     summary="End an online classroom session for all participants",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_update)],
 )
 async def end_classroom_session(
     session_id: uuid.UUID,
@@ -285,7 +297,7 @@ async def end_classroom_session(
     response_model=ClassroomSessionResponse,
     status_code=status.HTTP_200_OK,
     summary="Cancel an upcoming or lobby classroom session",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_update)],
 )
 async def cancel_classroom_session(
     session_id: uuid.UUID,
@@ -300,7 +312,7 @@ async def cancel_classroom_session(
     "/sessions/{session_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete an online classroom session",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_course_update)],
 )
 async def delete_classroom_session(
     session_id: uuid.UUID,
@@ -316,7 +328,7 @@ async def delete_classroom_session(
     response_model=list[ClassroomChatMessageResponse],
     status_code=status.HTTP_200_OK,
     summary="List chat history for a classroom session",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def list_classroom_messages(
     session_id: uuid.UUID,
@@ -332,7 +344,7 @@ async def list_classroom_messages(
     response_model=ClassroomChatMessageResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Post a message to classroom chat",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def send_classroom_message(
     session_id: uuid.UUID,
@@ -353,7 +365,7 @@ async def send_classroom_message(
     response_model=ClassroomSignalSendResponse,
     status_code=status.HTTP_200_OK,
     summary="Submit classroom WebRTC signaling events over HTTP fallback",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def send_classroom_signals(
     session_id: uuid.UUID,
@@ -374,7 +386,7 @@ async def send_classroom_signals(
     response_model=ClassroomSignalPollResponse,
     status_code=status.HTTP_200_OK,
     summary="Poll classroom WebRTC signaling events over HTTP fallback",
-    dependencies=[Depends(require_authenticated_role)],
+    dependencies=[Depends(require_auth_course_read)],
 )
 async def poll_classroom_signals(
     session_id: uuid.UUID,
@@ -467,11 +479,15 @@ async def classroom_signaling_websocket(
         async with _open_ws_db_session(websocket) as handshake_db:
             user_stmt = (
                 select(User)
-                .options(selectinload(User.roles))
+                .options(selectinload(User.roles).selectinload(Role.permissions))
                 .where(User.id == user_id, User.is_active.is_(True))
             )
             user = await handshake_db.scalar(user_stmt)
-            if not user or not has_authenticated_role(user):
+            if (
+                not user
+                or not has_authenticated_role(user)
+                or not has_permission(user, SystemPermission.COURSE_READ)
+            ):
                 await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                 return
 

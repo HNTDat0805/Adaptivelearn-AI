@@ -33,19 +33,21 @@ export function AdminSidebarItem({
       aria-label={collapsed ? item.label : undefined}
       data-testid={`admin-nav-${item.section}`}
       className={cn(
-        "group flex items-center rounded-lg text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#90D0E5]",
+        "group flex items-center rounded-lg text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
         collapsed
           ? "h-10 w-10 mx-auto justify-center"
           : "h-9 gap-2.5 px-3 w-full",
         active
-          ? "bg-[#0F5C6E] text-white font-semibold shadow-xs"
-          : "font-medium text-[#C3D8DE] hover:bg-white/8 hover:text-white",
+          ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium border border-sidebar-border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+          : "font-normal text-sidebar-foreground/75 hover:bg-sidebar-accent/55 hover:text-sidebar-foreground",
       )}
     >
       <Icon
         className={cn(
-          "size-4 shrink-0 transition-colors",
-          active ? "text-[#90D0E5]" : "text-[#8BB0BC] group-hover:text-white",
+          "size-4 shrink-0 transition-colors duration-150",
+          active
+            ? "text-brand-sky"
+            : "text-sidebar-foreground/55 group-hover:text-sidebar-foreground",
         )}
         aria-hidden="true"
       />
@@ -63,7 +65,7 @@ export function AdminSidebarItem({
       <TooltipContent
         side="right"
         sideOffset={10}
-        className="font-medium bg-[#0B1F26] text-[#E6F1F4] border border-[#183540]"
+        className="font-medium bg-sidebar text-sidebar-foreground border border-sidebar-border"
       >
         {item.label}
       </TooltipContent>

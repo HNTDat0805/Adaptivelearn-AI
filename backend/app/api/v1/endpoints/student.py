@@ -8,8 +8,9 @@ from backend.app.api.deps import (
     get_assessment_service,
     get_course_service,
     get_current_user,
-    require_student,
+    require_role_and_permissions,
 )
+from backend.app.core.authorization import SystemPermission, SystemRole
 from backend.app.models.auth import User
 from backend.app.schemas.analytics import (
     StudentAnalyticsOverviewResponse,
@@ -27,13 +28,20 @@ from backend.app.services.course_service import CourseService
 
 router = APIRouter()
 
+require_student_course_read = require_role_and_permissions(
+    (SystemRole.STUDENT, SystemRole.ADMIN), (SystemPermission.COURSE_READ,)
+)
+require_student_analytics_read = require_role_and_permissions(
+    (SystemRole.STUDENT, SystemRole.ADMIN), (SystemPermission.ANALYTICS_READ,)
+)
+
 
 @router.get(
     "/dashboard",
     response_model=StudentDashboardResponse,
     status_code=status.HTTP_200_OK,
     summary="Get personalized student dashboard",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_course_read)],
 )
 async def get_student_dashboard(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -79,7 +87,7 @@ async def get_student_dashboard(
     response_model=list[StudentEnrolledCourseItem],
     status_code=status.HTTP_200_OK,
     summary="List enrolled courses with learning progress",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_course_read)],
 )
 async def list_student_courses(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -94,7 +102,7 @@ async def list_student_courses(
     response_model=StudentLearningHistoryResponse,
     status_code=status.HTTP_200_OK,
     summary="Get comprehensive student learning history",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_course_read)],
 )
 async def get_student_history(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -117,7 +125,7 @@ async def get_student_history(
     response_model=StudentAnalyticsOverviewResponse,
     status_code=status.HTTP_200_OK,
     summary="Get aggregated student learning analytics",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_analytics_read)],
 )
 async def get_student_analytics(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -138,7 +146,7 @@ async def get_student_analytics(
     response_model=StudentCourseAnalyticsResponse,
     status_code=status.HTTP_200_OK,
     summary="Get course-specific student learning analytics",
-    dependencies=[Depends(require_student)],
+    dependencies=[Depends(require_student_analytics_read)],
 )
 async def get_student_course_analytics(
     course_id: uuid.UUID,

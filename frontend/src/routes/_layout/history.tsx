@@ -263,74 +263,122 @@ function LearningHistoryPageContent() {
             </Card>
           ) : (
             <Card className="py-0 divide-y divide-border overflow-hidden">
-              {filteredAssessments.map((att) => (
-                <div
-                  key={att.attempt_id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
+              {filteredAssessments.map((att) => {
+                const isInProgress = att.status === "IN_PROGRESS"
+                return (
+                  <div
+                    key={att.attempt_id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {isInProgress ? (
+                          <Link
+                            to="/assessments/$assessmentId/attempt/$attemptId"
+                            params={{
+                              assessmentId: att.assessment_id,
+                              attemptId: att.attempt_id,
+                            }}
+                            className="text-sm font-semibold hover:text-primary transition-colors text-foreground truncate"
+                          >
+                            {att.assessment_title}
+                          </Link>
+                        ) : (
+                          <Link
+                            to="/assessments/$assessmentId/result/$attemptId"
+                            params={{
+                              assessmentId: att.assessment_id,
+                              attemptId: att.attempt_id,
+                            }}
+                            className="text-sm font-semibold hover:text-primary transition-colors text-foreground truncate"
+                          >
+                            {att.assessment_title}
+                          </Link>
+                        )}
+                        <Badge variant="outline" className="text-[10px]">
+                          {getAssessmentTypeLabel(att.assessment_type)}
+                        </Badge>
+                        {isInProgress ? (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] border-primary/35 bg-primary-soft text-foreground"
+                          >
+                            Đang thực hiện
+                          </Badge>
+                        ) : att.passed ? (
+                          <StatusBadge
+                            status="PASSED"
+                            className="text-[10px]"
+                          />
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] border-warning/35 bg-warning/10 text-warning"
+                          >
+                            Đã chấm
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span>
+                          Lần #{att.attempt_number}
+                          {!isInProgress && (
+                            <>
+                              {" "}
+                              •{" "}
+                              <span className="font-mono font-semibold text-foreground">
+                                {att.total_score ?? 0} điểm
+                              </span>{" "}
+                              ({att.percentage ?? 0}%)
+                            </>
+                          )}
+                        </span>
+                        {att.submitted_at && (
+                          <span className="text-[11px]">
+                            Nộp lúc{" "}
+                            {new Date(att.submitted_at).toLocaleString("vi-VN")}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {isInProgress ? (
+                      <Link
+                        to="/assessments/$assessmentId/attempt/$attemptId"
+                        params={{
+                          assessmentId: att.assessment_id,
+                          attemptId: att.attempt_id,
+                        }}
+                        className="shrink-0"
+                      >
+                        <Button size="sm" className="gap-1.5 text-xs">
+                          Làm tiếp bài
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                        </Button>
+                      </Link>
+                    ) : (
                       <Link
                         to="/assessments/$assessmentId/result/$attemptId"
                         params={{
                           assessmentId: att.assessment_id,
                           attemptId: att.attempt_id,
                         }}
-                        className="text-sm font-semibold hover:text-primary transition-colors text-foreground truncate"
+                        className="shrink-0"
                       >
-                        {att.assessment_title}
-                      </Link>
-                      <Badge variant="outline" className="text-[10px]">
-                        {getAssessmentTypeLabel(att.assessment_type)}
-                      </Badge>
-                      {att.passed ? (
-                        <StatusBadge status="PASSED" className="text-[10px]" />
-                      ) : (
-                        <Badge
+                        <Button
                           variant="outline"
-                          className="text-[10px] border-warning/35 bg-warning/10 text-warning"
+                          size="sm"
+                          className="gap-1.5 text-xs bg-surface"
                         >
-                          Đã chấm
-                        </Badge>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                      <span>
-                        Lần #{att.attempt_number} •{" "}
-                        <span className="font-mono font-semibold text-foreground">
-                          {att.total_score} điểm
-                        </span>{" "}
-                        ({att.percentage ?? 0}%)
-                      </span>
-                      {att.submitted_at && (
-                        <span className="text-[11px]">
-                          Nộp lúc{" "}
-                          {new Date(att.submitted_at).toLocaleString("vi-VN")}
-                        </span>
-                      )}
-                    </div>
+                          Xem kết quả
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                        </Button>
+                      </Link>
+                    )}
                   </div>
-
-                  <Link
-                    to="/assessments/$assessmentId/result/$attemptId"
-                    params={{
-                      assessmentId: att.assessment_id,
-                      attemptId: att.attempt_id,
-                    }}
-                    className="shrink-0"
-                  >
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5 text-xs bg-surface"
-                    >
-                      Xem kết quả
-                      <ExternalLink className="size-3" aria-hidden="true" />
-                    </Button>
-                  </Link>
-                </div>
-              ))}
+                )
+              })}
             </Card>
           )}
         </TabsContent>

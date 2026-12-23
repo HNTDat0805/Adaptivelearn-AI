@@ -46,7 +46,7 @@ function CourseProgressBar({
       >
         <div
           className={cn(
-            "h-full rounded-full transition-all duration-300",
+            "h-full rounded-full transition-[width] duration-300",
             isDone ? "bg-success" : "bg-brand-navy dark:bg-primary",
           )}
           style={{ width: `${value}%` }}

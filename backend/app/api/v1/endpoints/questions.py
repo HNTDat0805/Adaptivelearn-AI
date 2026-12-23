@@ -8,8 +8,9 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from backend.app.api.deps import (
     get_assessment_service,
     get_current_user,
-    require_teacher,
+    require_role_and_permissions,
 )
+from backend.app.core.authorization import SystemPermission, SystemRole
 from backend.app.models.assessment import (
     QuestionDifficulty,
     QuestionStatus,
@@ -30,13 +31,23 @@ from backend.app.services.question_import_service import scan_question_bank_docu
 
 router = APIRouter()
 
+require_teacher_assessment_create = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.ASSESSMENT_CREATE,)
+)
+require_teacher_assessment_read = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.ASSESSMENT_READ,)
+)
+require_teacher_assessment_update = require_role_and_permissions(
+    (SystemRole.TEACHER, SystemRole.ADMIN), (SystemPermission.ASSESSMENT_UPDATE,)
+)
+
 
 @router.post(
     "",
     response_model=QuestionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create question in Question Bank",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_create)],
 )
 async def create_question(
     payload: QuestionCreate,
@@ -53,14 +64,14 @@ async def create_question(
     response_model=QuestionListResponse,
     status_code=status.HTTP_200_OK,
     summary="List questions in Course Question Bank",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_read)],
 )
 @router.get(
     "/course/{course_id}",
     response_model=QuestionListResponse,
     status_code=status.HTTP_200_OK,
     summary="List questions in Course Question Bank by path",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_read)],
 )
 async def list_course_questions(
     course_id: uuid.UUID,
@@ -93,7 +104,7 @@ async def list_course_questions(
     response_model=QuestionScanResponse,
     status_code=status.HTTP_200_OK,
     summary="Scan PDF/Word file into preview Question Bank items",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_create)],
 )
 async def scan_course_questions_file(
     course_id: uuid.UUID,
@@ -115,7 +126,7 @@ async def scan_course_questions_file(
     response_model=QuestionBulkCreateResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Bulk import scanned questions into Course Question Bank",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_create)],
 )
 async def bulk_create_course_questions(
     course_id: uuid.UUID,
@@ -140,7 +151,7 @@ async def bulk_create_course_questions(
     response_model=QuestionResponse,
     status_code=status.HTTP_200_OK,
     summary="Get Question Bank item details",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_read)],
 )
 async def get_question(
     question_id: uuid.UUID,
@@ -157,7 +168,7 @@ async def get_question(
     response_model=QuestionResponse,
     status_code=status.HTTP_200_OK,
     summary="Update Question Bank item",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_update)],
 )
 async def update_question(
     question_id: uuid.UUID,
@@ -174,7 +185,7 @@ async def update_question(
     "/{question_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete Question Bank item",
-    dependencies=[Depends(require_teacher)],
+    dependencies=[Depends(require_teacher_assessment_update)],
 )
 async def delete_question(
     question_id: uuid.UUID,

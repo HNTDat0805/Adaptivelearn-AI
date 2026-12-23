@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
+import axios from "axios"
 
 import {
   AuthService,
@@ -25,6 +26,7 @@ import {
   isStudent as checkIsStudent,
   isTeacher as checkIsTeacher,
   isUser as checkIsUser,
+  getDefaultHomeRoute,
   getUserPermissions,
   handleError,
   type PermissionInput,
@@ -37,29 +39,47 @@ const isLoggedIn = () => {
   return hasActiveSession()
 }
 
+function getHttpStatus(err: unknown): number | undefined {
+  if (axios.isAxiosError(err)) {
+    return err.response?.status
+  }
+  if (typeof err === "object" && err !== null) {
+    const maybe = err as { response?: { status?: number }; status?: number }
+    return maybe.response?.status ?? maybe.status
+  }
+  return undefined
+}
+
 const useAuth = () => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { showErrorToast } = useCustomToast()
 
-  const { data: user, isLoading: isUserLoading } = useQuery<
-    UserResponse | null,
-    Error
-  >({
+  const {
+    data: user,
+    isLoading: isUserLoading,
+    isError: isUserError,
+    refetch: refetchUser,
+  } = useQuery<UserResponse | null, Error>({
     queryKey: ["currentUser"],
     queryFn: async () => {
       try {
         const response = await AuthService.getMeApiV1AuthMeGet()
         return response.data
-      } catch (_err) {
-        clearSessionTokens()
-        if (
-          typeof window !== "undefined" &&
-          window.location.pathname !== "/login"
-        ) {
-          window.location.href = "/login"
+      } catch (err) {
+        // Only terminate session on definitive 401 authentication failure.
+        // Transient network / 5xx errors must NOT force-logout the user.
+        if (getHttpStatus(err) === 401) {
+          clearSessionTokens()
+          if (
+            typeof window !== "undefined" &&
+            window.location.pathname !== "/login"
+          ) {
+            window.location.href = "/login"
+          }
+          return null
         }
-        return null
+        throw err instanceof Error ? err : new Error("Failed to verify session")
       }
     },
     enabled: isLoggedIn(),
@@ -97,16 +117,7 @@ const useAuth = () => {
     mutationFn: login,
     onSuccess: (authData) => {
       queryClient.invalidateQueries({ queryKey: ["currentUser"] })
-      const roles = Array.isArray(authData?.user?.roles)
-        ? authData.user.roles.map((r) => String(r).trim().toUpperCase())
-        : []
-      const hasAdminRole = roles.includes("ADMIN")
-      const hasTeacherRole = roles.includes("TEACHER")
-      if (hasTeacherRole && !hasAdminRole) {
-        navigate({ to: "/teacher" })
-      } else {
-        navigate({ to: "/" })
-      }
+      navigate({ to: getDefaultHomeRoute(authData?.user) as never })
     },
     onError: handleError.bind(showErrorToast),
   })
@@ -167,6 +178,8 @@ const useAuth = () => {
     logout,
     user,
     isUserLoading,
+    isUserError,
+    refetchUser,
     isStudent,
     isTeacher,
     isUser,

@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import {
   ChevronDown,
+  GraduationCap,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -149,6 +150,15 @@ export function AdminTopbar({
                       aria-hidden="true"
                     />
                     Bảng điều khiển Quản trị
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/teacher" className="cursor-pointer text-xs">
+                    <GraduationCap
+                      className="mr-2 size-3.5"
+                      aria-hidden="true"
+                    />
+                    Không gian Giảng dạy
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>

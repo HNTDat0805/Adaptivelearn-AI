@@ -1,11 +1,11 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { AdminSuite } from "@/components/Admin/AdminSuite"
+import { isLoggedIn } from "@/hooks/useAuth"
 
 export const Route = createFileRoute("/_layout/admin/")({
   component: () => <AdminSuite section="dashboard" />,
   beforeLoad: async () => {
-    const token = localStorage.getItem("access_token")
-    if (!token) {
+    if (!isLoggedIn()) {
       throw redirect({ to: "/login" })
     }
   },

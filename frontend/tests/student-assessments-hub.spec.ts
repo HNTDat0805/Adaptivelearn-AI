@@ -301,7 +301,7 @@ test.describe("Student Assessments Visibility & Unified Hub", () => {
     page,
   }) => {
     await setupStudentMocks(page)
-    await page.goto("/")
+    await page.goto("/user/dashboard")
 
     const section = page.getByTestId("student-available-assessments")
     await expect(section).toBeVisible()
@@ -350,7 +350,7 @@ test.describe("Student Assessments Visibility & Unified Hub", () => {
 
     // Filter by Kỳ thi
     const filterGroup = page.getByRole("group", {
-      name: "Lọc theo loại bài kiểm tra",
+      name: "Loại bài kiểm tra",
     })
     await filterGroup.getByRole("button", { name: "Kỳ thi" }).click()
     await expect(

@@ -4,11 +4,11 @@ import {
   CameraOff,
   Compass,
   Eye,
+  FileText,
   RefreshCw,
   Send,
   ShieldAlert,
   Smile,
-  Sparkles,
   UserCheck,
   Wifi,
   WifiOff,
@@ -1598,7 +1598,7 @@ export function LiveStudentInspectorSheet({
                     )
                   }
                 >
-                  <Sparkles className="size-3" aria-hidden="true" />
+                  <FileText className="size-3" aria-hidden="true" />
                   Báo cáo đầy đủ
                 </Button>
               )}

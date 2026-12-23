@@ -166,6 +166,18 @@ def test_monitoring_ws_refreshes_and_syncs_blob_on_ingest(
         def in_transaction(self) -> bool:
             return False
 
+        async def scalar(self, _query: object) -> object:
+            return SimpleNamespace(
+                id=user_id,
+                is_active=True,
+                roles=[
+                    SimpleNamespace(
+                        name="STUDENT",
+                        permissions=[SimpleNamespace(name="assessment:submit")],
+                    )
+                ],
+            )
+
         async def rollback(self) -> None:
             return None
 

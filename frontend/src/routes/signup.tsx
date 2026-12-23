@@ -48,7 +48,7 @@ export const Route = createFileRoute("/signup")({
   beforeLoad: async () => {
     if (isLoggedIn()) {
       throw redirect({
-        to: "/",
+        to: "/user/dashboard",
       })
     }
   },
@@ -91,12 +91,12 @@ export function SignUp() {
           onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-col gap-6"
         >
-          <div className="space-y-1.5 text-center">
-            <h1 className="text-2xl font-bold tracking-tight text-brand-navy dark:text-foreground">
+          <div className="space-y-1.5 text-left">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               Tạo tài khoản mới
             </h1>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Đăng ký để tham gia lớp học, khóa học và bài kiểm tra trực tuyến.
+              Đăng ký để tham gia lớp học, khóa học và bài kiểm tra trực tuyến
             </p>
           </div>
 

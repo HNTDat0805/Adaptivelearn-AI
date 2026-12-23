@@ -25,7 +25,7 @@ export function AdminMobileDrawer({
         side="left"
         id="admin-mobile-drawer"
         data-testid="admin-mobile-drawer"
-        className="w-72 max-w-[85vw] p-0 bg-[#0B1F26] border-r border-[#183540] text-[#E6F1F4] gap-0"
+        className="w-72 max-w-[85vw] p-0 bg-sidebar border-r border-sidebar-border text-sidebar-foreground gap-0"
       >
         <SheetHeader className="sr-only">
           <SheetTitle>Điều hướng Quản trị Hệ thống</SheetTitle>

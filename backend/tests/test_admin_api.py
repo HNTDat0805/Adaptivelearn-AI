@@ -53,6 +53,9 @@ async def admin_api_env(
         role_user = Role(name=SystemRole.USER.value, description="Standard User")
         session.add_all([role_admin, role_user])
         await session.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(session)
 
         admin_user = User(
             email="admin@adaptivelearn.ai",
@@ -414,6 +417,9 @@ async def test_admin_audit_logs_and_retention_purge(
         role_user = Role(name=SystemRole.USER.value, description="User")
         session.add_all([role_admin, role_user])
         await session.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(session)
 
         admin_user = User(
             email="audit-admin@adaptivelearn.ai",

@@ -39,12 +39,12 @@ export default defineConfig({
   projects: [
     {
       name: 'unit',
-      testMatch: /.*(rbac|monitoring-unit).*\.ts/,
+      testMatch: /.*(rbac-roles|monitoring-unit).*\.ts/,
     },
     {
       name: 'chromium-mocked',
       testMatch:
-        /.*(admin|auth-refresh|classes-join-flow|courses-nested-flow|courses-redesign|exam-proctoring|login-redesign|online-classroom|student-assessments-hub|teacher-authoring-and-timer|teacher|top-navigation|ux-redesign-responsive)\.spec\.ts/,
+        /.*(admin|auth-refresh|classes-join-flow|courses-nested-flow|courses-redesign|exam-proctoring|landing-and-rbac|login-redesign|online-classroom|student-assessments-hub|teacher-authoring-and-timer|teacher|top-navigation|ux-redesign-responsive)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         ...(process.env.CI ? {} : { channel: 'chrome' }),

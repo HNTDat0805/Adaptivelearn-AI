@@ -28,19 +28,20 @@ test.describe("Centered LMS Login Page Redesign", () => {
     await expect(card).toBeVisible()
     await expect(footer).toBeVisible()
 
-    // Brand content & tagline above card
-    await expect(brand.getByText("edu")).toBeVisible()
-    await expect(brand.getByText("Focus")).toBeVisible()
+    // Brand visible in desktop editorial column & tagline above card
+    const aside = page.locator("aside[aria-label='Giới thiệu eduFocus']")
+    await expect(aside.getByText("edu")).toBeVisible()
+    await expect(aside.getByText("Focus")).toBeVisible()
     await expect(
-      brand.getByText("Nền tảng học tập trực tuyến thông minh"),
+      brand.getByText("Nền tảng học tập trực tuyến và lớp học tập trung"),
     ).toBeVisible()
 
     // Card header & form content
     await expect(
-      card.getByRole("heading", { name: "Chào mừng trở lại!" }),
+      card.getByRole("heading", { name: "Chào mừng trở lại" }),
     ).toBeVisible()
     await expect(
-      card.getByText("Đăng nhập để tiếp tục hành trình học tập của bạn."),
+      card.getByText("Nhập email và mật khẩu để vào không gian học tập"),
     ).toBeVisible()
     await expect(page.getByTestId("email-input")).toBeVisible()
     await expect(page.getByTestId("password-input")).toBeVisible()
@@ -69,7 +70,7 @@ test.describe("Centered LMS Login Page Redesign", () => {
       page.getByText(/^(TEACHER|STUDENT|Adaptive Learning)$/i),
     ).toHaveCount(0)
 
-    // Geometry: centered horizontally & vertically on 1440x900 desktop, 420-460px card width
+    // Geometry: asymmetric 2-column desktop layout keeps card compact (420-460px) inside viewport
     const brandBox = await brand.boundingBox()
     const cardBox = await card.boundingBox()
     const footerBox = await footer.boundingBox()
@@ -80,21 +81,12 @@ test.describe("Centered LMS Login Page Redesign", () => {
     if (brandBox && cardBox && footerBox) {
       expect(cardBox.width).toBeGreaterThanOrEqual(420)
       expect(cardBox.width).toBeLessThanOrEqual(460)
+      expect(cardBox.x).toBeGreaterThanOrEqual(0)
+      expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(1440)
 
-      const cardCenterX = cardBox.x + cardBox.width / 2
-      expect(Math.abs(cardCenterX - 1440 / 2)).toBeLessThanOrEqual(2)
-
-      const brandCenterX = brandBox.x + brandBox.width / 2
-      expect(Math.abs(brandCenterX - 1440 / 2)).toBeLessThanOrEqual(2)
-
-      // Brand above card, footer below card
+      // Brand tagline above card, footer below card
       expect(brandBox.y + brandBox.height).toBeLessThan(cardBox.y)
       expect(footerBox.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height)
-
-      // Card sits comfortably centered vertically in viewport
-      const cardCenterY = cardBox.y + cardBox.height / 2
-      expect(cardCenterY).toBeGreaterThan(360)
-      expect(cardCenterY).toBeLessThan(540)
     }
 
     // Input height >= 48px
@@ -127,8 +119,12 @@ test.describe("Centered LMS Login Page Redesign", () => {
       const cardBox = await card.boundingBox()
       expect(cardBox).not.toBeNull()
       if (cardBox) {
-        const cardCenterX = cardBox.x + cardBox.width / 2
-        expect(Math.abs(cardCenterX - vp.width / 2)).toBeLessThanOrEqual(2)
+        if (vp.width < 1024) {
+          const cardCenterX = cardBox.x + cardBox.width / 2
+          expect(Math.abs(cardCenterX - vp.width / 2)).toBeLessThanOrEqual(2)
+        } else {
+          expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(vp.width)
+        }
         if (vp.width <= 375) {
           expect(cardBox.width).toBeGreaterThan(320)
           expect(cardBox.width).toBeLessThanOrEqual(vp.width)
@@ -231,8 +227,12 @@ test.describe("Centered LMS Login Page Redesign", () => {
     await page.getByTestId("password-input").fill("ValidPass123!")
     await page.getByRole("button", { name: "Đăng nhập" }).click()
 
-    await page.waitForURL((url) => url.pathname === "/", { timeout: 10000 })
-    await expect(page.getByText(/Chào mừng trở lại,/)).toBeVisible()
+    await page.waitForURL((url) => url.pathname === "/user/dashboard", {
+      timeout: 10000,
+    })
+    await expect(
+      page.getByRole("heading", { name: /Không gian học tập ·/ }),
+    ).toBeVisible()
   })
 
   test("navigates to signup and forgot password routes cleanly", async ({

@@ -168,6 +168,9 @@ async def question_import_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         r_teacher = Role(name=SystemRole.TEACHER.value, description="Teacher")
         session.add(r_teacher)
         await session.flush()
+        from backend.tests.conftest import ensure_default_rbac_permissions
+
+        await ensure_default_rbac_permissions(session)
 
         owner = User(
             email="q_owner@test.com",

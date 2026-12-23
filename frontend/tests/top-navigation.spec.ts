@@ -113,7 +113,7 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await setupMockSession(page, LEARNER_USER)
-    await page.goto("/")
+    await page.goto("/user/dashboard")
 
     const topNav = page.getByTestId("top-navbar")
     await expect(topNav).toBeVisible()
@@ -147,8 +147,10 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
         navBg: nav ? getComputedStyle(nav).backgroundColor : null,
       }
     })
-    expect(colors.bodyBg).toBe("rgb(248, 250, 252)")
-    expect(colors.navBg).toBe("rgb(255, 255, 255)")
+    expect(colors.bodyBg).toBe("rgb(250, 250, 250)")
+    expect(colors.navBg).toMatch(
+      /^(rgb\(255, 255, 255\)|oklab\(0\.999994 .*\/ 0\.85\)|rgba\(255, 255, 255, 0\.85\))$/,
+    )
 
     // Navigate via Đánh giá dropdown -> Kết quả
     await desktopNav.getByRole("button", { name: "Đánh giá" }).click()
@@ -265,7 +267,7 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
       { width: 375, height: 812 },
     ]) {
       await page.setViewportSize(vp)
-      await page.goto("/")
+      await page.goto("/user/dashboard")
       await expect(page.locator('[data-sidebar="sidebar"]')).toHaveCount(0)
       await assertNoHorizontalOverflow(page)
     }
@@ -300,9 +302,9 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
       page.getByRole("link", { name: "Về không gian Học tập" }),
     ).toBeVisible()
 
-    // 2. TEACHER visiting student root / is redirected to /teacher
+    // 2. TEACHER visiting student dashboard /user/dashboard is redirected to /teacher
     await setupMockSession(page, EDUCATOR_USER)
-    await page.goto("/")
+    await page.goto("/user/dashboard")
     await expect(page).toHaveURL(/\/teacher$/)
 
     // 3. Unauthenticated visitor on /signup can select TEACHER role and register

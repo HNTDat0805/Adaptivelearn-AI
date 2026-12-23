@@ -268,7 +268,7 @@ function AssessmentResultPage() {
               Làm lại / Xem các lượt làm
             </Button>
           </Link>
-          <Link to="/">
+          <Link to="/user/dashboard">
             <Button variant="ghost" className="gap-2 text-xs">
               <Home className="size-3.5" />
               Bảng điều khiển

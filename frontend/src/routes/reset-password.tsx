@@ -101,7 +101,9 @@ function ResetPassword() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="reset-confirm-password">Xác nhận mật khẩu mới</Label>
+            <Label htmlFor="reset-confirm-password">
+              Xác nhận mật khẩu mới
+            </Label>
             <PasswordInput
               id="reset-confirm-password"
               value={confirmPassword}

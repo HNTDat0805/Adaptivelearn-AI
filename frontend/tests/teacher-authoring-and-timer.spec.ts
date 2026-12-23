@@ -409,7 +409,7 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     await page
       .getByPlaceholder("Tên hiển thị tài liệu (tùy chọn)")
       .fill("Tài liệu Đạo hàm")
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByLabel("Chọn tệp tài liệu để tải lên").setInputFiles({
       name: "notes.pdf",
       mimeType: "application/pdf",
       buffer: Buffer.from("%PDF-1.4 sample"),
@@ -860,7 +860,7 @@ test.describe("Teacher Authoring UI & Student Assessment Timer Sync", () => {
     await expect(page.getByText("Danh sách Bài học (0)")).toBeVisible()
 
     // Teacher selects document file FIRST on empty course, then types lesson title & creates lesson
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByLabel("Chọn tệp tài liệu để tải lên").setInputFiles({
       name: "Bao_cao_tuan_7.docx",
       mimeType:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
