@@ -1,7 +1,7 @@
 [project]
-name = "adaptivelearn-ai"
+name = "edufocus"
 version = "0.1.0"
-description = "AdaptiveLearn AI - Engineering Foundation"
+description = "eduFocus - Engineering Foundation"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
