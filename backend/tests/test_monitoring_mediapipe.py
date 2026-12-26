@@ -1,11 +1,9 @@
-"""Automated tests for Phase 9 MediaPipe + Gemini AI Monitoring integration.
+"""Automated tests for Phase 9 MediaPipe AI Monitoring integration.
 
 Covers session pause/resume lifecycle, strict payload validation, rate limiting,
 client_event_id deduplication, IDOR & RBAC authorization, deterministic event
-aggregation, non-fabrication of missing gaps, Alembic migration 0009, audit
-logging, data retention purge, and Google Gemini structured analysis (success,
-timeout, API error, invalid JSON, schema validation, ethical non-accusation
-guardrails, retries, and circuit breaker).
+aggregation, non-fabrication of missing gaps, Alembic migrations 0009 & 0016,
+audit logging, and data retention purge.
 """
 
 import asyncio
@@ -55,7 +53,6 @@ from backend.app.models.course import (
 )
 from backend.app.models.monitoring import (
     CameraState,
-    GeminiAnalysisStatus,
     MonitoringAuditLog,
     MonitoringSession,
     MonitoringSessionStatus,
@@ -66,113 +63,16 @@ from backend.app.models.monitoring import (
 )
 from backend.app.repositories.teacher_repository import TeacherRepository
 from backend.app.services.monitoring.aggregator import EventAggregationService
-from backend.app.services.monitoring.gemini_client import (
-    GeminiCircuitBreaker,
-    GeminiMonitoringAnalyzer,
-    GeminiRawResponse,
-    reset_shared_gemini_circuit_breakers,
-)
 from backend.app.services.monitoring.service import (
     MonitoringService,
     reset_local_rate_buckets,
 )
 
 
-class FakeGeminiTransport:
-    """Deterministic fake Gemini transport for unit/integration tests."""
-
-    def __init__(self, script: list[GeminiRawResponse | Exception]) -> None:
-        self._script = list(script)
-        self.calls: list[dict[str, Any]] = []
-
-    async def generate_content(
-        self,
-        *,
-        url: str,
-        headers: dict[str, str],
-        payload: dict[str, Any],
-        timeout_seconds: float,
-    ) -> GeminiRawResponse:
-        self.calls.append(
-            {
-                "url": url,
-                "headers": dict(headers),
-                "payload": payload,
-                "timeout_seconds": timeout_seconds,
-            }
-        )
-        if not self._script:
-            raise RuntimeError("FakeGeminiTransport script exhausted")
-        item = self._script.pop(0)
-        if isinstance(item, Exception):
-            raise item
-        return item
-
-
-def _make_valid_gemini_envelope(
-    session_id: str,
-    *,
-    summary: str = "Phiên học có tín hiệu gián đoạn khuôn mặt cần giảng viên xem xét.",
-    priority: str = "medium",
-) -> GeminiRawResponse:
-    structured = {
-        "session_id": session_id,
-        "analysis_summary": summary,
-        "observations": [
-            {
-                "event_type": "NO_FACE_DETECTED",
-                "frequency": 2,
-                "time_range": {
-                    "start": "2026-11-21T08:00:00Z",
-                    "end": "2026-11-21T08:00:14Z",
-                },
-                "confidence": 0.91,
-                "interpretation": (
-                    "Không phát hiện khuôn mặt trong một khoảng ngắn; có thể do "
-                    "thay đổi góc ngồi hoặc ánh sáng."
-                ),
-            }
-        ],
-        "engagement_signals": {
-            "face_presence": (
-                "Khuôn mặt hiện diện phần lớn thời gian với 1 khoảng gián đoạn."
-            ),
-            "head_direction": "Có một số lần quay đầu sang trái và phải.",
-            "possible_off_screen_gaze": (
-                "Ước lượng hướng nhìn lệch ở mức thấp (chưa hiệu chuẩn)."
-            ),
-            "data_quality": "HIGH - Tín hiệu camera ổn định và độ tin cậy cao.",
-        },
-        "recommendations": [
-            {
-                "action": "Trao đổi nhẹ nhàng hỏi thăm khó khăn kỹ thuật hoặc bài tập",
-                "reason": (
-                    "Tín hiệu chỉ mang tính tham khảo quan sát, không kết luận hành vi."
-                ),
-                "priority": priority,
-            }
-        ],
-        "limitations": [
-            "Ước lượng hướng nhìn không qua hiệu chuẩn phần cứng mắt.",
-            "Ánh sáng phòng và góc webcam có thể ảnh hưởng độ tin cậy landmark.",
-        ],
-    }
-    envelope = {
-        "candidates": [
-            {
-                "content": {
-                    "parts": [{"text": json.dumps(structured)}],
-                }
-            }
-        ]
-    }
-    return GeminiRawResponse(status_code=200, body_text=json.dumps(envelope))
-
-
 @pytest.fixture
 async def phase9_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
     """Isolated SQLite + FastAPI fixture with teacher, students, class, and attempt."""
-    db_file = tmp_path / "phase9_mediapipe_gemini.db"
+    db_file = tmp_path / "phase9_mediapipe.db"
     db_url = f"sqlite+aiosqlite:///{db_file}"
     storage_root = tmp_path / "storage"
     storage_root.mkdir(parents=True, exist_ok=True)
@@ -192,11 +92,6 @@ async def phase9_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         MONITORING_STALE_TIMESTAMP_MAX_AGE_SECONDS=600.0,
         MONITORING_BOUNDED_LATENESS_SECONDS=300.0,
         MONITORING_FUTURE_TIMESTAMP_TOLERANCE_SECONDS=60.0,
-        GEMINI_ANALYSIS_ENABLED=True,
-        GEMINI_API_KEY="AIzaSyTestFakeUnitKeyForUnitTestsOnly12345",  # type: ignore[arg-type]
-        GEMINI_MODEL="gemini-2.5-flash",
-        GEMINI_MAX_RETRIES=2,
-        GEMINI_REQUEST_TIMEOUT=2.0,
     )
 
     engine = create_async_engine(
@@ -362,7 +257,6 @@ async def phase9_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
 
     app.dependency_overrides[get_db_session] = override_get_db
 
-    reset_shared_gemini_circuit_breakers()
     reset_local_rate_buckets()
 
     yield {
@@ -372,17 +266,18 @@ async def phase9_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         "ids": ids,
         "tokens": tokens,
     }
-    reset_shared_gemini_circuit_breakers()
     reset_local_rate_buckets()
     await engine.dispose()
 
 
 def test_migration_0009_upgrade_and_full_downgrade(tmp_path: Path) -> None:
-    """Verify migration 0009 upgrades cleanly and rolls back to 0008 and 0005."""
+    """Verify migrations 0009 and 0016 upgrade cleanly and roll back safely."""
     db_file = tmp_path / "alembic_0009.db"
     alembic_cfg = Config("alembic.ini")
     alembic_cfg.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db_file}")
 
+    command.upgrade(alembic_cfg, "head")
+    command.downgrade(alembic_cfg, "0015_exam_proctor_signaling")
     command.upgrade(alembic_cfg, "head")
     command.downgrade(alembic_cfg, "0008_refactor_rbac_two_roles")
     command.downgrade(alembic_cfg, "0005_student_learning_experience")
@@ -653,122 +548,11 @@ async def test_aggregation_metrics_quality_and_no_missing_data_fabrication(
 
 
 @pytest.mark.asyncio
-async def test_gemini_analyzer_success_retry_invalid_and_circuit_breaker(
-    phase9_env: dict[str, Any],
-) -> None:
-    """Test Gemini analysis validation, timeouts, bad JSON, and circuit breaker."""
-    settings: Settings = phase9_env["settings"]
-    session_id = uuid.uuid4()
-    start_ts = datetime.now(UTC) - timedelta(seconds=30)
-
-    mon_session = MonitoringSession(
-        id=session_id,
-        attempt_id=uuid.uuid4(),
-        student_id=uuid.uuid4(),
-        status=MonitoringSessionStatus.STOPPED.value,
-        camera_state=CameraState.CAMERA_STREAM_STARTED.value,
-        started_at=start_ts,
-        stopped_at=datetime.now(UTC),
-    )
-    signals = [
-        ObservationSignal(
-            session_id=session_id,
-            attempt_id=mon_session.attempt_id,
-            student_id=mon_session.student_id,
-            signal_type=SignalType.FACE_PRESENT.value,
-            confidence=0.95,
-            timestamp=start_ts,
-        )
-    ]
-    agg = EventAggregationService(settings).build_aggregate(mon_session, signals)
-
-    # 1. Disabled config returns honest SKIPPED_DISABLED without transport calls
-    disabled_settings = settings.model_copy(
-        update={"GEMINI_ENABLED": False, "GEMINI_ANALYSIS_ENABLED": False}
-    )
-    transport_disabled = FakeGeminiTransport([])
-    analyzer_disabled = GeminiMonitoringAnalyzer(
-        disabled_settings, transport=transport_disabled, backoff_base_seconds=0.0
-    )
-    res_disabled = await analyzer_disabled.analyze_session(mon_session, agg, signals)
-    assert res_disabled.status == GeminiAnalysisStatus.SKIPPED_DISABLED.value
-    assert len(transport_disabled.calls) == 0
-
-    # 2. Retry on Timeout then succeed on 2nd attempt + validate non-PII payload
-    transport_retry_ok = FakeGeminiTransport(
-        [
-            TimeoutError("simulated timeout"),
-            _make_valid_gemini_envelope(str(session_id)),
-        ]
-    )
-    analyzer_ok = GeminiMonitoringAnalyzer(
-        settings, transport=transport_retry_ok, backoff_base_seconds=0.0
-    )
-    res_ok = await analyzer_ok.analyze_session(mon_session, agg, signals)
-    assert res_ok.status == GeminiAnalysisStatus.COMPLETED.value
-    assert res_ok.retry_count == 1
-    assert res_ok.structured_output is not None
-    assert "AIzaSy" not in json.dumps(res_ok.input_snapshot)
-    assert len(transport_retry_ok.calls) == 2
-
-    # 3. Reject invalid JSON across retries cleanly
-    bad_json_resp = GeminiRawResponse(
-        status_code=200,
-        body_text=json.dumps(
-            {"candidates": [{"content": {"parts": [{"text": "not-json{["}]}}]}
-        ),
-    )
-    transport_bad_json = FakeGeminiTransport(
-        [bad_json_resp, bad_json_resp, bad_json_resp]
-    )
-    analyzer_bad_json = GeminiMonitoringAnalyzer(
-        settings, transport=transport_bad_json, backoff_base_seconds=0.0
-    )
-    res_bad_json = await analyzer_bad_json.analyze_session(mon_session, agg, signals)
-    assert res_bad_json.status == GeminiAnalysisStatus.FAILED.value
-    assert res_bad_json.error_code == "GEMINI_INVALID_JSON"
-    assert res_bad_json.retry_count == 2
-
-    # 4. Reject accusatory text ("Cheating detected") via Pydantic schema
-    accusatory_resp = _make_valid_gemini_envelope(
-        str(session_id), summary="Cheating detected during exam"
-    )
-    transport_ethical = FakeGeminiTransport(
-        [accusatory_resp, accusatory_resp, accusatory_resp]
-    )
-    analyzer_ethical = GeminiMonitoringAnalyzer(
-        settings, transport=transport_ethical, backoff_base_seconds=0.0
-    )
-    res_ethical = await analyzer_ethical.analyze_session(mon_session, agg, signals)
-    assert res_ethical.status == GeminiAnalysisStatus.FAILED.value
-    assert res_ethical.error_code == "GEMINI_SCHEMA_INVALID"
-
-    # 5. Circuit breaker trips after threshold consecutive upstream errors
-    breaker = GeminiCircuitBreaker(failure_threshold=2, cooldown_seconds=60.0)
-    err_500 = GeminiRawResponse(status_code=500, body_text="server error")
-    transport_cb = FakeGeminiTransport([err_500] * 6)
-    analyzer_cb = GeminiMonitoringAnalyzer(
-        settings,
-        transport=transport_cb,
-        circuit_breaker=breaker,
-        backoff_base_seconds=0.0,
-    )
-    r1 = await analyzer_cb.analyze_session(mon_session, agg, signals)
-    r2 = await analyzer_cb.analyze_session(mon_session, agg, signals)
-    r3 = await analyzer_cb.analyze_session(mon_session, agg, signals)
-    assert r1.status == GeminiAnalysisStatus.FAILED.value
-    assert r2.status == GeminiAnalysisStatus.FAILED.value
-    assert r3.status == GeminiAnalysisStatus.CIRCUIT_OPEN.value
-    assert r3.error_code == "GEMINI_CIRCUIT_OPEN"
-
-
-@pytest.mark.asyncio
 async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
     phase9_env: dict[str, Any],
 ) -> None:
-    """Integration flow: signals -> aggregate -> Gemini -> teacher -> audit -> purge."""
+    """Integration flow: signals -> aggregate -> teacher -> audit -> purge."""
     app = phase9_env["app"]
-    settings = phase9_env["settings"]
     session_factory = phase9_env["session_factory"]
     ids = phase9_env["ids"]
     tokens = phase9_env["tokens"]
@@ -854,49 +638,34 @@ async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
         )
         assert res_sig.status_code == 200
 
-        # 2. Student and unrelated teacher CANNOT trigger or inspect Gemini analysis
+        # 2. Unrelated teacher CANNOT inspect aggregate or class monitoring sessions
         assert (
-            await ac.post(
-                f"/api/v1/monitoring/sessions/{session_id}/analyze",
-                headers={"Authorization": f"Bearer {tokens['student']}"},
+            await ac.get(
+                f"/api/v1/monitoring/sessions/{session_id}/aggregate",
+                headers={"Authorization": f"Bearer {tokens['other_teacher']}"},
             )
         ).status_code == 403
         assert (
-            await ac.post(
-                f"/api/v1/monitoring/sessions/{session_id}/analyze",
+            await ac.get(
+                f"/api/v1/monitoring/sessions/{session_id}/summary",
                 headers={"Authorization": f"Bearer {tokens['other_teacher']}"},
             )
         ).status_code == 403
 
-        # 3. Inject fake Gemini transport via service call and persist real DB records
-        async with session_factory() as db:
-            fake_transport = FakeGeminiTransport(
-                [_make_valid_gemini_envelope(session_id)]
-            )
-            analyzer = GeminiMonitoringAnalyzer(
-                settings, transport=fake_transport, backoff_base_seconds=0.0
-            )
-            svc = MonitoringService(db, settings, gemini_analyzer=analyzer)
-            analyzed = await svc.analyze_session_with_gemini(
-                uuid.UUID(session_id),
-                ids["teacher_id"],
-                is_privileged=False,
-                is_teacher_role=True,
-                force=True,
-            )
-            assert analyzed.status == GeminiAnalysisStatus.COMPLETED.value
-            assert analyzed.structured_output is not None
-
-        # 4. Authorized teacher retrieves analyses, summary & class sessions
-        res_analyses = await ac.get(
-            f"/api/v1/monitoring/sessions/{session_id}/analyses",
+        # 3. Authorized teacher retrieves aggregate, summary & class sessions
+        res_agg = await ac.get(
+            f"/api/v1/monitoring/sessions/{session_id}/aggregate",
             headers={"Authorization": f"Bearer {tokens['teacher']}"},
         )
-        assert res_analyses.status_code == 200
-        body = res_analyses.json()
-        assert body["aggregate"]["head_direction_changes"] == 1
-        assert len(body["analyses"]) == 1
-        assert body["analyses"][0]["status"] == "COMPLETED"
+        assert res_agg.status_code == 200
+        assert res_agg.json()["head_direction_changes"] == 1
+
+        res_summary = await ac.get(
+            f"/api/v1/monitoring/sessions/{session_id}/summary",
+            headers={"Authorization": f"Bearer {tokens['teacher']}"},
+        )
+        assert res_summary.status_code == 200
+        assert "latest_gemini_analysis" not in res_summary.json()
 
         res_class_mon = await ac.get(
             f"/api/v1/teacher/classes/{ids['class_id']}/monitoring-sessions",
@@ -906,7 +675,7 @@ async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
         rows = res_class_mon.json()
         assert len(rows) == 1
         assert rows[0]["session_id"] == session_id
-        assert rows[0]["latest_gemini_status"] == "COMPLETED"
+        assert "latest_gemini_status" not in rows[0]
 
         # 5. Admin config update & audit logs & retention purge
         assert (
@@ -967,8 +736,8 @@ async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
 async def test_phase9_hardening_regressions(
     phase9_env: dict[str, Any],
 ) -> None:
-    """Verify thinkingConfig, shared breaker, local rate-limit persistence,
-    bounded timeline segments, DB Gemini opt-out, and cross-course isolation.
+    """Verify bounded timeline segments, local rate-limit persistence,
+    and cross-course isolation.
     """
     settings: Settings = phase9_env["settings"]
     session_factory = phase9_env["session_factory"]
@@ -1006,77 +775,7 @@ async def test_phase9_hardening_regressions(
     # Timeline segment for sparse gap must remain capped at max_step_seconds (10s)
     assert agg.timeline_segments[0]["duration_seconds"] <= 10.0
 
-    # 1. thinkingConfig set for gemini-2.5* and omitted for gemini-2.0*
-    t25 = FakeGeminiTransport([_make_valid_gemini_envelope(str(mon_session.id))])
-    a25 = GeminiMonitoringAnalyzer(settings, transport=t25, backoff_base_seconds=0.0)
-    await a25.analyze_session(mon_session, agg, sparse_signals)
-    assert t25.calls[0]["payload"]["generationConfig"]["thinkingConfig"] == {
-        "thinkingBudget": 0
-    }
-
-    settings_20 = settings.model_copy(update={"GEMINI_MODEL": "gemini-2.0-flash"})
-    t20 = FakeGeminiTransport([_make_valid_gemini_envelope(str(mon_session.id))])
-    a20 = GeminiMonitoringAnalyzer(settings_20, transport=t20, backoff_base_seconds=0.0)
-    await a20.analyze_session(mon_session, agg, sparse_signals)
-    assert "thinkingConfig" not in t20.calls[0]["payload"]["generationConfig"]
-
-    # 2. Shared circuit breaker persists across separate analyzer instances
-    reset_shared_gemini_circuit_breakers()
-    cb_settings = settings.model_copy(
-        update={
-            "GEMINI_CIRCUIT_BREAKER_THRESHOLD": 2,
-            "GEMINI_MAX_RETRIES": 0,
-        }
-    )
-    err_500 = GeminiRawResponse(status_code=500, body_text="upstream outage")
-    a_cb1 = GeminiMonitoringAnalyzer(
-        cb_settings, transport=FakeGeminiTransport([err_500]), backoff_base_seconds=0.0
-    )
-    a_cb2 = GeminiMonitoringAnalyzer(
-        cb_settings, transport=FakeGeminiTransport([err_500]), backoff_base_seconds=0.0
-    )
-    a_cb3 = GeminiMonitoringAnalyzer(
-        cb_settings, transport=FakeGeminiTransport([err_500]), backoff_base_seconds=0.0
-    )
-    assert (
-        await a_cb1.analyze_session(mon_session, agg, sparse_signals)
-    ).status == GeminiAnalysisStatus.FAILED.value
-    assert (
-        await a_cb2.analyze_session(mon_session, agg, sparse_signals)
-    ).status == GeminiAnalysisStatus.FAILED.value
-    res_cb3 = await a_cb3.analyze_session(mon_session, agg, sparse_signals)
-    assert res_cb3.status == GeminiAnalysisStatus.CIRCUIT_OPEN.value
-
-    # 2b. HTTP 429 rate-limit honors retry_after_seconds and maps to GEMINI_RATE_LIMITED
-    reset_shared_gemini_circuit_breakers()
-    resp_429 = GeminiRawResponse(
-        status_code=429,
-        body_text='{"error":{"code":429,"message":"Resource has been exhausted"}}',
-        retry_after_seconds=0.01,
-    )
-    a_429_ok = GeminiMonitoringAnalyzer(
-        settings,
-        transport=FakeGeminiTransport(
-            [resp_429, _make_valid_gemini_envelope(str(mon_session.id))]
-        ),
-        backoff_base_seconds=0.0,
-    )
-    res_429_ok = await a_429_ok.analyze_session(mon_session, agg, sparse_signals)
-    assert res_429_ok.status == GeminiAnalysisStatus.COMPLETED.value
-    assert res_429_ok.retry_count == 1
-
-    a_429_exhausted = GeminiMonitoringAnalyzer(
-        cb_settings,
-        transport=FakeGeminiTransport([resp_429]),
-        backoff_base_seconds=0.0,
-    )
-    res_429_fail = await a_429_exhausted.analyze_session(
-        mon_session, agg, sparse_signals
-    )
-    assert res_429_fail.status == GeminiAnalysisStatus.FAILED.value
-    assert res_429_fail.error_code == "GEMINI_RATE_LIMITED"
-
-    # 3. Cross-instance local rate limit + cross-course live session isolation
+    # Cross-instance local rate limit + cross-course live session isolation
     async with session_factory() as db:
         other_course = Course(
             title="Unrelated Biology Course",
@@ -2649,9 +2348,9 @@ async def test_final_verification_concurrent_episode_identity_and_recovery_bound
 async def test_realtime_auto_anomaly_analysis_and_teacher_alert_no_manual_click(
     phase9_env: dict[str, Any],
 ) -> None:
-    """Verify that ingest_batch automatically runs real-time aggregation, triggers
-    Gemini analysis on anomaly detection, creates a TeacherAlert with the AI summary,
-    and pushes a real-time alert without requiring the teacher to click 'Phân tích'.
+    """Verify that ingest_batch automatically runs real-time aggregation,
+    creates a TeacherAlert with evidence summary, and pushes a real-time alert
+    without requiring manual teacher action.
     """
     from backend.app.models.teacher import AlertType, TeacherAlert
     from backend.app.schemas.monitoring import (
@@ -2664,29 +2363,13 @@ async def test_realtime_auto_anomaly_analysis_and_teacher_alert_no_manual_click(
     ids = phase9_env["ids"]
 
     async with session_factory() as db:
-        init_svc = MonitoringService(db, settings)
-        mon_sess = await init_svc.start_session(
+        svc = MonitoringService(db, settings)
+        mon_sess = await svc.start_session(
             attempt_id=ids["attempt_id"],
             student_id=ids["student_id"],
             camera_state=CameraState.CAMERA_STREAM_STARTED.value,
         )
         session_id_str = str(mon_sess.id)
-
-        fake_transport = FakeGeminiTransport(
-            [
-                _make_valid_gemini_envelope(
-                    session_id_str,
-                    summary=(
-                        "Phát hiện tự động thời gian thực: "
-                        "có nhiều người trong khung hình."
-                    ),
-                )
-            ]
-        )
-        analyzer = GeminiMonitoringAnalyzer(
-            settings, transport=fake_transport, backoff_base_seconds=0.0
-        )
-        svc = MonitoringService(db, settings, gemini_analyzer=analyzer)
 
         now = datetime.now(UTC)
         saved = await svc.ingest_batch(
@@ -2738,22 +2421,11 @@ async def test_realtime_auto_anomaly_analysis_and_teacher_alert_no_manual_click(
         assert any(
             s.signal_type == SignalType.ANOMALY_MULTIPLE_PERSONS.value for s in saved
         )
-        assert len(fake_transport.calls) == 1
 
-        # Verify GeminiAnalysis and MonitoringAggregate exist automatically
-        analyses_resp = await svc.list_session_analyses(
-            session_id=mon_sess.id,
-            user_id=ids["teacher_id"],
-            is_privileged=False,
-            is_teacher_role=True,
-        )
-        assert analyses_resp.aggregate is not None
-        assert analyses_resp.aggregate.multiple_face_occurrences == 2
-        assert len(analyses_resp.analyses) == 1
-        assert analyses_resp.analyses[0].status == GeminiAnalysisStatus.COMPLETED.value
-        assert "Phát hiện tự động thời gian thực" in (
-            analyses_resp.analyses[0].analysis_summary or ""
-        )
+        # Verify MonitoringAggregate exists automatically
+        latest_agg = await svc._repo.get_latest_aggregate(mon_sess.id)
+        assert latest_agg is not None
+        assert latest_agg.multiple_face_occurrences == 2
 
         # Verify TeacherAlert was automatically created for the class with AI summary
         alert = await db.scalar(

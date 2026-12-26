@@ -1,6 +1,6 @@
 /**
  * Frontend API client for Phase 9 AI Observational Monitoring (Aggregates,
- * Gemini AI Analysis, Configuration, and Audit Logs).
+ * Configuration, and Audit Logs).
  */
 
 import { client } from "@/client/client.gen"
@@ -109,68 +109,6 @@ export interface MonitoringAggregateDTO {
   updated_at: string
 }
 
-export interface GeminiObservationItemDTO {
-  event_type: string
-  frequency: number
-  time_range: { start: string; end: string }
-  confidence: number
-  interpretation: string
-}
-
-export interface GeminiRecommendationItemDTO {
-  action: string
-  reason: string
-  priority: "low" | "medium" | "high" | string
-}
-
-export interface GeminiStructuredOutputDTO {
-  session_id: string
-  analysis_summary: string
-  observations: GeminiObservationItemDTO[]
-  engagement_signals: {
-    face_presence: string
-    head_direction: string
-    possible_off_screen_gaze: string
-    data_quality: string
-  }
-  recommendations: GeminiRecommendationItemDTO[]
-  limitations: string[]
-}
-
-export interface GeminiAnalysisDTO {
-  id: string
-  session_id: string
-  aggregate_id: string | null
-  student_id: string
-  requested_by_user_id: string | null
-  status:
-    | "PENDING"
-    | "COMPLETED"
-    | "FAILED"
-    | "SKIPPED_DISABLED"
-    | "CIRCUIT_OPEN"
-    | string
-  model_name: string
-  prompt_version: string
-  input_payload_bytes: number
-  analysis_summary: string | null
-  structured_output: GeminiStructuredOutputDTO | null
-  observation_status: string | null
-  error_code: string | null
-  error_message: string | null
-  retry_count: number
-  latency_ms: number | null
-  analyzed_at: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface MonitoringSessionAnalysesDTO {
-  session_id: string
-  aggregate: MonitoringAggregateDTO | null
-  analyses: GeminiAnalysisDTO[]
-}
-
 export interface MonitoringVersionInfoDTO {
   default_schema_version: string
   supported_schema_versions: string[]
@@ -275,8 +213,6 @@ export const MonitoringService = {
       head_yaw_threshold_degrees: number
       head_pitch_threshold_degrees: number
       confidence_threshold: number
-      gemini_analysis_enabled: boolean
-      gemini_analysis_interval_seconds: number
       retention_days: number
     }>,
   ): Promise<ServerMonitoringConfigDTO> {
@@ -301,26 +237,6 @@ export const MonitoringService = {
   ): Promise<MonitoringAggregateDTO> {
     const res = await client.instance.get<MonitoringAggregateDTO>(
       `/api/v1/monitoring/sessions/${sessionId}/aggregate`,
-    )
-    return res.data
-  },
-
-  async analyzeSessionWithGemini(
-    sessionId: string,
-    force = false,
-  ): Promise<GeminiAnalysisDTO> {
-    const res = await client.instance.post<GeminiAnalysisDTO>(
-      `/api/v1/monitoring/sessions/${sessionId}/analyze`,
-      { force },
-    )
-    return res.data
-  },
-
-  async listSessionAnalyses(
-    sessionId: string,
-  ): Promise<MonitoringSessionAnalysesDTO> {
-    const res = await client.instance.get<MonitoringSessionAnalysesDTO>(
-      `/api/v1/monitoring/sessions/${sessionId}/analyses`,
     )
     return res.data
   },

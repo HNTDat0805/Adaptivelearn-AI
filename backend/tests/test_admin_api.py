@@ -258,6 +258,9 @@ async def test_admin_ai_config_returns_readonly_startup_policy(
     assert cfg["observational_only_invariant"] is True
     assert cfg["mediapipe_enabled"] is True
     assert cfg["monitoring_retention_days"] == 90
+    assert cfg["engine_mode"] == "MediaPipe Observational Attention Monitoring"
+    assert "gemini_enabled" not in cfg
+    assert "gemini_model" not in cfg
     assert "mastery_advanced_threshold_percent" not in cfg
     assert "recency_half_life_days" not in cfg
 

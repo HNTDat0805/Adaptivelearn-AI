@@ -538,20 +538,9 @@ async def get_admin_ai_config(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AdminAiPolicyConfigResponse:
     """Return read-only active AI attention monitoring policy thresholds."""
-    engine_mode = (
-        f"MediaPipe + Gemini Attention Monitoring ({settings.GEMINI_MODEL})"
-        if settings.is_gemini_monitoring_enabled
-        else "MediaPipe Observational Attention Monitoring"
-    )
     return AdminAiPolicyConfigResponse(
         mutable_at_runtime=False,
-        engine_mode=engine_mode,
-        gemini_enabled=settings.GEMINI_ENABLED,
-        gemini_model=settings.GEMINI_MODEL,
-        gemini_analysis_enabled=settings.is_gemini_monitoring_enabled,
-        gemini_request_timeout_seconds=settings.gemini_request_timeout_resolved,
-        gemini_analysis_interval_seconds=settings.GEMINI_ANALYSIS_INTERVAL,
-        gemini_max_input_size_bytes=settings.GEMINI_MAX_INPUT_SIZE,
+        engine_mode="MediaPipe Observational Attention Monitoring",
         mediapipe_enabled=settings.MONITORING_MEDIAPIPE_ENABLED,
         mediapipe_processing_fps=settings.MONITORING_MEDIAPIPE_FPS,
         monitoring_retention_days=settings.MONITORING_RETENTION_DAYS,

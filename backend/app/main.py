@@ -779,6 +779,95 @@ async def _ensure_teacher_student_roles_migrated(
     return changed
 
 
+async def _ensure_gemini_monitoring_cleaned(
+    engine: AsyncEngine, *, is_postgres: bool
+) -> bool:
+    """Idempotently drop legacy gemini_analyses table and config columns."""
+    if is_postgres:
+        async with engine.connect() as conn:
+            has_table = bool(
+                (
+                    await conn.execute(
+                        text("SELECT to_regclass('public.gemini_analyses') IS NOT NULL")
+                    )
+                ).scalar_one()
+            )
+            has_cols = int(
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT COUNT(*) FROM information_schema.columns "
+                            "WHERE table_schema = current_schema() "
+                            "AND table_name = 'monitoring_configurations' "
+                            "AND column_name IN ("
+                            "'gemini_analysis_enabled', "
+                            "'gemini_analysis_interval_seconds')"
+                        )
+                    )
+                ).scalar_one()
+            )
+            if not has_table and has_cols == 0:
+                return False
+
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT pg_advisory_xact_lock(742819)"))
+            await conn.execute(text("DROP TABLE IF EXISTS gemini_analyses CASCADE"))
+            cfg_table = (
+                await conn.execute(
+                    text("SELECT to_regclass('public.monitoring_configurations')")
+                )
+            ).scalar_one_or_none()
+            if cfg_table is not None:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE monitoring_configurations "
+                        "DROP COLUMN IF EXISTS gemini_analysis_enabled"
+                    )
+                )
+                await conn.execute(
+                    text(
+                        "ALTER TABLE monitoring_configurations "
+                        "DROP COLUMN IF EXISTS gemini_analysis_interval_seconds"
+                    )
+                )
+        return True
+
+    altered = False
+    async with engine.begin() as conn:
+        gem_table = (
+            await conn.execute(
+                text(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type='table' AND name='gemini_analyses'"
+                )
+            )
+        ).first()
+        if gem_table is not None:
+            await conn.execute(text("DROP TABLE IF EXISTS gemini_analyses"))
+            altered = True
+
+        cfg_cols = {
+            row[1]
+            for row in (
+                await conn.execute(
+                    text("PRAGMA table_info(monitoring_configurations)")
+                )
+            ).all()
+        }
+        for col_name in (
+            "gemini_analysis_enabled",
+            "gemini_analysis_interval_seconds",
+        ):
+            if col_name in cfg_cols:
+                await conn.execute(
+                    text(
+                        f"ALTER TABLE monitoring_configurations DROP COLUMN {col_name}"
+                    )
+                )
+                altered = True
+    return altered
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and shutdown lifecycle events."""
@@ -818,6 +907,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             engine, is_postgres=False
         )
         proctor_altered = await _ensure_proctor_signals_table(engine, is_postgres=False)
+        gemini_cleaned = await _ensure_gemini_monitoring_cleaned(
+            engine, is_postgres=False
+        )
         factory = get_session_factory(settings)
         async with factory() as session:
             await ensure_serverless_sqlite_seeded(session, settings)
@@ -828,6 +920,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             schema_altered
             or signals_altered
             or proctor_altered
+            or gemini_cleaned
             or roles_migrated
             or not restored_from_blob
         ):
@@ -847,6 +940,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await _ensure_exam_proctoring_schema_columns(engine, is_postgres=True)
             await _ensure_classroom_signals_table(engine, is_postgres=True)
             await _ensure_proctor_signals_table(engine, is_postgres=True)
+            await _ensure_gemini_monitoring_cleaned(engine, is_postgres=True)
             if has_roles:
                 await _ensure_teacher_student_roles_migrated(
                     engine, is_postgres=True, settings=settings

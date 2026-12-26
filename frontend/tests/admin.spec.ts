@@ -115,9 +115,6 @@ test.describe("Admin Suite — Overview Dashboard & Class Management", () => {
         body: JSON.stringify({
           mutable_at_runtime: false,
           engine_mode: "MediaPipe Observational Attention Monitoring",
-          gemini_enabled: false,
-          gemini_model: "gemini-2.5-flash",
-          gemini_analysis_enabled: false,
           mediapipe_enabled: true,
           mediapipe_processing_fps: 2,
           monitoring_retention_days: 90,
@@ -217,8 +214,6 @@ test.describe("Admin Suite — Overview Dashboard & Class Management", () => {
           processing_fps: 2,
           head_yaw_threshold_degrees: 25,
           head_pitch_threshold_degrees: 20,
-          gemini_analysis_enabled: false,
-          gemini_analysis_interval_seconds: 60,
           retention_days: 90,
         },
       })
@@ -305,8 +300,6 @@ test.describe("Admin Suite — Overview Dashboard & Class Management", () => {
           processing_fps: 2,
           head_yaw_threshold_degrees: 25,
           head_pitch_threshold_degrees: 20,
-          gemini_analysis_enabled: false,
-          gemini_analysis_interval_seconds: 60,
           retention_days: 90,
         },
       })

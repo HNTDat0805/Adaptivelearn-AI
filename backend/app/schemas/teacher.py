@@ -341,8 +341,6 @@ class LiveSessionMonitoringItem(BaseModel):
     multiple_faces_count: int = 0
     head_direction_changes: int = 0
     off_screen_gaze_seconds: float = 0.0
-    latest_gemini_status: str | None = None
-    latest_gemini_summary: str | None = None
     violation_count: int = 0
     max_violations: int = 3
     violation_events: list[dict[str, Any]] = Field(default_factory=list)
@@ -379,9 +377,6 @@ class ClassMonitoringSessionItem(BaseModel):
     multiple_faces_count: int = 0
     head_direction_changes: int = 0
     off_screen_gaze_seconds: float = 0.0
-    latest_gemini_status: str | None = None
-    latest_gemini_summary: str | None = None
-    latest_gemini_analyzed_at: datetime | None = None
     violation_count: int = 0
     max_violations: int = 3
     auto_submitted_reason: str | None = None

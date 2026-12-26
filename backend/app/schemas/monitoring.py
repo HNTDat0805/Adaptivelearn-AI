@@ -1,8 +1,8 @@
 """Pydantic V2 schemas for Phase 9 AI Observational Monitoring.
 
 Defines request/response contracts for monitoring sessions, signal telemetry ingestion,
-batch packets, aggregated observation windows, structured Gemini AI analyses,
-configuration management, and audit logs.
+batch packets, aggregated observation windows, configuration management,
+and audit logs.
 Strict Invariant: All schemas represent purely observational telemetry.
 Cheating or disciplinary fields are prohibited.
 """
@@ -458,163 +458,6 @@ class MonitoringAggregateResponse(BaseModel):
     updated_at: datetime
 
 
-class GeminiTimeRange(BaseModel):
-    """ISO-8601 time interval cited in a structured Gemini observation."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    start: str = Field(min_length=10, max_length=64)
-    end: str = Field(min_length=10, max_length=64)
-
-    @field_validator("start", "end")
-    @classmethod
-    def validate_iso_datetime(cls, value: str) -> str:
-        clean = value.strip()
-        try:
-            datetime.fromisoformat(clean.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise ValueError(f"Invalid ISO-8601 timestamp '{value}'.") from exc
-        return clean
-
-
-class GeminiObservationItem(BaseModel):
-    """Single observational finding extracted by Gemini from telemetry."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    event_type: str = Field(min_length=1, max_length=64)
-    frequency: int = Field(ge=0)
-    time_range: GeminiTimeRange
-    confidence: float = Field(ge=0.0, le=1.0)
-    interpretation: str = Field(min_length=1, max_length=1000)
-
-    @field_validator("interpretation")
-    @classmethod
-    def validate_neutral_interpretation(cls, value: str) -> str:
-        return _ensure_non_accusatory(value.strip())
-
-
-class GeminiEngagementSignals(BaseModel):
-    """Qualitative engagement signal dimensions synthesized from telemetry."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    face_presence: str = Field(min_length=1, max_length=500)
-    head_direction: str = Field(min_length=1, max_length=500)
-    possible_off_screen_gaze: str = Field(min_length=1, max_length=500)
-    data_quality: str = Field(min_length=1, max_length=200)
-
-    @field_validator(
-        "face_presence",
-        "head_direction",
-        "possible_off_screen_gaze",
-        "data_quality",
-    )
-    @classmethod
-    def validate_neutral_fields(cls, value: str) -> str:
-        return _ensure_non_accusatory(value.strip())
-
-
-class GeminiRecommendationItem(BaseModel):
-    """Supportive instructor recommendation produced by Gemini."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    action: str = Field(min_length=1, max_length=500)
-    reason: str = Field(min_length=1, max_length=1000)
-    priority: Literal["low", "medium", "high"]
-
-    @field_validator("priority", mode="before")
-    @classmethod
-    def normalize_priority(cls, value: object) -> str:
-        if isinstance(value, str):
-            return value.strip().lower()
-        return str(value)
-
-    @field_validator("action", "reason")
-    @classmethod
-    def validate_neutral_recommendation(cls, value: str) -> str:
-        return _ensure_non_accusatory(value.strip())
-
-
-class GeminiStructuredAnalysisOutput(BaseModel):
-    """Target strict JSON contract expected from Gemini monitoring analysis."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    session_id: str = Field(min_length=1, max_length=64)
-    analysis_summary: str = Field(min_length=1, max_length=2000)
-    observations: list[GeminiObservationItem] = Field(
-        default_factory=list, max_length=50
-    )
-    engagement_signals: GeminiEngagementSignals
-    recommendations: list[GeminiRecommendationItem] = Field(
-        default_factory=list, max_length=20
-    )
-    limitations: list[str] = Field(min_length=1, max_length=20)
-
-    @field_validator("analysis_summary")
-    @classmethod
-    def validate_summary(cls, value: str) -> str:
-        return _ensure_non_accusatory(value.strip())
-
-    @field_validator("limitations")
-    @classmethod
-    def validate_limitations(cls, value: list[str]) -> list[str]:
-        cleaned = [item.strip() for item in value if item and item.strip()]
-        if not cleaned:
-            raise ValueError("At least one analysis limitation must be documented.")
-        for item in cleaned:
-            if len(item) > 500:
-                raise ValueError("Limitation item exceeds 500 characters.")
-        return cleaned
-
-
-class GeminiAnalysisRequest(BaseModel):
-    """Request payload to trigger a periodic or manual Gemini session analysis."""
-
-    force: bool = Field(
-        default=False,
-        description=(
-            "Bypass interval cooldown when explicitly requested by a teacher/admin."
-        ),
-    )
-
-
-class GeminiAnalysisResponse(BaseModel):
-    """Persisted Gemini AI monitoring analysis entry."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    session_id: uuid.UUID
-    aggregate_id: uuid.UUID | None = None
-    student_id: uuid.UUID
-    requested_by_user_id: uuid.UUID | None = None
-    status: str
-    model_name: str
-    prompt_version: str
-    input_payload_bytes: int
-    analysis_summary: str | None = None
-    structured_output: GeminiStructuredAnalysisOutput | None = None
-    observation_status: str | None = None
-    error_code: str | None = None
-    error_message: str | None = None
-    retry_count: int = 0
-    latency_ms: float | None = None
-    analyzed_at: datetime | None = None
-    created_at: datetime
-    updated_at: datetime
-
-
-class MonitoringSessionAnalysesResponse(BaseModel):
-    """Combined monitoring aggregate and Gemini analysis history for a session."""
-
-    session_id: uuid.UUID
-    aggregate: MonitoringAggregateResponse | None = None
-    analyses: list[GeminiAnalysisResponse] = Field(default_factory=list)
-
-
 class MonitoringEventResponse(BaseModel):
     """Standardized Phase 09 temporal MonitoringEvent representation."""
 
@@ -698,8 +541,6 @@ class MonitoringConfigurationResponse(BaseModel):
     head_yaw_threshold_degrees: float
     head_pitch_threshold_degrees: float
     confidence_threshold: float
-    gemini_analysis_enabled: bool
-    gemini_analysis_interval_seconds: float
     retention_days: int
     default_schema_version: str = "1.0"
     supported_schema_versions: list[str] = Field(default_factory=lambda: ["1.0"])
@@ -736,10 +577,6 @@ class MonitoringConfigurationUpdate(BaseModel):
     head_yaw_threshold_degrees: float | None = Field(default=None, ge=5.0, le=75.0)
     head_pitch_threshold_degrees: float | None = Field(default=None, ge=5.0, le=75.0)
     confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
-    gemini_analysis_enabled: bool | None = None
-    gemini_analysis_interval_seconds: float | None = Field(
-        default=None, gt=5.0, le=3600.0
-    )
     retention_days: int | None = Field(default=None, ge=1, le=3650)
 
 
@@ -781,7 +618,6 @@ class MonitoringSummaryResponse(BaseModel):
     signal_counts: dict[str, int]
     anomalies: list[ObservationSignalResponse]
     aggregate: MonitoringAggregateResponse | None = None
-    latest_gemini_analysis: GeminiAnalysisResponse | None = None
 
 
 StudentProctorSignalType = Literal[

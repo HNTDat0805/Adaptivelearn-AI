@@ -15,7 +15,6 @@ from backend.app.models.assessment import Assessment, AssessmentAttempt
 from backend.app.models.auth import User
 from backend.app.models.classroom import ClassroomSession
 from backend.app.models.monitoring import (
-    GeminiAnalysis,
     MonitoringAggregate,
     MonitoringAuditLog,
     MonitoringConfiguration,
@@ -27,7 +26,7 @@ from backend.app.models.monitoring import (
 
 class MonitoringRepository:
     """Encapsulates async persistence queries and mutations for monitoring
-    sessions, signals, aggregates, Gemini analyses, configs, and audit logs.
+    sessions, signals, aggregates, configs, and audit logs.
     """
 
     def __init__(self, session: AsyncSession) -> None:
@@ -156,7 +155,6 @@ class MonitoringRepository:
                 noload(MonitoringSession.student),
                 noload(MonitoringSession.signals),
                 noload(MonitoringSession.aggregates),
-                noload(MonitoringSession.gemini_analyses),
             )
         )
         if for_update:
@@ -184,7 +182,6 @@ class MonitoringRepository:
                 ),
                 selectinload(MonitoringSession.student),
                 noload(MonitoringSession.aggregates),
-                noload(MonitoringSession.gemini_analyses),
             )
         )
         if load_signals:
@@ -222,7 +219,6 @@ class MonitoringRepository:
                 selectinload(MonitoringSession.student),
                 noload(MonitoringSession.signals),
                 noload(MonitoringSession.aggregates),
-                noload(MonitoringSession.gemini_analyses),
             )
             .order_by(MonitoringSession.started_at.desc())
         )
@@ -278,7 +274,6 @@ class MonitoringRepository:
                 selectinload(MonitoringSession.student),
                 noload(MonitoringSession.signals),
                 noload(MonitoringSession.aggregates),
-                noload(MonitoringSession.gemini_analyses),
             )
             .order_by(MonitoringSession.started_at.desc())
             .limit(1)
@@ -309,7 +304,6 @@ class MonitoringRepository:
                 selectinload(MonitoringSession.student),
                 selectinload(MonitoringSession.aggregates),
                 noload(MonitoringSession.signals),
-                noload(MonitoringSession.gemini_analyses),
             )
             .order_by(MonitoringSession.started_at.desc())
         )
@@ -858,7 +852,7 @@ class MonitoringRepository:
         return result.scalars().all()
 
     # ==========================================================================
-    # AGGREGATION & GEMINI ANALYSIS OPERATIONS
+    # AGGREGATION OPERATIONS
     # ==========================================================================
 
     async def save_aggregate(
@@ -881,37 +875,6 @@ class MonitoringRepository:
             .limit(1)
         )
         return cast(MonitoringAggregate | None, await self._session.scalar(stmt))
-
-    async def save_gemini_analysis(self, analysis: GeminiAnalysis) -> GeminiAnalysis:
-        """Persist a GeminiAnalysis record."""
-        self._session.add(analysis)
-        await self._session.commit()
-        await self._session.refresh(analysis)
-        return analysis
-
-    async def list_gemini_analyses(
-        self, session_id: uuid.UUID, *, limit: int = 20
-    ) -> list[GeminiAnalysis]:
-        """List GeminiAnalysis records for a session newest-first."""
-        stmt = (
-            select(GeminiAnalysis)
-            .where(GeminiAnalysis.session_id == session_id)
-            .order_by(GeminiAnalysis.created_at.desc())
-            .limit(limit)
-        )
-        return list((await self._session.scalars(stmt)).all())
-
-    async def get_latest_gemini_analysis(
-        self, session_id: uuid.UUID
-    ) -> GeminiAnalysis | None:
-        """Fetch latest GeminiAnalysis record for session_id."""
-        stmt = (
-            select(GeminiAnalysis)
-            .where(GeminiAnalysis.session_id == session_id)
-            .order_by(GeminiAnalysis.created_at.desc())
-            .limit(1)
-        )
-        return cast(GeminiAnalysis | None, await self._session.scalar(stmt))
 
     # ==========================================================================
     # CONFIGURATION & AUDIT LOG OPERATIONS

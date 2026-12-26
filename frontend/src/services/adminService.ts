@@ -56,12 +56,6 @@ export interface AdminRolesListResponse {
 export interface AdminAiPolicyConfigResponse {
   mutable_at_runtime: boolean
   engine_mode: string
-  gemini_enabled: boolean
-  gemini_model: string
-  gemini_analysis_enabled?: boolean
-  gemini_request_timeout_seconds?: number
-  gemini_analysis_interval_seconds?: number
-  gemini_max_input_size_bytes?: number
   mediapipe_enabled?: boolean
   mediapipe_processing_fps?: number
   monitoring_retention_days: number

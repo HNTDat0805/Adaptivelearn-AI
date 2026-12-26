@@ -148,7 +148,6 @@ async def inv_env(tmp_path: Path) -> AsyncIterator[dict[str, Any]]:
         MONITORING_STALE_TIMESTAMP_MAX_AGE_SECONDS=30.0,
         MONITORING_FUTURE_TIMESTAMP_TOLERANCE_SECONDS=5.0,
         MONITORING_BOUNDED_LATENESS_SECONDS=15.0,
-        GEMINI_ANALYSIS_ENABLED=False,
     )
     engine = create_async_engine(
         db_url,

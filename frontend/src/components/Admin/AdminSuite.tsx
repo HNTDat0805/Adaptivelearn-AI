@@ -808,7 +808,8 @@ function AdminOverviewDashboard() {
                     />
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    {formatDisplayEngineMode(aiConfig.engine_mode)}
+                    {aiConfig.engine_mode ||
+                      "MediaPipe Observational Attention Monitoring"}
                   </p>
                   <div className="flex items-center justify-between pt-1 font-mono text-[11px] text-muted-foreground">
                     <span>
@@ -3687,13 +3688,6 @@ function AdminPlatformAnalyticsSection() {
 /* 10. AI MONITORING (/admin/monitoring)                                     */
 /* ========================================================================= */
 
-function formatDisplayEngineMode(engineMode?: string | null): string {
-  if (!engineMode) return "MediaPipe Observational Attention Monitoring"
-  return /gemini/i.test(engineMode)
-    ? "MediaPipe Observational Attention Monitoring"
-    : engineMode
-}
-
 function AdminMonitoringSection() {
   const { data: monConfig } = useQuery({
     queryKey: ["adminMonitoringConfig"],
@@ -3812,7 +3806,8 @@ function AiConfigSection() {
                 </Badge>
               </div>
               <CardDescription className="text-xs">
-                {formatDisplayEngineMode(aiConfig?.engine_mode)}
+                {aiConfig?.engine_mode ||
+                  "MediaPipe Observational Attention Monitoring"}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-xs">

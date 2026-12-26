@@ -257,17 +257,17 @@ export function MonitoringIntelligencePanel({
   })
 
   const {
-    data: analysesData,
-    isLoading: loadingAnalyses,
-    isError: errorAnalyses,
+    data: aggregateData,
+    isLoading: loadingAggregate,
+    isError: errorAggregate,
   } = useQuery({
-    queryKey: ["monitoringSessionAnalyses", sessionId],
-    queryFn: () => MonitoringService.listSessionAnalyses(sessionId),
+    queryKey: ["monitoringSessionAggregate", sessionId],
+    queryFn: () => MonitoringService.getSessionAggregate(sessionId),
     enabled: Boolean(sessionId),
     refetchInterval: () => (detail?.status === "ACTIVE" ? 4000 : false),
   })
 
-  if (loadingDetail || loadingAnalyses) {
+  if (loadingDetail || loadingAggregate) {
     return (
       <div className="space-y-4 py-2">
         <Skeleton className="h-20 w-full rounded-lg" />
@@ -277,7 +277,7 @@ export function MonitoringIntelligencePanel({
     )
   }
 
-  if (errorDetail || errorAnalyses) {
+  if (errorDetail || errorAggregate) {
     const errMsg =
       detailErrObj instanceof Error
         ? detailErrObj.message
@@ -296,8 +296,7 @@ export function MonitoringIntelligencePanel({
     )
   }
 
-  const aggregate: MonitoringAggregateDTO | null =
-    analysesData?.aggregate ?? null
+  const aggregate: MonitoringAggregateDTO | null = aggregateData ?? null
   const totalSegDur = Math.max(
     1,
     (aggregate?.timeline_segments ?? []).reduce(

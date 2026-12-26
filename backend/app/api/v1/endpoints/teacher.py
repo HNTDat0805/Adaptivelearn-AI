@@ -215,7 +215,7 @@ async def list_class_monitoring_sessions(
     service: Annotated[TeacherService, Depends(get_teacher_service)],
     limit: int = Query(default=50, ge=1, le=200),
 ) -> list[ClassMonitoringSessionItem]:
-    """List monitoring sessions with aggregated metrics and Gemini summaries."""
+    """List monitoring sessions with aggregated observational metrics."""
     return await service.get_class_monitoring_sessions(
         user=current_user,
         class_id=class_id,

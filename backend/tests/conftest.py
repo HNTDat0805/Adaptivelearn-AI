@@ -75,20 +75,6 @@ def isolate_test_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Isolate tests from local .env files, ambient env vars, and Redis state."""
     reset_in_memory_redis()
     get_settings.cache_clear()
-    for env_var in (
-        "GEMINI_ENABLED",
-        "GEMINI_API_KEY",
-        "GEMINI_MODEL",
-        "GEMINI_TIMEOUT_SECONDS",
-        "GEMINI_MAX_RETRIES",
-        "GEMINI_REQUEST_TIMEOUT",
-        "GEMINI_ANALYSIS_ENABLED",
-        "GEMINI_ANALYSIS_INTERVAL",
-        "GEMINI_MAX_INPUT_SIZE",
-        "GEMINI_API_BASE_URL",
-        "GEMINI_MAX_OUTPUT_TOKENS",
-    ):
-        monkeypatch.delenv(env_var, raising=False)
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     yield
     reset_in_memory_redis()

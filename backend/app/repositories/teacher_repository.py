@@ -806,7 +806,6 @@ class TeacherRepository:
             .options(
                 selectinload(MonitoringSession.signals),
                 selectinload(MonitoringSession.aggregates),
-                selectinload(MonitoringSession.gemini_analyses),
             )
             .order_by(MonitoringSession.started_at.desc())
             .limit(5)
@@ -841,7 +840,6 @@ class TeacherRepository:
             latest_agg = s.aggregates[-1] if s.aggregates else None
             if latest_agg is None and s.signals:
                 latest_agg = aggregator.build_aggregate(s, list(s.signals))
-            latest_gem = s.gemini_analyses[-1] if s.gemini_analyses else None
             session_summaries.append(
                 {
                     "session_id": str(s.id),
@@ -859,10 +857,6 @@ class TeacherRepository:
                     ),
                     "average_confidence": (
                         latest_agg.average_detection_confidence if latest_agg else None
-                    ),
-                    "latest_gemini_status": latest_gem.status if latest_gem else None,
-                    "latest_gemini_summary": (
-                        latest_gem.analysis_summary if latest_gem else None
                     ),
                 }
             )
@@ -1657,7 +1651,6 @@ class TeacherRepository:
                 ),
                 selectinload(MonitoringSession.signals),
                 selectinload(MonitoringSession.aggregates),
-                selectinload(MonitoringSession.gemini_analyses),
             )
             .order_by(MonitoringSession.started_at.desc())
         )
@@ -1724,7 +1717,6 @@ class TeacherRepository:
             latest_agg = s.aggregates[-1] if s.aggregates else None
             if latest_agg is None and s.signals:
                 latest_agg = aggregator.build_aggregate(s, list(s.signals))
-            latest_gem = s.gemini_analyses[-1] if s.gemini_analyses else None
 
             latest_expression: str | None = None
             latest_gaze_direction: str | None = None
@@ -1827,10 +1819,6 @@ class TeacherRepository:
                         if latest_agg
                         else 0.0
                     ),
-                    "latest_gemini_status": latest_gem.status if latest_gem else None,
-                    "latest_gemini_summary": (
-                        latest_gem.analysis_summary if latest_gem else None
-                    ),
                     "violation_count": violation_count,
                     "max_violations": max_violations,
                     "violation_events": (
@@ -1894,7 +1882,6 @@ class TeacherRepository:
                 ),
                 selectinload(MonitoringSession.signals),
                 selectinload(MonitoringSession.aggregates),
-                selectinload(MonitoringSession.gemini_analyses),
             )
             .order_by(MonitoringSession.started_at.desc())
             .limit(limit)
@@ -1925,7 +1912,6 @@ class TeacherRepository:
             latest_agg = s.aggregates[-1] if s.aggregates else None
             if latest_agg is None and s.signals:
                 latest_agg = aggregator.build_aggregate(s, list(s.signals))
-            latest_gem = s.gemini_analyses[-1] if s.gemini_analyses else None
 
             items.append(
                 {
@@ -1967,13 +1953,6 @@ class TeacherRepository:
                         latest_agg.possible_off_screen_gaze_duration_seconds
                         if latest_agg
                         else 0.0
-                    ),
-                    "latest_gemini_status": latest_gem.status if latest_gem else None,
-                    "latest_gemini_summary": (
-                        latest_gem.analysis_summary if latest_gem else None
-                    ),
-                    "latest_gemini_analyzed_at": (
-                        latest_gem.analyzed_at if latest_gem else None
                     ),
                     "violation_count": (
                         int(s.attempt.violation_count or 0) if s.attempt else 0

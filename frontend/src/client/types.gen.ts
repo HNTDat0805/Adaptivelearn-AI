@@ -43,6 +43,18 @@ export type AccuracyAnalytics = {
 };
 
 /**
+ * ActionMessageResponse
+ *
+ * Simple message acknowledgment response.
+ */
+export type ActionMessageResponse = {
+    /**
+     * Message
+     */
+    message: string;
+};
+
+/**
  * AdminAiPolicyConfigResponse
  *
  * Read-only snapshot of active startup AI attention monitoring policies.
@@ -56,30 +68,6 @@ export type AdminAiPolicyConfigResponse = {
      * Engine Mode
      */
     engine_mode: string;
-    /**
-     * Gemini Enabled
-     */
-    gemini_enabled: boolean;
-    /**
-     * Gemini Model
-     */
-    gemini_model: string;
-    /**
-     * Gemini Analysis Enabled
-     */
-    gemini_analysis_enabled?: boolean;
-    /**
-     * Gemini Request Timeout Seconds
-     */
-    gemini_request_timeout_seconds?: number;
-    /**
-     * Gemini Analysis Interval Seconds
-     */
-    gemini_analysis_interval_seconds?: number;
-    /**
-     * Gemini Max Input Size Bytes
-     */
-    gemini_max_input_size_bytes?: number;
     /**
      * Mediapipe Enabled
      */
@@ -257,6 +245,36 @@ export type AdminRolesListResponse = {
 };
 
 /**
+ * AdminUserCreateRequest
+ *
+ * Payload schema for administrative user account creation.
+ */
+export type AdminUserCreateRequest = {
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Password
+     *
+     * Initial password meeting minimum 8 characters requirement.
+     */
+    password: string;
+    /**
+     * Full Name
+     */
+    full_name?: string | null;
+    /**
+     * Roles
+     */
+    roles?: Array<string>;
+    /**
+     * Is Active
+     */
+    is_active?: boolean;
+};
+
+/**
  * AdminUserItem
  *
  * Safe administrative view of a platform user account without credentials.
@@ -331,9 +349,21 @@ export type AdminUserListResponse = {
 /**
  * AdminUserUpdateRequest
  *
- * Payload schema for administrative updates to user roles or active status.
+ * Payload schema for administrative updates to user accounts.
  */
 export type AdminUserUpdateRequest = {
+    /**
+     * Full Name
+     */
+    full_name?: string | null;
+    /**
+     * Email
+     */
+    email?: string | null;
+    /**
+     * New Password
+     */
+    new_password?: string | null;
     /**
      * Roles
      */
@@ -482,8 +512,23 @@ export type AssessmentCreate = {
      * Availability window deadline (UTC)
      */
     end_time?: string | null;
+    /**
+     * Require Camera
+     *
+     * Require live camera during attempt (defaults True for EXAM)
+     */
     require_camera?: boolean | null;
+    /**
+     * Prevent Tab Switch
+     *
+     * Enforce anti-tab-switch warnings (defaults True for EXAM)
+     */
     prevent_tab_switch?: boolean | null;
+    /**
+     * Max Violations
+     *
+     * Maximum warnings before automatic submission
+     */
     max_violations?: number;
 };
 
@@ -524,6 +569,36 @@ export type AssessmentQuestionAdd = {
      * Override points for this assessment
      */
     points?: number | null;
+};
+
+/**
+ * AssessmentQuestionBulkAdd
+ *
+ * Payload to attach multiple questions to an assessment in one transaction.
+ */
+export type AssessmentQuestionBulkAdd = {
+    /**
+     * Items
+     *
+     * Ordered list of questions to attach
+     */
+    items: Array<AssessmentQuestionAdd>;
+};
+
+/**
+ * AssessmentQuestionBulkAddResponse
+ *
+ * Result of bulk-attaching questions to an assessment.
+ */
+export type AssessmentQuestionBulkAddResponse = {
+    /**
+     * Added Count
+     */
+    added_count: number;
+    /**
+     * Items
+     */
+    items: Array<AssessmentQuestionResponse>;
 };
 
 /**
@@ -632,8 +707,17 @@ export type AssessmentResponse = {
      * End Time
      */
     end_time: string | null;
+    /**
+     * Require Camera
+     */
     require_camera?: boolean;
+    /**
+     * Prevent Tab Switch
+     */
     prevent_tab_switch?: boolean;
+    /**
+     * Max Violations
+     */
     max_violations?: number;
     /**
      * Assessment Questions
@@ -737,7 +821,13 @@ export type AssessmentResultResponse = {
      * Graded At
      */
     graded_at: string;
+    /**
+     * Violation Count
+     */
     violation_count?: number;
+    /**
+     * Auto Submitted Reason
+     */
     auto_submitted_reason?: string | null;
 };
 
@@ -747,6 +837,87 @@ export type AssessmentResultResponse = {
  * Lifecycle states for assessments.
  */
 export type AssessmentStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED' | 'ARCHIVED';
+
+/**
+ * AssessmentSubmissionListResponse
+ *
+ * List of finalized student submissions for an assessment.
+ */
+export type AssessmentSubmissionListResponse = {
+    /**
+     * Items
+     */
+    items: Array<AssessmentSubmissionSummaryItem>;
+};
+
+/**
+ * AssessmentSubmissionSummaryItem
+ *
+ * Summary row for a student's finalized submission on an assessment.
+ */
+export type AssessmentSubmissionSummaryItem = {
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Student Name
+     */
+    student_name: string;
+    /**
+     * Student Email
+     */
+    student_email: string;
+    /**
+     * Attempt Number
+     */
+    attempt_number: number;
+    status: AttemptStatus;
+    /**
+     * Submitted At
+     */
+    submitted_at: string | null;
+    /**
+     * Total Score
+     */
+    total_score?: number | null;
+    /**
+     * Max Score
+     */
+    max_score?: number | null;
+    /**
+     * Percentage
+     */
+    percentage?: number | null;
+    /**
+     * Passed
+     */
+    passed?: boolean | null;
+    /**
+     * Correct Count
+     */
+    correct_count?: number | null;
+    /**
+     * Incorrect Count
+     */
+    incorrect_count?: number | null;
+    /**
+     * Violation Count
+     */
+    violation_count?: number;
+    /**
+     * Max Violations
+     */
+    max_violations?: number;
+    /**
+     * Auto Submitted Reason
+     */
+    auto_submitted_reason?: string | null;
+};
 
 /**
  * AssessmentType
@@ -790,6 +961,18 @@ export type AssessmentUpdate = {
      * End Time
      */
     end_time?: string | null;
+    /**
+     * Require Camera
+     */
+    require_camera?: boolean | null;
+    /**
+     * Prevent Tab Switch
+     */
+    prevent_tab_switch?: boolean | null;
+    /**
+     * Max Violations
+     */
+    max_violations?: number | null;
 };
 
 /**
@@ -840,7 +1023,166 @@ export type AttemptResponse = {
      * Expires At
      */
     expires_at: string | null;
+    /**
+     * Violation Count
+     */
+    violation_count?: number;
+    /**
+     * Auto Submitted Reason
+     */
+    auto_submitted_reason?: string | null;
     result?: AssessmentResultResponse | null;
+};
+
+/**
+ * AttemptReviewOptionItem
+ *
+ * Option choice projection for graded attempt review.
+ */
+export type AttemptReviewOptionItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Option Text
+     */
+    option_text: string;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Is Correct
+     */
+    is_correct: boolean;
+    /**
+     * Is Selected
+     */
+    is_selected: boolean;
+};
+
+/**
+ * AttemptReviewQuestionItem
+ *
+ * Per-question graded breakdown showing student choices and correct answers.
+ */
+export type AttemptReviewQuestionItem = {
+    /**
+     * Question Id
+     */
+    question_id: string;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Question Text
+     */
+    question_text: string;
+    question_type: QuestionType;
+    /**
+     * Points
+     */
+    points: number;
+    /**
+     * Score Awarded
+     */
+    score_awarded: number;
+    /**
+     * Is Correct
+     */
+    is_correct: boolean;
+    /**
+     * Options
+     */
+    options: Array<AttemptReviewOptionItem>;
+};
+
+/**
+ * AttemptReviewResponse
+ *
+ * Complete graded attempt review for instructor or owning student.
+ */
+export type AttemptReviewResponse = {
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Assessment Id
+     */
+    assessment_id: string;
+    /**
+     * Assessment Title
+     */
+    assessment_title: string;
+    assessment_type: AssessmentType;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Student Name
+     */
+    student_name: string;
+    /**
+     * Student Email
+     */
+    student_email: string;
+    status: AttemptStatus;
+    /**
+     * Attempt Number
+     */
+    attempt_number: number;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Submitted At
+     */
+    submitted_at: string | null;
+    /**
+     * Total Score
+     */
+    total_score: number;
+    /**
+     * Max Score
+     */
+    max_score: number;
+    /**
+     * Percentage
+     */
+    percentage: number;
+    /**
+     * Passed
+     */
+    passed: boolean;
+    /**
+     * Correct Count
+     */
+    correct_count: number;
+    /**
+     * Incorrect Count
+     */
+    incorrect_count: number;
+    /**
+     * Violation Count
+     */
+    violation_count?: number;
+    /**
+     * Max Violations
+     */
+    max_violations?: number;
+    /**
+     * Auto Submitted Reason
+     */
+    auto_submitted_reason?: string | null;
+    /**
+     * Questions
+     */
+    questions: Array<AttemptReviewQuestionItem>;
 };
 
 /**
@@ -879,12 +1221,35 @@ export type AttemptStartResponse = {
      */
     server_now?: string;
     assessment_type?: AssessmentType;
+    /**
+     * Assessment Title
+     */
     assessment_title?: string | null;
+    /**
+     * Require Camera
+     */
     require_camera?: boolean;
+    /**
+     * Prevent Tab Switch
+     */
     prevent_tab_switch?: boolean;
+    /**
+     * Max Violations
+     */
     max_violations?: number;
+    /**
+     * Violation Count
+     */
     violation_count?: number;
-    violation_events?: Array<Record<string, unknown>>;
+    /**
+     * Violation Events
+     */
+    violation_events?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Auto Submitted Reason
+     */
     auto_submitted_reason?: string | null;
     /**
      * Questions
@@ -911,7 +1276,78 @@ export type AttemptSubmitRequest = {
      * Array of question responses
      */
     answers?: Array<SubmitAnswerItem>;
+    /**
+     * Auto Submitted Reason
+     *
+     * Optional automatic submission reason
+     */
     auto_submitted_reason?: string | null;
+};
+
+/**
+ * AttemptViolationCreate
+ *
+ * Payload to record an exam proctoring violation during an active attempt.
+ */
+export type AttemptViolationCreate = {
+    /**
+     * Violation Type
+     */
+    violation_type: 'TAB_SWITCH' | 'WINDOW_BLUR' | 'CAMERA_OFF' | 'CAMERA_INTERRUPTED' | 'CAMERA_PERMISSION_DENIED' | 'CAMERA_OCCLUDED';
+    /**
+     * Detail
+     */
+    detail?: string | null;
+    /**
+     * Answers
+     *
+     * Current answers to grade immediately if max violations reached
+     */
+    answers?: Array<SubmitAnswerItem>;
+};
+
+/**
+ * AttemptViolationResponse
+ *
+ * Server-authoritative violation counter and auto-submit outcome.
+ */
+export type AttemptViolationResponse = {
+    /**
+     * Attempt Id
+     */
+    attempt_id: string;
+    /**
+     * Violation Count
+     */
+    violation_count: number;
+    /**
+     * Max Violations
+     */
+    max_violations: number;
+    /**
+     * Remaining Warnings
+     */
+    remaining_warnings: number;
+    /**
+     * Limit Reached
+     */
+    limit_reached: boolean;
+    /**
+     * Auto Submitted
+     */
+    auto_submitted: boolean;
+    attempt_status: AttemptStatus;
+    /**
+     * Auto Submitted Reason
+     */
+    auto_submitted_reason?: string | null;
+    /**
+     * Violation Events
+     */
+    violation_events?: Array<{
+        [key: string]: unknown;
+    }>;
+    result?: AssessmentResultResponse | null;
 };
 
 /**
@@ -1014,6 +1450,16 @@ export type AvailableClassResponse = {
 };
 
 /**
+ * Body_scan_course_questions_file_api_v1_questions_course__course_id__scan_post
+ */
+export type Body_scan_course_questions_file_api_v1_questions_course__course_id__scan_post = {
+    /**
+     * File
+     */
+    file: Blob | File;
+};
+
+/**
  * Body_upload_document_api_v1_lessons__lesson_id__documents_upload_post
  */
 export type Body_upload_document_api_v1_lessons__lesson_id__documents_upload_post = {
@@ -1031,6 +1477,46 @@ export type Body_upload_document_api_v1_lessons__lesson_id__documents_upload_pos
      * Description
      */
     description?: string | null;
+};
+
+/**
+ * Body_upload_video_api_v1_lessons__lesson_id__videos_upload_post
+ */
+export type Body_upload_video_api_v1_lessons__lesson_id__videos_upload_post = {
+    /**
+     * File
+     *
+     * Video binary file (MP4/WEBM/MOV/OGG)
+     */
+    file: Blob | File;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+};
+
+/**
+ * ChangePasswordRequest
+ *
+ * Payload schema for authenticated self-service password change.
+ */
+export type ChangePasswordRequest = {
+    /**
+     * Current Password
+     *
+     * Current account password for verification.
+     */
+    current_password: string;
+    /**
+     * New Password
+     *
+     * New password meeting minimum 8 characters requirement.
+     */
+    new_password: string;
 };
 
 /**
@@ -1189,17 +1675,17 @@ export type ClassMonitoringSessionItem = {
      */
     off_screen_gaze_seconds?: number;
     /**
-     * Latest Gemini Status
+     * Violation Count
      */
-    latest_gemini_status?: string | null;
+    violation_count?: number;
     /**
-     * Latest Gemini Summary
+     * Max Violations
      */
-    latest_gemini_summary?: string | null;
+    max_violations?: number;
     /**
-     * Latest Gemini Analyzed At
+     * Auto Submitted Reason
      */
-    latest_gemini_analyzed_at?: string | null;
+    auto_submitted_reason?: string | null;
 };
 
 /**
@@ -1265,6 +1751,725 @@ export type ClassUpdate = {
      */
     teacher_id?: string | null;
     status?: ClassStatus | null;
+};
+
+/**
+ * ClassroomAttentionNoticeResponse
+ *
+ * Compact non-accusatory contextual notice pushed to room host.
+ */
+export type ClassroomAttentionNoticeResponse = {
+    /**
+     * Alert Id
+     */
+    alert_id: string;
+    /**
+     * Classroom Session Id
+     */
+    classroom_session_id: string;
+    /**
+     * Student Id
+     */
+    student_id: string;
+    /**
+     * Student Name
+     */
+    student_name: string;
+    /**
+     * Alert Type
+     */
+    alert_type: string;
+    /**
+     * Signal Type
+     */
+    signal_type: string;
+    /**
+     * Severity
+     */
+    severity: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Occurred At
+     */
+    occurred_at: string;
+    /**
+     * Recovered
+     */
+    recovered?: boolean;
+    /**
+     * Recovered At
+     */
+    recovered_at?: string | null;
+    /**
+     * Monitoring Session Id
+     */
+    monitoring_session_id?: string | null;
+    /**
+     * Duration Seconds
+     */
+    duration_seconds?: number | null;
+    /**
+     * Occurrence Count
+     */
+    occurrence_count?: number | null;
+    /**
+     * Window Start
+     */
+    window_start?: string | null;
+    /**
+     * Window End
+     */
+    window_end?: string | null;
+    /**
+     * Evidence Summary
+     */
+    evidence_summary?: string | null;
+    /**
+     * Source Observation Ids
+     */
+    source_observation_ids?: Array<string>;
+};
+
+/**
+ * ClassroomChatMessageCreate
+ *
+ * Request payload to send an in-room classroom chat message.
+ */
+export type ClassroomChatMessageCreate = {
+    /**
+     * Message Text
+     */
+    message_text: string;
+};
+
+/**
+ * ClassroomChatMessageResponse
+ *
+ * Serialized in-room chat message.
+ */
+export type ClassroomChatMessageResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Sender Id
+     */
+    sender_id: string;
+    /**
+     * Sender Name
+     */
+    sender_name: string;
+    sender_room_role: ClassroomParticipantRole;
+    /**
+     * Message Text
+     */
+    message_text: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * ClassroomMediaCapabilities
+ *
+ * Honest runtime description of server-backed classroom media capabilities.
+ */
+export type ClassroomMediaCapabilities = {
+    /**
+     * Signaling Available
+     */
+    signaling_available?: boolean;
+    /**
+     * Transport Mode
+     */
+    transport_mode?: string;
+    /**
+     * Has Stun Turn
+     */
+    has_stun_turn?: boolean;
+    /**
+     * Has Turn
+     */
+    has_turn?: boolean;
+    /**
+     * Has Sfu
+     */
+    has_sfu?: boolean;
+    /**
+     * Signaling Transport
+     */
+    signaling_transport?: 'websocket' | 'http_polling';
+    /**
+     * Recommended Max Participants
+     */
+    recommended_max_participants?: number;
+};
+
+/**
+ * ClassroomMediaStateUpdate
+ *
+ * Request payload for updating caller's media device state in room.
+ */
+export type ClassroomMediaStateUpdate = {
+    /**
+     * Mic Enabled
+     */
+    mic_enabled?: boolean;
+    /**
+     * Camera Enabled
+     */
+    camera_enabled?: boolean;
+    /**
+     * Screen Sharing
+     */
+    screen_sharing?: boolean;
+};
+
+/**
+ * ClassroomMonitoringSummaryResponse
+ *
+ * Compact neutral background monitoring summary attached to classroom sessions.
+ */
+export type ClassroomMonitoringSummaryResponse = {
+    /**
+     * Classroom Session Id
+     */
+    classroom_session_id: string;
+    /**
+     * Monitored Students Count
+     */
+    monitored_students_count?: number;
+    /**
+     * Active Sessions Count
+     */
+    active_sessions_count?: number;
+    /**
+     * Total Signals
+     */
+    total_signals?: number;
+    /**
+     * Attention Notices Count
+     */
+    attention_notices_count?: number;
+    /**
+     * Observation Status Breakdown
+     */
+    observation_status_breakdown?: {
+        [key: string]: number;
+    };
+    /**
+     * Disclaimer
+     */
+    disclaimer?: string;
+};
+
+/**
+ * ClassroomParticipantResponse
+ *
+ * Participant state in classroom lobby/active meeting.
+ */
+export type ClassroomParticipantResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * User Id
+     */
+    user_id: string;
+    /**
+     * Full Name
+     */
+    full_name: string;
+    /**
+     * Email
+     */
+    email: string;
+    room_role: ClassroomParticipantRole;
+    participant_status: ClassroomParticipantStatus;
+    /**
+     * Mic Enabled
+     */
+    mic_enabled: boolean;
+    /**
+     * Camera Enabled
+     */
+    camera_enabled: boolean;
+    /**
+     * Screen Sharing
+     */
+    screen_sharing: boolean;
+    /**
+     * Joined At
+     */
+    joined_at?: string | null;
+    /**
+     * Left At
+     */
+    left_at?: string | null;
+};
+
+/**
+ * ClassroomParticipantRole
+ *
+ * Room-scoped participant role mapped from class ownership or enrollment.
+ */
+export type ClassroomParticipantRole = 'HOST' | 'PARTICIPANT';
+
+/**
+ * ClassroomParticipantStatus
+ *
+ * Presence states for a participant inside a classroom session.
+ */
+export type ClassroomParticipantStatus = 'LOBBY' | 'JOINED' | 'LEFT';
+
+/**
+ * ClassroomRoomMode
+ *
+ * Supported transport topologies for online classroom rooms.
+ */
+export type ClassroomRoomMode = 'WEBRTC_P2P_MESH';
+
+/**
+ * ClassroomSessionCreate
+ *
+ * Request payload to create an instant or scheduled classroom session.
+ */
+export type ClassroomSessionCreate = {
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Title
+     *
+     * Optional session title; defaults to class name when omitted
+     */
+    title?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    room_mode?: ClassroomRoomMode;
+    /**
+     * Scheduled Start At
+     */
+    scheduled_start_at?: string | null;
+    /**
+     * Start Immediately
+     */
+    start_immediately?: boolean;
+    /**
+     * Allow Student Mic
+     */
+    allow_student_mic?: boolean;
+    /**
+     * Allow Student Camera
+     */
+    allow_student_camera?: boolean;
+    /**
+     * Allow Screen Share
+     */
+    allow_screen_share?: boolean;
+};
+
+/**
+ * ClassroomSessionDetailResponse
+ *
+ * Detailed room payload including participants, chat, and AI state.
+ */
+export type ClassroomSessionDetailResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Class Name
+     */
+    class_name: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Host Id
+     */
+    host_id: string;
+    /**
+     * Host Name
+     */
+    host_name: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Room Code
+     */
+    room_code: string;
+    room_mode: ClassroomRoomMode;
+    status: ClassroomSessionStatus;
+    /**
+     * Scheduled Start At
+     */
+    scheduled_start_at?: string | null;
+    /**
+     * Started At
+     */
+    started_at?: string | null;
+    /**
+     * Ended At
+     */
+    ended_at?: string | null;
+    /**
+     * Allow Student Mic
+     */
+    allow_student_mic: boolean;
+    /**
+     * Allow Student Camera
+     */
+    allow_student_camera: boolean;
+    /**
+     * Allow Screen Share
+     */
+    allow_screen_share: boolean;
+    /**
+     * Active Participants Count
+     */
+    active_participants_count?: number;
+    /**
+     * Caller Can Manage
+     */
+    caller_can_manage?: boolean;
+    /**
+     * Ice Servers
+     */
+    ice_servers?: Array<{
+        [key: string]: unknown;
+    }>;
+    media_capabilities: ClassroomMediaCapabilities;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Participants
+     */
+    participants?: Array<ClassroomParticipantResponse>;
+    /**
+     * Messages
+     */
+    messages?: Array<ClassroomChatMessageResponse>;
+    /**
+     * Caller Monitoring Session Id
+     */
+    caller_monitoring_session_id?: string | null;
+    /**
+     * Attention Notices
+     */
+    attention_notices?: Array<ClassroomAttentionNoticeResponse>;
+    monitoring_summary?: ClassroomMonitoringSummaryResponse | null;
+};
+
+/**
+ * ClassroomSessionListResponse
+ *
+ * List wrapper for classroom sessions.
+ */
+export type ClassroomSessionListResponse = {
+    /**
+     * Items
+     */
+    items: Array<ClassroomSessionResponse>;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * ClassroomSessionResponse
+ *
+ * Summary/standard representation of an online classroom session.
+ */
+export type ClassroomSessionResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Class Id
+     */
+    class_id: string;
+    /**
+     * Class Name
+     */
+    class_name: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * Host Id
+     */
+    host_id: string;
+    /**
+     * Host Name
+     */
+    host_name: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Room Code
+     */
+    room_code: string;
+    room_mode: ClassroomRoomMode;
+    status: ClassroomSessionStatus;
+    /**
+     * Scheduled Start At
+     */
+    scheduled_start_at?: string | null;
+    /**
+     * Started At
+     */
+    started_at?: string | null;
+    /**
+     * Ended At
+     */
+    ended_at?: string | null;
+    /**
+     * Allow Student Mic
+     */
+    allow_student_mic: boolean;
+    /**
+     * Allow Student Camera
+     */
+    allow_student_camera: boolean;
+    /**
+     * Allow Screen Share
+     */
+    allow_screen_share: boolean;
+    /**
+     * Active Participants Count
+     */
+    active_participants_count?: number;
+    /**
+     * Caller Can Manage
+     */
+    caller_can_manage?: boolean;
+    /**
+     * Ice Servers
+     */
+    ice_servers?: Array<{
+        [key: string]: unknown;
+    }>;
+    media_capabilities: ClassroomMediaCapabilities;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * ClassroomSessionStatus
+ *
+ * Lifecycle states for online classroom sessions.
+ */
+export type ClassroomSessionStatus = 'SCHEDULED' | 'LOBBY' | 'LIVE' | 'ENDED' | 'CANCELLED';
+
+/**
+ * ClassroomSessionUpdate
+ *
+ * Request payload to update a scheduled or waiting classroom session.
+ */
+export type ClassroomSessionUpdate = {
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Scheduled Start At
+     */
+    scheduled_start_at?: string | null;
+    /**
+     * Allow Student Mic
+     */
+    allow_student_mic?: boolean | null;
+    /**
+     * Allow Student Camera
+     */
+    allow_student_camera?: boolean | null;
+    /**
+     * Allow Screen Share
+     */
+    allow_screen_share?: boolean | null;
+};
+
+/**
+ * ClassroomSignalBatchCreate
+ *
+ * Batch of WebRTC signaling events submitted over HTTP fallback transport.
+ */
+export type ClassroomSignalBatchCreate = {
+    /**
+     * Signals
+     */
+    signals: Array<ClassroomSignalCreateItem>;
+};
+
+/**
+ * ClassroomSignalCreateItem
+ *
+ * Single WebRTC signaling event submitted over HTTP fallback transport.
+ */
+export type ClassroomSignalCreateItem = {
+    /**
+     * Signal Type
+     */
+    signal_type: 'peer_online' | 'peer_offline' | 'peer_heartbeat' | 'webrtc_offer' | 'webrtc_answer' | 'webrtc_ice_candidate' | 'webrtc_request_offer';
+    /**
+     * Target User Id
+     */
+    target_user_id?: string | null;
+    /**
+     * Payload
+     */
+    payload?: unknown;
+};
+
+/**
+ * ClassroomSignalItemResponse
+ *
+ * Normalized signaling event returned by HTTP polling relay.
+ */
+export type ClassroomSignalItemResponse = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Event
+     */
+    event: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * From User Id
+     */
+    from_user_id: string;
+    /**
+     * From User Name
+     */
+    from_user_name: string;
+    /**
+     * Target User Id
+     */
+    target_user_id?: string | null;
+    /**
+     * Payload
+     */
+    payload?: unknown;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * ClassroomSignalPollResponse
+ *
+ * Cursor-based polling response for HTTP signaling relay.
+ */
+export type ClassroomSignalPollResponse = {
+    /**
+     * Latest Id
+     */
+    latest_id: number;
+    /**
+     * Peer User Ids
+     */
+    peer_user_ids?: Array<string>;
+    /**
+     * Signals
+     */
+    signals?: Array<ClassroomSignalItemResponse>;
+};
+
+/**
+ * ClassroomSignalSendResponse
+ *
+ * Acknowledgement returned when HTTP signaling events are persisted.
+ */
+export type ClassroomSignalSendResponse = {
+    /**
+     * Accepted
+     */
+    accepted: number;
+    /**
+     * Latest Id
+     */
+    latest_id: number;
+    /**
+     * Peer User Ids
+     */
+    peer_user_ids?: Array<string>;
 };
 
 /**
@@ -1559,6 +2764,20 @@ export type DailyActivityItem = {
 };
 
 /**
+ * DeleteAccountRequest
+ *
+ * Payload schema confirming self-service account deletion.
+ */
+export type DeleteAccountRequest = {
+    /**
+     * Password
+     *
+     * Current password confirming permanent account deletion.
+     */
+    password: string;
+};
+
+/**
  * DocumentCreate
  *
  * Request payload to register document metadata for a lesson.
@@ -1828,215 +3047,6 @@ export type EnrollmentResponse = {
  * Status states for student class enrollment.
  */
 export type EnrollmentStatus = 'ACTIVE' | 'DROPPED' | 'COMPLETED';
-
-/**
- * GeminiAnalysisRequest
- *
- * Request payload to trigger a periodic or manual Gemini session analysis.
- */
-export type GeminiAnalysisRequest = {
-    /**
-     * Force
-     *
-     * Bypass interval cooldown when explicitly requested by a teacher/admin.
-     */
-    force?: boolean;
-};
-
-/**
- * GeminiAnalysisResponse
- *
- * Persisted Gemini AI monitoring analysis entry.
- */
-export type GeminiAnalysisResponse = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Session Id
-     */
-    session_id: string;
-    /**
-     * Aggregate Id
-     */
-    aggregate_id?: string | null;
-    /**
-     * Student Id
-     */
-    student_id: string;
-    /**
-     * Requested By User Id
-     */
-    requested_by_user_id?: string | null;
-    /**
-     * Status
-     */
-    status: string;
-    /**
-     * Model Name
-     */
-    model_name: string;
-    /**
-     * Prompt Version
-     */
-    prompt_version: string;
-    /**
-     * Input Payload Bytes
-     */
-    input_payload_bytes: number;
-    /**
-     * Analysis Summary
-     */
-    analysis_summary?: string | null;
-    structured_output?: GeminiStructuredAnalysisOutput | null;
-    /**
-     * Observation Status
-     */
-    observation_status?: string | null;
-    /**
-     * Error Code
-     */
-    error_code?: string | null;
-    /**
-     * Error Message
-     */
-    error_message?: string | null;
-    /**
-     * Retry Count
-     */
-    retry_count?: number;
-    /**
-     * Latency Ms
-     */
-    latency_ms?: number | null;
-    /**
-     * Analyzed At
-     */
-    analyzed_at?: string | null;
-    /**
-     * Created At
-     */
-    created_at: string;
-    /**
-     * Updated At
-     */
-    updated_at: string;
-};
-
-/**
- * GeminiEngagementSignals
- *
- * Qualitative engagement signal dimensions synthesized from telemetry.
- */
-export type GeminiEngagementSignals = {
-    /**
-     * Face Presence
-     */
-    face_presence: string;
-    /**
-     * Head Direction
-     */
-    head_direction: string;
-    /**
-     * Possible Off Screen Gaze
-     */
-    possible_off_screen_gaze: string;
-    /**
-     * Data Quality
-     */
-    data_quality: string;
-};
-
-/**
- * GeminiObservationItem
- *
- * Single observational finding extracted by Gemini from telemetry.
- */
-export type GeminiObservationItem = {
-    /**
-     * Event Type
-     */
-    event_type: string;
-    /**
-     * Frequency
-     */
-    frequency: number;
-    time_range: GeminiTimeRange;
-    /**
-     * Confidence
-     */
-    confidence: number;
-    /**
-     * Interpretation
-     */
-    interpretation: string;
-};
-
-/**
- * GeminiRecommendationItem
- *
- * Supportive instructor recommendation produced by Gemini.
- */
-export type GeminiRecommendationItem = {
-    /**
-     * Action
-     */
-    action: string;
-    /**
-     * Reason
-     */
-    reason: string;
-    /**
-     * Priority
-     */
-    priority: 'low' | 'medium' | 'high';
-};
-
-/**
- * GeminiStructuredAnalysisOutput
- *
- * Target strict JSON contract expected from Gemini monitoring analysis.
- */
-export type GeminiStructuredAnalysisOutput = {
-    /**
-     * Session Id
-     */
-    session_id: string;
-    /**
-     * Analysis Summary
-     */
-    analysis_summary: string;
-    /**
-     * Observations
-     */
-    observations?: Array<GeminiObservationItem>;
-    engagement_signals: GeminiEngagementSignals;
-    /**
-     * Recommendations
-     */
-    recommendations?: Array<GeminiRecommendationItem>;
-    /**
-     * Limitations
-     */
-    limitations: Array<string>;
-};
-
-/**
- * GeminiTimeRange
- *
- * ISO-8601 time interval cited in a structured Gemini observation.
- */
-export type GeminiTimeRange = {
-    /**
-     * Start
-     */
-    start: string;
-    /**
-     * End
-     */
-    end: string;
-};
 
 /**
  * HTTPValidationError
@@ -2392,13 +3402,55 @@ export type LiveSessionMonitoringItem = {
      */
     off_screen_gaze_seconds?: number;
     /**
-     * Latest Gemini Status
+     * Violation Count
      */
-    latest_gemini_status?: string | null;
+    violation_count?: number;
     /**
-     * Latest Gemini Summary
+     * Max Violations
      */
-    latest_gemini_summary?: string | null;
+    max_violations?: number;
+    /**
+     * Violation Events
+     */
+    violation_events?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Auto Submitted Reason
+     */
+    auto_submitted_reason?: string | null;
+    /**
+     * Require Camera
+     */
+    require_camera?: boolean;
+    /**
+     * Prevent Tab Switch
+     */
+    prevent_tab_switch?: boolean;
+    /**
+     * Expires At
+     */
+    expires_at?: string | null;
+    /**
+     * Latest Expression
+     */
+    latest_expression?: string | null;
+    /**
+     * Latest Gaze Direction
+     */
+    latest_gaze_direction?: string | null;
+    /**
+     * Latest Head Direction
+     */
+    latest_head_direction?: string | null;
+    /**
+     * Is Student Connected
+     */
+    is_student_connected?: boolean;
+    /**
+     * Proctoring Transport
+     */
+    proctoring_transport?: 'websocket' | 'http_polling';
 };
 
 /**
@@ -2522,7 +3574,7 @@ export type MonitoringAggregateResponse = {
     /**
      * Attempt Id
      */
-    attempt_id: string;
+    attempt_id?: string | null;
     /**
      * Student Id
      */
@@ -2599,6 +3651,18 @@ export type MonitoringAggregateResponse = {
      * Timeline Segments
      */
     timeline_segments?: Array<TimelineSegment>;
+    /**
+     * Interval Accounting
+     */
+    interval_accounting?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Long Window Trends
+     */
+    long_window_trends?: {
+        [key: string]: unknown;
+    } | null;
     /**
      * Created At
      */
@@ -2694,14 +3758,6 @@ export type MonitoringConfigurationResponse = {
      */
     confidence_threshold: number;
     /**
-     * Gemini Analysis Enabled
-     */
-    gemini_analysis_enabled: boolean;
-    /**
-     * Gemini Analysis Interval Seconds
-     */
-    gemini_analysis_interval_seconds: number;
-    /**
      * Retention Days
      */
     retention_days: number;
@@ -2769,14 +3825,6 @@ export type MonitoringConfigurationUpdate = {
      * Confidence Threshold
      */
     confidence_threshold?: number | null;
-    /**
-     * Gemini Analysis Enabled
-     */
-    gemini_analysis_enabled?: boolean | null;
-    /**
-     * Gemini Analysis Interval Seconds
-     */
-    gemini_analysis_interval_seconds?: number | null;
     /**
      * Retention Days
      */
@@ -2870,26 +3918,9 @@ export type MonitoringEventResponse = {
 };
 
 /**
- * MonitoringSessionAnalysesResponse
- *
- * Combined monitoring aggregate and Gemini analysis history for a session.
- */
-export type MonitoringSessionAnalysesResponse = {
-    /**
-     * Session Id
-     */
-    session_id: string;
-    aggregate?: MonitoringAggregateResponse | null;
-    /**
-     * Analyses
-     */
-    analyses?: Array<GeminiAnalysisResponse>;
-};
-
-/**
  * MonitoringSessionCreate
  *
- * Payload to initiate an active monitoring session for an assessment attempt.
+ * Payload to initiate an active monitoring session for an attempt or classroom.
  */
 export type MonitoringSessionCreate = {
     /**
@@ -2897,7 +3928,13 @@ export type MonitoringSessionCreate = {
      *
      * Assessment attempt UUID this session monitors.
      */
-    attempt_id: string;
+    attempt_id?: string | null;
+    /**
+     * Classroom Session Id
+     *
+     * Online classroom session UUID for background monitoring.
+     */
+    classroom_session_id?: string | null;
     /**
      * Camera State
      *
@@ -2927,7 +3964,11 @@ export type MonitoringSessionDetailResponse = {
     /**
      * Attempt Id
      */
-    attempt_id: string;
+    attempt_id?: string | null;
+    /**
+     * Classroom Session Id
+     */
+    classroom_session_id?: string | null;
     /**
      * Student Id
      */
@@ -2970,6 +4011,10 @@ export type MonitoringSessionDetailResponse = {
     client_metadata: {
         [key: string]: unknown;
     } | null;
+    /**
+     * Proctoring Transport
+     */
+    proctoring_transport?: 'websocket' | 'http_polling';
     /**
      * Created At
      */
@@ -3019,7 +4064,11 @@ export type MonitoringSessionResponse = {
     /**
      * Attempt Id
      */
-    attempt_id: string;
+    attempt_id?: string | null;
+    /**
+     * Classroom Session Id
+     */
+    classroom_session_id?: string | null;
     /**
      * Student Id
      */
@@ -3062,6 +4111,10 @@ export type MonitoringSessionResponse = {
     client_metadata: {
         [key: string]: unknown;
     } | null;
+    /**
+     * Proctoring Transport
+     */
+    proctoring_transport?: 'websocket' | 'http_polling';
     /**
      * Created At
      */
@@ -3113,7 +4166,11 @@ export type MonitoringSummaryResponse = {
     /**
      * Attempt Id
      */
-    attempt_id: string;
+    attempt_id?: string | null;
+    /**
+     * Classroom Session Id
+     */
+    classroom_session_id?: string | null;
     /**
      * Student Id
      */
@@ -3153,7 +4210,6 @@ export type MonitoringSummaryResponse = {
      */
     anomalies: Array<ObservationSignalResponse>;
     aggregate?: MonitoringAggregateResponse | null;
-    latest_gemini_analysis?: GeminiAnalysisResponse | null;
 };
 
 /**
@@ -3325,7 +4381,7 @@ export type ObservationSignalResponse = {
     /**
      * Attempt Id
      */
-    attempt_id: string;
+    attempt_id?: string | null;
     /**
      * Student Id
      */
@@ -3423,6 +4479,18 @@ export type PaginationMeta = {
 };
 
 /**
+ * PasswordRecoveryRequest
+ *
+ * Payload schema to request a password reset link by email.
+ */
+export type PasswordRecoveryRequest = {
+    /**
+     * Email
+     */
+    email: string;
+};
+
+/**
  * PerformanceAnalyticsSection
  */
 export type PerformanceAnalyticsSection = {
@@ -3453,6 +4521,38 @@ export type PerformanceAnalyticsSection = {
 };
 
 /**
+ * ProctorSignalItemResponse
+ *
+ * Normalized proctoring signaling event returned by HTTP polling relay.
+ */
+export type ProctorSignalItemResponse = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Type
+     */
+    type: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Watcher Id
+     */
+    watcher_id?: string | null;
+    /**
+     * Payload
+     */
+    payload?: unknown;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
  * ProgressionAnalyticsSection
  */
 export type ProgressionAnalyticsSection = {
@@ -3474,6 +4574,60 @@ export type ProgressionAnalyticsSection = {
     advanced_students?: Array<{
         [key: string]: unknown;
     }>;
+};
+
+/**
+ * QuestionBulkCreateRequest
+ *
+ * Payload to bulk-create reviewed questions into a Course Question Bank.
+ */
+export type QuestionBulkCreateRequest = {
+    /**
+     * Questions
+     */
+    questions: Array<QuestionBulkItemCreate>;
+};
+
+/**
+ * QuestionBulkCreateResponse
+ *
+ * Result of bulk-importing questions into a Course Question Bank.
+ */
+export type QuestionBulkCreateResponse = {
+    /**
+     * Created Count
+     */
+    created_count: number;
+    /**
+     * Items
+     */
+    items: Array<QuestionResponse>;
+};
+
+/**
+ * QuestionBulkItemCreate
+ *
+ * Single validated question item inside a course bulk-import request.
+ */
+export type QuestionBulkItemCreate = {
+    /**
+     * Question Text
+     */
+    question_text: string;
+    question_type?: QuestionType;
+    difficulty?: QuestionDifficulty;
+    /**
+     * Explanation
+     */
+    explanation?: string | null;
+    /**
+     * Points
+     */
+    points?: number;
+    /**
+     * Options
+     */
+    options: Array<QuestionOptionCreate>;
 };
 
 /**
@@ -3652,6 +4806,30 @@ export type QuestionResponse = {
 };
 
 /**
+ * QuestionScanResponse
+ *
+ * Preview response from scanning a PDF/Word question bank file.
+ */
+export type QuestionScanResponse = {
+    /**
+     * Filename
+     */
+    filename: string;
+    /**
+     * Extracted Chars
+     */
+    extracted_chars: number;
+    /**
+     * Questions
+     */
+    questions?: Array<ScannedQuestionItem>;
+    /**
+     * Warnings
+     */
+    warnings?: Array<string>;
+};
+
+/**
  * QuestionStatus
  *
  * Lifecycle states for questions in the question bank.
@@ -3787,9 +4965,29 @@ export type RegisterRequest = {
     /**
      * Role
      *
-     * Self-registration role (STUDENT or TEACHER).
+     * Self-registration role (STUDENT or TEACHER; ADMIN is forbidden).
      */
-    role?: "STUDENT" | "TEACHER";
+    role?: 'STUDENT' | 'TEACHER';
+};
+
+/**
+ * ResetPasswordRequest
+ *
+ * Payload schema to reset password using a signed single-use token.
+ */
+export type ResetPasswordRequest = {
+    /**
+     * Token
+     *
+     * Signed single-use password reset token.
+     */
+    token: string;
+    /**
+     * New Password
+     *
+     * New password meeting minimum 8 characters requirement.
+     */
+    new_password: string;
 };
 
 /**
@@ -3882,6 +5080,60 @@ export type RootResponse = {
      * Relative link to interactive API documentation
      */
     docs_url?: string | null;
+};
+
+/**
+ * ScannedQuestionItem
+ *
+ * Preview question item extracted deterministically from an uploaded file.
+ */
+export type ScannedQuestionItem = {
+    /**
+     * Index
+     */
+    index: number;
+    /**
+     * Question Text
+     */
+    question_text: string;
+    question_type?: QuestionType;
+    difficulty?: QuestionDifficulty;
+    /**
+     * Explanation
+     */
+    explanation?: string | null;
+    /**
+     * Points
+     */
+    points?: number;
+    /**
+     * Options
+     */
+    options?: Array<ScannedQuestionOptionPreview>;
+    /**
+     * Warnings
+     */
+    warnings?: Array<string>;
+};
+
+/**
+ * ScannedQuestionOptionPreview
+ *
+ * Preview option parsed from an uploaded PDF/Word question bank document.
+ */
+export type ScannedQuestionOptionPreview = {
+    /**
+     * Option Text
+     */
+    option_text: string;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Is Correct
+     */
+    is_correct?: boolean;
 };
 
 /**
@@ -4025,6 +5277,30 @@ export type Settings = {
      */
     DATABASE_URL?: string;
     /**
+     * Database Url Pooled
+     */
+    DATABASE_URL_POOLED?: string | null;
+    /**
+     * Postgres Url
+     */
+    POSTGRES_URL?: string | null;
+    /**
+     * Postgres Prisma Url
+     */
+    POSTGRES_PRISMA_URL?: string | null;
+    /**
+     * Neon Database Url
+     */
+    NEON_DATABASE_URL?: string | null;
+    /**
+     * Neon Postgres Url
+     */
+    NEON_POSTGRES_URL?: string | null;
+    /**
+     * Neon Postgres Prisma Url
+     */
+    NEON_POSTGRES_PRISMA_URL?: string | null;
+    /**
      * Database Pool Size
      */
     DATABASE_POOL_SIZE?: number;
@@ -4064,6 +5340,18 @@ export type Settings = {
      * Redis Url
      */
     REDIS_URL?: string;
+    /**
+     * Redis Tls Url
+     */
+    REDIS_TLS_URL?: string | null;
+    /**
+     * Upstash Redis Url
+     */
+    UPSTASH_REDIS_URL?: string | null;
+    /**
+     * Kv Url
+     */
+    KV_URL?: string | null;
     /**
      * Redis Socket Timeout
      */
@@ -4153,6 +5441,22 @@ export type Settings = {
      */
     FIRST_SUPERUSER_PASSWORD?: string | null;
     /**
+     * First User 1
+     */
+    FIRST_USER_1?: string | null;
+    /**
+     * First User 1 Password
+     */
+    FIRST_USER_1_PASSWORD?: string | null;
+    /**
+     * First User 2
+     */
+    FIRST_USER_2?: string | null;
+    /**
+     * First User 2 Password
+     */
+    FIRST_USER_2_PASSWORD?: string | null;
+    /**
      * First User
      */
     FIRST_USER?: string | null;
@@ -4160,54 +5464,6 @@ export type Settings = {
      * First User Password
      */
     FIRST_USER_PASSWORD?: string | null;
-    /**
-     * Gemini Enabled
-     */
-    GEMINI_ENABLED?: boolean;
-    /**
-     * Gemini Api Key
-     */
-    GEMINI_API_KEY?: null;
-    /**
-     * Gemini Model
-     */
-    GEMINI_MODEL?: string;
-    /**
-     * Gemini Timeout Seconds
-     */
-    GEMINI_TIMEOUT_SECONDS?: number;
-    /**
-     * Gemini Request Timeout
-     */
-    GEMINI_REQUEST_TIMEOUT?: number | null;
-    /**
-     * Gemini Max Retries
-     */
-    GEMINI_MAX_RETRIES?: number;
-    /**
-     * Gemini Analysis Enabled
-     */
-    GEMINI_ANALYSIS_ENABLED?: boolean;
-    /**
-     * Gemini Analysis Interval
-     */
-    GEMINI_ANALYSIS_INTERVAL?: number;
-    /**
-     * Gemini Max Input Size
-     */
-    GEMINI_MAX_INPUT_SIZE?: number;
-    /**
-     * Gemini Api Base Url
-     */
-    GEMINI_API_BASE_URL?: string;
-    /**
-     * Gemini Circuit Breaker Threshold
-     */
-    GEMINI_CIRCUIT_BREAKER_THRESHOLD?: number;
-    /**
-     * Gemini Circuit Breaker Cooldown Seconds
-     */
-    GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS?: number;
     /**
      * Log Level
      */
@@ -4225,6 +5481,50 @@ export type Settings = {
      */
     ALLOWED_DOCUMENT_EXTENSIONS?: Array<string>;
     /**
+     * Max Video Upload Size Bytes
+     */
+    MAX_VIDEO_UPLOAD_SIZE_BYTES?: number;
+    /**
+     * Allowed Video Extensions
+     */
+    ALLOWED_VIDEO_EXTENSIONS?: Array<string>;
+    /**
+     * Allowed Video Mime Types
+     */
+    ALLOWED_VIDEO_MIME_TYPES?: Array<string>;
+    /**
+     * Password Reset Token Expire Minutes
+     */
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES?: number;
+    /**
+     * Frontend Base Url
+     */
+    FRONTEND_BASE_URL?: string;
+    /**
+     * Smtp Host
+     */
+    SMTP_HOST?: string | null;
+    /**
+     * Smtp Port
+     */
+    SMTP_PORT?: number;
+    /**
+     * Smtp User
+     */
+    SMTP_USER?: string | null;
+    /**
+     * Smtp Password
+     */
+    SMTP_PASSWORD?: null;
+    /**
+     * Smtp Use Tls
+     */
+    SMTP_USE_TLS?: boolean;
+    /**
+     * Smtp From Email
+     */
+    SMTP_FROM_EMAIL?: string;
+    /**
      * Monitoring Face Absence Threshold Seconds
      */
     MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS?: number;
@@ -4233,9 +5533,93 @@ export type Settings = {
      */
     MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS?: number;
     /**
+     * Monitoring Head Down Threshold Seconds
+     */
+    MONITORING_HEAD_DOWN_THRESHOLD_SECONDS?: number;
+    /**
+     * Monitoring Prolonged Eye Closure Threshold Seconds
+     */
+    MONITORING_PROLONGED_EYE_CLOSURE_THRESHOLD_SECONDS?: number;
+    /**
      * Monitoring Telemetry Throttle Seconds
      */
     MONITORING_TELEMETRY_THROTTLE_SECONDS?: number;
+    /**
+     * Monitoring Telemetry Jitter Seconds
+     */
+    MONITORING_TELEMETRY_JITTER_SECONDS?: number;
+    /**
+     * Monitoring Max Step Cap Seconds
+     */
+    MONITORING_MAX_STEP_CAP_SECONDS?: number;
+    /**
+     * Monitoring Step Duration Credit Cap Seconds
+     */
+    MONITORING_STEP_DURATION_CREDIT_CAP_SECONDS?: number;
+    /**
+     * Monitoring Presence Credit Cap Seconds
+     */
+    MONITORING_PRESENCE_CREDIT_CAP_SECONDS?: number;
+    /**
+     * Monitoring Flicker Bridge Seconds
+     */
+    MONITORING_FLICKER_BRIDGE_SECONDS?: number;
+    /**
+     * Monitoring Recovery Confirmation Seconds
+     */
+    MONITORING_RECOVERY_CONFIRMATION_SECONDS?: number;
+    /**
+     * Monitoring Recovery Confirmation Samples
+     */
+    MONITORING_RECOVERY_CONFIRMATION_SAMPLES?: number;
+    /**
+     * Monitoring Recovery Min Sample Spacing Seconds
+     */
+    MONITORING_RECOVERY_MIN_SAMPLE_SPACING_SECONDS?: number;
+    /**
+     * Monitoring Multi Face Min Observations
+     */
+    MONITORING_MULTI_FACE_MIN_OBSERVATIONS?: number;
+    /**
+     * Monitoring Multi Face Min Duration Seconds
+     */
+    MONITORING_MULTI_FACE_MIN_DURATION_SECONDS?: number;
+    /**
+     * Monitoring Multi Face Max Step Seconds
+     */
+    MONITORING_MULTI_FACE_MAX_STEP_SECONDS?: number;
+    /**
+     * Monitoring Future Timestamp Tolerance Seconds
+     */
+    MONITORING_FUTURE_TIMESTAMP_TOLERANCE_SECONDS?: number;
+    /**
+     * Monitoring Stale Timestamp Max Age Seconds
+     */
+    MONITORING_STALE_TIMESTAMP_MAX_AGE_SECONDS?: number;
+    /**
+     * Monitoring Bounded Lateness Seconds
+     */
+    MONITORING_BOUNDED_LATENESS_SECONDS?: number;
+    /**
+     * Monitoring Medium Window Seconds
+     */
+    MONITORING_MEDIUM_WINDOW_SECONDS?: number;
+    /**
+     * Monitoring Medium Window Min Episodes
+     */
+    MONITORING_MEDIUM_WINDOW_MIN_EPISODES?: number;
+    /**
+     * Monitoring Medium Window Min Ratio
+     */
+    MONITORING_MEDIUM_WINDOW_MIN_RATIO?: number;
+    /**
+     * Monitoring Medium Window Cooldown Seconds
+     */
+    MONITORING_MEDIUM_WINDOW_COOLDOWN_SECONDS?: number;
+    /**
+     * Monitoring Long Window Seconds
+     */
+    MONITORING_LONG_WINDOW_SECONDS?: number;
     /**
      * Monitoring Confidence Threshold
      */
@@ -4356,6 +5740,54 @@ export type Settings = {
      * Teacher Max Page Size
      */
     TEACHER_MAX_PAGE_SIZE?: number;
+    /**
+     * Webrtc Ice Servers
+     */
+    WEBRTC_ICE_SERVERS?: string;
+    /**
+     * Webrtc Turn Urls
+     */
+    WEBRTC_TURN_URLS?: string | null;
+    /**
+     * Webrtc Turn Username
+     */
+    WEBRTC_TURN_USERNAME?: string | null;
+    /**
+     * Webrtc Turn Credential
+     */
+    WEBRTC_TURN_CREDENTIAL?: null;
+    /**
+     * Webrtc Turn Shared Secret
+     */
+    WEBRTC_TURN_SHARED_SECRET?: null;
+    /**
+     * Webrtc Turn Credential Ttl Seconds
+     */
+    WEBRTC_TURN_CREDENTIAL_TTL_SECONDS?: number;
+    /**
+     * Webrtc Turn Api Url
+     */
+    WEBRTC_TURN_API_URL?: null;
+    /**
+     * Cloudflare Turn Token Id
+     */
+    CLOUDFLARE_TURN_TOKEN_ID?: string | null;
+    /**
+     * Cloudflare Turn Api Token
+     */
+    CLOUDFLARE_TURN_API_TOKEN?: null;
+    /**
+     * Cloudflare Turn Ttl Seconds
+     */
+    CLOUDFLARE_TURN_TTL_SECONDS?: number;
+    /**
+     * Webrtc Turn Cache Ttl Seconds
+     */
+    WEBRTC_TURN_CACHE_TTL_SECONDS?: number;
+    /**
+     * Webrtc Turn Timeout Seconds
+     */
+    WEBRTC_TURN_TIMEOUT_SECONDS?: number;
     /**
      * Max Request Body Size Bytes
      */
@@ -4643,8 +6075,17 @@ export type StudentAssessmentResponse = {
      * End Time
      */
     end_time: string | null;
+    /**
+     * Require Camera
+     */
     require_camera?: boolean;
+    /**
+     * Prevent Tab Switch
+     */
     prevent_tab_switch?: boolean;
+    /**
+     * Max Violations
+     */
     max_violations?: number;
 };
 
@@ -4843,6 +6284,98 @@ export type StudentLessonHistoryItem = {
      * Completed At
      */
     completed_at?: string | null;
+};
+
+/**
+ * StudentProctorSignalBatchCreate
+ *
+ * Batch of student proctoring signaling events over HTTP fallback.
+ */
+export type StudentProctorSignalBatchCreate = {
+    /**
+     * Signals
+     */
+    signals: Array<StudentProctorSignalItem>;
+};
+
+/**
+ * StudentProctorSignalItem
+ *
+ * Single ephemeral exam proctoring signaling event from student.
+ */
+export type StudentProctorSignalItem = {
+    /**
+     * Signal Type
+     */
+    signal_type: 'student_online' | 'student_heartbeat' | 'student_offline' | 'proctor_webrtc_offer' | 'proctor_webrtc_ice' | 'live_telemetry';
+    /**
+     * Watcher Id
+     */
+    watcher_id?: string | null;
+    /**
+     * Payload
+     */
+    payload?: unknown;
+};
+
+/**
+ * StudentProctorSignalPollResponse
+ *
+ * Cursor-based polling response for student HTTP proctoring signaling.
+ */
+export type StudentProctorSignalPollResponse = {
+    /**
+     * Latest Id
+     */
+    latest_id: number;
+    /**
+     * Watching
+     */
+    watching: boolean;
+    /**
+     * Watcher Ids
+     */
+    watcher_ids?: Array<string>;
+    /**
+     * Ice Servers
+     */
+    ice_servers?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Signals
+     */
+    signals?: Array<ProctorSignalItemResponse>;
+};
+
+/**
+ * StudentProctorSignalSendResponse
+ *
+ * Ack returned when student HTTP proctoring signals are persisted.
+ */
+export type StudentProctorSignalSendResponse = {
+    /**
+     * Accepted
+     */
+    accepted: number;
+    /**
+     * Latest Id
+     */
+    latest_id: number;
+    /**
+     * Watching
+     */
+    watching: boolean;
+    /**
+     * Watcher Ids
+     */
+    watcher_ids?: Array<string>;
+    /**
+     * Ice Servers
+     */
+    ice_servers?: Array<{
+        [key: string]: unknown;
+    }>;
 };
 
 /**
@@ -5123,6 +6656,10 @@ export type TeacherClassItem = {
      */
     name: string;
     /**
+     * Description
+     */
+    description?: string | null;
+    /**
      * Course Id
      */
     course_id: string;
@@ -5138,6 +6675,43 @@ export type TeacherClassItem = {
      * Student Count
      */
     student_count?: number;
+    next_or_active_session?: TeacherClassSessionBrief | null;
+};
+
+/**
+ * TeacherClassSessionBrief
+ *
+ * Brief summary of an active, upcoming, or recent session for a class.
+ */
+export type TeacherClassSessionBrief = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Room Code
+     */
+    room_code: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Scheduled Start At
+     */
+    scheduled_start_at?: string | null;
+    /**
+     * Started At
+     */
+    started_at?: string | null;
+    /**
+     * Ended At
+     */
+    ended_at?: string | null;
 };
 
 /**
@@ -5383,6 +6957,12 @@ export type TeacherStudentDetailResponse = {
      */
     strong_topics?: Array<string>;
     /**
+     * Attempts
+     */
+    attempts?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
      * Recent Monitoring Sessions
      */
     recent_monitoring_sessions?: Array<{
@@ -5470,6 +7050,26 @@ export type TopicMasteryOverview = {
      * Struggling Students Count
      */
     struggling_students_count: number;
+};
+
+/**
+ * UpdateProfileRequest
+ *
+ * Payload schema for self-service user profile updates.
+ */
+export type UpdateProfileRequest = {
+    /**
+     * Full Name
+     *
+     * Updated display name (empty string clears the field).
+     */
+    full_name?: string | null;
+    /**
+     * Email
+     *
+     * Updated email address (normalized to lowercase).
+     */
+    email?: string | null;
 };
 
 /**
@@ -5643,6 +7243,94 @@ export type VideoUpdate = {
 };
 
 /**
+ * WatcherProctorSignalBatchCreate
+ *
+ * Batch of inspector proctoring signaling events over HTTP fallback.
+ */
+export type WatcherProctorSignalBatchCreate = {
+    /**
+     * Watcher Id
+     */
+    watcher_id: string;
+    /**
+     * Signals
+     */
+    signals: Array<WatcherProctorSignalItem>;
+};
+
+/**
+ * WatcherProctorSignalItem
+ *
+ * Single ephemeral exam proctoring signaling event from teacher/admin.
+ */
+export type WatcherProctorSignalItem = {
+    /**
+     * Signal Type
+     */
+    signal_type: 'watcher_online' | 'watcher_heartbeat' | 'watcher_offline' | 'proctor_webrtc_request' | 'proctor_webrtc_answer' | 'proctor_webrtc_ice' | 'proctor_message';
+    /**
+     * Payload
+     */
+    payload?: unknown;
+};
+
+/**
+ * WatcherProctorSignalPollResponse
+ *
+ * Cursor-based polling response for inspector HTTP proctoring signaling.
+ */
+export type WatcherProctorSignalPollResponse = {
+    /**
+     * Latest Id
+     */
+    latest_id: number;
+    /**
+     * Student Online
+     */
+    student_online: boolean;
+    /**
+     * Ice Servers
+     */
+    ice_servers?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Signals
+     */
+    signals?: Array<ProctorSignalItemResponse>;
+};
+
+/**
+ * WatcherProctorSignalSendResponse
+ *
+ * Ack returned when inspector HTTP proctoring signals are persisted.
+ */
+export type WatcherProctorSignalSendResponse = {
+    /**
+     * Accepted
+     */
+    accepted: number;
+    /**
+     * Latest Id
+     */
+    latest_id: number;
+    /**
+     * Student Online
+     */
+    student_online: boolean;
+    /**
+     * Delivered
+     */
+    delivered: boolean;
+    /**
+     * Ice Servers
+     */
+    ice_servers?: Array<{
+        [key: string]: unknown;
+    }>;
+};
+
+/**
  * Settings
  *
  * Application settings with environment variable support and validation.
@@ -5689,6 +7377,30 @@ export type SettingsWritable = {
      */
     DATABASE_URL?: string;
     /**
+     * Database Url Pooled
+     */
+    DATABASE_URL_POOLED?: string | null;
+    /**
+     * Postgres Url
+     */
+    POSTGRES_URL?: string | null;
+    /**
+     * Postgres Prisma Url
+     */
+    POSTGRES_PRISMA_URL?: string | null;
+    /**
+     * Neon Database Url
+     */
+    NEON_DATABASE_URL?: string | null;
+    /**
+     * Neon Postgres Url
+     */
+    NEON_POSTGRES_URL?: string | null;
+    /**
+     * Neon Postgres Prisma Url
+     */
+    NEON_POSTGRES_PRISMA_URL?: string | null;
+    /**
      * Database Pool Size
      */
     DATABASE_POOL_SIZE?: number;
@@ -5728,6 +7440,18 @@ export type SettingsWritable = {
      * Redis Url
      */
     REDIS_URL?: string;
+    /**
+     * Redis Tls Url
+     */
+    REDIS_TLS_URL?: string | null;
+    /**
+     * Upstash Redis Url
+     */
+    UPSTASH_REDIS_URL?: string | null;
+    /**
+     * Kv Url
+     */
+    KV_URL?: string | null;
     /**
      * Redis Socket Timeout
      */
@@ -5817,6 +7541,22 @@ export type SettingsWritable = {
      */
     FIRST_SUPERUSER_PASSWORD?: string | null;
     /**
+     * First User 1
+     */
+    FIRST_USER_1?: string | null;
+    /**
+     * First User 1 Password
+     */
+    FIRST_USER_1_PASSWORD?: string | null;
+    /**
+     * First User 2
+     */
+    FIRST_USER_2?: string | null;
+    /**
+     * First User 2 Password
+     */
+    FIRST_USER_2_PASSWORD?: string | null;
+    /**
      * First User
      */
     FIRST_USER?: string | null;
@@ -5824,54 +7564,6 @@ export type SettingsWritable = {
      * First User Password
      */
     FIRST_USER_PASSWORD?: string | null;
-    /**
-     * Gemini Enabled
-     */
-    GEMINI_ENABLED?: boolean;
-    /**
-     * Gemini Api Key
-     */
-    GEMINI_API_KEY?: string | null;
-    /**
-     * Gemini Model
-     */
-    GEMINI_MODEL?: string;
-    /**
-     * Gemini Timeout Seconds
-     */
-    GEMINI_TIMEOUT_SECONDS?: number;
-    /**
-     * Gemini Request Timeout
-     */
-    GEMINI_REQUEST_TIMEOUT?: number | null;
-    /**
-     * Gemini Max Retries
-     */
-    GEMINI_MAX_RETRIES?: number;
-    /**
-     * Gemini Analysis Enabled
-     */
-    GEMINI_ANALYSIS_ENABLED?: boolean;
-    /**
-     * Gemini Analysis Interval
-     */
-    GEMINI_ANALYSIS_INTERVAL?: number;
-    /**
-     * Gemini Max Input Size
-     */
-    GEMINI_MAX_INPUT_SIZE?: number;
-    /**
-     * Gemini Api Base Url
-     */
-    GEMINI_API_BASE_URL?: string;
-    /**
-     * Gemini Circuit Breaker Threshold
-     */
-    GEMINI_CIRCUIT_BREAKER_THRESHOLD?: number;
-    /**
-     * Gemini Circuit Breaker Cooldown Seconds
-     */
-    GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS?: number;
     /**
      * Log Level
      */
@@ -5889,6 +7581,50 @@ export type SettingsWritable = {
      */
     ALLOWED_DOCUMENT_EXTENSIONS?: Array<string>;
     /**
+     * Max Video Upload Size Bytes
+     */
+    MAX_VIDEO_UPLOAD_SIZE_BYTES?: number;
+    /**
+     * Allowed Video Extensions
+     */
+    ALLOWED_VIDEO_EXTENSIONS?: Array<string>;
+    /**
+     * Allowed Video Mime Types
+     */
+    ALLOWED_VIDEO_MIME_TYPES?: Array<string>;
+    /**
+     * Password Reset Token Expire Minutes
+     */
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES?: number;
+    /**
+     * Frontend Base Url
+     */
+    FRONTEND_BASE_URL?: string;
+    /**
+     * Smtp Host
+     */
+    SMTP_HOST?: string | null;
+    /**
+     * Smtp Port
+     */
+    SMTP_PORT?: number;
+    /**
+     * Smtp User
+     */
+    SMTP_USER?: string | null;
+    /**
+     * Smtp Password
+     */
+    SMTP_PASSWORD?: string | null;
+    /**
+     * Smtp Use Tls
+     */
+    SMTP_USE_TLS?: boolean;
+    /**
+     * Smtp From Email
+     */
+    SMTP_FROM_EMAIL?: string;
+    /**
      * Monitoring Face Absence Threshold Seconds
      */
     MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS?: number;
@@ -5897,9 +7633,93 @@ export type SettingsWritable = {
      */
     MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS?: number;
     /**
+     * Monitoring Head Down Threshold Seconds
+     */
+    MONITORING_HEAD_DOWN_THRESHOLD_SECONDS?: number;
+    /**
+     * Monitoring Prolonged Eye Closure Threshold Seconds
+     */
+    MONITORING_PROLONGED_EYE_CLOSURE_THRESHOLD_SECONDS?: number;
+    /**
      * Monitoring Telemetry Throttle Seconds
      */
     MONITORING_TELEMETRY_THROTTLE_SECONDS?: number;
+    /**
+     * Monitoring Telemetry Jitter Seconds
+     */
+    MONITORING_TELEMETRY_JITTER_SECONDS?: number;
+    /**
+     * Monitoring Max Step Cap Seconds
+     */
+    MONITORING_MAX_STEP_CAP_SECONDS?: number;
+    /**
+     * Monitoring Step Duration Credit Cap Seconds
+     */
+    MONITORING_STEP_DURATION_CREDIT_CAP_SECONDS?: number;
+    /**
+     * Monitoring Presence Credit Cap Seconds
+     */
+    MONITORING_PRESENCE_CREDIT_CAP_SECONDS?: number;
+    /**
+     * Monitoring Flicker Bridge Seconds
+     */
+    MONITORING_FLICKER_BRIDGE_SECONDS?: number;
+    /**
+     * Monitoring Recovery Confirmation Seconds
+     */
+    MONITORING_RECOVERY_CONFIRMATION_SECONDS?: number;
+    /**
+     * Monitoring Recovery Confirmation Samples
+     */
+    MONITORING_RECOVERY_CONFIRMATION_SAMPLES?: number;
+    /**
+     * Monitoring Recovery Min Sample Spacing Seconds
+     */
+    MONITORING_RECOVERY_MIN_SAMPLE_SPACING_SECONDS?: number;
+    /**
+     * Monitoring Multi Face Min Observations
+     */
+    MONITORING_MULTI_FACE_MIN_OBSERVATIONS?: number;
+    /**
+     * Monitoring Multi Face Min Duration Seconds
+     */
+    MONITORING_MULTI_FACE_MIN_DURATION_SECONDS?: number;
+    /**
+     * Monitoring Multi Face Max Step Seconds
+     */
+    MONITORING_MULTI_FACE_MAX_STEP_SECONDS?: number;
+    /**
+     * Monitoring Future Timestamp Tolerance Seconds
+     */
+    MONITORING_FUTURE_TIMESTAMP_TOLERANCE_SECONDS?: number;
+    /**
+     * Monitoring Stale Timestamp Max Age Seconds
+     */
+    MONITORING_STALE_TIMESTAMP_MAX_AGE_SECONDS?: number;
+    /**
+     * Monitoring Bounded Lateness Seconds
+     */
+    MONITORING_BOUNDED_LATENESS_SECONDS?: number;
+    /**
+     * Monitoring Medium Window Seconds
+     */
+    MONITORING_MEDIUM_WINDOW_SECONDS?: number;
+    /**
+     * Monitoring Medium Window Min Episodes
+     */
+    MONITORING_MEDIUM_WINDOW_MIN_EPISODES?: number;
+    /**
+     * Monitoring Medium Window Min Ratio
+     */
+    MONITORING_MEDIUM_WINDOW_MIN_RATIO?: number;
+    /**
+     * Monitoring Medium Window Cooldown Seconds
+     */
+    MONITORING_MEDIUM_WINDOW_COOLDOWN_SECONDS?: number;
+    /**
+     * Monitoring Long Window Seconds
+     */
+    MONITORING_LONG_WINDOW_SECONDS?: number;
     /**
      * Monitoring Confidence Threshold
      */
@@ -6020,6 +7840,54 @@ export type SettingsWritable = {
      * Teacher Max Page Size
      */
     TEACHER_MAX_PAGE_SIZE?: number;
+    /**
+     * Webrtc Ice Servers
+     */
+    WEBRTC_ICE_SERVERS?: string;
+    /**
+     * Webrtc Turn Urls
+     */
+    WEBRTC_TURN_URLS?: string | null;
+    /**
+     * Webrtc Turn Username
+     */
+    WEBRTC_TURN_USERNAME?: string | null;
+    /**
+     * Webrtc Turn Credential
+     */
+    WEBRTC_TURN_CREDENTIAL?: string | null;
+    /**
+     * Webrtc Turn Shared Secret
+     */
+    WEBRTC_TURN_SHARED_SECRET?: string | null;
+    /**
+     * Webrtc Turn Credential Ttl Seconds
+     */
+    WEBRTC_TURN_CREDENTIAL_TTL_SECONDS?: number;
+    /**
+     * Webrtc Turn Api Url
+     */
+    WEBRTC_TURN_API_URL?: string | null;
+    /**
+     * Cloudflare Turn Token Id
+     */
+    CLOUDFLARE_TURN_TOKEN_ID?: string | null;
+    /**
+     * Cloudflare Turn Api Token
+     */
+    CLOUDFLARE_TURN_API_TOKEN?: string | null;
+    /**
+     * Cloudflare Turn Ttl Seconds
+     */
+    CLOUDFLARE_TURN_TTL_SECONDS?: number;
+    /**
+     * Webrtc Turn Cache Ttl Seconds
+     */
+    WEBRTC_TURN_CACHE_TTL_SECONDS?: number;
+    /**
+     * Webrtc Turn Timeout Seconds
+     */
+    WEBRTC_TURN_TIMEOUT_SECONDS?: number;
     /**
      * Max Request Body Size Bytes
      */
@@ -6321,6 +8189,31 @@ export type logoutApiV1AuthLogoutPostResponses = {
 
 export type logoutApiV1AuthLogoutPostResponse = logoutApiV1AuthLogoutPostResponses[keyof logoutApiV1AuthLogoutPostResponses];
 
+export type deleteMeApiV1AuthMeDeleteData = {
+    body: DeleteAccountRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/me';
+};
+
+export type deleteMeApiV1AuthMeDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type deleteMeApiV1AuthMeDeleteError = deleteMeApiV1AuthMeDeleteErrors[keyof deleteMeApiV1AuthMeDeleteErrors];
+
+export type deleteMeApiV1AuthMeDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActionMessageResponse;
+};
+
+export type deleteMeApiV1AuthMeDeleteResponse = deleteMeApiV1AuthMeDeleteResponses[keyof deleteMeApiV1AuthMeDeleteResponses];
+
 export type getMeApiV1AuthMeGetData = {
     body?: never;
     path?: never;
@@ -6336,6 +8229,106 @@ export type getMeApiV1AuthMeGetResponses = {
 };
 
 export type getMeApiV1AuthMeGetResponse = getMeApiV1AuthMeGetResponses[keyof getMeApiV1AuthMeGetResponses];
+
+export type updateMeApiV1AuthMePatchData = {
+    body: UpdateProfileRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/me';
+};
+
+export type updateMeApiV1AuthMePatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateMeApiV1AuthMePatchError = updateMeApiV1AuthMePatchErrors[keyof updateMeApiV1AuthMePatchErrors];
+
+export type updateMeApiV1AuthMePatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: UserResponse;
+};
+
+export type updateMeApiV1AuthMePatchResponse = updateMeApiV1AuthMePatchResponses[keyof updateMeApiV1AuthMePatchResponses];
+
+export type changePasswordApiV1AuthChangePasswordPostData = {
+    body: ChangePasswordRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/change-password';
+};
+
+export type changePasswordApiV1AuthChangePasswordPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type changePasswordApiV1AuthChangePasswordPostError = changePasswordApiV1AuthChangePasswordPostErrors[keyof changePasswordApiV1AuthChangePasswordPostErrors];
+
+export type changePasswordApiV1AuthChangePasswordPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActionMessageResponse;
+};
+
+export type changePasswordApiV1AuthChangePasswordPostResponse = changePasswordApiV1AuthChangePasswordPostResponses[keyof changePasswordApiV1AuthChangePasswordPostResponses];
+
+export type requestPasswordRecoveryApiV1AuthPasswordRecoveryPostData = {
+    body: PasswordRecoveryRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/password-recovery';
+};
+
+export type requestPasswordRecoveryApiV1AuthPasswordRecoveryPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type requestPasswordRecoveryApiV1AuthPasswordRecoveryPostError = requestPasswordRecoveryApiV1AuthPasswordRecoveryPostErrors[keyof requestPasswordRecoveryApiV1AuthPasswordRecoveryPostErrors];
+
+export type requestPasswordRecoveryApiV1AuthPasswordRecoveryPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActionMessageResponse;
+};
+
+export type requestPasswordRecoveryApiV1AuthPasswordRecoveryPostResponse = requestPasswordRecoveryApiV1AuthPasswordRecoveryPostResponses[keyof requestPasswordRecoveryApiV1AuthPasswordRecoveryPostResponses];
+
+export type resetPasswordApiV1AuthResetPasswordPostData = {
+    body: ResetPasswordRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/reset-password';
+};
+
+export type resetPasswordApiV1AuthResetPasswordPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type resetPasswordApiV1AuthResetPasswordPostError = resetPasswordApiV1AuthResetPasswordPostErrors[keyof resetPasswordApiV1AuthResetPasswordPostErrors];
+
+export type resetPasswordApiV1AuthResetPasswordPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActionMessageResponse;
+};
+
+export type resetPasswordApiV1AuthResetPasswordPostResponse = resetPasswordApiV1AuthResetPasswordPostResponses[keyof resetPasswordApiV1AuthResetPasswordPostResponses];
 
 export type listAdminUsersApiV1AdminUsersGetData = {
     body?: never;
@@ -6362,7 +8355,7 @@ export type listAdminUsersApiV1AdminUsersGetData = {
         /**
          * Role
          *
-         * Optional system role filter (USER, ADMIN)
+         * Optional system role filter (STUDENT, TEACHER, ADMIN, USER)
          */
         role?: string | null;
     };
@@ -6386,6 +8379,61 @@ export type listAdminUsersApiV1AdminUsersGetResponses = {
 };
 
 export type listAdminUsersApiV1AdminUsersGetResponse = listAdminUsersApiV1AdminUsersGetResponses[keyof listAdminUsersApiV1AdminUsersGetResponses];
+
+export type createAdminUserApiV1AdminUsersPostData = {
+    body: AdminUserCreateRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/users';
+};
+
+export type createAdminUserApiV1AdminUsersPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type createAdminUserApiV1AdminUsersPostError = createAdminUserApiV1AdminUsersPostErrors[keyof createAdminUserApiV1AdminUsersPostErrors];
+
+export type createAdminUserApiV1AdminUsersPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: AdminUserItem;
+};
+
+export type createAdminUserApiV1AdminUsersPostResponse = createAdminUserApiV1AdminUsersPostResponses[keyof createAdminUserApiV1AdminUsersPostResponses];
+
+export type deleteAdminUserApiV1AdminUsersUserIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/users/{user_id}';
+};
+
+export type deleteAdminUserApiV1AdminUsersUserIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type deleteAdminUserApiV1AdminUsersUserIdDeleteError = deleteAdminUserApiV1AdminUsersUserIdDeleteErrors[keyof deleteAdminUserApiV1AdminUsersUserIdDeleteErrors];
+
+export type deleteAdminUserApiV1AdminUsersUserIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type deleteAdminUserApiV1AdminUsersUserIdDeleteResponse = deleteAdminUserApiV1AdminUsersUserIdDeleteResponses[keyof deleteAdminUserApiV1AdminUsersUserIdDeleteResponses];
 
 export type updateAdminUserApiV1AdminUsersUserIdPatchData = {
     body: AdminUserUpdateRequest;
@@ -6567,6 +8615,12 @@ export type listCoursesApiV1CoursesGetData = {
          * Status filter
          */
         status?: CourseStatus | null;
+        /**
+         * Mine Only
+         *
+         * When true, return only courses created by the current user
+         */
+        mine_only?: boolean;
     };
     url: '/api/v1/courses';
 };
@@ -7320,6 +9374,36 @@ export type createVideoApiV1LessonsLessonIdVideosPostResponses = {
 
 export type createVideoApiV1LessonsLessonIdVideosPostResponse = createVideoApiV1LessonsLessonIdVideosPostResponses[keyof createVideoApiV1LessonsLessonIdVideosPostResponses];
 
+export type uploadVideoApiV1LessonsLessonIdVideosUploadPostData = {
+    body: Body_upload_video_api_v1_lessons__lesson_id__videos_upload_post;
+    path: {
+        /**
+         * Lesson Id
+         */
+        lesson_id: string;
+    };
+    query?: never;
+    url: '/api/v1/lessons/{lesson_id}/videos/upload';
+};
+
+export type uploadVideoApiV1LessonsLessonIdVideosUploadPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type uploadVideoApiV1LessonsLessonIdVideosUploadPostError = uploadVideoApiV1LessonsLessonIdVideosUploadPostErrors[keyof uploadVideoApiV1LessonsLessonIdVideosUploadPostErrors];
+
+export type uploadVideoApiV1LessonsLessonIdVideosUploadPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: VideoResponse;
+};
+
+export type uploadVideoApiV1LessonsLessonIdVideosUploadPostResponse = uploadVideoApiV1LessonsLessonIdVideosUploadPostResponses[keyof uploadVideoApiV1LessonsLessonIdVideosUploadPostResponses];
+
 export type registerDocumentMetadataApiV1LessonsLessonIdDocumentsPostData = {
     body: DocumentCreate;
     path: {
@@ -7379,6 +9463,41 @@ export type uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponses = {
 };
 
 export type uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponse = uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponses[keyof uploadDocumentApiV1LessonsLessonIdDocumentsUploadPostResponses];
+
+export type streamVideoApiV1VideosVideoIdStreamGetData = {
+    body?: never;
+    path: {
+        /**
+         * Video Id
+         */
+        video_id: string;
+    };
+    query?: {
+        /**
+         * Token
+         *
+         * Optional access token for native HTML5 <video> playback.
+         */
+        token?: string | null;
+    };
+    url: '/api/v1/videos/{video_id}/stream';
+};
+
+export type streamVideoApiV1VideosVideoIdStreamGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type streamVideoApiV1VideosVideoIdStreamGetError = streamVideoApiV1VideosVideoIdStreamGetErrors[keyof streamVideoApiV1VideosVideoIdStreamGetErrors];
+
+export type streamVideoApiV1VideosVideoIdStreamGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
 
 export type deleteVideoApiV1VideosVideoIdDeleteData = {
     body?: never;
@@ -7714,6 +9833,66 @@ export type listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponses = {
 
 export type listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponse = listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponses[keyof listCourseQuestionsApiV1QuestionsCourseCourseIdGetResponses];
 
+export type scanCourseQuestionsFileApiV1QuestionsCourseCourseIdScanPostData = {
+    body: Body_scan_course_questions_file_api_v1_questions_course__course_id__scan_post;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/api/v1/questions/course/{course_id}/scan';
+};
+
+export type scanCourseQuestionsFileApiV1QuestionsCourseCourseIdScanPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type scanCourseQuestionsFileApiV1QuestionsCourseCourseIdScanPostError = scanCourseQuestionsFileApiV1QuestionsCourseCourseIdScanPostErrors[keyof scanCourseQuestionsFileApiV1QuestionsCourseCourseIdScanPostErrors];
+
+export type scanCourseQuestionsFileApiV1QuestionsCourseCourseIdScanPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: QuestionScanResponse;
+};
+
+export type scanCourseQuestionsFileApiV1QuestionsCourseCourseIdScanPostResponse = scanCourseQuestionsFileApiV1QuestionsCourseCourseIdScanPostResponses[keyof scanCourseQuestionsFileApiV1QuestionsCourseCourseIdScanPostResponses];
+
+export type bulkCreateCourseQuestionsApiV1QuestionsCourseCourseIdBulkPostData = {
+    body: QuestionBulkCreateRequest;
+    path: {
+        /**
+         * Course Id
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/api/v1/questions/course/{course_id}/bulk';
+};
+
+export type bulkCreateCourseQuestionsApiV1QuestionsCourseCourseIdBulkPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type bulkCreateCourseQuestionsApiV1QuestionsCourseCourseIdBulkPostError = bulkCreateCourseQuestionsApiV1QuestionsCourseCourseIdBulkPostErrors[keyof bulkCreateCourseQuestionsApiV1QuestionsCourseCourseIdBulkPostErrors];
+
+export type bulkCreateCourseQuestionsApiV1QuestionsCourseCourseIdBulkPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: QuestionBulkCreateResponse;
+};
+
+export type bulkCreateCourseQuestionsApiV1QuestionsCourseCourseIdBulkPostResponse = bulkCreateCourseQuestionsApiV1QuestionsCourseCourseIdBulkPostResponses[keyof bulkCreateCourseQuestionsApiV1QuestionsCourseCourseIdBulkPostResponses];
+
 export type deleteQuestionApiV1QuestionsQuestionIdDeleteData = {
     body?: never;
     path: {
@@ -8029,6 +10208,66 @@ export type removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQue
 
 export type removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteResponse = removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteResponses[keyof removeQuestionFromAssessmentApiV1AssessmentsAssessmentIdQuestionsQuestionIdDeleteResponses];
 
+export type addQuestionsToAssessmentBulkApiV1AssessmentsAssessmentIdQuestionsBulkPostData = {
+    body: AssessmentQuestionBulkAdd;
+    path: {
+        /**
+         * Assessment Id
+         */
+        assessment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/assessments/{assessment_id}/questions/bulk';
+};
+
+export type addQuestionsToAssessmentBulkApiV1AssessmentsAssessmentIdQuestionsBulkPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type addQuestionsToAssessmentBulkApiV1AssessmentsAssessmentIdQuestionsBulkPostError = addQuestionsToAssessmentBulkApiV1AssessmentsAssessmentIdQuestionsBulkPostErrors[keyof addQuestionsToAssessmentBulkApiV1AssessmentsAssessmentIdQuestionsBulkPostErrors];
+
+export type addQuestionsToAssessmentBulkApiV1AssessmentsAssessmentIdQuestionsBulkPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: AssessmentQuestionBulkAddResponse;
+};
+
+export type addQuestionsToAssessmentBulkApiV1AssessmentsAssessmentIdQuestionsBulkPostResponse = addQuestionsToAssessmentBulkApiV1AssessmentsAssessmentIdQuestionsBulkPostResponses[keyof addQuestionsToAssessmentBulkApiV1AssessmentsAssessmentIdQuestionsBulkPostResponses];
+
+export type listAssessmentSubmissionsApiV1AssessmentsAssessmentIdSubmissionsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Assessment Id
+         */
+        assessment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/assessments/{assessment_id}/submissions';
+};
+
+export type listAssessmentSubmissionsApiV1AssessmentsAssessmentIdSubmissionsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listAssessmentSubmissionsApiV1AssessmentsAssessmentIdSubmissionsGetError = listAssessmentSubmissionsApiV1AssessmentsAssessmentIdSubmissionsGetErrors[keyof listAssessmentSubmissionsApiV1AssessmentsAssessmentIdSubmissionsGetErrors];
+
+export type listAssessmentSubmissionsApiV1AssessmentsAssessmentIdSubmissionsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AssessmentSubmissionListResponse;
+};
+
+export type listAssessmentSubmissionsApiV1AssessmentsAssessmentIdSubmissionsGetResponse = listAssessmentSubmissionsApiV1AssessmentsAssessmentIdSubmissionsGetResponses[keyof listAssessmentSubmissionsApiV1AssessmentsAssessmentIdSubmissionsGetResponses];
+
 export type listAssessmentAttemptsApiV1AssessmentsAssessmentIdAttemptsGetData = {
     body?: never;
     path: {
@@ -8132,6 +10371,36 @@ export type getAttemptApiV1AttemptsAttemptIdGetResponses = {
 
 export type getAttemptApiV1AttemptsAttemptIdGetResponse = getAttemptApiV1AttemptsAttemptIdGetResponses[keyof getAttemptApiV1AttemptsAttemptIdGetResponses];
 
+export type recordAttemptViolationApiV1AttemptsAttemptIdViolationsPostData = {
+    body: AttemptViolationCreate;
+    path: {
+        /**
+         * Attempt Id
+         */
+        attempt_id: string;
+    };
+    query?: never;
+    url: '/api/v1/attempts/{attempt_id}/violations';
+};
+
+export type recordAttemptViolationApiV1AttemptsAttemptIdViolationsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type recordAttemptViolationApiV1AttemptsAttemptIdViolationsPostError = recordAttemptViolationApiV1AttemptsAttemptIdViolationsPostErrors[keyof recordAttemptViolationApiV1AttemptsAttemptIdViolationsPostErrors];
+
+export type recordAttemptViolationApiV1AttemptsAttemptIdViolationsPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AttemptViolationResponse;
+};
+
+export type recordAttemptViolationApiV1AttemptsAttemptIdViolationsPostResponse = recordAttemptViolationApiV1AttemptsAttemptIdViolationsPostResponses[keyof recordAttemptViolationApiV1AttemptsAttemptIdViolationsPostResponses];
+
 export type submitAttemptApiV1AttemptsAttemptIdSubmitPostData = {
     body: AttemptSubmitRequest;
     path: {
@@ -8161,6 +10430,36 @@ export type submitAttemptApiV1AttemptsAttemptIdSubmitPostResponses = {
 };
 
 export type submitAttemptApiV1AttemptsAttemptIdSubmitPostResponse = submitAttemptApiV1AttemptsAttemptIdSubmitPostResponses[keyof submitAttemptApiV1AttemptsAttemptIdSubmitPostResponses];
+
+export type getAttemptReviewApiV1AttemptsAttemptIdReviewGetData = {
+    body?: never;
+    path: {
+        /**
+         * Attempt Id
+         */
+        attempt_id: string;
+    };
+    query?: never;
+    url: '/api/v1/attempts/{attempt_id}/review';
+};
+
+export type getAttemptReviewApiV1AttemptsAttemptIdReviewGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getAttemptReviewApiV1AttemptsAttemptIdReviewGetError = getAttemptReviewApiV1AttemptsAttemptIdReviewGetErrors[keyof getAttemptReviewApiV1AttemptsAttemptIdReviewGetErrors];
+
+export type getAttemptReviewApiV1AttemptsAttemptIdReviewGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AttemptReviewResponse;
+};
+
+export type getAttemptReviewApiV1AttemptsAttemptIdReviewGetResponse = getAttemptReviewApiV1AttemptsAttemptIdReviewGetResponses[keyof getAttemptReviewApiV1AttemptsAttemptIdReviewGetResponses];
 
 export type getAssessmentResultApiV1AttemptsAttemptIdResultGetData = {
     body?: never;
@@ -8577,69 +10876,6 @@ export type getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetRe
 
 export type getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetResponse = getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetResponses[keyof getMonitoringAggregateApiV1MonitoringSessionsSessionIdAggregateGetResponses];
 
-export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostData = {
-    /**
-     * Payload
-     */
-    body?: GeminiAnalysisRequest | null;
-    path: {
-        /**
-         * Session Id
-         */
-        session_id: string;
-    };
-    query?: never;
-    url: '/api/v1/monitoring/sessions/{session_id}/analyze';
-};
-
-export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostError = analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostErrors[keyof analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostErrors];
-
-export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: GeminiAnalysisResponse;
-};
-
-export type analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponse = analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponses[keyof analyzeMonitoringSessionApiV1MonitoringSessionsSessionIdAnalyzePostResponses];
-
-export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetData = {
-    body?: never;
-    path: {
-        /**
-         * Session Id
-         */
-        session_id: string;
-    };
-    query?: never;
-    url: '/api/v1/monitoring/sessions/{session_id}/analyses';
-};
-
-export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetErrors = {
-    /**
-     * Validation Error
-     */
-    422: HTTPValidationError;
-};
-
-export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetError = listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetErrors[keyof listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetErrors];
-
-export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponses = {
-    /**
-     * Successful Response
-     */
-    200: MonitoringSessionAnalysesResponse;
-};
-
-export type listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponse = listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponses[keyof listMonitoringSessionAnalysesApiV1MonitoringSessionsSessionIdAnalysesGetResponses];
-
 export type stopMonitoringSessionApiV1MonitoringSessionsSessionIdStopPostData = {
     body: MonitoringSessionStop;
     path: {
@@ -8796,6 +11032,158 @@ export type listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponses = {
 };
 
 export type listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponse = listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponses[keyof listMonitoringAuditLogsApiV1MonitoringAuditLogsGetResponses];
+
+export type pollStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: {
+        /**
+         * After Id
+         */
+        after_id?: number | null;
+        /**
+         * Include Ice
+         */
+        include_ice?: boolean | null;
+    };
+    url: '/api/v1/monitoring/sessions/{session_id}/proctor-signals/student';
+};
+
+export type pollStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type pollStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentGetError = pollStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentGetErrors[keyof pollStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentGetErrors];
+
+export type pollStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: StudentProctorSignalPollResponse;
+};
+
+export type pollStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentGetResponse = pollStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentGetResponses[keyof pollStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentGetResponses];
+
+export type sendStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentPostData = {
+    body: StudentProctorSignalBatchCreate;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: {
+        /**
+         * Include Ice
+         */
+        include_ice?: boolean | null;
+    };
+    url: '/api/v1/monitoring/sessions/{session_id}/proctor-signals/student';
+};
+
+export type sendStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type sendStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentPostError = sendStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentPostErrors[keyof sendStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentPostErrors];
+
+export type sendStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: StudentProctorSignalSendResponse;
+};
+
+export type sendStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentPostResponse = sendStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentPostResponses[keyof sendStudentProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsStudentPostResponses];
+
+export type pollInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query: {
+        /**
+         * Watcher Id
+         */
+        watcher_id: string;
+        /**
+         * After Id
+         */
+        after_id?: number | null;
+        /**
+         * Include Ice
+         */
+        include_ice?: boolean | null;
+    };
+    url: '/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect';
+};
+
+export type pollInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type pollInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectGetError = pollInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectGetErrors[keyof pollInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectGetErrors];
+
+export type pollInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: WatcherProctorSignalPollResponse;
+};
+
+export type pollInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectGetResponse = pollInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectGetResponses[keyof pollInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectGetResponses];
+
+export type sendInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectPostData = {
+    body: WatcherProctorSignalBatchCreate;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: {
+        /**
+         * Include Ice
+         */
+        include_ice?: boolean | null;
+    };
+    url: '/api/v1/monitoring/sessions/{session_id}/proctor-signals/inspect';
+};
+
+export type sendInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type sendInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectPostError = sendInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectPostErrors[keyof sendInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectPostErrors];
+
+export type sendInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: WatcherProctorSignalSendResponse;
+};
+
+export type sendInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectPostResponse = sendInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectPostResponses[keyof sendInspectorProctorSignalsApiV1MonitoringSessionsSessionIdProctorSignalsInspectPostResponses];
 
 export type listTeacherClassesApiV1TeacherClassesGetData = {
     body?: never;
@@ -9229,3 +11617,526 @@ export type listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponses
 };
 
 export type listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponse = listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponses[keyof listInterventionsApiV1TeacherClassesClassIdInterventionsGetResponses];
+
+export type listClassroomSessionsApiV1ClassroomsSessionsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Class Id
+         */
+        class_id?: string | null;
+        /**
+         * Status
+         */
+        status?: ClassroomSessionStatus | null;
+        /**
+         * Scope
+         */
+        scope?: string;
+    };
+    url: '/api/v1/classrooms/sessions';
+};
+
+export type listClassroomSessionsApiV1ClassroomsSessionsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listClassroomSessionsApiV1ClassroomsSessionsGetError = listClassroomSessionsApiV1ClassroomsSessionsGetErrors[keyof listClassroomSessionsApiV1ClassroomsSessionsGetErrors];
+
+export type listClassroomSessionsApiV1ClassroomsSessionsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionListResponse;
+};
+
+export type listClassroomSessionsApiV1ClassroomsSessionsGetResponse = listClassroomSessionsApiV1ClassroomsSessionsGetResponses[keyof listClassroomSessionsApiV1ClassroomsSessionsGetResponses];
+
+export type createClassroomSessionApiV1ClassroomsSessionsPostData = {
+    body: ClassroomSessionCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/classrooms/sessions';
+};
+
+export type createClassroomSessionApiV1ClassroomsSessionsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type createClassroomSessionApiV1ClassroomsSessionsPostError = createClassroomSessionApiV1ClassroomsSessionsPostErrors[keyof createClassroomSessionApiV1ClassroomsSessionsPostErrors];
+
+export type createClassroomSessionApiV1ClassroomsSessionsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ClassroomSessionResponse;
+};
+
+export type createClassroomSessionApiV1ClassroomsSessionsPostResponse = createClassroomSessionApiV1ClassroomsSessionsPostResponses[keyof createClassroomSessionApiV1ClassroomsSessionsPostResponses];
+
+export type getClassroomSessionByCodeApiV1ClassroomsSessionsByCodeRoomCodeGetData = {
+    body?: never;
+    path: {
+        /**
+         * Room Code
+         */
+        room_code: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/by-code/{room_code}';
+};
+
+export type getClassroomSessionByCodeApiV1ClassroomsSessionsByCodeRoomCodeGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getClassroomSessionByCodeApiV1ClassroomsSessionsByCodeRoomCodeGetError = getClassroomSessionByCodeApiV1ClassroomsSessionsByCodeRoomCodeGetErrors[keyof getClassroomSessionByCodeApiV1ClassroomsSessionsByCodeRoomCodeGetErrors];
+
+export type getClassroomSessionByCodeApiV1ClassroomsSessionsByCodeRoomCodeGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionDetailResponse;
+};
+
+export type getClassroomSessionByCodeApiV1ClassroomsSessionsByCodeRoomCodeGetResponse = getClassroomSessionByCodeApiV1ClassroomsSessionsByCodeRoomCodeGetResponses[keyof getClassroomSessionByCodeApiV1ClassroomsSessionsByCodeRoomCodeGetResponses];
+
+export type deleteClassroomSessionApiV1ClassroomsSessionsSessionIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}';
+};
+
+export type deleteClassroomSessionApiV1ClassroomsSessionsSessionIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type deleteClassroomSessionApiV1ClassroomsSessionsSessionIdDeleteError = deleteClassroomSessionApiV1ClassroomsSessionsSessionIdDeleteErrors[keyof deleteClassroomSessionApiV1ClassroomsSessionsSessionIdDeleteErrors];
+
+export type deleteClassroomSessionApiV1ClassroomsSessionsSessionIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type deleteClassroomSessionApiV1ClassroomsSessionsSessionIdDeleteResponse = deleteClassroomSessionApiV1ClassroomsSessionsSessionIdDeleteResponses[keyof deleteClassroomSessionApiV1ClassroomsSessionsSessionIdDeleteResponses];
+
+export type getClassroomSessionApiV1ClassroomsSessionsSessionIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}';
+};
+
+export type getClassroomSessionApiV1ClassroomsSessionsSessionIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type getClassroomSessionApiV1ClassroomsSessionsSessionIdGetError = getClassroomSessionApiV1ClassroomsSessionsSessionIdGetErrors[keyof getClassroomSessionApiV1ClassroomsSessionsSessionIdGetErrors];
+
+export type getClassroomSessionApiV1ClassroomsSessionsSessionIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionDetailResponse;
+};
+
+export type getClassroomSessionApiV1ClassroomsSessionsSessionIdGetResponse = getClassroomSessionApiV1ClassroomsSessionsSessionIdGetResponses[keyof getClassroomSessionApiV1ClassroomsSessionsSessionIdGetResponses];
+
+export type updateClassroomSessionApiV1ClassroomsSessionsSessionIdPatchData = {
+    body: ClassroomSessionUpdate;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}';
+};
+
+export type updateClassroomSessionApiV1ClassroomsSessionsSessionIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateClassroomSessionApiV1ClassroomsSessionsSessionIdPatchError = updateClassroomSessionApiV1ClassroomsSessionsSessionIdPatchErrors[keyof updateClassroomSessionApiV1ClassroomsSessionsSessionIdPatchErrors];
+
+export type updateClassroomSessionApiV1ClassroomsSessionsSessionIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionResponse;
+};
+
+export type updateClassroomSessionApiV1ClassroomsSessionsSessionIdPatchResponse = updateClassroomSessionApiV1ClassroomsSessionsSessionIdPatchResponses[keyof updateClassroomSessionApiV1ClassroomsSessionsSessionIdPatchResponses];
+
+export type enterClassroomLobbyApiV1ClassroomsSessionsSessionIdLobbyPostData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/lobby';
+};
+
+export type enterClassroomLobbyApiV1ClassroomsSessionsSessionIdLobbyPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type enterClassroomLobbyApiV1ClassroomsSessionsSessionIdLobbyPostError = enterClassroomLobbyApiV1ClassroomsSessionsSessionIdLobbyPostErrors[keyof enterClassroomLobbyApiV1ClassroomsSessionsSessionIdLobbyPostErrors];
+
+export type enterClassroomLobbyApiV1ClassroomsSessionsSessionIdLobbyPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionDetailResponse;
+};
+
+export type enterClassroomLobbyApiV1ClassroomsSessionsSessionIdLobbyPostResponse = enterClassroomLobbyApiV1ClassroomsSessionsSessionIdLobbyPostResponses[keyof enterClassroomLobbyApiV1ClassroomsSessionsSessionIdLobbyPostResponses];
+
+export type startClassroomSessionApiV1ClassroomsSessionsSessionIdStartPostData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/start';
+};
+
+export type startClassroomSessionApiV1ClassroomsSessionsSessionIdStartPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type startClassroomSessionApiV1ClassroomsSessionsSessionIdStartPostError = startClassroomSessionApiV1ClassroomsSessionsSessionIdStartPostErrors[keyof startClassroomSessionApiV1ClassroomsSessionsSessionIdStartPostErrors];
+
+export type startClassroomSessionApiV1ClassroomsSessionsSessionIdStartPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionDetailResponse;
+};
+
+export type startClassroomSessionApiV1ClassroomsSessionsSessionIdStartPostResponse = startClassroomSessionApiV1ClassroomsSessionsSessionIdStartPostResponses[keyof startClassroomSessionApiV1ClassroomsSessionsSessionIdStartPostResponses];
+
+export type joinClassroomSessionApiV1ClassroomsSessionsSessionIdJoinPostData = {
+    /**
+     * Payload
+     */
+    body?: ClassroomMediaStateUpdate | null;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/join';
+};
+
+export type joinClassroomSessionApiV1ClassroomsSessionsSessionIdJoinPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type joinClassroomSessionApiV1ClassroomsSessionsSessionIdJoinPostError = joinClassroomSessionApiV1ClassroomsSessionsSessionIdJoinPostErrors[keyof joinClassroomSessionApiV1ClassroomsSessionsSessionIdJoinPostErrors];
+
+export type joinClassroomSessionApiV1ClassroomsSessionsSessionIdJoinPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionDetailResponse;
+};
+
+export type joinClassroomSessionApiV1ClassroomsSessionsSessionIdJoinPostResponse = joinClassroomSessionApiV1ClassroomsSessionsSessionIdJoinPostResponses[keyof joinClassroomSessionApiV1ClassroomsSessionsSessionIdJoinPostResponses];
+
+export type updateClassroomMediaStateApiV1ClassroomsSessionsSessionIdMediaStatePatchData = {
+    body: ClassroomMediaStateUpdate;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/media-state';
+};
+
+export type updateClassroomMediaStateApiV1ClassroomsSessionsSessionIdMediaStatePatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type updateClassroomMediaStateApiV1ClassroomsSessionsSessionIdMediaStatePatchError = updateClassroomMediaStateApiV1ClassroomsSessionsSessionIdMediaStatePatchErrors[keyof updateClassroomMediaStateApiV1ClassroomsSessionsSessionIdMediaStatePatchErrors];
+
+export type updateClassroomMediaStateApiV1ClassroomsSessionsSessionIdMediaStatePatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomParticipantResponse;
+};
+
+export type updateClassroomMediaStateApiV1ClassroomsSessionsSessionIdMediaStatePatchResponse = updateClassroomMediaStateApiV1ClassroomsSessionsSessionIdMediaStatePatchResponses[keyof updateClassroomMediaStateApiV1ClassroomsSessionsSessionIdMediaStatePatchResponses];
+
+export type leaveClassroomSessionApiV1ClassroomsSessionsSessionIdLeavePostData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/leave';
+};
+
+export type leaveClassroomSessionApiV1ClassroomsSessionsSessionIdLeavePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type leaveClassroomSessionApiV1ClassroomsSessionsSessionIdLeavePostError = leaveClassroomSessionApiV1ClassroomsSessionsSessionIdLeavePostErrors[keyof leaveClassroomSessionApiV1ClassroomsSessionsSessionIdLeavePostErrors];
+
+export type leaveClassroomSessionApiV1ClassroomsSessionsSessionIdLeavePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionDetailResponse;
+};
+
+export type leaveClassroomSessionApiV1ClassroomsSessionsSessionIdLeavePostResponse = leaveClassroomSessionApiV1ClassroomsSessionsSessionIdLeavePostResponses[keyof leaveClassroomSessionApiV1ClassroomsSessionsSessionIdLeavePostResponses];
+
+export type endClassroomSessionApiV1ClassroomsSessionsSessionIdEndPostData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/end';
+};
+
+export type endClassroomSessionApiV1ClassroomsSessionsSessionIdEndPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type endClassroomSessionApiV1ClassroomsSessionsSessionIdEndPostError = endClassroomSessionApiV1ClassroomsSessionsSessionIdEndPostErrors[keyof endClassroomSessionApiV1ClassroomsSessionsSessionIdEndPostErrors];
+
+export type endClassroomSessionApiV1ClassroomsSessionsSessionIdEndPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionDetailResponse;
+};
+
+export type endClassroomSessionApiV1ClassroomsSessionsSessionIdEndPostResponse = endClassroomSessionApiV1ClassroomsSessionsSessionIdEndPostResponses[keyof endClassroomSessionApiV1ClassroomsSessionsSessionIdEndPostResponses];
+
+export type cancelClassroomSessionApiV1ClassroomsSessionsSessionIdCancelPostData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/cancel';
+};
+
+export type cancelClassroomSessionApiV1ClassroomsSessionsSessionIdCancelPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type cancelClassroomSessionApiV1ClassroomsSessionsSessionIdCancelPostError = cancelClassroomSessionApiV1ClassroomsSessionsSessionIdCancelPostErrors[keyof cancelClassroomSessionApiV1ClassroomsSessionsSessionIdCancelPostErrors];
+
+export type cancelClassroomSessionApiV1ClassroomsSessionsSessionIdCancelPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSessionResponse;
+};
+
+export type cancelClassroomSessionApiV1ClassroomsSessionsSessionIdCancelPostResponse = cancelClassroomSessionApiV1ClassroomsSessionsSessionIdCancelPostResponses[keyof cancelClassroomSessionApiV1ClassroomsSessionsSessionIdCancelPostResponses];
+
+export type listClassroomMessagesApiV1ClassroomsSessionsSessionIdMessagesGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/messages';
+};
+
+export type listClassroomMessagesApiV1ClassroomsSessionsSessionIdMessagesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type listClassroomMessagesApiV1ClassroomsSessionsSessionIdMessagesGetError = listClassroomMessagesApiV1ClassroomsSessionsSessionIdMessagesGetErrors[keyof listClassroomMessagesApiV1ClassroomsSessionsSessionIdMessagesGetErrors];
+
+export type listClassroomMessagesApiV1ClassroomsSessionsSessionIdMessagesGetResponses = {
+    /**
+     * Response List Classroom Messages Api V1 Classrooms Sessions  Session Id  Messages Get
+     *
+     * Successful Response
+     */
+    200: Array<ClassroomChatMessageResponse>;
+};
+
+export type listClassroomMessagesApiV1ClassroomsSessionsSessionIdMessagesGetResponse = listClassroomMessagesApiV1ClassroomsSessionsSessionIdMessagesGetResponses[keyof listClassroomMessagesApiV1ClassroomsSessionsSessionIdMessagesGetResponses];
+
+export type sendClassroomMessageApiV1ClassroomsSessionsSessionIdMessagesPostData = {
+    body: ClassroomChatMessageCreate;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/messages';
+};
+
+export type sendClassroomMessageApiV1ClassroomsSessionsSessionIdMessagesPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type sendClassroomMessageApiV1ClassroomsSessionsSessionIdMessagesPostError = sendClassroomMessageApiV1ClassroomsSessionsSessionIdMessagesPostErrors[keyof sendClassroomMessageApiV1ClassroomsSessionsSessionIdMessagesPostErrors];
+
+export type sendClassroomMessageApiV1ClassroomsSessionsSessionIdMessagesPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ClassroomChatMessageResponse;
+};
+
+export type sendClassroomMessageApiV1ClassroomsSessionsSessionIdMessagesPostResponse = sendClassroomMessageApiV1ClassroomsSessionsSessionIdMessagesPostResponses[keyof sendClassroomMessageApiV1ClassroomsSessionsSessionIdMessagesPostResponses];
+
+export type pollClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: {
+        /**
+         * After Id
+         */
+        after_id?: number | null;
+    };
+    url: '/api/v1/classrooms/sessions/{session_id}/signals';
+};
+
+export type pollClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type pollClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsGetError = pollClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsGetErrors[keyof pollClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsGetErrors];
+
+export type pollClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSignalPollResponse;
+};
+
+export type pollClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsGetResponse = pollClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsGetResponses[keyof pollClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsGetResponses];
+
+export type sendClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsPostData = {
+    body: ClassroomSignalBatchCreate;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/classrooms/sessions/{session_id}/signals';
+};
+
+export type sendClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type sendClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsPostError = sendClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsPostErrors[keyof sendClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsPostErrors];
+
+export type sendClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ClassroomSignalSendResponse;
+};
+
+export type sendClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsPostResponse = sendClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsPostResponses[keyof sendClassroomSignalsApiV1ClassroomsSessionsSessionIdSignalsPostResponses];

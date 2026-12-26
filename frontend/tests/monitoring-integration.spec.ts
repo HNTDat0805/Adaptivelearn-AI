@@ -25,7 +25,7 @@ const USER_PROFILE = {
   created_at: "2026-10-01T00:00:00Z",
 }
 
-test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
+test.describe("MediaPipe AI Monitoring Frontend Integration", () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
   test.beforeEach(async ({ page }) => {
@@ -70,8 +70,6 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
           head_yaw_threshold_degrees: 22,
           head_pitch_threshold_degrees: 20,
           confidence_threshold: 0.5,
-          gemini_analysis_enabled: true,
-          gemini_analysis_interval_seconds: 60,
           retention_days: 90,
         },
       })
@@ -245,7 +243,7 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
     expect(ingestedSignals.length).toBeGreaterThanOrEqual(1)
   })
 
-  test("Teacher Intelligence Dashboard displays timeline, deterministic summary, hides Gemini UI, and has zero cheating labels", async ({
+  test("Teacher Intelligence Dashboard displays timeline, deterministic summary, and has zero cheating labels", async ({
     page,
   }) => {
     await page.route("**/api/v1/auth/me", async (route) => {
@@ -368,9 +366,6 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
                 anomalies_detected: ["MULTIPLE_FACES_DETECTED"],
                 observation_status: "OBSERVATION_REQUIRES_ATTENTION",
                 average_confidence: 0.91,
-                latest_gemini_status: "COMPLETED",
-                latest_gemini_summary:
-                  "Phiên thi ổn định, ghi nhận 1 sự kiện nhiều khuôn mặt ngắn.",
               },
             ],
             active_alerts: [],
@@ -404,10 +399,6 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
               multiple_faces_count: 1,
               head_direction_changes: 2,
               off_screen_gaze_seconds: 6.5,
-              latest_gemini_status: "COMPLETED",
-              latest_gemini_summary:
-                "Phiên thi ổn định, ghi nhận 1 sự kiện nhiều khuôn mặt ngắn.",
-              latest_gemini_analyzed_at: new Date().toISOString(),
             },
           ],
         })
@@ -446,109 +437,51 @@ test.describe("MediaPipe + Gemini AI Monitoring Frontend Integration", () => {
       },
     )
     await page.route(
-      `**/api/v1/monitoring/sessions/${SESSION_ID}/analyses`,
+      `**/api/v1/monitoring/sessions/${SESSION_ID}/aggregate`,
       async (route) => {
         await route.fulfill({
           json: {
+            id: "agg-1",
             session_id: SESSION_ID,
-            aggregate: {
-              id: "agg-1",
-              session_id: SESSION_ID,
-              attempt_id: ATTEMPT_ID,
-              student_id: STUDENT_ID,
-              window_start: new Date(Date.now() - 60000).toISOString(),
-              window_end: new Date().toISOString(),
-              total_monitoring_duration_seconds: 60,
-              face_presence_duration_seconds: 54,
-              no_face_duration_seconds: 6,
-              multiple_face_occurrences: 1,
-              head_direction_changes: 2,
-              possible_off_screen_gaze_duration_seconds: 6.5,
-              average_detection_confidence: 0.91,
-              camera_availability_ratio: 1,
-              low_confidence_count: 0,
-              total_events_count: 8,
-              observation_data_quality: "HIGH",
-              observation_status: "OBSERVATION_REQUIRES_ATTENTION",
-              event_counts: {
-                FACE_PRESENT: 5,
-                MULTIPLE_FACES_DETECTED: 1,
-              },
-              head_direction_distribution: { forward: 4, right: 2 },
-              timeline_segments: [
-                {
-                  status: "FACE_PRESENT",
-                  start: new Date(Date.now() - 60000).toISOString(),
-                  end: new Date(Date.now() - 10000).toISOString(),
-                  duration_seconds: 50,
-                  events_count: 6,
-                },
-                {
-                  status: "MULTIPLE_FACES_DETECTED",
-                  start: new Date(Date.now() - 10000).toISOString(),
-                  end: new Date().toISOString(),
-                  duration_seconds: 10,
-                  events_count: 2,
-                },
-              ],
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
+            attempt_id: ATTEMPT_ID,
+            student_id: STUDENT_ID,
+            window_start: new Date(Date.now() - 60000).toISOString(),
+            window_end: new Date().toISOString(),
+            total_monitoring_duration_seconds: 60,
+            face_presence_duration_seconds: 54,
+            no_face_duration_seconds: 6,
+            multiple_face_occurrences: 1,
+            head_direction_changes: 2,
+            possible_off_screen_gaze_duration_seconds: 6.5,
+            average_detection_confidence: 0.91,
+            camera_availability_ratio: 1,
+            low_confidence_count: 0,
+            total_events_count: 8,
+            observation_data_quality: "HIGH",
+            observation_status: "OBSERVATION_REQUIRES_ATTENTION",
+            event_counts: {
+              FACE_PRESENT: 5,
+              MULTIPLE_FACES_DETECTED: 1,
             },
-            analyses: [
+            head_direction_distribution: { forward: 4, right: 2 },
+            timeline_segments: [
               {
-                id: "gem-1",
-                session_id: SESSION_ID,
-                aggregate_id: "agg-1",
-                student_id: STUDENT_ID,
-                requested_by_user_id: STUDENT_ID,
-                status: "COMPLETED",
-                model_name: "gemini-2.5-flash",
-                prompt_version: "v1.0-observational",
-                input_payload_bytes: 512,
-                analysis_summary:
-                  "Phiên thi có tín hiệu nhiều khuôn mặt xuất hiện ngắn cần xem xét.",
-                structured_output: {
-                  session_id: SESSION_ID,
-                  analysis_summary:
-                    "Phiên thi có tín hiệu nhiều khuôn mặt xuất hiện ngắn cần xem xét.",
-                  observations: [
-                    {
-                      event_type: "MULTIPLE_FACES_DETECTED",
-                      frequency: 1,
-                      time_range: {
-                        start: "2026-11-21T08:00:00Z",
-                        end: "2026-11-21T08:00:10Z",
-                      },
-                      confidence: 0.89,
-                      interpretation: "Có thêm người đi ngang qua khung hình.",
-                    },
-                  ],
-                  engagement_signals: {
-                    face_presence: "Ổn định 90% thời lượng.",
-                    head_direction: "Chủ yếu nhìn thẳng.",
-                    possible_off_screen_gaze:
-                      "Ước lượng ngắn, chưa hiệu chuẩn.",
-                    data_quality: "HIGH",
-                  },
-                  recommendations: [
-                    {
-                      action: "Trao đổi kiểm tra bối cảnh không gian làm bài",
-                      reason: "Xuất hiện tín hiệu đơn lẻ 1 lần.",
-                      priority: "low",
-                    },
-                  ],
-                  limitations: [
-                    "Không kết luận gian lận chỉ từ tín hiệu hình ảnh.",
-                  ],
-                },
-                observation_status: "OBSERVATION_REQUIRES_ATTENTION",
-                retry_count: 0,
-                latency_ms: 420,
-                analyzed_at: new Date().toISOString(),
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
+                status: "FACE_PRESENT",
+                start: new Date(Date.now() - 60000).toISOString(),
+                end: new Date(Date.now() - 10000).toISOString(),
+                duration_seconds: 50,
+                events_count: 6,
+              },
+              {
+                status: "MULTIPLE_FACES_DETECTED",
+                start: new Date(Date.now() - 10000).toISOString(),
+                end: new Date().toISOString(),
+                duration_seconds: 10,
+                events_count: 2,
               },
             ],
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
           },
         })
       },

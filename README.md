@@ -88,7 +88,7 @@ graph TD
 | **Authentication & RBAC** | Argon2id password hashing, HS256 JWT tokens, Redis token revocation blacklist, and role permissions. | ✅ Implemented |
 | **Student Learning Experience** | Student dashboard, sequential curriculum progression, study history, and lesson progress idempotency. | ✅ Implemented |
 | **Learning Analytics** | Descriptive score/accuracy tracking, response latency, lesson completion metrics, engagement streaks, and cohort trends. | ✅ Implemented |
-| **AI Attention Monitoring** | Non-accusatory webcam and focus telemetry (MediaPipe WASM, optional Gemini observational summary) for educator review. | ⚠️ Local/Mocked (Live Gemini/Cam Unverified) |
+| **AI Attention Monitoring** | Non-accusatory webcam and focus telemetry (MediaPipe WASM) for educator review. | ⚠️ Local/Mocked (Live Cam Unverified) |
 | **Teacher Intelligence** | Real-time educator cockpit, cohort struggle alerts, actionable interventions, and live WebSocket telemetry. | ✅ Implemented |
 | **Production Hardening** | Fail-fast config, HTTP security headers, Redis rate limiting, audit logs, and manual data retention purge. | ✅ Implemented (Manual Retention) |
 | **Deployment & Release** | Multi-stage Docker builds, Caddy 2.10 reverse proxy, staging/production isolation, rollback, and backup/restore scripts. | ⚠️ Local Stack Verified (Remote CD Unverified) |

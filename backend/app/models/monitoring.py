@@ -1,7 +1,7 @@
 """SQLAlchemy 2.0 domain persistence entities for Phase 9 AI Observational Monitoring.
 
 Implements MonitoringSession, ObservationSignal, MonitoringAggregate,
-GeminiAnalysis, MonitoringConfiguration, and MonitoringAuditLog models.
+MonitoringConfiguration, and MonitoringAuditLog models.
 Strict Invariant: All signals are strictly observational telemetry for human review.
 Automated cheating accusations and penalties are strictly prohibited.
 """
@@ -151,16 +151,6 @@ class ObservationStatus(StrEnum):
     MONITORING_UNAVAILABLE = "MONITORING_UNAVAILABLE"
 
 
-class GeminiAnalysisStatus(StrEnum):
-    """Execution status of a persisted Gemini AI monitoring analysis run."""
-
-    PENDING = "PENDING"
-    COMPLETED = "COMPLETED"
-    FAILED = "FAILED"
-    SKIPPED_DISABLED = "SKIPPED_DISABLED"
-    CIRCUIT_OPEN = "CIRCUIT_OPEN"
-
-
 class MonitoringSession(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     """Monitors telemetry associated with an assessment attempt or classroom session."""
 
@@ -266,13 +256,6 @@ class MonitoringSession(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="session",
         cascade="all, delete-orphan",
         order_by="MonitoringAggregate.window_end",
-        lazy="selectin",
-    )
-    gemini_analyses: Mapped[list["GeminiAnalysis"]] = relationship(
-        "GeminiAnalysis",
-        back_populates="session",
-        cascade="all, delete-orphan",
-        order_by="GeminiAnalysis.created_at",
         lazy="selectin",
     )
 
@@ -481,105 +464,6 @@ class MonitoringAggregate(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
 
 
-class GeminiAnalysis(Base, UUIDPrimaryKeyMixin, TimestampMixin):
-    """Persisted structured Google Gemini temporal analysis over session aggregates."""
-
-    __tablename__ = "gemini_analyses"
-
-    session_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("monitoring_sessions.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-    )
-    aggregate_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("monitoring_aggregates.id", ondelete="SET NULL"),
-        index=True,
-        nullable=True,
-    )
-    student_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-    )
-    requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        index=True,
-        nullable=True,
-    )
-    status: Mapped[str] = mapped_column(
-        String(32),
-        default=GeminiAnalysisStatus.PENDING.value,
-        index=True,
-        nullable=False,
-    )
-    model_name: Mapped[str] = mapped_column(
-        String(100),
-        nullable=False,
-    )
-    prompt_version: Mapped[str] = mapped_column(
-        String(32),
-        default="v1.0",
-        nullable=False,
-    )
-    input_payload_bytes: Mapped[int] = mapped_column(
-        Integer,
-        default=0,
-        nullable=False,
-    )
-    input_snapshot: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONType,
-        nullable=True,
-    )
-    analysis_summary: Mapped[str | None] = mapped_column(
-        Text,
-        nullable=True,
-    )
-    structured_output: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONType,
-        nullable=True,
-    )
-    observation_status: Mapped[str | None] = mapped_column(
-        String(64),
-        nullable=True,
-    )
-    error_code: Mapped[str | None] = mapped_column(
-        String(64),
-        nullable=True,
-    )
-    error_message: Mapped[str | None] = mapped_column(
-        Text,
-        nullable=True,
-    )
-    retry_count: Mapped[int] = mapped_column(
-        Integer,
-        default=0,
-        nullable=False,
-    )
-    latency_ms: Mapped[float | None] = mapped_column(
-        Float,
-        nullable=True,
-    )
-    analyzed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-
-    __table_args__ = (
-        Index("ix_gemini_analyses_session_created", "session_id", "created_at"),
-        Index("ix_gemini_analyses_status_created", "status", "created_at"),
-    )
-
-    session: Mapped["MonitoringSession"] = relationship(
-        "MonitoringSession",
-        back_populates="gemini_analyses",
-        lazy="selectin",
-    )
-
-
 class MonitoringConfiguration(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     """Centralized platform or per-class threshold configuration for AI monitoring."""
 
@@ -630,16 +514,6 @@ class MonitoringConfiguration(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     confidence_threshold: Mapped[float] = mapped_column(
         Float,
         default=0.5,
-        nullable=False,
-    )
-    gemini_analysis_enabled: Mapped[bool] = mapped_column(
-        Boolean,
-        default=False,
-        nullable=False,
-    )
-    gemini_analysis_interval_seconds: Mapped[float] = mapped_column(
-        Float,
-        default=60.0,
         nullable=False,
     )
     retention_days: Mapped[int] = mapped_column(

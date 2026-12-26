@@ -2,7 +2,7 @@
 
 Coordinates session lifecycle (start/pause/resume/stop), validated telemetry
 ingestion with deduplication & rate limiting, deterministic event aggregation,
-Gemini temporal analysis, configuration resolution, retention purge, and audit logging.
+configuration resolution, retention purge, and audit logging.
 """
 
 import asyncio
@@ -32,8 +32,6 @@ from backend.app.models.classroom import ClassroomSessionStatus
 from backend.app.models.course import Enrollment, EnrollmentStatus
 from backend.app.models.monitoring import (
     CameraState,
-    GeminiAnalysis,
-    GeminiAnalysisStatus,
     MonitoringAggregate,
     MonitoringAuditLog,
     MonitoringEventType,
@@ -55,15 +53,12 @@ from backend.app.schemas.classroom import (
 )
 from backend.app.schemas.monitoring import (
     SUPPORTED_OBSERVATION_QUALITIES,
-    GeminiAnalysisResponse,
-    GeminiStructuredAnalysisOutput,
     MonitoringAggregateResponse,
     MonitoringAuditLogResponse,
     MonitoringConfigurationResponse,
     MonitoringConfigurationUpdate,
     MonitoringEventListResponse,
     MonitoringEventResponse,
-    MonitoringSessionAnalysesResponse,
     MonitoringSessionDetailResponse,
     MonitoringSummaryResponse,
     MonitoringVersionInfoResponse,
@@ -85,10 +80,6 @@ from backend.app.services.monitoring.detectors import (
     evaluate_signal_eligibility,
     find_finalizable_anomalies,
     is_recovery_confirmed,
-)
-from backend.app.services.monitoring.gemini_client import (
-    GeminiMonitoringAnalyzer,
-    UrllibGeminiTransport,
 )
 from backend.app.services.teacher_realtime import teacher_realtime_manager
 
@@ -174,7 +165,7 @@ def _build_config_snapshot(
 
 
 class MonitoringService:
-    """Manages monitoring lifecycle, telemetry ingestion, and Gemini analysis."""
+    """Manages monitoring lifecycle, telemetry ingestion, and aggregation."""
 
     def __init__(
         self,
@@ -182,7 +173,6 @@ class MonitoringService:
         settings: Settings | None = None,
         *,
         redis_svc: RedisService | None = None,
-        gemini_analyzer: GeminiMonitoringAnalyzer | None = None,
     ) -> None:
         self._session = session
         self._settings = settings or get_settings()
@@ -190,16 +180,13 @@ class MonitoringService:
         self._redis = redis_svc
         self._local_rate_buckets: dict[str, int] = _PROCESS_LOCAL_RATE_BUCKETS
 
-        # Initialize detector, aggregator, and Gemini analysis pipelines
+        # Initialize detector and aggregator pipelines
         self._camera_detector = CameraStateDetector(self._settings)
         self._face_detector = FacePresenceDetector(self._settings)
         self._gaze_detector = GazeAttentionDetector(self._settings)
         self._focus_detector = BrowserFocusDetector(self._settings)
         self._anomaly_aggregator = AnomalyAggregator(self._settings)
         self._event_aggregator = EventAggregationService(self._settings)
-        self._gemini_analyzer = gemini_analyzer or GeminiMonitoringAnalyzer(
-            settings=self._settings
-        )
 
     # ==========================================================================
     # SESSION LIFECYCLE
@@ -1469,17 +1456,11 @@ class MonitoringService:
                         exc,
                     )
 
-            # Post-commit aggregate snapshot + optional Gemini summary
+            # Post-commit aggregate snapshot
             if saved_signals and selected_specs:
-                primary_sig = selected_specs[0][0]
-                for sel_sig, _ in selected_specs:
-                    if sel_sig.signal_type in self._SYNTHESIZED_ANOMALY_TYPES:
-                        primary_sig = sel_sig
-                        break
-                await self._run_realtime_anomaly_analysis(
+                await self._refresh_realtime_aggregate(
                     mon_session=mon_session,
                     class_id=primary_class_id,
-                    trigger_signal=primary_sig,
                 )
 
             return saved_signals
@@ -1838,33 +1819,13 @@ class MonitoringService:
         }
         return max(specs, key=lambda item: priority_rank.get(item[1][1], 0))
 
-    def _can_auto_invoke_gemini_realtime(self) -> bool:
-        """Return True if automatic real-time Gemini calls can execute safely."""
-        if (
-            not self._settings.MONITORING_AUTO_ANALYZE_ON_ANOMALY
-            or not self._settings.is_gemini_monitoring_enabled
-        ):
-            return False
-        transport = getattr(self._gemini_analyzer, "_transport", None)
-        api_key = (self._settings.gemini_api_key_unmasked or "").strip()
-        if isinstance(transport, UrllibGeminiTransport) and (
-            not api_key or "fakeunitkey" in api_key.lower()
-        ):
-            return False
-        return True
-
-    async def _run_realtime_anomaly_analysis(
+    async def _refresh_realtime_aggregate(
         self,
         *,
         mon_session: MonitoringSession,
         class_id: uuid.UUID | None,
-        trigger_signal: ObservationSignal,
-    ) -> tuple[MonitoringAggregate | None, str | None]:
-        """Automatically update session aggregate and run Gemini analysis in real time
-        when an anomaly signal is detected, without waiting for manual teacher click.
-        """
-        saved_agg: MonitoringAggregate | None = None
-        analysis_summary: str | None = None
+    ) -> MonitoringAggregate | None:
+        """Recompute and persist the session aggregate on anomaly signals."""
         try:
             cfg = await self.get_effective_config(class_id=class_id)
             all_signals = await self._repo.list_all_signals_by_session_ordered(
@@ -1876,75 +1837,14 @@ class MonitoringService:
                 face_absence_threshold=cfg.face_absence_threshold_seconds,
                 off_screen_threshold=cfg.off_screen_gaze_threshold_seconds,
             )
-            saved_agg = await self._repo.save_aggregate(agg)
-
-            if (
-                trigger_signal.signal_type in self._SYNTHESIZED_ANOMALY_TYPES
-                and self._can_auto_invoke_gemini_realtime()
-                and cfg.gemini_analysis_enabled
-            ):
-                latest = await self._repo.get_latest_gemini_analysis(mon_session.id)
-                if (
-                    latest is not None
-                    and latest.status == GeminiAnalysisStatus.COMPLETED.value
-                ):
-                    elapsed = (
-                        datetime.now(UTC) - _as_utc(latest.created_at)
-                    ).total_seconds()
-                    if elapsed < cfg.gemini_analysis_interval_seconds:
-                        analysis_summary = latest.analysis_summary
-                        return saved_agg, analysis_summary
-
-                outcome = await self._gemini_analyzer.analyze_session(
-                    mon_session,
-                    saved_agg,
-                    all_signals,
-                    enabled_override=cfg.gemini_analysis_enabled,
-                )
-                if outcome.status == GeminiAnalysisStatus.COMPLETED.value:
-                    record = GeminiAnalysis(
-                        session_id=mon_session.id,
-                        aggregate_id=saved_agg.id,
-                        student_id=mon_session.student_id,
-                        requested_by_user_id=None,
-                        status=outcome.status,
-                        model_name=outcome.model_name,
-                        prompt_version=outcome.prompt_version,
-                        input_payload_bytes=outcome.input_payload_bytes,
-                        input_snapshot=outcome.input_snapshot,
-                        analysis_summary=outcome.analysis_summary,
-                        structured_output=(
-                            outcome.structured_output.model_dump(mode="json")
-                            if outcome.structured_output is not None
-                            else None
-                        ),
-                        observation_status=saved_agg.observation_status,
-                        error_code=outcome.error_code,
-                        error_message=outcome.error_message,
-                        retry_count=outcome.retry_count,
-                        latency_ms=outcome.latency_ms,
-                        analyzed_at=datetime.now(UTC),
-                    )
-                    saved_analysis = await self._repo.save_gemini_analysis(record)
-                    analysis_summary = saved_analysis.analysis_summary
-                    await self._record_audit(
-                        actor_user_id=None,
-                        session_id=mon_session.id,
-                        action="AUTO_GEMINI_ANALYSIS_ON_ANOMALY",
-                        resource_type="GeminiAnalysis",
-                        resource_id=str(saved_analysis.id),
-                        metadata={
-                            "status": saved_analysis.status,
-                            "trigger_signal": trigger_signal.signal_type,
-                        },
-                    )
+            return await self._repo.save_aggregate(agg)
         except Exception as exc:
             logger.warning(
-                "realtime_anomaly_auto_analysis_failed session_id=%s error=%s",
+                "realtime_aggregate_refresh_failed session_id=%s error=%s",
                 mon_session.id,
                 exc,
             )
-        return saved_agg, analysis_summary
+            return None
 
     @staticmethod
     def _to_signal_create_view(
@@ -2645,227 +2545,6 @@ class MonitoringService:
                 exc,
             )
 
-    async def _dispatch_classroom_attention_notices(
-        self,
-        *,
-        mon_session: MonitoringSession,
-        saved_signals: list[ObservationSignal],
-    ) -> None:
-        """Evaluate classroom anomalies, auto-analyze, and push notices to host."""
-        if mon_session.classroom_session_id is None:
-            return
-
-        cs, _ = await self._repo.get_classroom_context_for_ingest(
-            mon_session.classroom_session_id,
-            mon_session.student_id,
-        )
-        class_id = cs.class_id if cs is not None else None
-        host_id = cs.host_id if cs is not None else None
-
-        if class_id is not None:
-            await self._apply_recovery_transitions(
-                mon_session=mon_session,
-                saved_signals=saved_signals,
-                class_ids=[class_id],
-                classroom_session_id=mon_session.classroom_session_id,
-                classroom_host_id=host_id,
-            )
-
-        selected_specs = self._select_realtime_anomaly_specs(saved_signals)
-        if not selected_specs:
-            return
-
-        primary_sig = selected_specs[0][0]
-        for cand_sig, _ in selected_specs:
-            if cand_sig.signal_type in self._SYNTHESIZED_ANOMALY_TYPES:
-                primary_sig = cand_sig
-                break
-
-        _, analysis_summary = await self._run_realtime_anomaly_analysis(
-            mon_session=mon_session,
-            class_id=class_id,
-            trigger_signal=primary_sig,
-        )
-
-        for chosen_sig, chosen_spec in selected_specs:
-            category, severity, title_tpl, msg_tpl = chosen_spec
-            await self.emit_classroom_attention_event(
-                classroom_session_id=mon_session.classroom_session_id,
-                student_id=mon_session.student_id,
-                signal_type=chosen_sig.signal_type,
-                category=category,
-                severity=severity,
-                title=title_tpl,
-                message=msg_tpl,
-                confidence=float(chosen_sig.confidence),
-                occurred_at=_as_utc(chosen_sig.timestamp),
-                monitoring_session_id=mon_session.id,
-                signal_value=chosen_sig.signal_value,
-                analysis_summary=(
-                    analysis_summary
-                    if chosen_sig.signal_type in self._SYNTHESIZED_ANOMALY_TYPES
-                    else None
-                ),
-            )
-
-    async def _dispatch_attempt_attention_notices(
-        self,
-        *,
-        mon_session: MonitoringSession,
-        saved_signals: list[ObservationSignal],
-    ) -> None:
-        """Automatically analyze assessment attempt anomalies in real time, create
-        or coalesce TeacherAlert records, and push live WebSocket alerts to teachers.
-        """
-        if mon_session.attempt_id is None:
-            return
-
-        selected_specs = self._select_realtime_anomaly_specs(saved_signals)
-
-        try:
-            from backend.app.models.assessment import Assessment
-            from backend.app.models.auth import User
-            from backend.app.models.course import Class
-            from backend.app.repositories.teacher_repository import TeacherRepository
-
-            attempt_stmt = (
-                select(AssessmentAttempt, Assessment, User)
-                .join(
-                    Assessment,
-                    AssessmentAttempt.assessment_id == Assessment.id,
-                )
-                .join(User, AssessmentAttempt.student_id == User.id)
-                .where(AssessmentAttempt.id == mon_session.attempt_id)
-            )
-            row = (await self._session.execute(attempt_stmt)).first()
-            if row is None:
-                return
-            _attempt, assessment, student = row[0], row[1], row[2]
-
-            target_class_ids: list[uuid.UUID] = []
-            if assessment.class_id is not None:
-                target_class_ids.append(assessment.class_id)
-            else:
-                enrolled_stmt = (
-                    select(Enrollment.class_id)
-                    .join(Class, Enrollment.class_id == Class.id)
-                    .where(
-                        Enrollment.student_id == mon_session.student_id,
-                        Enrollment.status == EnrollmentStatus.ACTIVE.value,
-                        Class.course_id == assessment.course_id,
-                    )
-                )
-                target_class_ids = list(
-                    (await self._session.scalars(enrolled_stmt)).all()
-                )
-
-            if target_class_ids:
-                await self._apply_recovery_transitions(
-                    mon_session=mon_session,
-                    saved_signals=saved_signals,
-                    class_ids=target_class_ids,
-                )
-
-            if not selected_specs:
-                return
-
-            primary_sig = selected_specs[0][0]
-            for cand_sig, _ in selected_specs:
-                if cand_sig.signal_type in self._SYNTHESIZED_ANOMALY_TYPES:
-                    primary_sig = cand_sig
-                    break
-
-            primary_class_id = target_class_ids[0] if target_class_ids else None
-            saved_agg, analysis_summary = await self._run_realtime_anomaly_analysis(
-                mon_session=mon_session,
-                class_id=primary_class_id,
-                trigger_signal=primary_sig,
-            )
-
-            if not target_class_ids:
-                return
-
-            student_name = student.full_name or student.email or "Học viên"
-            teacher_repo = TeacherRepository(self._session, settings=self._settings)
-
-            for chosen_sig, chosen_spec in selected_specs:
-                category, severity, title_tpl, msg_tpl = chosen_spec
-                formatted_title = title_tpl.format(name=student_name)
-                formatted_message = (
-                    f"[{assessment.title}] {msg_tpl.format(name=student_name)}"
-                )
-                if (
-                    analysis_summary
-                    and chosen_sig.signal_type in self._SYNTHESIZED_ANOMALY_TYPES
-                ):
-                    formatted_message = (
-                        f"{formatted_message} Phân tích AI: {analysis_summary}"
-                    )
-
-                event_time = _as_utc(chosen_sig.timestamp)
-                signal_payload: dict[str, Any] = {
-                    "session_id": str(mon_session.id),
-                    "monitoring_session_id": str(mon_session.id),
-                    "attempt_id": str(mon_session.attempt_id),
-                    "assessment_id": str(assessment.id),
-                    "assessment_title": assessment.title,
-                    "signal_type": chosen_sig.signal_type,
-                    "notice_category": category,
-                    "student_name": student_name,
-                    "confidence": float(chosen_sig.confidence),
-                    "camera_state": mon_session.camera_state,
-                }
-                if chosen_sig.signal_value is not None:
-                    signal_payload["signal_value"] = chosen_sig.signal_value
-                if (
-                    analysis_summary is not None
-                    and chosen_sig.signal_type in self._SYNTHESIZED_ANOMALY_TYPES
-                ):
-                    signal_payload["analysis_summary"] = analysis_summary
-                if saved_agg is not None:
-                    signal_payload["observation_status"] = saved_agg.observation_status
-
-                for cid in target_class_ids:
-                    alert_obj, _is_new = await teacher_repo.create_or_coalesce_alert(
-                        class_id=cid,
-                        student_id=mon_session.student_id,
-                        alert_type=AlertType.MONITORING_ANOMALY.value,
-                        title=formatted_title,
-                        message=formatted_message,
-                        severity=severity,
-                        signal_data=signal_payload,
-                    )
-                    await teacher_realtime_manager.broadcast_to_class(
-                        cid,
-                        {
-                            "event": "monitoring_alert",
-                            "class_id": str(cid),
-                            "session_id": str(mon_session.id),
-                            "alert": {
-                                "id": str(alert_obj.id),
-                                "class_id": str(cid),
-                                "student_id": str(mon_session.student_id),
-                                "student_name": student_name,
-                                "alert_type": alert_obj.alert_type,
-                                "severity": alert_obj.severity,
-                                "status": alert_obj.status,
-                                "title": alert_obj.title,
-                                "message": alert_obj.message,
-                                "signal_data": alert_obj.signal_data,
-                                "created_at": _as_utc(alert_obj.created_at).isoformat(),
-                                "updated_at": event_time.isoformat(),
-                            },
-                        },
-                    )
-        except Exception as exc:
-            logger.warning(
-                "attempt_attention_notice_dispatch_failed "
-                "session_id=%s attempt_id=%s error=%s",
-                mon_session.id,
-                mon_session.attempt_id,
-                exc,
-            )
-
     # ==========================================================================
     # SESSION AUTHORIZATION & AUDIT HELPERS
     # ==========================================================================
@@ -2948,40 +2627,8 @@ class MonitoringService:
             )
 
     # ==========================================================================
-    # SESSION DETAILS, AGGREGATION & GEMINI ANALYSIS
+    # SESSION DETAILS & AGGREGATION
     # ==========================================================================
-
-    @staticmethod
-    def _map_gemini_analysis(entry: GeminiAnalysis) -> GeminiAnalysisResponse:
-        parsed_struct: GeminiStructuredAnalysisOutput | None = None
-        if entry.structured_output is not None:
-            try:
-                parsed_struct = GeminiStructuredAnalysisOutput.model_validate(
-                    entry.structured_output
-                )
-            except Exception:
-                parsed_struct = None
-        return GeminiAnalysisResponse(
-            id=entry.id,
-            session_id=entry.session_id,
-            aggregate_id=entry.aggregate_id,
-            student_id=entry.student_id,
-            requested_by_user_id=entry.requested_by_user_id,
-            status=entry.status,
-            model_name=entry.model_name,
-            prompt_version=entry.prompt_version,
-            input_payload_bytes=entry.input_payload_bytes,
-            analysis_summary=entry.analysis_summary,
-            structured_output=parsed_struct,
-            observation_status=entry.observation_status,
-            error_code=entry.error_code,
-            error_message=entry.error_message,
-            retry_count=entry.retry_count,
-            latency_ms=entry.latency_ms,
-            analyzed_at=entry.analyzed_at,
-            created_at=entry.created_at,
-            updated_at=entry.updated_at,
-        )
 
     @staticmethod
     def _map_signal_to_canonical_event(
@@ -3291,7 +2938,7 @@ class MonitoringService:
         *,
         is_teacher_role: bool = False,
     ) -> MonitoringSummaryResponse:
-        """Aggregate session telemetry counts, anomalies, and Gemini summary."""
+        """Aggregate session telemetry counts, anomalies, and metrics."""
         mon_session = await self._repo.get_session_by_id(session_id)
         if not mon_session:
             raise NotFoundError(message=f"Monitoring session {session_id} not found.")
@@ -3319,7 +2966,6 @@ class MonitoringService:
         signal_counts = await self._repo.get_session_signal_counts(session_id)
         anomalies = await self._repo.get_session_anomalies(session_id)
         latest_agg = await self._repo.get_latest_aggregate(session_id)
-        latest_gemini = await self._repo.get_latest_gemini_analysis(session_id)
 
         duration_seconds: float | None = None
         if mon_session.stopped_at:
@@ -3343,11 +2989,6 @@ class MonitoringService:
             aggregate=(
                 MonitoringAggregateResponse.model_validate(latest_agg)
                 if latest_agg is not None
-                else None
-            ),
-            latest_gemini_analysis=(
-                self._map_gemini_analysis(latest_gemini)
-                if latest_gemini is not None
                 else None
             ),
         )
@@ -3416,196 +3057,6 @@ class MonitoringService:
             }
         )
 
-    async def analyze_session_with_gemini(
-        self,
-        session_id: uuid.UUID,
-        actor_user_id: uuid.UUID,
-        is_privileged: bool = False,
-        *,
-        is_teacher_role: bool = False,
-        force: bool = False,
-    ) -> GeminiAnalysisResponse:
-        """Run Google Gemini analysis on aggregated non-PII session telemetry."""
-        mon_session = await self._repo.get_session_by_id(session_id)
-        if not mon_session:
-            raise NotFoundError(message=f"Monitoring session {session_id} not found.")
-
-        if not self._is_instructor_or_admin(
-            mon_session,
-            actor_user_id,
-            is_privileged,
-            is_teacher_role=is_teacher_role,
-        ):
-            raise ForbiddenError(
-                message=(
-                    "Only authorized class instructors or admins may run "
-                    "Gemini monitoring analysis."
-                )
-            )
-
-        class_id = (
-            mon_session.attempt.assessment.class_id
-            if mon_session.attempt and mon_session.attempt.assessment
-            else (
-                mon_session.classroom_session.class_id
-                if mon_session.classroom_session is not None
-                else None
-            )
-        )
-        cfg = await self.get_effective_config(class_id=class_id)
-
-        if not force:
-            latest = await self._repo.get_latest_gemini_analysis(session_id)
-            if (
-                latest is not None
-                and latest.status == GeminiAnalysisStatus.COMPLETED.value
-            ):
-                elapsed = (
-                    datetime.now(UTC) - _as_utc(latest.created_at)
-                ).total_seconds()
-                if elapsed < cfg.gemini_analysis_interval_seconds:
-                    return self._map_gemini_analysis(latest)
-
-        signals = await self._repo.list_all_signals_by_session_ordered(session_id)
-        agg = self._event_aggregator.build_aggregate(
-            mon_session,
-            signals,
-            face_absence_threshold=cfg.face_absence_threshold_seconds,
-            off_screen_threshold=cfg.off_screen_gaze_threshold_seconds,
-        )
-        saved_agg: MonitoringAggregate = await self._repo.save_aggregate(agg)
-
-        outcome = await self._gemini_analyzer.analyze_session(
-            mon_session,
-            saved_agg,
-            signals,
-            enabled_override=cfg.gemini_analysis_enabled,
-        )
-
-        record = GeminiAnalysis(
-            session_id=session_id,
-            aggregate_id=saved_agg.id,
-            student_id=mon_session.student_id,
-            requested_by_user_id=actor_user_id,
-            status=outcome.status,
-            model_name=outcome.model_name,
-            prompt_version=outcome.prompt_version,
-            input_payload_bytes=outcome.input_payload_bytes,
-            input_snapshot=outcome.input_snapshot,
-            analysis_summary=outcome.analysis_summary,
-            structured_output=(
-                outcome.structured_output.model_dump(mode="json")
-                if outcome.structured_output is not None
-                else None
-            ),
-            observation_status=saved_agg.observation_status,
-            error_code=outcome.error_code,
-            error_message=outcome.error_message,
-            retry_count=outcome.retry_count,
-            latency_ms=outcome.latency_ms,
-            analyzed_at=(
-                datetime.now(UTC)
-                if outcome.status == GeminiAnalysisStatus.COMPLETED.value
-                else None
-            ),
-        )
-        saved_analysis = await self._repo.save_gemini_analysis(record)
-
-        await self._record_audit(
-            actor_user_id=actor_user_id,
-            session_id=session_id,
-            action="TRIGGER_GEMINI_ANALYSIS",
-            resource_type="GeminiAnalysis",
-            resource_id=str(saved_analysis.id),
-            metadata={"status": saved_analysis.status, "force": force},
-        )
-
-        return self._map_gemini_analysis(saved_analysis)
-
-    async def list_session_analyses(
-        self,
-        session_id: uuid.UUID,
-        user_id: uuid.UUID,
-        is_privileged: bool = False,
-        *,
-        is_teacher_role: bool = False,
-    ) -> MonitoringSessionAnalysesResponse:
-        """Retrieve aggregate and Gemini analysis history for teacher/admin."""
-        mon_session = await self._repo.get_session_by_id(session_id)
-        if not mon_session:
-            raise NotFoundError(message=f"Monitoring session {session_id} not found.")
-
-        if not self._is_instructor_or_admin(
-            mon_session,
-            user_id,
-            is_privileged,
-            is_teacher_role=is_teacher_role,
-        ):
-            raise ForbiddenError(
-                message=(
-                    "Only authorized class instructors or admins may inspect "
-                    "AI analysis reports."
-                )
-            )
-
-        await self._record_audit(
-            actor_user_id=user_id,
-            session_id=session_id,
-            action="VIEW_GEMINI_ANALYSES",
-            resource_type="GeminiAnalysis",
-            resource_id=str(session_id),
-        )
-
-        agg = await self._repo.get_latest_aggregate(session_id)
-        if agg is None or mon_session.status == MonitoringSessionStatus.ACTIVE.value:
-            signals = await self._repo.list_all_signals_by_session_ordered(session_id)
-            if signals:
-                computed = self._event_aggregator.build_aggregate(mon_session, signals)
-                agg = await self._repo.save_aggregate(computed)
-
-        analyses = await self._repo.list_gemini_analyses(session_id)
-        if (
-            not analyses
-            and agg is not None
-            and agg.observation_status == "OBSERVATION_REQUIRES_ATTENTION"
-        ):
-            cfg = await self.get_effective_config(
-                class_id=(
-                    mon_session.attempt.assessment.class_id
-                    if mon_session.attempt and mon_session.attempt.assessment
-                    else (
-                        mon_session.classroom_session.class_id
-                        if mon_session.classroom_session is not None
-                        else None
-                    )
-                )
-            )
-            if cfg.gemini_analysis_enabled and self._can_auto_invoke_gemini_realtime():
-                try:
-                    await self.analyze_session_with_gemini(
-                        session_id=session_id,
-                        actor_user_id=user_id,
-                        is_privileged=is_privileged,
-                        force=False,
-                    )
-                    analyses = await self._repo.list_gemini_analyses(session_id)
-                except Exception as exc:
-                    logger.warning(
-                        "auto_analyze_on_list_analyses_failed session_id=%s error=%s",
-                        session_id,
-                        exc,
-                    )
-
-        return MonitoringSessionAnalysesResponse(
-            session_id=session_id,
-            aggregate=(
-                MonitoringAggregateResponse.model_validate(agg)
-                if agg is not None
-                else None
-            ),
-            analyses=[self._map_gemini_analysis(a) for a in analyses],
-        )
-
     # ==========================================================================
     # CONFIGURATION, RETENTION & AUDIT QUERIES
     # ==========================================================================
@@ -3659,11 +3110,6 @@ class MonitoringService:
                 head_yaw_threshold_degrees=db_cfg.head_yaw_threshold_degrees,
                 head_pitch_threshold_degrees=db_cfg.head_pitch_threshold_degrees,
                 confidence_threshold=db_cfg.confidence_threshold,
-                gemini_analysis_enabled=(
-                    db_cfg.gemini_analysis_enabled
-                    and self._settings.is_gemini_monitoring_enabled
-                ),
-                gemini_analysis_interval_seconds=db_cfg.gemini_analysis_interval_seconds,
                 retention_days=db_cfg.retention_days,
                 **versions.model_dump(),
             )
@@ -3682,8 +3128,6 @@ class MonitoringService:
             head_yaw_threshold_degrees=self._settings.MONITORING_HEAD_YAW_THRESHOLD_DEGREES,
             head_pitch_threshold_degrees=self._settings.MONITORING_HEAD_PITCH_THRESHOLD_DEGREES,
             confidence_threshold=self._settings.MONITORING_CONFIDENCE_THRESHOLD,
-            gemini_analysis_enabled=self._settings.is_gemini_monitoring_enabled,
-            gemini_analysis_interval_seconds=self._settings.GEMINI_ANALYSIS_INTERVAL,
             retention_days=self._settings.MONITORING_RETENTION_DAYS,
             **versions.model_dump(),
         )
@@ -3744,16 +3188,6 @@ class MonitoringService:
                 payload.confidence_threshold
                 if payload.confidence_threshold is not None
                 else current.confidence_threshold
-            ),
-            "gemini_analysis_enabled": (
-                payload.gemini_analysis_enabled
-                if payload.gemini_analysis_enabled is not None
-                else current.gemini_analysis_enabled
-            ),
-            "gemini_analysis_interval_seconds": (
-                payload.gemini_analysis_interval_seconds
-                if payload.gemini_analysis_interval_seconds is not None
-                else current.gemini_analysis_interval_seconds
             ),
             "retention_days": (
                 payload.retention_days

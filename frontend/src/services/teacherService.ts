@@ -130,8 +130,6 @@ export interface LiveSessionMonitoringItem {
   multiple_faces_count?: number
   head_direction_changes?: number
   off_screen_gaze_seconds?: number
-  latest_gemini_status?: string | null
-  latest_gemini_summary?: string | null
   violation_count?: number
   max_violations?: number
   violation_events?: Array<{
@@ -171,9 +169,6 @@ export interface ClassMonitoringSessionItem {
   multiple_faces_count: number
   head_direction_changes: number
   off_screen_gaze_seconds: number
-  latest_gemini_status: string | null
-  latest_gemini_summary: string | null
-  latest_gemini_analyzed_at: string | null
   violation_count?: number
   max_violations?: number
   auto_submitted_reason?: string | null
@@ -270,8 +265,6 @@ export interface TeacherStudentDetailResponse {
     anomalies_detected: string[]
     observation_status?: string | null
     average_confidence?: number | null
-    latest_gemini_status?: string | null
-    latest_gemini_summary?: string | null
   }>
   active_alerts: TeacherAlertItem[]
   interventions: TeacherInterventionItem[]

@@ -48,8 +48,6 @@ from backend.app.models.course import (
 )
 from backend.app.models.monitoring import (
     CameraState,
-    GeminiAnalysis,
-    GeminiAnalysisStatus,
     MonitoringAggregate,
     MonitoringAuditLog,
     MonitoringConfiguration,
@@ -110,7 +108,6 @@ __all__ = [
     "MonitoringSession",
     "ObservationSignal",
     "MonitoringAggregate",
-    "GeminiAnalysis",
     "MonitoringConfiguration",
     "MonitoringAuditLog",
     "MonitoringSessionStatus",
@@ -119,7 +116,6 @@ __all__ = [
     "ObservationDataQuality",
     "ObservationStatus",
     "ProctorSignalMessage",
-    "GeminiAnalysisStatus",
     # Teacher Intelligence
     "TeacherAlert",
     "TeacherIntervention",

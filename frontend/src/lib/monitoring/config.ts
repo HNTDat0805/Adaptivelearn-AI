@@ -52,8 +52,6 @@ export interface ServerMonitoringConfigDTO {
   head_yaw_threshold_degrees: number
   head_pitch_threshold_degrees: number
   confidence_threshold: number
-  gemini_analysis_enabled: boolean
-  gemini_analysis_interval_seconds: number
   retention_days: number
   default_schema_version?: string
   supported_schema_versions?: string[]

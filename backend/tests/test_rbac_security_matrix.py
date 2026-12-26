@@ -8,7 +8,7 @@ authorization mocking. Verifies:
 - Live permission revocation (PUT /admin/roles/{role}/permissions) -> immediate 403
   FORBIDDEN_PERMISSION on an already-issued JWT, and immediate restore
 - Live role demotion (PATCH /admin/users/{id}) -> immediate 403 on teacher &
-  monitoring /analyses & /events routes even for historical resource owners
+  monitoring /aggregate & /events routes even for historical resource owners
 - Multi-role user (STUDENT + TEACHER) succeeds on both scopes, denied /admin/*
 - Cross-tenant IDOR: GET /assessments?class_id= does NOT leak other teachers'
   class_id=NULL DRAFT/PUBLISHED assessments; unenrolled student cannot enumerate
@@ -586,7 +586,7 @@ async def test_idor_teacher_student_monitoring_and_draft_courses(
     ).status_code == 403
     assert (
         await client.get(
-            f"/api/v1/monitoring/sessions/{mon_session_a.id}/analyses",
+            f"/api/v1/monitoring/sessions/{mon_session_a.id}/aggregate",
             headers=headers["teacher_b"],
         )
     ).status_code == 403
@@ -610,7 +610,7 @@ async def test_idor_teacher_student_monitoring_and_draft_courses(
     ).status_code == 403
     assert (
         await client.get(
-            f"/api/v1/monitoring/sessions/{mon_session_a.id}/analyses",
+            "/api/v1/monitoring/audit-logs",
             headers=headers["student_a"],
         )
     ).status_code == 403
@@ -688,10 +688,10 @@ async def test_multi_role_and_demoted_teacher_bypass_blocked(
         await client.get("/api/v1/admin/users", headers=headers["multi"])
     ).status_code == 403
 
-    # Teacher A initially can read monitoring analyses & events for Student A
+    # Teacher A initially can read monitoring aggregate & events for Student A
     assert (
         await client.get(
-            f"/api/v1/monitoring/sessions/{mon_session_a.id}/analyses",
+            f"/api/v1/monitoring/sessions/{mon_session_a.id}/aggregate",
             headers=headers["teacher_a"],
         )
     ).status_code == 200
@@ -710,7 +710,7 @@ async def test_multi_role_and_demoted_teacher_bypass_blocked(
     ).status_code == 403
     assert (
         await client.get(
-            f"/api/v1/monitoring/sessions/{mon_session_a.id}/analyses",
+            f"/api/v1/monitoring/sessions/{mon_session_a.id}/aggregate",
             headers=headers["teacher_a"],
         )
     ).status_code == 403

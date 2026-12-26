@@ -179,12 +179,6 @@ class AdminAiPolicyConfigResponse(BaseModel):
 
     mutable_at_runtime: bool = False
     engine_mode: str
-    gemini_enabled: bool
-    gemini_model: str
-    gemini_analysis_enabled: bool = False
-    gemini_request_timeout_seconds: float = 10.0
-    gemini_analysis_interval_seconds: float = 60.0
-    gemini_max_input_size_bytes: int = 32768
     mediapipe_enabled: bool = True
     mediapipe_processing_fps: float = 2.0
     monitoring_retention_days: int

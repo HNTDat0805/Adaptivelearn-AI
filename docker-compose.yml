@@ -62,8 +62,6 @@ services:
       - DATABASE_URL=${DOCKER_DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-adaptivelearn}}
       - REDIS_URL=${DOCKER_REDIS_URL:-redis://redis:6379/0}
       - STORAGE_LOCAL_ROOT=/app/storage_data
-      - GEMINI_ENABLED=${GEMINI_ENABLED:-false}
-      - GEMINI_ANALYSIS_ENABLED=${GEMINI_ANALYSIS_ENABLED:-false}
     volumes:
       - storage_data:/app/storage_data
     healthcheck:

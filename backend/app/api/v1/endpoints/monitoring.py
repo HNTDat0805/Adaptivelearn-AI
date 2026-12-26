@@ -1,7 +1,7 @@
 """API endpoints for Phase 9 AI Observational Monitoring.
 
 Implements REST lifecycle endpoints (start, pause, resume, batch ingest,
-detail, summary, aggregate, Gemini analysis, config, retention purge, stop)
+detail, summary, aggregate, config, retention purge, stop)
 and real-time WebSocket telemetry transport with strict auth and IDOR security.
 Invariant Rule: Observational telemetry only. No automated cheating determinations.
 """
@@ -67,14 +67,11 @@ from backend.app.models.auth import User
 from backend.app.models.monitoring import MonitoringSessionStatus
 from backend.app.schemas.monitoring import (
     MAX_PROCTOR_SIGNAL_PAYLOAD_BYTES,
-    GeminiAnalysisRequest,
-    GeminiAnalysisResponse,
     MonitoringAggregateResponse,
     MonitoringAuditLogResponse,
     MonitoringConfigurationResponse,
     MonitoringConfigurationUpdate,
     MonitoringEventListResponse,
-    MonitoringSessionAnalysesResponse,
     MonitoringSessionCreate,
     MonitoringSessionDetailResponse,
     MonitoringSessionPause,
@@ -271,7 +268,7 @@ async def get_monitoring_summary(
     current_user: Annotated[User, Depends(get_current_user)],
     monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
 ) -> MonitoringSummaryResponse:
-    """Retrieves signal breakdown, aggregate metrics, and Gemini summary."""
+    """Retrieves signal breakdown and aggregate metrics for a session."""
     return await monitoring_service.get_session_summary(
         session_id=session_id,
         user_id=current_user.id,
@@ -294,50 +291,6 @@ async def get_monitoring_aggregate(
 ) -> MonitoringAggregateResponse:
     """Computes aggregated duration, presence, gaze, and quality metrics."""
     return await monitoring_service.compute_and_get_aggregate(
-        session_id=session_id,
-        user_id=current_user.id,
-        is_privileged=is_admin(current_user),
-        is_teacher_role=is_teacher(current_user),
-    )
-
-
-@router.post(
-    "/sessions/{session_id}/analyze",
-    response_model=GeminiAnalysisResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Trigger Gemini AI observational analysis on session telemetry",
-    dependencies=[Depends(require_teacher_analytics)],
-)
-async def analyze_monitoring_session(
-    session_id: uuid.UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
-    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
-    payload: GeminiAnalysisRequest | None = None,
-) -> GeminiAnalysisResponse:
-    """Runs Gemini AI temporal analysis for an authorized instructor or admin."""
-    return await monitoring_service.analyze_session_with_gemini(
-        session_id=session_id,
-        actor_user_id=current_user.id,
-        is_privileged=is_admin(current_user),
-        is_teacher_role=is_teacher(current_user),
-        force=payload.force if payload else False,
-    )
-
-
-@router.get(
-    "/sessions/{session_id}/analyses",
-    response_model=MonitoringSessionAnalysesResponse,
-    status_code=status.HTTP_200_OK,
-    summary="List Gemini AI monitoring analyses and aggregate for a session",
-    dependencies=[Depends(require_teacher_analytics)],
-)
-async def list_monitoring_session_analyses(
-    session_id: uuid.UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
-    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
-) -> MonitoringSessionAnalysesResponse:
-    """Retrieves latest aggregate and Gemini analysis history for teacher review."""
-    return await monitoring_service.list_session_analyses(
         session_id=session_id,
         user_id=current_user.id,
         is_privileged=is_admin(current_user),
@@ -1103,7 +1056,6 @@ async def _authorize_inspector_for_proctor_session(
         .options(
             noload(MonitoringSession.signals),
             noload(MonitoringSession.aggregates),
-            noload(MonitoringSession.gemini_analyses),
             noload(MonitoringSession.student),
             load_only(
                 MonitoringSession.id,

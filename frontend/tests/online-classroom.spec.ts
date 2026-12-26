@@ -5,7 +5,7 @@ test.use({ storageState: { cookies: [], origins: [] } })
 const TEACHER_USER = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "teacher@adaptivelearn.ai",
-  full_name: "ThS. Nguyễn Minh",
+  full_name: "ThS. Nguyá»…n Minh",
   roles: ["TEACHER"],
   permissions: [
     "profile:read",
@@ -22,7 +22,7 @@ const TEACHER_USER = {
 const STUDENT_USER = {
   id: "22222222-2222-4222-8222-222222222222",
   email: "student@adaptivelearn.ai",
-  full_name: "Trần Thị Lan",
+  full_name: "Tráº§n Thá»‹ Lan",
   roles: ["STUDENT"],
   permissions: ["profile:read", "course:read", "lesson:read"],
   is_active: true,
@@ -63,9 +63,9 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         json: [
           {
             id: CLASS_ID,
-            name: "Toán Rời rạc - K24",
+            name: "ToÃ¡n Rá»i ráº¡c - K24",
             course_id: COURSE_ID,
-            course_title: "Toán Rời rạc",
+            course_title: "ToÃ¡n Rá»i ráº¡c",
             status: "PUBLISHED",
             student_count: 18,
             next_or_active_session: sessions[0] ?? null,
@@ -82,14 +82,14 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         const item = {
           id: SESSION_ID,
           class_id: CLASS_ID,
-          class_name: "Toán Rời rạc - K24",
+          class_name: "ToÃ¡n Rá»i ráº¡c - K24",
           course_id: COURSE_ID,
-          course_title: "Toán Rời rạc",
+          course_title: "ToÃ¡n Rá»i ráº¡c",
           host_id: TEACHER_USER.id,
           host_name: TEACHER_USER.full_name,
           title:
             (body.title as string) ||
-            "Buổi học trực tuyến — Toán Rời rạc - K24",
+            "Buá»•i há»c trá»±c tuyáº¿n â€” ToÃ¡n Rá»i ráº¡c - K24",
           description: body.description ?? null,
           room_code: "RM-TEST0001",
           room_mode: "WEBRTC_P2P_MESH",
@@ -156,30 +156,30 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
 
     // Schedule upcoming session
     await page
-      .getByRole("button", { name: "Lên lịch buổi học" })
+      .getByRole("button", { name: "LÃªn lá»‹ch buá»•i há»c" })
       .first()
       .click()
     const dialog = page.getByRole("dialog")
     await expect(dialog).toBeVisible()
-    await dialog.getByLabel(/Tên buổi học/i).fill("Ôn tập đồ thị")
-    await dialog.getByRole("button", { name: "Lưu lịch buổi học" }).click()
+    await dialog.getByLabel(/TÃªn buá»•i há»c/i).fill("Ã”n táº­p Ä‘á»“ thá»‹")
+    await dialog.getByRole("button", { name: "LÆ°u lá»‹ch buá»•i há»c" }).click()
 
     await expect(
       page
         .getByTestId(`upcoming-session-${SESSION_ID}`)
-        .getByText("Ôn tập đồ thị"),
+        .getByText("Ã”n táº­p Ä‘á»“ thá»‹"),
     ).toBeVisible()
     expect(createdCount).toBe(1)
 
     // Edit schedule
-    await page.getByRole("button", { name: "Chỉnh sửa" }).click()
+    await page.getByRole("button", { name: "Chá»‰nh sá»­a" }).click()
     const editDialog = page.getByRole("dialog")
-    await editDialog.getByLabel("Tên buổi học").fill("Ôn tập đồ thị (Cập nhật)")
-    await editDialog.getByRole("button", { name: "Lưu thay đổi" }).click()
+    await editDialog.getByLabel("TÃªn buá»•i há»c").fill("Ã”n táº­p Ä‘á»“ thá»‹ (Cáº­p nháº­t)")
+    await editDialog.getByRole("button", { name: "LÆ°u thay Ä‘á»•i" }).click()
     await expect(
       page
         .getByTestId(`upcoming-session-${SESSION_ID}`)
-        .getByText("Ôn tập đồ thị (Cập nhật)"),
+        .getByText("Ã”n táº­p Ä‘á»“ thá»‹ (Cáº­p nháº­t)"),
     ).toBeVisible()
 
     // Responsive check across desktop, tablet, and mobile
@@ -202,13 +202,13 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     const baseSession = {
       id: SESSION_ID,
       class_id: CLASS_ID,
-      class_name: "Toán Rời rạc - K24",
+      class_name: "ToÃ¡n Rá»i ráº¡c - K24",
       course_id: COURSE_ID,
-      course_title: "Toán Rời rạc",
+      course_title: "ToÃ¡n Rá»i ráº¡c",
       host_id: TEACHER_USER.id,
       host_name: TEACHER_USER.full_name,
-      title: "Buổi 1: Nhập môn Đồ thị",
-      description: "Thảo luận trực tuyến",
+      title: "Buá»•i 1: Nháº­p mÃ´n Äá»“ thá»‹",
+      description: "Tháº£o luáº­n trá»±c tuyáº¿n",
       room_code: "RM-STUDENT1",
       room_mode: "WEBRTC_P2P_MESH",
       status: "LIVE",
@@ -284,9 +284,9 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       await route.fulfill({
         json: {
           id: COURSE_ID,
-          title: "Toán Rời rạc",
+          title: "ToÃ¡n Rá»i ráº¡c",
           slug: "toan-roi-rac",
-          description: "Khóa học nền tảng",
+          description: "KhÃ³a há»c ná»n táº£ng",
           creator_id: TEACHER_USER.id,
           status: "PUBLISHED",
           created_at: "2026-10-01T00:00:00Z",
@@ -304,7 +304,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
                 id: CLASS_ID,
                 course_id: COURSE_ID,
                 teacher_id: TEACHER_USER.id,
-                name: "Toán Rời rạc - K24",
+                name: "ToÃ¡n Rá»i ráº¡c - K24",
                 description: null,
                 status: "PUBLISHED",
                 created_at: "2026-10-01T00:00:00Z",
@@ -373,19 +373,19 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     // 1. Student sees classroom card on enrolled course overview & clicks entry
     await page.goto(`/courses/${COURSE_ID}`)
     await expect(
-      page.getByText("Phòng học trực tuyến lớp của bạn"),
+      page.getByText("PhÃ²ng há»c trá»±c tuyáº¿n lá»›p cá»§a báº¡n"),
     ).toBeVisible()
-    await page.getByRole("link", { name: /Vào phòng học/i }).click()
+    await page.getByRole("link", { name: /VÃ o phÃ²ng há»c/i }).click()
 
     // 2. Lobby renders friendly room metadata (without internal transport or permission jargon) and Student enters meeting
     await expect(page).toHaveURL(new RegExp(`/classroom/${SESSION_ID}$`))
     await expect(page.getByTestId("classroom-lobby")).toBeVisible()
     await expect(
       page.getByText(
-        /Khả năng kết nối thực tế|WEBRTC_P2P_MESH|Quyền phòng học|Quyền Giảng viên|Quyền Học viên|Signaling/,
+        /Kháº£ nÄƒng káº¿t ná»‘i thá»±c táº¿|WEBRTC_P2P_MESH|Quyá»n phÃ²ng há»c|Quyá»n Giáº£ng viÃªn|Quyá»n Há»c viÃªn|Signaling/,
       ),
     ).toHaveCount(0)
-    await page.getByRole("button", { name: /Tham gia buổi học/i }).click()
+    await page.getByRole("button", { name: /Tham gia buá»•i há»c/i }).click()
 
     // 3. Active meeting renders participant grid, chat, AI disclosure, and strict student permissions (without redundant header pills)
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
@@ -395,18 +395,18 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await expect(page.getByText(TEACHER_USER.full_name).first()).toBeVisible()
     // Student cannot share screen when allow_screen_share is false & cannot end meeting
     await expect(
-      page.getByRole("button", { name: /Chia sẻ màn hình/i }),
+      page.getByRole("button", { name: /Chia sáº» mÃ n hÃ¬nh/i }),
     ).toHaveCount(0)
     await expect(
-      page.getByRole("button", { name: /Kết thúc buổi học/i }),
+      page.getByRole("button", { name: /Káº¿t thÃºc buá»•i há»c/i }),
     ).toHaveCount(0)
 
     // 4. Student sends chat message
     await page
-      .getByPlaceholder("Nhập tin nhắn lớp học...")
-      .fill("Em đã sẵn sàng ạ")
-    await page.getByRole("button", { name: "Gửi tin nhắn" }).click()
-    await expect(page.getByText("Em đã sẵn sàng ạ")).toBeVisible()
+      .getByPlaceholder("Nháº­p tin nháº¯n lá»›p há»c...")
+      .fill("Em Ä‘Ã£ sáºµn sÃ ng áº¡")
+    await page.getByRole("button", { name: "Gá»­i tin nháº¯n" }).click()
+    await expect(page.getByText("Em Ä‘Ã£ sáºµn sÃ ng áº¡")).toBeVisible()
   })
 
   test("Displays clear error card when API fails or user lacks room permission", async ({
@@ -434,12 +434,12 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await expect(page.getByTestId("classroom-error")).toBeVisible()
     await expect(
       page.getByRole("heading", {
-        name: "Bạn chưa có quyền tham gia phòng học này",
+        name: "Báº¡n chÆ°a cÃ³ quyá»n tham gia phÃ²ng há»c nÃ y",
       }),
     ).toBeVisible()
     await expect(
       page.getByText(
-        "Chỉ giảng viên tạo phòng hoặc học viên của lớp học này mới có thể tham gia buổi học.",
+        "Chá»‰ giáº£ng viÃªn táº¡o phÃ²ng hoáº·c há»c viÃªn cá»§a lá»›p há»c nÃ y má»›i cÃ³ thá»ƒ tham gia buá»•i há»c.",
       ),
     ).toBeVisible()
   })
@@ -481,12 +481,12 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         json: {
           id: SESSION_ID,
           class_id: CLASS_ID,
-          class_name: "Toán Rời rạc - K24",
+          class_name: "ToÃ¡n Rá»i ráº¡c - K24",
           course_id: COURSE_ID,
-          course_title: "Toán Rời rạc",
+          course_title: "ToÃ¡n Rá»i ráº¡c",
           host_id: TEACHER_USER.id,
           host_name: TEACHER_USER.full_name,
-          title: "Phòng học kiểm thử AI Notice",
+          title: "PhÃ²ng há»c kiá»ƒm thá»­ AI Notice",
           description: null,
           room_code: "RM-HOST01",
           room_mode: "WEBRTC_P2P_MESH",
@@ -521,9 +521,9 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
               signal_type: "ANOMALY_SUSTAINED_ABSENCE",
               severity: "MEDIUM",
               status: acked ? "ACKNOWLEDGED" : "ACTIVE",
-              title: "Tín hiệu vắng mặt kéo dài",
+              title: "TÃ­n hiá»‡u váº¯ng máº·t kÃ©o dÃ i",
               message:
-                "Hệ thống ghi nhận học viên chưa có tín hiệu khuôn mặt trong khung hình (chỉ mang tính tham khảo).",
+                "Há»‡ thá»‘ng ghi nháº­n há»c viÃªn chÆ°a cÃ³ tÃ­n hiá»‡u khuÃ´n máº·t trong khung hÃ¬nh (chá»‰ mang tÃ­nh tham kháº£o).",
               occurred_at: new Date().toISOString(),
             },
           ],
@@ -537,7 +537,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
                   attention_notices_count: 1,
                   observation_status_breakdown: { NORMAL_OBSERVATION: 1 },
                   disclaimer:
-                    "Tín hiệu quan sát AI chạy nền chỉ mang tính hỗ trợ, không phải kết luận vi phạm.",
+                    "TÃ­n hiá»‡u quan sÃ¡t AI cháº¡y ná»n chá»‰ mang tÃ­nh há»— trá»£, khÃ´ng pháº£i káº¿t luáº­n vi pháº¡m.",
                 }
               : null,
         },
@@ -546,7 +546,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
 
     await page.goto(`/classroom/${SESSION_ID}`)
     await expect(page.getByTestId("classroom-lobby")).toBeVisible()
-    await page.getByRole("button", { name: /Vào phòng học ngay/i }).click()
+    await page.getByRole("button", { name: /VÃ o phÃ²ng há»c ngay/i }).click()
 
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
     await expect(page.getByTestId("classroom-ai-status")).toHaveCount(0)
@@ -555,21 +555,21 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       page.getByTestId("host-attention-notices-trigger"),
     ).toHaveCount(0)
     await expect(
-      page.getByRole("heading", { name: "Toán Rời rạc - K24" }),
+      page.getByRole("heading", { name: "ToÃ¡n Rá»i ráº¡c - K24" }),
     ).toBeVisible()
 
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
-    await expect(page.getByText("Tín hiệu vắng mặt kéo dài")).toBeVisible()
+    await expect(page.getByText("TÃ­n hiá»‡u váº¯ng máº·t kÃ©o dÃ i")).toBeVisible()
 
-    await page.getByRole("button", { name: "Đã xem" }).click()
+    await page.getByRole("button", { name: "ÄÃ£ xem" }).click()
     await expect.poll(() => acked).toBe(true)
 
-    await page.getByRole("button", { name: /Kết thúc buổi học/i }).click()
-    await page.getByRole("button", { name: "Xác nhận kết thúc" }).click()
+    await page.getByRole("button", { name: /Káº¿t thÃºc buá»•i há»c/i }).click()
+    await page.getByRole("button", { name: "XÃ¡c nháº­n káº¿t thÃºc" }).click()
     await expect(
       page.getByTestId("classroom-ended-monitoring-summary"),
     ).toBeVisible()
-    await expect(page.getByText("Tóm tắt quan sát AI nền")).toBeVisible()
+    await expect(page.getByText("TÃ³m táº¯t quan sÃ¡t AI ná»n")).toBeVisible()
   })
 
   test("Teacher can delete an online classroom session with confirmation dialog", async ({
@@ -579,12 +579,12 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       {
         id: SESSION_ID,
         class_id: CLASS_ID,
-        class_name: "Toán Rời rạc - K24",
+        class_name: "ToÃ¡n Rá»i ráº¡c - K24",
         course_id: COURSE_ID,
-        course_title: "Toán Rời rạc",
+        course_title: "ToÃ¡n Rá»i ráº¡c",
         host_id: TEACHER_USER.id,
         host_name: TEACHER_USER.full_name,
-        title: "Buổi học cần xóa",
+        title: "Buá»•i há»c cáº§n xÃ³a",
         description: null,
         room_code: "RM-DEL001",
         room_mode: "WEBRTC_P2P_MESH",
@@ -625,9 +625,9 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         json: [
           {
             id: CLASS_ID,
-            name: "Toán Rời rạc - K24",
+            name: "ToÃ¡n Rá»i ráº¡c - K24",
             course_id: COURSE_ID,
-            course_title: "Toán Rời rạc",
+            course_title: "ToÃ¡n Rá»i ráº¡c",
             status: "PUBLISHED",
             student_count: 18,
             next_or_active_session: sessions[0] ?? null,
@@ -657,14 +657,14 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     ).toBeVisible()
 
     await page
-      .getByRole("button", { name: "Xóa phòng Buổi học cần xóa" })
+      .getByRole("button", { name: "XÃ³a phÃ²ng Buá»•i há»c cáº§n xÃ³a" })
       .click()
     const confirmDialog = page.getByRole("dialog", {
-      name: "Xác nhận xóa phòng học trực tuyến",
+      name: "XÃ¡c nháº­n xÃ³a phÃ²ng há»c trá»±c tuyáº¿n",
     })
     await expect(confirmDialog).toBeVisible()
     await confirmDialog
-      .getByRole("button", { name: "Xác nhận xóa phòng" })
+      .getByRole("button", { name: "XÃ¡c nháº­n xÃ³a phÃ²ng" })
       .click()
 
     await expect.poll(() => deleteCalled).toBe(true)
@@ -673,7 +673,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     ).toHaveCount(0)
   })
 
-  test("Non-creator ADMIN joining another user's classroom sees Học viên role and never Giảng viên", async ({
+  test("Non-creator ADMIN joining another user's classroom sees Há»c viÃªn role and never Giáº£ng viÃªn", async ({
     page,
   }) => {
     const adminUser = {
@@ -690,12 +690,12 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     const baseSession = {
       id: SESSION_ID,
       class_id: CLASS_ID,
-      class_name: "Lớp 23DTHD1",
+      class_name: "Lá»›p 23DTHD1",
       course_id: COURSE_ID,
-      course_title: "Giải tích",
+      course_title: "Giáº£i tÃ­ch",
       host_id: TEACHER_USER.id,
       host_name: TEACHER_USER.full_name,
-      title: "Buổi học trực tuyến — Lớp 23DTHD1",
+      title: "Buá»•i há»c trá»±c tuyáº¿n â€” Lá»›p 23DTHD1",
       description: null,
       room_code: "RM-ADMIN01",
       room_mode: "WEBRTC_P2P_MESH",
@@ -804,11 +804,11 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
 
     await page.goto(`/classroom/${SESSION_ID}`)
     await expect(page.getByTestId("classroom-lobby")).toBeVisible()
-    await page.getByRole("button", { name: /Tham gia buổi học/i }).click()
+    await page.getByRole("button", { name: /Tham gia buá»•i há»c/i }).click()
 
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
-    await expect(page.getByText("Bạn (Học viên)")).toBeVisible()
-    await expect(page.getByText("Bạn (Giảng viên)")).toHaveCount(0)
+    await expect(page.getByText("Báº¡n (Há»c viÃªn)")).toBeVisible()
+    await expect(page.getByText("Báº¡n (Giáº£ng viÃªn)")).toHaveCount(0)
     await expect(
       page.getByTestId("host-attention-notices-trigger"),
     ).toHaveCount(0)
@@ -816,7 +816,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       0,
     )
     await expect(
-      page.getByRole("button", { name: /Kết thúc buổi học/i }),
+      page.getByRole("button", { name: /Káº¿t thÃºc buá»•i há»c/i }),
     ).toHaveCount(0)
   })
 
@@ -856,12 +856,12 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     const baseRoom = {
       id: SESSION_ID,
       class_id: CLASS_ID,
-      class_name: "Toán Rời rạc - K24",
+      class_name: "ToÃ¡n Rá»i ráº¡c - K24",
       course_id: COURSE_ID,
-      course_title: "Toán Rời rạc",
+      course_title: "ToÃ¡n Rá»i ráº¡c",
       host_id: TEACHER_USER.id,
       host_name: TEACHER_USER.full_name,
-      title: "Buổi học Camera Lifecycle",
+      title: "Buá»•i há»c Camera Lifecycle",
       description: null,
       room_code: "RM-CAMTEST1",
       room_mode: "WEBRTC_P2P_MESH",
@@ -902,8 +902,6 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
           head_yaw_threshold_degrees: 22,
           head_pitch_threshold_degrees: 20,
           confidence_threshold: 0.5,
-          gemini_analysis_enabled: false,
-          gemini_analysis_interval_seconds: 60,
           retention_days: 90,
         },
       })
@@ -1004,7 +1002,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     )
 
     await page.goto(`/classroom/${SESSION_ID}`)
-    await page.getByRole("button", { name: /Tham gia buổi học/i }).click()
+    await page.getByRole("button", { name: /Tham gia buá»•i há»c/i }).click()
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
     await expect(page.getByTestId("student-monitoring-video")).not.toHaveCSS(
       "display",
@@ -1014,8 +1012,8 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await expect.poll(() => monitoringSessionCreates).toBe(1)
 
     // 1. Turn Camera ON
-    await page.getByRole("button", { name: "Bật Camera" }).click()
-    await expect(page.getByRole("button", { name: "Tắt Camera" })).toBeVisible()
+    await page.getByRole("button", { name: "Báº­t Camera" }).click()
+    await expect(page.getByRole("button", { name: "Táº¯t Camera" })).toBeVisible()
     await expect
       .poll(() =>
         mediaPatches.some((payload) => payload.camera_enabled === true),
@@ -1023,8 +1021,8 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       .toBe(true)
 
     // 2. Turn Camera OFF -> sends CAMERA_DISABLED, never TAB_SWITCH / WINDOW_BLUR / FACE_ABSENT
-    await page.getByRole("button", { name: "Tắt Camera" }).click()
-    await expect(page.getByRole("button", { name: "Bật Camera" })).toBeVisible()
+    await page.getByRole("button", { name: "Táº¯t Camera" }).click()
+    await expect(page.getByRole("button", { name: "Báº­t Camera" })).toBeVisible()
     await expect
       .poll(() =>
         ingestedSignals.some(
@@ -1036,8 +1034,8 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       .toBe(true)
 
     // 3. Turn Camera back ON -> restores without creating duplicate MonitoringSession
-    await page.getByRole("button", { name: "Bật Camera" }).click()
-    await expect(page.getByRole("button", { name: "Tắt Camera" })).toBeVisible()
+    await page.getByRole("button", { name: "Báº­t Camera" }).click()
+    await expect(page.getByRole("button", { name: "Táº¯t Camera" })).toBeVisible()
     await expect
       .poll(() =>
         ingestedSignals.some(
@@ -1091,12 +1089,12 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         json: {
           id: SESSION_ID,
           class_id: CLASS_ID,
-          class_name: "Toán Rời rạc - K24",
+          class_name: "ToÃ¡n Rá»i ráº¡c - K24",
           course_id: COURSE_ID,
-          course_title: "Toán Rời rạc",
+          course_title: "ToÃ¡n Rá»i ráº¡c",
           host_id: TEACHER_USER.id,
           host_name: TEACHER_USER.full_name,
-          title: "Phòng học Stale Alert 404",
+          title: "PhÃ²ng há»c Stale Alert 404",
           description: null,
           room_code: "RM-404CLEAN",
           room_mode: "WEBRTC_P2P_MESH",
@@ -1133,8 +1131,8 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
                   signal_type: "TAB_SWITCH",
                   severity: "MEDIUM",
                   status: "ACTIVE",
-                  title: "First User 2: chuyển cửa sổ / tab trình duyệt",
-                  message: "First User 2 vừa rời cửa sổ buổi học.",
+                  title: "First User 2: chuyá»ƒn cá»­a sá»• / tab trÃ¬nh duyá»‡t",
+                  message: "First User 2 vá»«a rá»i cá»­a sá»• buá»•i há»c.",
                   occurred_at: new Date().toISOString(),
                 },
               ],
@@ -1144,23 +1142,23 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     })
 
     await page.goto(`/classroom/${SESSION_ID}`)
-    await page.getByRole("button", { name: /Vào phòng học ngay/i }).click()
+    await page.getByRole("button", { name: /VÃ o phÃ²ng há»c ngay/i }).click()
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
 
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
     await expect(
-      page.getByText("First User 2: chuyển cửa sổ / tab trình duyệt"),
+      page.getByText("First User 2: chuyá»ƒn cá»­a sá»• / tab trÃ¬nh duyá»‡t"),
     ).toBeVisible()
 
     await page
       .getByTestId("host-attention-notices-panel")
-      .getByRole("button", { name: "Đóng", exact: true })
+      .getByRole("button", { name: "ÄÃ³ng", exact: true })
       .click()
 
     await expect(
-      page.getByText("First User 2: chuyển cửa sổ / tab trình duyệt"),
+      page.getByText("First User 2: chuyá»ƒn cá»­a sá»• / tab trÃ¬nh duyá»‡t"),
     ).toHaveCount(0)
-    await expect(page.getByText("Không thể đóng thông báo.")).toHaveCount(0)
+    await expect(page.getByText("KhÃ´ng thá»ƒ Ä‘Ã³ng thÃ´ng bÃ¡o.")).toHaveCount(0)
   })
 
   test("Host can mute and unmute attention alert notifications during an active online session", async ({
@@ -1175,21 +1173,21 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       signal_type: "ANOMALY_SUSTAINED_ABSENCE",
       severity: "MEDIUM",
       status: "ACTIVE",
-      title: "Cảnh báo ban đầu",
-      message: "Tín hiệu quan sát ban đầu.",
+      title: "Cáº£nh bÃ¡o ban Ä‘áº§u",
+      message: "TÃ­n hiá»‡u quan sÃ¡t ban Ä‘áº§u.",
       occurred_at: new Date().toISOString(),
     }
     const notice2 = {
       ...notice1,
       alert_id: "99999999-9999-9999-9999-999999999992",
-      title: "Cảnh báo khi đang tắt thông báo",
-      message: "Sinh viên có dấu hiệu mất tập trung lúc tắt thông báo.",
+      title: "Cáº£nh bÃ¡o khi Ä‘ang táº¯t thÃ´ng bÃ¡o",
+      message: "Sinh viÃªn cÃ³ dáº¥u hiá»‡u máº¥t táº­p trung lÃºc táº¯t thÃ´ng bÃ¡o.",
     }
     const notice3 = {
       ...notice1,
       alert_id: "99999999-9999-9999-9999-999999999993",
-      title: "Cảnh báo sau khi bật lại thông báo",
-      message: "Tín hiệu sau khi bật lại thông báo.",
+      title: "Cáº£nh bÃ¡o sau khi báº­t láº¡i thÃ´ng bÃ¡o",
+      message: "TÃ­n hiá»‡u sau khi báº­t láº¡i thÃ´ng bÃ¡o.",
     }
 
     const currentNotices = [notice1]
@@ -1208,12 +1206,12 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         json: {
           id: SESSION_ID,
           class_id: CLASS_ID,
-          class_name: "Toán Rời rạc - K24",
+          class_name: "ToÃ¡n Rá»i ráº¡c - K24",
           course_id: COURSE_ID,
-          course_title: "Toán Rời rạc",
+          course_title: "ToÃ¡n Rá»i ráº¡c",
           host_id: TEACHER_USER.id,
           host_name: TEACHER_USER.full_name,
-          title: "Phòng học kiểm thử Mute Thông báo",
+          title: "PhÃ²ng há»c kiá»ƒm thá»­ Mute ThÃ´ng bÃ¡o",
           description: null,
           room_code: "RM-MUTE01",
           room_mode: "WEBRTC_P2P_MESH",
@@ -1245,7 +1243,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     })
 
     await page.goto(`/classroom/${SESSION_ID}`)
-    await page.getByRole("button", { name: /Vào phòng học ngay/i }).click()
+    await page.getByRole("button", { name: /VÃ o phÃ²ng há»c ngay/i }).click()
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
 
     const toggleBtn = page.getByTestId("host-toggle-attention-alerts")
@@ -1253,10 +1251,10 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       page.getByTestId("host-attention-notices-trigger"),
     ).toHaveCount(0)
     await expect(
-      page.getByRole("heading", { name: "Toán Rời rạc - K24" }),
+      page.getByRole("heading", { name: "ToÃ¡n Rá»i ráº¡c - K24" }),
     ).toBeVisible()
     await expect(page.getByText("RM-MUTE01")).toHaveCount(0)
-    await expect(page.getByText("Tắt thông báo", { exact: true })).toBeVisible()
+    await expect(page.getByText("Táº¯t thÃ´ng bÃ¡o", { exact: true })).toBeVisible()
     await expect(toggleBtn).toBeVisible()
     await expect(toggleBtn).toHaveRole("switch")
     await expect(toggleBtn).toHaveAttribute("aria-checked", "false")
@@ -1265,14 +1263,14 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     // Active initial notice opens panel automatically while not muted
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible()
 
-    // Toggle "Tắt thông báo" ON -> panel auto-collapses without extra toasts
+    // Toggle "Táº¯t thÃ´ng bÃ¡o" ON -> panel auto-collapses without extra toasts
     await toggleBtn.click()
     await expect(toggleBtn).toHaveAttribute("aria-checked", "true")
     await expect(page.getByTestId("host-attention-notices-panel")).toHaveCount(
       0,
     )
     await expect(
-      page.getByText("Đã tắt thông báo cảnh báo tập trung trong buổi học."),
+      page.getByText("ÄÃ£ táº¯t thÃ´ng bÃ¡o cáº£nh bÃ¡o táº­p trung trong buá»•i há»c."),
     ).toHaveCount(0)
 
     // New alert arrives on subsequent poll while muted -> stays hidden
@@ -1281,15 +1279,15 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await expect(page.getByTestId("host-attention-notices-panel")).toHaveCount(
       0,
     )
-    await expect(page.getByText("Cảnh báo khi đang tắt thông báo")).toHaveCount(
+    await expect(page.getByText("Cáº£nh bÃ¡o khi Ä‘ang táº¯t thÃ´ng bÃ¡o")).toHaveCount(
       0,
     )
 
-    // Toggle "Tắt thông báo" OFF -> no extra toast, subsequent new alert auto-opens panel again
+    // Toggle "Táº¯t thÃ´ng bÃ¡o" OFF -> no extra toast, subsequent new alert auto-opens panel again
     await toggleBtn.click()
     await expect(toggleBtn).toHaveAttribute("aria-checked", "false")
     await expect(
-      page.getByText("Đã bật lại thông báo cảnh báo tập trung."),
+      page.getByText("ÄÃ£ báº­t láº¡i thÃ´ng bÃ¡o cáº£nh bÃ¡o táº­p trung."),
     ).toHaveCount(0)
     currentNotices.unshift(notice3)
     await expect(page.getByTestId("host-attention-notices-panel")).toBeVisible({
@@ -1298,7 +1296,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     await expect(
       page
         .getByTestId("host-attention-notices-panel")
-        .getByText("Cảnh báo sau khi bật lại thông báo"),
+        .getByText("Cáº£nh bÃ¡o sau khi báº­t láº¡i thÃ´ng bÃ¡o"),
     ).toBeVisible()
   })
 
@@ -1336,12 +1334,12 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       const baseRoom = {
         id: SESSION_ID,
         class_id: CLASS_ID,
-        class_name: "Toán Rời rạc - K24",
+        class_name: "ToÃ¡n Rá»i ráº¡c - K24",
         course_id: COURSE_ID,
-        course_title: "Toán Rời rạc",
+        course_title: "ToÃ¡n Rá»i ráº¡c",
         host_id: TEACHER_USER.id,
         host_name: TEACHER_USER.full_name,
-        title: "Phòng học kiểm thử WebRTC 2 chiều",
+        title: "PhÃ²ng há»c kiá»ƒm thá»­ WebRTC 2 chiá»u",
         description: null,
         room_code: "RM-RTC2WAY",
         room_mode: "WEBRTC_P2P_MESH",
@@ -1446,8 +1444,6 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
               head_yaw_threshold_degrees: 22,
               head_pitch_threshold_degrees: 20,
               confidence_threshold: 0.5,
-              gemini_analysis_enabled: false,
-              gemini_analysis_interval_seconds: 60,
               retention_days: 90,
             },
           })
@@ -1656,10 +1652,10 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       await studentPage.goto(`/classroom/${SESSION_ID}`)
 
       await teacherPage
-        .getByRole("button", { name: /Vào phòng học ngay/i })
+        .getByRole("button", { name: /VÃ o phÃ²ng há»c ngay/i })
         .click()
       await studentPage
-        .getByRole("button", { name: /Tham gia buổi học/i })
+        .getByRole("button", { name: /Tham gia buá»•i há»c/i })
         .click()
 
       await expect(
@@ -1679,7 +1675,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       await expect(studentRemoteTile).toBeVisible()
 
       // 1. Answerer (Student) turns camera ON -> Offerer (Teacher) receives real decoded video
-      await studentPage.getByRole("button", { name: "Bật Camera" }).click()
+      await studentPage.getByRole("button", { name: "Báº­t Camera" }).click()
       await expect(teacherRemoteTile.locator("video")).toBeVisible({
         timeout: 15000,
       })
@@ -1695,7 +1691,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         .toBe(true)
 
       // 2. Offerer (Teacher) turns camera ON -> Answerer (Student) receives real decoded video
-      await teacherPage.getByRole("button", { name: "Bật Camera" }).click()
+      await teacherPage.getByRole("button", { name: "Báº­t Camera" }).click()
       await expect(studentRemoteTile.locator("video")).toBeVisible({
         timeout: 15000,
       })
@@ -1711,13 +1707,13 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
         .toBe(true)
 
       // 3. Answerer (Student) turns camera OFF -> Teacher sees placeholder text
-      await studentPage.getByRole("button", { name: "Tắt Camera" }).click()
-      await expect(teacherRemoteTile.getByText("Đang tắt camera")).toBeVisible({
+      await studentPage.getByRole("button", { name: "Táº¯t Camera" }).click()
+      await expect(teacherRemoteTile.getByText("Äang táº¯t camera")).toBeVisible({
         timeout: 10000,
       })
 
       // 4. Answerer (Student) turns camera back ON -> Teacher receives live video again
-      await studentPage.getByRole("button", { name: "Bật Camera" }).click()
+      await studentPage.getByRole("button", { name: "Báº­t Camera" }).click()
       await expect(teacherRemoteTile.locator("video")).toBeVisible({
         timeout: 15000,
       })
@@ -1735,7 +1731,7 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       // 5. Offerer (Teacher) shares screen simultaneously with camera -> Student sees BOTH
       //    and auto-spotlights the shared screen in Google Meet-style presentation stage
       await teacherPage
-        .getByRole("button", { name: "Chia sẻ màn hình" })
+        .getByRole("button", { name: "Chia sáº» mÃ n hÃ¬nh" })
         .click()
       const studentScreenTile = studentPage.getByTestId(
         `participant-screen-tile-${TEACHER_USER.id}`,
@@ -1899,14 +1895,14 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
 
       // 7. Teacher stops screen share -> remote screen tile & spotlight disappear, camera remains live
       await teacherPage
-        .getByRole("button", { name: "Dừng chia sẻ màn hình" })
+        .getByRole("button", { name: "Dá»«ng chia sáº» mÃ n hÃ¬nh" })
         .click()
       await expect(studentScreenTile).toHaveCount(0, { timeout: 10000 })
       await expect(spotlightStage).toHaveCount(0)
       await expect(studentRemoteTile.locator("video")).toBeVisible()
 
       // 8. Student turns camera ON, then Offerer (Teacher) reloads -> Teacher sees Student's camera
-      await studentPage.getByRole("button", { name: "Bật Camera" }).click()
+      await studentPage.getByRole("button", { name: "Báº­t Camera" }).click()
       await expect(teacherRemoteTile.locator("video")).toBeVisible({
         timeout: 15000,
       })
@@ -1987,9 +1983,9 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
     const baseSession = {
       id: SESSION_ID,
       class_id: CLASS_ID,
-      class_name: "Toán Rời rạc - K24",
+      class_name: "ToÃ¡n Rá»i ráº¡c - K24",
       course_id: COURSE_ID,
-      course_title: "Toán Rời rạc",
+      course_title: "ToÃ¡n Rá»i ráº¡c",
       host_id: TEACHER_USER.id,
       host_name: TEACHER_USER.full_name,
       title: "HTTP Signaling Fallback",
@@ -2122,8 +2118,6 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
               head_yaw_threshold_degrees: 22,
               head_pitch_threshold_degrees: 20,
               confidence_threshold: 0.5,
-              gemini_analysis_enabled: false,
-              gemini_analysis_interval_seconds: 60,
               retention_days: 90,
             },
           })
@@ -2306,10 +2300,10 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       await studentPage.goto(`/classroom/${SESSION_ID}`)
 
       await teacherPage
-        .getByRole("button", { name: /Vào phòng học ngay/i })
+        .getByRole("button", { name: /VÃ o phÃ²ng há»c ngay/i })
         .click()
       await studentPage
-        .getByRole("button", { name: /Tham gia buổi học/i })
+        .getByRole("button", { name: /Tham gia buá»•i há»c/i })
         .click()
 
       await expect(
@@ -2329,10 +2323,10 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
       await expect(studentRemoteTile).toBeVisible()
 
       // Both peers turn camera & mic ON -> verify remote decoded video AND live audio track
-      await studentPage.getByRole("button", { name: "Bật Camera" }).click()
-      await studentPage.getByRole("button", { name: "Bật Micro" }).click()
-      await teacherPage.getByRole("button", { name: "Bật Camera" }).click()
-      await teacherPage.getByRole("button", { name: "Bật Micro" }).click()
+      await studentPage.getByRole("button", { name: "Báº­t Camera" }).click()
+      await studentPage.getByRole("button", { name: "Báº­t Micro" }).click()
+      await teacherPage.getByRole("button", { name: "Báº­t Camera" }).click()
+      await teacherPage.getByRole("button", { name: "Báº­t Micro" }).click()
 
       expect(wsAttempts).toBeGreaterThan(0)
 
