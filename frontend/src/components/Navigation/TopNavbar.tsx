@@ -1,4 +1,4 @@
-import { Link, useRouterState } from "@tanstack/react-router"
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   Activity,
   BarChart3,
@@ -17,6 +17,7 @@ import {
   LogOut,
   type LucideIcon,
   Menu,
+  Plus,
   Server,
   Settings,
   ShieldCheck,
@@ -24,6 +25,7 @@ import {
   User,
   UserCheck,
   Users,
+  Video,
   X,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -153,15 +155,6 @@ const TEACHER_PRIMARY_NAV: NavNode[] = [
     to: "/teacher",
     search: { tab: "assessments" },
     icon: ClipboardCheck,
-    matchPaths: ["/teacher"],
-  },
-  {
-    type: "link",
-    id: "teacher-roster",
-    label: "Học viên",
-    to: "/teacher",
-    search: { tab: "roster" },
-    icon: Users,
     matchPaths: ["/teacher"],
   },
 ]
@@ -312,14 +305,37 @@ function isPathMatch(
 }
 
 export function TopNavbar() {
+  const navigate = useNavigate()
   const routerState = useRouterState()
   const pathname = routerState.location.pathname
   const currentSearchTab = (
     routerState.location.search as { tab?: string } | undefined
   )?.tab
-  const { user, isAdmin, isTeacher, isStudent, logout } = useAuth()
+  const { user, isAdmin, isTeacher, isStudent, hasPermission, logout } =
+    useAuth()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const prevPathnameRef = useRef(pathname)
+
+  const canCreateRoom = hasPermission("course:update")
+  const canCreateClass = hasPermission("course:create")
+  const showTeacherQuickActions =
+    isTeacher && !isAdmin && (canCreateRoom || canCreateClass)
+
+  const handleTeacherAction = (action: "create-room" | "create-class") => {
+    setMobileMenuOpen(false)
+    void navigate({
+      to: "/teacher",
+      search: (action === "create-room"
+        ? { tab: "classroom", action }
+        : {
+            ...(currentSearchTab && currentSearchTab !== "classroom"
+              ? { tab: currentSearchTab }
+              : {}),
+            action,
+          }) as never,
+      replace: pathname === "/teacher",
+    })
+  }
 
   const navNodes: NavNode[] = isAdmin
     ? ADMIN_PRIMARY_NAV
@@ -354,9 +370,9 @@ export function TopNavbar() {
       data-testid="top-navbar"
       className="sticky top-0 z-30 border-b border-border/85 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85"
     >
-      <div className="mx-auto flex h-15 max-w-[1400px] items-center justify-between gap-3 px-4 md:px-6 lg:px-8 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:justify-normal">
-        {/* Left: Mobile drawer button + Brand */}
-        <div className="flex items-center gap-2 min-w-0 justify-self-start">
+      <div className="mx-auto flex h-15 max-w-[1400px] items-center justify-between gap-3 px-4 md:px-6 lg:px-8">
+        {/* Left: Mobile drawer button + Brand + Desktop Primary Navigation */}
+        <div className="flex items-center gap-3 lg:gap-6 min-w-0">
           <Button
             type="button"
             variant="ghost"
@@ -377,13 +393,11 @@ export function TopNavbar() {
           </Button>
 
           <Logo variant="responsive" to={homeHref} className="shrink-0" />
-        </div>
 
-        {/* Center: Desktop Primary Navigation */}
-        <nav
-          aria-label="Điều hướng chính"
-          className="hidden lg:flex items-center justify-center gap-1 justify-self-center"
-        >
+          <nav
+            aria-label="Điều hướng chính"
+            className="hidden lg:flex items-center gap-1"
+          >
           {navNodes.map((node) => {
             if (node.type === "link") {
               const active = isPathMatch(
@@ -491,10 +505,41 @@ export function TopNavbar() {
               </DropdownMenu>
             )
           })}
-        </nav>
+          </nav>
+        </div>
 
-        {/* Right: Role Indicator + Theme Utility + Account Dropdown */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-self-end">
+        {/* Right: Teacher Quick Actions + Role Indicator + Theme Utility + Account Dropdown */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {showTeacherQuickActions && (
+            <div className="hidden md:flex items-center gap-1.5 pr-1">
+              {canCreateRoom && (
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="navbar-create-room"
+                  className="gap-1.5 h-8 px-3 text-xs whitespace-nowrap"
+                  onClick={() => handleTeacherAction("create-room")}
+                >
+                  <Video className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Tạo phòng học</span>
+                </Button>
+              )}
+              {canCreateClass && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="navbar-create-class"
+                  className="gap-1.5 h-8 px-3 text-xs bg-surface whitespace-nowrap"
+                  onClick={() => handleTeacherAction("create-class")}
+                >
+                  <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Tạo lớp</span>
+                </Button>
+              )}
+            </div>
+          )}
+
           {isAdmin && (
             <Badge
               variant="outline"
@@ -608,6 +653,34 @@ export function TopNavbar() {
             aria-label="Menu điều hướng di động"
             className="mx-auto max-w-[1400px] px-4 py-3 space-y-3 md:px-6"
           >
+            {showTeacherQuickActions && (
+              <div className="flex flex-col gap-2 pb-2 border-b border-border md:hidden">
+                {canCreateRoom && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="w-full justify-center gap-1.5 h-9 text-xs"
+                    onClick={() => handleTeacherAction("create-room")}
+                  >
+                    <Video className="size-4 shrink-0" aria-hidden="true" />
+                    <span>Tạo phòng học</span>
+                  </Button>
+                )}
+                {canCreateClass && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="w-full justify-center gap-1.5 h-9 text-xs bg-surface"
+                    onClick={() => handleTeacherAction("create-class")}
+                  >
+                    <Plus className="size-4 shrink-0" aria-hidden="true" />
+                    <span>Tạo lớp</span>
+                  </Button>
+                )}
+              </div>
+            )}
+
             {navNodes.map((node) => {
               if (node.type === "link") {
                 const active = isPathMatch(

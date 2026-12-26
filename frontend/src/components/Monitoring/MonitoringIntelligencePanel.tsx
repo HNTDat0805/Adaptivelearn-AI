@@ -69,11 +69,11 @@ const SEGMENT_COLORS: Record<string, { bg: string; label: string }> = {
     label: "Nhiều khuôn mặt",
   },
   LOW_VISIBILITY: {
-    bg: "bg-amber-400/70",
+    bg: "bg-warning/70",
     label: "Ánh sáng yếu / tương phản thấp",
   },
   CAMERA_IMAGE_UNUSABLE: {
-    bg: "bg-orange-500/70",
+    bg: "bg-warning/90",
     label: "Hình ảnh camera không dùng được",
   },
   CAMERA_DISABLED: { bg: "bg-muted-foreground/40", label: "Đã tắt camera" },

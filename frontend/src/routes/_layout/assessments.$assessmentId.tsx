@@ -201,20 +201,10 @@ export function AssessmentLaunchPage() {
             {roleBackTarget.label}
           </Link>
         ) : (
-          <>
-            <Link to="/user/assessments" className={BACK_NAV_CLASSNAME}>
-              <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
-              Trung tâm Kiểm tra
-            </Link>
-            <Link
-              to="/courses/$courseId"
-              params={{ courseId: assessment.course_id }}
-              className={BACK_NAV_CLASSNAME}
-            >
-              <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
-              Quay lại lớp học
-            </Link>
-          </>
+          <Link to="/user/assessments" className={BACK_NAV_CLASSNAME}>
+            <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+            Trung tâm Kiểm tra
+          </Link>
         )}
       </div>
 

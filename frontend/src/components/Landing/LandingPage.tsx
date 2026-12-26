@@ -292,7 +292,7 @@ export function LandingPage() {
               </Badge>
 
               <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl lg:text-5xl lg:leading-[1.12]">
-                AdaptiveLearn AI — Nền tảng học tập trực tuyến thông minh
+                eduFocus — Nền tảng học tập trực tuyến thông minh
               </h1>
 
               <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
