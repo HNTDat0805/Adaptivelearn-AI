@@ -866,6 +866,132 @@ async def _ensure_gemini_monitoring_cleaned(
     return altered
 
 
+async def _ensure_monitoring_duration_columns(
+    engine: AsyncEngine, *, is_postgres: bool
+) -> bool:
+    """Idempotently add head_down and eye_closure duration columns."""
+    if is_postgres:
+        async with engine.connect() as conn:
+            cfg_table = (
+                await conn.execute(
+                    text("SELECT to_regclass('public.monitoring_configurations')")
+                )
+            ).scalar_one_or_none()
+            if cfg_table is None:
+                return False
+            found_count = int(
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT COUNT(*) FROM information_schema.columns "
+                            "WHERE table_schema = current_schema() "
+                            "AND table_name = 'monitoring_configurations' "
+                            "AND column_name IN ("
+                            "'head_down_threshold_seconds', "
+                            "'eye_closure_threshold_seconds')"
+                        )
+                    )
+                ).scalar_one()
+            )
+            if found_count >= 2:
+                return False
+
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT pg_advisory_xact_lock(742819)"))
+            await conn.execute(
+                text(
+                    "ALTER TABLE monitoring_configurations "
+                    "ADD COLUMN IF NOT EXISTS head_down_threshold_seconds "
+                    "DOUBLE PRECISION NOT NULL DEFAULT 12.0"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE monitoring_configurations "
+                    "ADD COLUMN IF NOT EXISTS eye_closure_threshold_seconds "
+                    "DOUBLE PRECISION NOT NULL DEFAULT 3.0"
+                )
+            )
+        return True
+
+    altered = False
+    async with engine.begin() as conn:
+        cfg_cols = {
+            row[1]
+            for row in (
+                await conn.execute(text("PRAGMA table_info(monitoring_configurations)"))
+            ).all()
+        }
+        if cfg_cols:
+            if "head_down_threshold_seconds" not in cfg_cols:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE monitoring_configurations "
+                        "ADD COLUMN head_down_threshold_seconds "
+                        "FLOAT NOT NULL DEFAULT 12.0"
+                    )
+                )
+                altered = True
+            if "eye_closure_threshold_seconds" not in cfg_cols:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE monitoring_configurations "
+                        "ADD COLUMN eye_closure_threshold_seconds "
+                        "FLOAT NOT NULL DEFAULT 3.0"
+                    )
+                )
+                altered = True
+    return altered
+
+
+async def _ensure_document_file_content_column(
+    engine: AsyncEngine, *, is_postgres: bool
+) -> bool:
+    """Idempotently add nullable file_content fallback column to documents."""
+    if is_postgres:
+        async with engine.connect() as conn:
+            docs_table = (
+                await conn.execute(text("SELECT to_regclass('public.documents')"))
+            ).scalar_one_or_none()
+            if docs_table is None:
+                return False
+            has_col = bool(
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT EXISTS(SELECT 1 FROM information_schema.columns "
+                            "WHERE table_schema = current_schema() "
+                            "AND table_name = 'documents' "
+                            "AND column_name = 'file_content')"
+                        )
+                    )
+                ).scalar_one()
+            )
+            if has_col:
+                return False
+
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT pg_advisory_xact_lock(742819)"))
+            await conn.execute(
+                text(
+                    "ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_content BYTEA"
+                )
+            )
+        return True
+
+    async with engine.begin() as conn:
+        doc_cols = {
+            row[1]
+            for row in (await conn.execute(text("PRAGMA table_info(documents)"))).all()
+        }
+        if doc_cols and "file_content" not in doc_cols:
+            await conn.execute(
+                text("ALTER TABLE documents ADD COLUMN file_content BLOB")
+            )
+            return True
+    return False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and shutdown lifecycle events."""
@@ -908,6 +1034,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         gemini_cleaned = await _ensure_gemini_monitoring_cleaned(
             engine, is_postgres=False
         )
+        durations_altered = await _ensure_monitoring_duration_columns(
+            engine, is_postgres=False
+        )
+        doc_blob_col_altered = await _ensure_document_file_content_column(
+            engine, is_postgres=False
+        )
         factory = get_session_factory(settings)
         async with factory() as session:
             await ensure_serverless_sqlite_seeded(session, settings)
@@ -919,6 +1051,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             or signals_altered
             or proctor_altered
             or gemini_cleaned
+            or durations_altered
+            or doc_blob_col_altered
             or roles_migrated
             or not restored_from_blob
         ):
@@ -939,6 +1073,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await _ensure_classroom_signals_table(engine, is_postgres=True)
             await _ensure_proctor_signals_table(engine, is_postgres=True)
             await _ensure_gemini_monitoring_cleaned(engine, is_postgres=True)
+            await _ensure_monitoring_duration_columns(engine, is_postgres=True)
+            await _ensure_document_file_content_column(engine, is_postgres=True)
             if has_roles:
                 await _ensure_teacher_student_roles_migrated(
                     engine, is_postgres=True, settings=settings

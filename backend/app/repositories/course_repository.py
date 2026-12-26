@@ -599,6 +599,12 @@ class CourseRepository:
         )
         return cast(Document | None, await self._session.scalar(stmt))
 
+    async def get_document_file_content(self, document_id: uuid.UUID) -> bytes | None:
+        """Fetch deferred binary fallback bytes stored on a Document row."""
+        stmt = select(Document.file_content).where(Document.id == document_id)
+        raw = await self._session.scalar(stmt)
+        return bytes(raw) if raw is not None else None
+
     async def list_documents_by_lesson(self, lesson_id: uuid.UUID) -> list[Document]:
         """List documents for a lesson ordered by position."""
         stmt = (

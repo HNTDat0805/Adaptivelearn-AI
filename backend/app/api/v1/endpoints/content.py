@@ -7,7 +7,7 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -326,11 +326,16 @@ async def download_document(
     document_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     service: Annotated[CourseService, Depends(get_course_service)],
-) -> StreamingResponse:
-    """Authorize user access and stream document binary content via StorageService."""
+) -> Response:
+    """Authorize user access and stream document binary content or redirect."""
     doc, stream, content_length = await service.download_document(
         document_id, current_user
     )
+    if stream is None:
+        return RedirectResponse(
+            url=doc.storage_path.strip(),
+            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+        )
     media_type = (doc.mime_type or "application/octet-stream").split(";")[0].strip()
     headers = {
         "Content-Disposition": _build_content_disposition(doc.file_name or doc.title),

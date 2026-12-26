@@ -3713,6 +3713,12 @@ function AdminMonitoringSection() {
               Yaw: ±{monConfig.head_yaw_threshold_degrees}° • Pitch: ±
               {monConfig.head_pitch_threshold_degrees}°
             </div>
+            <div className="text-[11px] text-muted-foreground font-mono">
+              Vắng mặt: {monConfig.face_absence_threshold_seconds ?? 5}s •
+              Quay/lệch: {monConfig.off_screen_gaze_threshold_seconds ?? 6}s •
+              Cúi đầu: {monConfig.head_down_threshold_seconds ?? 12}s • Nhắm
+              mắt: {monConfig.eye_closure_threshold_seconds ?? 3}s
+            </div>
           </Card>
           <Card className="p-4 space-y-1 shadow-none">
             <div className="text-muted-foreground">Chính sách Lưu trữ</div>
@@ -3861,6 +3867,8 @@ function RuntimeMonitoringConfigCard() {
   const [processingFps, setProcessingFps] = useState("2")
   const [faceAbsenceSeconds, setFaceAbsenceSeconds] = useState("5")
   const [offScreenGazeSeconds, setOffScreenGazeSeconds] = useState("6")
+  const [headDownSeconds, setHeadDownSeconds] = useState("12")
+  const [eyeClosureSeconds, setEyeClosureSeconds] = useState("3")
   const [headYawDeg, setHeadYawDeg] = useState("25")
   const [headPitchDeg, setHeadPitchDeg] = useState("20")
   const [confidenceThreshold, setConfidenceThreshold] = useState("0.5")
@@ -3873,6 +3881,10 @@ function RuntimeMonitoringConfigCard() {
     setFaceAbsenceSeconds(String(runtimeConfig.face_absence_threshold_seconds))
     setOffScreenGazeSeconds(
       String(runtimeConfig.off_screen_gaze_threshold_seconds),
+    )
+    setHeadDownSeconds(String(runtimeConfig.head_down_threshold_seconds ?? 12))
+    setEyeClosureSeconds(
+      String(runtimeConfig.eye_closure_threshold_seconds ?? 3),
     )
     setHeadYawDeg(String(runtimeConfig.head_yaw_threshold_degrees))
     setHeadPitchDeg(String(runtimeConfig.head_pitch_threshold_degrees))
@@ -3887,6 +3899,8 @@ function RuntimeMonitoringConfigCard() {
         processing_fps: Number(processingFps),
         face_absence_threshold_seconds: Number(faceAbsenceSeconds),
         off_screen_gaze_threshold_seconds: Number(offScreenGazeSeconds),
+        head_down_threshold_seconds: Number(headDownSeconds),
+        eye_closure_threshold_seconds: Number(eyeClosureSeconds),
         head_yaw_threshold_degrees: Number(headYawDeg),
         head_pitch_threshold_degrees: Number(headPitchDeg),
         confidence_threshold: Number(confidenceThreshold),
@@ -3894,6 +3908,7 @@ function RuntimeMonitoringConfigCard() {
       }),
     onSuccess: (updated) => {
       queryClient.setQueryData(["adminRuntimeMonitoringConfig"], updated)
+      queryClient.setQueryData(["adminMonitoringConfig"], updated)
       toast.success("Đã lưu cấu hình ngưỡng giám sát hoạt động.")
     },
     onError: (err: unknown) => {
@@ -3970,7 +3985,7 @@ function RuntimeMonitoringConfigCard() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="cfg-gaze" className="text-xs">
-                  Ngưỡng nhìn lệch (giây)
+                  Ngưỡng quay đầu / nhìn lệch (giây)
                 </Label>
                 <Input
                   id="cfg-gaze"
@@ -3980,6 +3995,36 @@ function RuntimeMonitoringConfigCard() {
                   max={300}
                   value={offScreenGazeSeconds}
                   onChange={(e) => setOffScreenGazeSeconds(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-head-down" className="text-xs">
+                  Ngưỡng cúi đầu kéo dài (giây)
+                </Label>
+                <Input
+                  id="cfg-head-down"
+                  type="number"
+                  step="0.5"
+                  min={1}
+                  max={300}
+                  value={headDownSeconds}
+                  onChange={(e) => setHeadDownSeconds(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-eye-closure" className="text-xs">
+                  Ngưỡng nhắm mắt kéo dài (giây)
+                </Label>
+                <Input
+                  id="cfg-eye-closure"
+                  type="number"
+                  step="0.5"
+                  min={1}
+                  max={60}
+                  value={eyeClosureSeconds}
+                  onChange={(e) => setEyeClosureSeconds(e.target.value)}
                   className="h-9 text-xs font-mono"
                 />
               </div>

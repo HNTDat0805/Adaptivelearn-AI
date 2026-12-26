@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -242,7 +243,7 @@ class Lesson(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     status: Mapped[str] = mapped_column(
         String(50),
-        default=LessonStatus.DRAFT.value,
+        default=LessonStatus.PUBLISHED.value,
         index=True,
         nullable=False,
     )
@@ -356,6 +357,11 @@ class Document(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     file_size: Mapped[int] = mapped_column(
         BigInteger,
         nullable=False,
+    )
+    file_content: Mapped[bytes | None] = mapped_column(
+        LargeBinary,
+        nullable=True,
+        deferred=True,
     )
     position: Mapped[int] = mapped_column(
         Integer,

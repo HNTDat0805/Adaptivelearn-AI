@@ -158,6 +158,8 @@ def _build_config_snapshot(
         "processing_fps": cfg.processing_fps,
         "face_absence_threshold_seconds": cfg.face_absence_threshold_seconds,
         "off_screen_gaze_threshold_seconds": cfg.off_screen_gaze_threshold_seconds,
+        "head_down_threshold_seconds": cfg.head_down_threshold_seconds,
+        "eye_closure_threshold_seconds": cfg.eye_closure_threshold_seconds,
         "head_yaw_threshold_degrees": cfg.head_yaw_threshold_degrees,
         "head_pitch_threshold_degrees": cfg.head_pitch_threshold_degrees,
         "confidence_threshold": cfg.confidence_threshold,
@@ -1218,6 +1220,18 @@ class MonitoringService:
                                             cfg.off_screen_gaze_threshold_seconds,
                                         )
                                     ),
+                                    head_down_threshold=float(
+                                        pre_change_cfg_dict.get(
+                                            "head_down_threshold_seconds",
+                                            cfg.head_down_threshold_seconds,
+                                        )
+                                    ),
+                                    eye_closure_threshold=float(
+                                        pre_change_cfg_dict.get(
+                                            "eye_closure_threshold_seconds",
+                                            cfg.eye_closure_threshold_seconds,
+                                        )
+                                    ),
                                     new_batch_only_signals=pre_batch,
                                     existing_temporal_anomalies=(
                                         existing_temporal_anomalies
@@ -1241,6 +1255,12 @@ class MonitoringService:
                                     off_screen_threshold=(
                                         cfg.off_screen_gaze_threshold_seconds
                                     ),
+                                    head_down_threshold=(
+                                        cfg.head_down_threshold_seconds
+                                    ),
+                                    eye_closure_threshold=(
+                                        cfg.eye_closure_threshold_seconds
+                                    ),
                                     new_batch_only_signals=post_batch,
                                     existing_temporal_anomalies=(
                                         existing_temporal_anomalies
@@ -1259,6 +1279,8 @@ class MonitoringService:
                             combined_window,
                             face_absence_threshold=cfg.face_absence_threshold_seconds,
                             off_screen_threshold=cfg.off_screen_gaze_threshold_seconds,
+                            head_down_threshold=cfg.head_down_threshold_seconds,
+                            eye_closure_threshold=cfg.eye_closure_threshold_seconds,
                             new_batch_only_signals=processed_signals,
                             existing_temporal_anomalies=existing_temporal_anomalies,
                             session_id=mon_session.id,
@@ -3128,6 +3150,8 @@ class MonitoringService:
                 processing_fps=db_cfg.processing_fps,
                 face_absence_threshold_seconds=db_cfg.face_absence_threshold_seconds,
                 off_screen_gaze_threshold_seconds=db_cfg.off_screen_gaze_threshold_seconds,
+                head_down_threshold_seconds=db_cfg.head_down_threshold_seconds,
+                eye_closure_threshold_seconds=db_cfg.eye_closure_threshold_seconds,
                 head_yaw_threshold_degrees=db_cfg.head_yaw_threshold_degrees,
                 head_pitch_threshold_degrees=db_cfg.head_pitch_threshold_degrees,
                 confidence_threshold=db_cfg.confidence_threshold,
@@ -3145,6 +3169,12 @@ class MonitoringService:
             face_absence_threshold_seconds=self._settings.MONITORING_FACE_ABSENCE_THRESHOLD_SECONDS,
             off_screen_gaze_threshold_seconds=(
                 self._settings.MONITORING_ATTENTION_DIVERTED_THRESHOLD_SECONDS
+            ),
+            head_down_threshold_seconds=(
+                self._settings.MONITORING_HEAD_DOWN_THRESHOLD_SECONDS
+            ),
+            eye_closure_threshold_seconds=(
+                self._settings.MONITORING_PROLONGED_EYE_CLOSURE_THRESHOLD_SECONDS
             ),
             head_yaw_threshold_degrees=self._settings.MONITORING_HEAD_YAW_THRESHOLD_DEGREES,
             head_pitch_threshold_degrees=self._settings.MONITORING_HEAD_PITCH_THRESHOLD_DEGREES,
@@ -3194,6 +3224,16 @@ class MonitoringService:
                 payload.off_screen_gaze_threshold_seconds
                 if payload.off_screen_gaze_threshold_seconds is not None
                 else current.off_screen_gaze_threshold_seconds
+            ),
+            "head_down_threshold_seconds": (
+                payload.head_down_threshold_seconds
+                if payload.head_down_threshold_seconds is not None
+                else current.head_down_threshold_seconds
+            ),
+            "eye_closure_threshold_seconds": (
+                payload.eye_closure_threshold_seconds
+                if payload.eye_closure_threshold_seconds is not None
+                else current.eye_closure_threshold_seconds
             ),
             "head_yaw_threshold_degrees": (
                 payload.head_yaw_threshold_degrees

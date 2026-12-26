@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Circle,
   Download,
+  ExternalLink,
   FileText,
   PlayCircle,
 } from "lucide-react"
@@ -28,35 +29,157 @@ import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
 import { cn } from "@/lib/utils"
 import { getAccessToken } from "@/services/authSession"
-import { downloadDocumentFile } from "@/services/documentService"
+import {
+  downloadDocumentFile,
+  isExternalDocumentUrl,
+} from "@/services/documentService"
 
-function toEmbedUrl(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl)
-    const host = parsed.hostname.toLowerCase()
-    if (host.includes("youtube.com") && parsed.pathname === "/watch") {
-      const videoId = parsed.searchParams.get("v")
-      if (videoId) {
-        return `https://www.youtube.com/embed/${videoId}`
-      }
-    }
-    if (host === "youtu.be" && parsed.pathname.length > 1) {
-      return `https://www.youtube.com/embed/${parsed.pathname.slice(1)}`
-    }
-  } catch {
-    return rawUrl
+interface ResolvedExternalResource {
+  mode: "video" | "embed" | "link" | "invalid"
+  openUrl: string
+  embedUrl?: string
+  hostLabel?: string
+}
+
+function normalizeHttpUrl(rawUrl: string): URL | null {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return null
+  let candidate = trimmed
+  if (
+    !/^[a-z][a-z0-9+.-]*:/i.test(candidate) &&
+    /^(?:www\.|youtu\.be\/|youtube\.com\/|m\.youtube\.com\/|drive\.google\.com\/|docs\.google\.com\/|vimeo\.com\/|loom\.com\/)/i.test(
+      candidate,
+    )
+  ) {
+    candidate = `https://${candidate}`
   }
-  return rawUrl
+  try {
+    const parsed = new URL(candidate)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
 }
 
 function isDirectVideoUrl(rawUrl: string): boolean {
-  const clean = rawUrl.split("?")[0].toLowerCase()
+  const clean = rawUrl.split(/[?#]/)[0].toLowerCase()
   return (
     clean.endsWith(".mp4") ||
     clean.endsWith(".webm") ||
     clean.endsWith(".mov") ||
     clean.endsWith(".ogg")
   )
+}
+
+function resolveExternalResource(rawUrl: string): ResolvedExternalResource {
+  const parsed = normalizeHttpUrl(rawUrl)
+  if (!parsed) {
+    return { mode: "invalid", openUrl: "" }
+  }
+  const openUrl = parsed.toString()
+  const host = parsed.hostname.toLowerCase()
+  const hostLabel = host.replace(/^www\./, "")
+
+  if (isDirectVideoUrl(openUrl)) {
+    return { mode: "video", openUrl, hostLabel }
+  }
+
+  // YouTube: watch?v=, youtu.be/, /shorts/, /live/, /embed/
+  if (host.includes("youtube.com")) {
+    const watchId = parsed.searchParams.get("v")
+    if (parsed.pathname === "/watch" && watchId) {
+      return {
+        mode: "embed",
+        openUrl,
+        embedUrl: `https://www.youtube.com/embed/${watchId}`,
+        hostLabel,
+      }
+    }
+    const ytMatch = /^\/(?:shorts|live|embed)\/([^/?#]+)/i.exec(parsed.pathname)
+    if (ytMatch?.[1]) {
+      return {
+        mode: "embed",
+        openUrl,
+        embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}`,
+        hostLabel,
+      }
+    }
+  }
+  if (host === "youtu.be" && parsed.pathname.length > 1) {
+    const id = parsed.pathname.slice(1).split("/")[0]
+    if (id) {
+      return {
+        mode: "embed",
+        openUrl,
+        embedUrl: `https://www.youtube.com/embed/${id}`,
+        hostLabel,
+      }
+    }
+  }
+
+  // Vimeo
+  const vimeoMatch =
+    host === "player.vimeo.com"
+      ? /^\/video\/(\d+)/.exec(parsed.pathname)
+      : host.includes("vimeo.com")
+        ? /^\/(\d+)/.exec(parsed.pathname)
+        : null
+  if (vimeoMatch?.[1]) {
+    return {
+      mode: "embed",
+      openUrl,
+      embedUrl: `https://player.vimeo.com/video/${vimeoMatch[1]}`,
+      hostLabel,
+    }
+  }
+
+  // Google Drive files
+  if (host === "drive.google.com") {
+    const driveFileMatch = /^\/file\/d\/([^/]+)/.exec(parsed.pathname)
+    const driveId = driveFileMatch?.[1] || parsed.searchParams.get("id")
+    if (driveId) {
+      return {
+        mode: "embed",
+        openUrl,
+        embedUrl: `https://drive.google.com/file/d/${driveId}/preview`,
+        hostLabel,
+      }
+    }
+  }
+
+  // Google Docs / Slides / Sheets
+  if (host === "docs.google.com") {
+    const gdocMatch =
+      /^\/(document|presentation|spreadsheets)\/d\/([^/]+)/.exec(
+        parsed.pathname,
+      )
+    if (gdocMatch?.[1] && gdocMatch[2]) {
+      return {
+        mode: "embed",
+        openUrl,
+        embedUrl: `https://docs.google.com/${gdocMatch[1]}/d/${gdocMatch[2]}/preview`,
+        hostLabel,
+      }
+    }
+  }
+
+  // Loom
+  if (host.includes("loom.com")) {
+    const loomMatch = /^\/(?:share|embed)\/([^/?#]+)/.exec(parsed.pathname)
+    if (loomMatch?.[1]) {
+      return {
+        mode: "embed",
+        openUrl,
+        embedUrl: `https://www.loom.com/embed/${loomMatch[1]}`,
+        hostLabel,
+      }
+    }
+  }
+
+  return { mode: "link", openUrl, hostLabel }
 }
 
 function buildInternalVideoStreamUrl(videoId: string): string {
@@ -352,11 +475,50 @@ export function LessonLearningPage() {
 
           {videos.map((vid) => {
             const rawPath = (vid.storage_path || "").trim()
-            const isExternal = /^https?:\/\//i.test(rawPath)
+            const resolvedExternal = resolveExternalResource(rawPath)
+            const isExternal = resolvedExternal.mode !== "invalid"
             const internalStreamUrl =
               !isExternal && rawPath
                 ? buildInternalVideoStreamUrl(vid.id)
                 : null
+
+            if (resolvedExternal.mode === "link") {
+              return (
+                <div
+                  key={vid.id}
+                  className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <ExternalLink className="size-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {vid.title}
+                      </p>
+                      {vid.description && (
+                        <p className="text-xs text-muted-foreground">
+                          {vid.description}
+                        </p>
+                      )}
+                      <p className="truncate text-xs text-muted-foreground">
+                        Liên kết ngoài ({resolvedExternal.hostLabel})
+                      </p>
+                    </div>
+                  </div>
+                  <Button asChild size="sm" className="shrink-0 gap-1.5">
+                    <a
+                      href={resolvedExternal.openUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                      Mở liên kết
+                    </a>
+                  </Button>
+                </div>
+              )
+            }
 
             return (
               <div
@@ -374,9 +536,9 @@ export function LessonLearningPage() {
                       <track kind="captions" />
                       Trình duyệt của bạn không hỗ trợ phát video.
                     </video>
-                  ) : isExternal && isDirectVideoUrl(rawPath) ? (
+                  ) : resolvedExternal.mode === "video" ? (
                     <video
-                      src={rawPath}
+                      src={resolvedExternal.openUrl}
                       controls
                       preload="metadata"
                       className="h-full w-full"
@@ -384,12 +546,13 @@ export function LessonLearningPage() {
                       <track kind="captions" />
                       Trình duyệt của bạn không hỗ trợ phát video.
                     </video>
-                  ) : isExternal ? (
+                  ) : resolvedExternal.mode === "embed" &&
+                    resolvedExternal.embedUrl ? (
                     <iframe
-                      src={toEmbedUrl(rawPath)}
+                      src={resolvedExternal.embedUrl}
                       title={vid.title}
                       className="h-full w-full border-0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                       allowFullScreen
                     />
                   ) : (
@@ -404,14 +567,35 @@ export function LessonLearningPage() {
                     </div>
                   )}
                 </div>
-                <p className="px-4 pb-3 text-sm font-medium text-foreground">
-                  {vid.title}
-                  {vid.description && (
-                    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                      {vid.description}
-                    </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">
+                      {vid.title}
+                    </p>
+                    {vid.description && (
+                      <p className="mt-0.5 text-xs font-normal text-muted-foreground">
+                        {vid.description}
+                      </p>
+                    )}
+                  </div>
+                  {isExternal && resolvedExternal.openUrl && (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="h-8 shrink-0 gap-1.5 text-xs"
+                    >
+                      <a
+                        href={resolvedExternal.openUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                        Mở liên kết gốc
+                      </a>
+                    </Button>
                   )}
-                </p>
+                </div>
               </div>
             )
           })}
@@ -441,52 +625,87 @@ export function LessonLearningPage() {
                 Tài liệu đính kèm ({documents.length})
               </h2>
               <div className="grid gap-2 sm:grid-cols-2">
-                {documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <FileText
-                        className="size-4 shrink-0 text-primary"
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {doc.title}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {doc.mime_type || "Tài liệu"}
-                          {doc.file_size
-                            ? ` · ${(doc.file_size / 1024).toFixed(1)} KB`
-                            : ""}
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      size="icon-sm"
-                      variant="outline"
-                      className="shrink-0"
-                      disabled={downloadingDocId === doc.id}
-                      aria-label={`Tải tài liệu ${doc.title}`}
-                      title={`Tải xuống ${doc.file_name || doc.title}`}
-                      onClick={async () => {
-                        setDownloadingDocId(doc.id)
-                        try {
-                          await downloadDocumentFile(doc)
-                        } catch {
-                          showErrorToast(
-                            "Không thể tải xuống tài liệu. Vui lòng thử lại.",
-                          )
-                        } finally {
-                          setDownloadingDocId(null)
-                        }
-                      }}
+                {documents.map((doc) => {
+                  const externalUrl = isExternalDocumentUrl(doc)
+                  return (
+                    <div
+                      key={doc.id}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3"
                     >
-                      <Download className="size-4" aria-hidden="true" />
-                    </Button>
-                  </div>
-                ))}
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {externalUrl ? (
+                          <ExternalLink
+                            className="size-4 shrink-0 text-primary"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <FileText
+                            className="size-4 shrink-0 text-primary"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            {doc.title}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {externalUrl
+                              ? "Liên kết tài liệu bên ngoài"
+                              : `${doc.mime_type || "Tài liệu"}${
+                                  doc.file_size
+                                    ? ` · ${(doc.file_size / 1024).toFixed(1)} KB`
+                                    : ""
+                                }`}
+                          </p>
+                        </div>
+                      </div>
+                      {externalUrl ? (
+                        <Button
+                          asChild
+                          size="icon-sm"
+                          variant="outline"
+                          className="shrink-0"
+                        >
+                          <a
+                            href={externalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Mở liên kết tài liệu ${doc.title}`}
+                            title={`Mở ${doc.title}`}
+                          >
+                            <ExternalLink
+                              className="size-4"
+                              aria-hidden="true"
+                            />
+                          </a>
+                        </Button>
+                      ) : (
+                        <Button
+                          size="icon-sm"
+                          variant="outline"
+                          className="shrink-0"
+                          disabled={downloadingDocId === doc.id}
+                          aria-label={`Tải tài liệu ${doc.title}`}
+                          title={`Tải xuống ${doc.file_name || doc.title}`}
+                          onClick={async () => {
+                            setDownloadingDocId(doc.id)
+                            try {
+                              await downloadDocumentFile(doc)
+                            } catch {
+                              showErrorToast(
+                                "Không thể tải xuống tài liệu. Vui lòng thử lại.",
+                              )
+                            } finally {
+                              setDownloadingDocId(null)
+                            }
+                          }}
+                        >
+                          <Download className="size-4" aria-hidden="true" />
+                        </Button>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             </section>
           )}

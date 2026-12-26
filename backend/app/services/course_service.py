@@ -24,6 +24,7 @@ from backend.app.core.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    StorageError,
     ValidationError,
 )
 from backend.app.core.logging import get_logger
@@ -95,6 +96,23 @@ def _infer_video_media_type(path: str) -> str:
         ".mov": "video/quicktime",
         ".ogg": "video/ogg",
     }.get(ext, "application/octet-stream")
+
+
+def _infer_document_mime_type(path: str) -> str:
+    """Infer MIME type for an uploaded document file based on extension."""
+    ext = Path(path).suffix.lower()
+    return {
+        ".pdf": "application/pdf",
+        ".docx": (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ),
+        ".doc": "application/msword",
+        ".txt": "text/plain",
+        ".md": "text/markdown",
+    }.get(ext, "application/octet-stream")
+
+
+_MAX_DB_DOCUMENT_FALLBACK_BYTES = 15 * 1024 * 1024
 
 
 class CourseService:
@@ -280,15 +298,17 @@ class CourseService:
         self._check_course_ownership(course, current_user)
         for lesson in course.lessons:
             for doc in lesson.documents:
-                try:
-                    await self._storage.delete(doc.storage_path)
-                except Exception as exc:
-                    logger.warning(
-                        "Failed to delete storage file %s during course delete %s: %s",
-                        doc.storage_path,
-                        course_id,
-                        exc,
-                    )
+                if not _is_external_url(doc.storage_path):
+                    try:
+                        await self._storage.delete(doc.storage_path)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to delete storage file %s "
+                            "during course delete %s: %s",
+                            doc.storage_path,
+                            course_id,
+                            exc,
+                        )
             for video in lesson.videos:
                 if not _is_external_url(video.storage_path):
                     try:
@@ -693,7 +713,7 @@ class CourseService:
             title=payload.title,
             description=payload.description,
             position=position,
-            status=LessonStatus.DRAFT.value,
+            status=payload.status.value,
         )
         created = await self._repo.create_lesson(lesson)
         logger.info(
@@ -826,15 +846,16 @@ class CourseService:
 
         # Clean up storage for documents
         for doc in lesson.documents:
-            try:
-                await self._storage.delete(doc.storage_path)
-            except Exception as exc:
-                logger.warning(
-                    "Failed to delete storage file %s for document %s: %s",
-                    doc.storage_path,
-                    doc.id,
-                    exc,
-                )
+            if not _is_external_url(doc.storage_path):
+                try:
+                    await self._storage.delete(doc.storage_path)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to delete storage file %s for document %s: %s",
+                        doc.storage_path,
+                        doc.id,
+                        exc,
+                    )
 
         # Clean up storage for internally uploaded videos
         for video in lesson.videos:
@@ -1147,9 +1168,12 @@ class CourseService:
             clean_stem = "document"
         sanitized_name = f"{clean_stem}{ext}"
 
-        # 6. MIME validation
+        # 6. MIME validation (allow generic octet-stream when extension is allowed)
         clean_content_type = content_type.lower().split(";")[0].strip()
-        if clean_content_type not in self._settings.ALLOWED_DOCUMENT_MIME_TYPES:
+        if (
+            clean_content_type not in ("", "application/octet-stream")
+            and clean_content_type not in self._settings.ALLOWED_DOCUMENT_MIME_TYPES
+        ):
             raise ValidationError(f"MIME type '{clean_content_type}' is not supported.")
 
         # 7. File size check
@@ -1192,6 +1216,12 @@ class CourseService:
         content_type = file.content_type or "application/octet-stream"
 
         safe_name = self._validate_uploaded_file(raw_name, content_type, file_size)
+        clean_content_type = content_type.lower().split(";")[0].strip()
+        resolved_mime = (
+            _infer_document_mime_type(safe_name)
+            if clean_content_type in ("", "application/octet-stream")
+            else clean_content_type
+        )
 
         # Generate isolated storage key
         storage_key = (
@@ -1203,11 +1233,22 @@ class CourseService:
         await self._storage.upload(
             file_data=contents,
             destination_path=storage_key,
-            content_type=content_type,
+            content_type=resolved_mime,
         )
 
         existing_docs = await self._repo.list_documents_by_lesson(lesson_id)
         position = len(existing_docs) + 1
+
+        # Store DB binary fallback for local/ephemeral serverless storage so downloads
+        # survive /tmp eviction or suspended Blob stores.
+        db_fallback_content = (
+            contents
+            if (
+                self._settings.STORAGE_BACKEND == "local"
+                and file_size <= _MAX_DB_DOCUMENT_FALLBACK_BYTES
+            )
+            else None
+        )
 
         document = Document(
             lesson_id=lesson_id,
@@ -1215,8 +1256,9 @@ class CourseService:
             description=description,
             storage_path=storage_key,
             file_name=safe_name,
-            mime_type=content_type,
+            mime_type=resolved_mime,
             file_size=file_size,
+            file_content=db_fallback_content,
             position=position,
             status=ContentStatus.PUBLISHED.value,
         )
@@ -1298,8 +1340,10 @@ class CourseService:
         document_id: uuid.UUID,
         current_user: User,
     ) -> tuple[Document, str]:
-        """Retrieve document metadata and authenticated download URL."""
+        """Retrieve document metadata and authenticated download or external URL."""
         document = await self._get_authorized_document(document_id, current_user)
+        if _is_external_url(document.storage_path):
+            return document, document.storage_path.strip()
         access_url = f"{self._settings.API_PREFIX}/documents/{document.id}/download"
         return document, access_url
 
@@ -1307,13 +1351,26 @@ class CourseService:
         self,
         document_id: uuid.UUID,
         current_user: User,
-    ) -> tuple[Document, AsyncIterator[bytes], int | None]:
-        """Authorize access and open a binary download stream via StorageService."""
+    ) -> tuple[Document, AsyncIterator[bytes] | None, int | None]:
+        """Authorize access and open a binary download stream or DB fallback."""
         document = await self._get_authorized_document(document_id, current_user)
-        stream, content_length = await self._storage.open_download_stream(
-            document.storage_path
-        )
-        return document, stream, content_length
+        if _is_external_url(document.storage_path):
+            return document, None, None
+        try:
+            stream, content_length = await self._storage.open_download_stream(
+                document.storage_path
+            )
+            return document, stream, content_length
+        except StorageError:
+            db_bytes = await self._repo.get_document_file_content(document.id)
+            if db_bytes is None:
+                raise
+
+            async def _db_stream(chunk_size: int = 65536) -> AsyncIterator[bytes]:
+                for offset in range(0, len(db_bytes), chunk_size):
+                    yield db_bytes[offset : offset + chunk_size]
+
+            return document, _db_stream(), len(db_bytes)
 
     async def update_document(
         self,
@@ -1351,15 +1408,16 @@ class CourseService:
 
         self._check_course_ownership(document.lesson.course, current_user)
 
-        try:
-            await self._storage.delete(document.storage_path)
-        except Exception as exc:
-            logger.warning(
-                "Failed to delete storage file %s for document %s: %s",
-                document.storage_path,
-                document.id,
-                exc,
-            )
+        if not _is_external_url(document.storage_path):
+            try:
+                await self._storage.delete(document.storage_path)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to delete storage file %s for document %s: %s",
+                    document.storage_path,
+                    document.id,
+                    exc,
+                )
 
         await self._repo.delete_document(document)
         logger.info("Document deleted: id=%s by user=%s", document_id, current_user.id)

@@ -50,6 +50,8 @@ export interface ServerMonitoringConfigDTO {
   processing_fps: number
   face_absence_threshold_seconds: number
   off_screen_gaze_threshold_seconds: number
+  head_down_threshold_seconds?: number
+  eye_closure_threshold_seconds?: number
   head_yaw_threshold_degrees: number
   head_pitch_threshold_degrees: number
   confidence_threshold: number
@@ -252,6 +254,14 @@ export function mergeServerMonitoringConfig(
       typeof serverCfg.off_screen_gaze_threshold_seconds === "number"
         ? Math.max(1000, serverCfg.off_screen_gaze_threshold_seconds * 1000)
         : base.offScreenSustainedMs,
+    headDownThresholdSeconds:
+      typeof serverCfg.head_down_threshold_seconds === "number"
+        ? Math.max(1, serverCfg.head_down_threshold_seconds)
+        : base.headDownThresholdSeconds,
+    prolongedEyeClosureMs:
+      typeof serverCfg.eye_closure_threshold_seconds === "number"
+        ? Math.max(1000, serverCfg.eye_closure_threshold_seconds * 1000)
+        : base.prolongedEyeClosureMs,
     schemaVersion:
       serverCfg.default_schema_version?.trim() || base.schemaVersion,
     modelVersion: serverCfg.default_model_version?.trim() || base.modelVersion,

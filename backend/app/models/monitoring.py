@@ -501,6 +501,18 @@ class MonitoringConfiguration(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         default=15.0,
         nullable=False,
     )
+    head_down_threshold_seconds: Mapped[float] = mapped_column(
+        Float,
+        default=12.0,
+        server_default=text("12.0"),
+        nullable=False,
+    )
+    eye_closure_threshold_seconds: Mapped[float] = mapped_column(
+        Float,
+        default=3.0,
+        server_default=text("3.0"),
+        nullable=False,
+    )
     head_yaw_threshold_degrees: Mapped[float] = mapped_column(
         Float,
         default=22.0,

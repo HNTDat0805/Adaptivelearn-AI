@@ -688,11 +688,26 @@ async def test_end_to_end_teacher_analysis_auth_audit_config_and_purge(
 
         res_cfg = await ac.put(
             "/api/v1/monitoring/config",
-            json={"processing_fps": 3.0, "face_absence_threshold_seconds": 8.0},
+            json={
+                "processing_fps": 3.0,
+                "face_absence_threshold_seconds": 8.0,
+                "head_down_threshold_seconds": 7.5,
+                "eye_closure_threshold_seconds": 4.0,
+            },
             headers={"Authorization": f"Bearer {tokens['admin']}"},
         )
         assert res_cfg.status_code == 200
         assert res_cfg.json()["processing_fps"] == 3.0
+        assert res_cfg.json()["head_down_threshold_seconds"] == 7.5
+        assert res_cfg.json()["eye_closure_threshold_seconds"] == 4.0
+
+        res_cfg_get = await ac.get(
+            "/api/v1/monitoring/config",
+            headers={"Authorization": f"Bearer {tokens['admin']}"},
+        )
+        assert res_cfg_get.status_code == 200
+        assert res_cfg_get.json()["head_down_threshold_seconds"] == 7.5
+        assert res_cfg_get.json()["eye_closure_threshold_seconds"] == 4.0
 
         res_audit = await ac.get(
             f"/api/v1/monitoring/audit-logs?session_id={session_id}",
@@ -2440,3 +2455,90 @@ async def test_realtime_auto_anomaly_analysis_and_teacher_alert_no_manual_click(
         assert "nhiều hơn một khuôn mặt" in alert.message
         assert (alert.signal_data or {}).get("session_id") == session_id_str
         assert (alert.signal_data or {}).get("evidence_summary") is not None
+
+
+@pytest.mark.asyncio
+async def test_admin_head_down_duration_threshold_applies_to_anomaly_detection(
+    phase9_env: dict[str, Any],
+) -> None:
+    """Lowering head_down_threshold_seconds triggers HEAD_DOWN anomaly at ~5s."""
+    from backend.app.models.monitoring import MonitoringConfiguration
+    from backend.app.schemas.monitoring import (
+        MonitoringConfigurationUpdate,
+        ObservationSignalBatchCreate,
+        ObservationSignalCreate,
+    )
+
+    settings: Settings = phase9_env["settings"]
+    session_factory = phase9_env["session_factory"]
+    ids = phase9_env["ids"]
+
+    async with session_factory() as db:
+        svc = MonitoringService(db, settings)
+        await svc.update_config(
+            payload=MonitoringConfigurationUpdate(
+                head_down_threshold_seconds=4.0,
+                eye_closure_threshold_seconds=5.0,
+            ),
+            actor_user_id=ids["admin_id"],
+        )
+        # Ensure config_effective_at precedes the simulated telemetry window
+        cfg_row = await db.scalar(
+            select(MonitoringConfiguration).where(
+                MonitoringConfiguration.scope_type == "GLOBAL"
+            )
+        )
+        assert cfg_row is not None
+        cfg_row.updated_at = datetime.now(UTC) - timedelta(seconds=60)
+        await db.commit()
+
+        mon_sess = await svc.start_session(
+            attempt_id=ids["attempt_id"],
+            student_id=ids["student_id"],
+            camera_state=CameraState.CAMERA_STREAM_STARTED.value,
+        )
+        now = datetime.now(UTC)
+        meta = {
+            "camera_device_state": "CAMERA_ACTIVE",
+            "image_quality_state": "USABLE",
+            "lens_occlusion_state": "NONE",
+            "face_detection_state": "FACE_PRESENT",
+            "head_direction": "down",
+        }
+        saved = await svc.ingest_batch(
+            session_id=mon_sess.id,
+            student_id=ids["student_id"],
+            batch=ObservationSignalBatchCreate(
+                signals=[
+                    ObservationSignalCreate(
+                        signal_type=SignalType.HEAD_DOWN.value,
+                        signal_value="down",
+                        confidence=0.95,
+                        timestamp=now - timedelta(seconds=5),
+                        client_event_id="hd-dur-1",
+                        signal_metadata=meta,
+                    ),
+                    ObservationSignalCreate(
+                        signal_type=SignalType.HEAD_DOWN.value,
+                        signal_value="down",
+                        confidence=0.95,
+                        timestamp=now - timedelta(seconds=2.5),
+                        client_event_id="hd-dur-2",
+                        signal_metadata=meta,
+                    ),
+                    ObservationSignalCreate(
+                        signal_type=SignalType.HEAD_DOWN.value,
+                        signal_value="down",
+                        confidence=0.95,
+                        timestamp=now,
+                        client_event_id="hd-dur-3",
+                        signal_metadata=meta,
+                    ),
+                ]
+            ),
+        )
+        assert any(
+            s.signal_type == SignalType.ANOMALY_REPEATED_STATE.value
+            and (s.signal_metadata or {}).get("sub_category") == "head_down"
+            for s in saved
+        )

@@ -807,7 +807,7 @@ async def test_student_access_authorization_chain(
         await client.post(
             f"/api/v1/courses/{c1['id']}/lessons",
             headers=t1_headers,
-            json={"title": "DNA Replication (Draft)"},
+            json={"title": "DNA Replication (Draft)", "status": "DRAFT"},
         )
     ).json()
 
@@ -1474,3 +1474,128 @@ async def test_delete_course_and_class_cascades_and_rbac(
     assert (
         await client.get(f"/api/v1/courses/{course_id}", headers=t1_headers)
     ).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_new_lesson_defaults_published_and_doc_db_fallback_and_external_link(
+    course_client: tuple[
+        AsyncClient, async_sessionmaker[AsyncSession], Settings, dict[str, str]
+    ],
+) -> None:
+    """Verify:
+    1. Creating a lesson without `status` defaults to PUBLISHED (immediate view).
+    2. Uploaded docs survive ephemeral disk eviction via DB `file_content` fallback.
+    3. External HTTP(S) document links return their URL and 307 redirect on /download.
+    """
+    from pathlib import Path
+
+    client, _, settings, tokens = course_client
+    t1_headers = {"Authorization": f"Bearer {tokens['teacher1']}"}
+    s1_headers = {"Authorization": f"Bearer {tokens['student1']}"}
+
+    # Provision published course & class and enroll student1
+    course = (
+        await client.post(
+            "/api/v1/courses", headers=t1_headers, json={"title": "Instant Publish 101"}
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/courses/{course['id']}",
+        headers=t1_headers,
+        json={"status": "PUBLISHED"},
+    )
+    cls = (
+        await client.post(
+            f"/api/v1/courses/{course['id']}/classes",
+            headers=t1_headers,
+            json={"name": "Class A"},
+        )
+    ).json()
+    await client.patch(
+        f"/api/v1/classes/{cls['id']}",
+        headers=t1_headers,
+        json={"status": "PUBLISHED"},
+    )
+    enroll_res = await client.post(
+        f"/api/v1/classes/{cls['id']}/enrollments", headers=s1_headers, json={}
+    )
+    assert enroll_res.status_code == 201
+
+    # 1. Create lesson without explicit status -> PUBLISHED immediately
+    lesson_res = await client.post(
+        f"/api/v1/courses/{course['id']}/lessons",
+        headers=t1_headers,
+        json={"title": "Bài học mở ngay"},
+    )
+    assert lesson_res.status_code == 201
+    lesson = lesson_res.json()
+    assert lesson["status"] == "PUBLISHED"
+
+    stu_lesson_res = await client.get(
+        f"/api/v1/lessons/{lesson['id']}", headers=s1_headers
+    )
+    assert stu_lesson_res.status_code == 200
+    assert stu_lesson_res.json()["id"] == lesson["id"]
+
+    # 2. Upload .docx with generic octet-stream MIME, wipe disk file, download succeeds
+    payload_bytes = b"PK\x03\x04simulated-docx-content-for-db-fallback"
+    up_res = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/documents/upload",
+        headers=t1_headers,
+        data={"title": "Đề cương học phần"},
+        files={
+            "file": (
+                "de_cuong.docx",
+                payload_bytes,
+                "application/octet-stream",
+            )
+        },
+    )
+    assert up_res.status_code == 201
+    doc = up_res.json()
+    assert (
+        doc["mime_type"]
+        == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+
+    # Simulate ephemeral serverless /tmp eviction
+    disk_file = Path(settings.STORAGE_LOCAL_ROOT) / doc["storage_path"]
+    if disk_file.is_file():
+        disk_file.unlink()
+    assert not disk_file.exists()
+
+    dl_res = await client.get(
+        f"/api/v1/documents/{doc['id']}/download", headers=s1_headers
+    )
+    assert dl_res.status_code == 200
+    assert dl_res.content == payload_bytes
+
+    # 3. External document URL returns direct access_url and 307 redirect on /download
+    ext_url = "https://docs.google.com/document/d/abc123XYZ/edit"
+    ext_res = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/documents",
+        headers=t1_headers,
+        json={
+            "title": "Tài liệu Google Docs",
+            "storage_path": ext_url,
+            "file_name": "google_doc.url",
+            "mime_type": "text/uri-list",
+            "file_size": 0,
+        },
+    )
+    assert ext_res.status_code == 201
+    ext_doc = ext_res.json()
+
+    meta_res = await client.get(
+        f"/api/v1/documents/{ext_doc['id']}", headers=s1_headers
+    )
+    assert meta_res.status_code == 200
+    assert meta_res.json()["access_url"] == ext_url
+
+    redir_res = await client.get(
+        f"/api/v1/documents/{ext_doc['id']}/download",
+        headers=s1_headers,
+        follow_redirects=False,
+    )
+    assert redir_res.status_code == 307
+    assert redir_res.headers["location"] == ext_url

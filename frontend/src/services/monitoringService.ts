@@ -210,6 +210,8 @@ export const MonitoringService = {
       processing_fps: number
       face_absence_threshold_seconds: number
       off_screen_gaze_threshold_seconds: number
+      head_down_threshold_seconds: number
+      eye_closure_threshold_seconds: number
       head_yaw_threshold_degrees: number
       head_pitch_threshold_degrees: number
       confidence_threshold: number
