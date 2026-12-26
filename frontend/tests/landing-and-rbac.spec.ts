@@ -208,7 +208,7 @@ test.describe("Public Landing Page & RBAC Flows", () => {
     expect(consoleErrors).toEqual([])
   })
 
-  test("authenticated user visiting / stays on landing page with workspace CTA (no redirect loop)", async ({
+  test("authenticated user visiting / redirects to default workspace home without redirect loop", async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -217,10 +217,10 @@ test.describe("Public Landing Page & RBAC Flows", () => {
     await mockCommonApi(page, STUDENT_USER)
 
     await page.goto("/")
-    await expect(page).toHaveURL(/\/$/)
-    await expect(
-      page.getByRole("link", { name: "Vào không gian làm việc" }).first(),
-    ).toHaveAttribute("href", "/user/dashboard")
+    await page.waitForURL((url) => url.pathname === "/user/dashboard", {
+      timeout: 10000,
+    })
+    await expect(page).toHaveURL(/\/user\/dashboard$/)
   })
 
   test("post-login redirects route ADMIN, pure TEACHER, STUDENT, and dual-role users correctly", async ({
