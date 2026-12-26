@@ -348,4 +348,121 @@ test.describe("Nested Courses Routing, Progress & Document Download", () => {
       `/assessments/${assessmentId}/result/${attemptId}`,
     )
   })
+
+  test("automatically evaluates lesson engagement and confirms completion without manual button", async ({
+    page,
+  }) => {
+    let lessonCompleted = false
+    let progressPayload: Record<string, unknown> | null = null
+
+    await page.route(`**/api/v1/lessons/${LESSON_1_ID}`, async (route) => {
+      await route.fulfill({
+        json: {
+          id: LESSON_1_ID,
+          course_id: COURSE_ID,
+          title: "Bài 1: Logic Mệnh Đề",
+          description: "Nội dung chi tiết logic mệnh đề.",
+          position: 1,
+          status: "PUBLISHED",
+          created_at: "2026-10-01T00:00:00Z",
+          updated_at: "2026-10-01T00:00:00Z",
+          videos: [],
+          documents: [
+            {
+              id: DOC_1_ID,
+              lesson_id: LESSON_1_ID,
+              title: "Giáo trình Logic PDF",
+              description: null,
+              storage_path: "courses/docs/logic.pdf",
+              file_name: "logic.pdf",
+              mime_type: "application/pdf",
+              file_size: 1024,
+              position: 1,
+              status: "PUBLISHED",
+              created_at: "2026-10-01T00:00:00Z",
+              updated_at: "2026-10-01T00:00:00Z",
+              access_url: `/api/v1/documents/${DOC_1_ID}/download`,
+            },
+          ],
+          is_completed: lessonCompleted,
+          last_accessed_at: null,
+        },
+      })
+    })
+
+    await page.route(
+      `**/api/v1/lessons/${LESSON_1_ID}/progress`,
+      async (route) => {
+        progressPayload = route.request().postDataJSON() as Record<
+          string,
+          unknown
+        >
+        lessonCompleted = Boolean(progressPayload?.is_completed)
+        await route.fulfill({
+          json: {
+            id: "prog-1",
+            student_id: STUDENT_USER.id,
+            lesson_id: LESSON_1_ID,
+            course_id: COURSE_ID,
+            is_completed: lessonCompleted,
+            completed_at: lessonCompleted ? "2026-12-26T08:00:00Z" : null,
+            last_accessed_at: "2026-12-26T08:00:00Z",
+            created_at: "2026-12-26T08:00:00Z",
+            updated_at: "2026-12-26T08:00:00Z",
+          },
+        })
+      },
+    )
+
+    await page.route(
+      `**/api/v1/documents/${DOC_1_ID}/download`,
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": 'attachment; filename="logic.pdf"',
+          },
+          body: Buffer.from("%PDF-1.4 test"),
+        })
+      },
+    )
+
+    await page.clock.install()
+    await page.goto(`/courses/${COURSE_ID}/lessons/${LESSON_1_ID}`)
+
+    // No manual complete button exists
+    await expect(
+      page.getByRole("button", { name: /Đánh dấu hoàn thành/i }),
+    ).toHaveCount(0)
+
+    const evalCard = page.getByTestId("lesson-auto-evaluation-card").last()
+    await expect(evalCard).toBeVisible()
+    await expect(page.getByTestId("lesson-completion-badge")).not.toContainText(
+      "Đã hoàn thành",
+    )
+
+    // Scroll to end of lesson content
+    await page.getByTestId("lesson-content-end").scrollIntoViewIfNeeded()
+
+    // Download the attached document to satisfy the document criterion
+    const downloadPromise = page.waitForEvent("download")
+    await page
+      .getByRole("button", { name: "Tải tài liệu Giáo trình Logic PDF" })
+      .click()
+    await downloadPromise
+
+    // Advance active visible study time past the 10s minimum threshold
+    for (let i = 0; i < 11; i += 1) {
+      await page.clock.runFor(1000)
+    }
+
+    await expect.poll(() => progressPayload?.is_completed).toBe(true)
+    await expect(page.getByTestId("lesson-completion-badge")).toContainText(
+      "Đã hoàn thành",
+    )
+    await expect(evalCard).toContainText(
+      "Đã tự động xác nhận hoàn thành bài học",
+    )
+  })
 })
