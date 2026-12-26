@@ -845,11 +845,11 @@ export function LessonLearningPage() {
               >
                 <Button
                   variant="outline"
-                  className="h-auto w-full justify-start gap-2 py-2.5 text-left"
+                  className="group h-auto w-full justify-center gap-2 py-2.5 text-center transition-colors hover:border-primary/60 hover:bg-primary-soft hover:text-primary"
                 >
                   <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 truncate">
-                    <span className="block text-[11px] text-muted-foreground">
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="block text-[11px] text-muted-foreground transition-colors group-hover:text-primary/80">
                       Bài trước
                     </span>
                     <span className="block truncate text-xs font-medium">
@@ -870,10 +870,10 @@ export function LessonLearningPage() {
               >
                 <Button
                   variant="outline"
-                  className="h-auto w-full justify-end gap-2 py-2.5 text-right"
+                  className="group h-auto w-full justify-center gap-2 py-2.5 text-center transition-colors hover:border-primary/60 hover:bg-primary-soft hover:text-primary"
                 >
-                  <span className="min-w-0 truncate">
-                    <span className="block text-[11px] text-muted-foreground">
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="block text-[11px] text-muted-foreground transition-colors group-hover:text-primary/80">
                       Bài tiếp theo
                     </span>
                     <span className="block truncate text-xs font-medium">
