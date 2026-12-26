@@ -438,9 +438,7 @@ test.describe("Nested Courses Routing, Progress & Document Download", () => {
 
     const evalCard = page.getByTestId("lesson-auto-evaluation-card").last()
     await expect(evalCard).toBeVisible()
-    await expect(page.getByTestId("lesson-completion-badge")).not.toContainText(
-      "Đã hoàn thành",
-    )
+    await expect(page.getByTestId("lesson-completion-badge")).toHaveCount(0)
 
     // Scroll to end of lesson content
     await page.getByTestId("lesson-content-end").scrollIntoViewIfNeeded()

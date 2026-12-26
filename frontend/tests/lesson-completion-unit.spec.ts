@@ -245,4 +245,3 @@ test.describe("Automatic Lesson Completion Evaluation", () => {
     expect(complete.isEligibleForCompletion).toBe(true)
   })
 })
-

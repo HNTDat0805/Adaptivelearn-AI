@@ -473,4 +473,3 @@ export function evaluateLessonCompletion(
     isEligibleForCompletion,
   }
 }
-

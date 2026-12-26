@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Circle,
-  Clock,
   Download,
   ExternalLink,
   FileText,
@@ -629,18 +628,7 @@ export function LessonLearningPage() {
             <CheckCircle2 className="size-3.5" aria-hidden="true" />
             Đã hoàn thành
           </Badge>
-        ) : (
-          <Badge
-            data-testid="lesson-completion-badge"
-            variant="outline"
-            className="hidden gap-1.5 text-xs font-medium text-muted-foreground sm:inline-flex"
-          >
-            <Clock className="size-3.5" aria-hidden="true" />
-            {autoCompleteMutation.isPending
-              ? "Đang xác nhận hoàn thành..."
-              : `Tự động đánh giá · ${evaluation.overallPercent}%`}
-          </Badge>
-        )}
+        ) : null}
       </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -1123,11 +1111,10 @@ export function LessonLearningPage() {
               Đã hoàn thành
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-              <Clock className="size-3.5" aria-hidden="true" />
-              {autoCompleteMutation.isPending
-                ? "Đang xác nhận..."
-                : `Tự động · ${evaluation.overallPercent}%`}
+            <span className="text-xs text-muted-foreground">
+              {currentIndex >= 0
+                ? `Bài ${currentIndex + 1} / ${allLessons.length}`
+                : `Bài #${lesson.position}`}
             </span>
           )}
         </div>
