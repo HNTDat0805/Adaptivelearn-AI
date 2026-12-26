@@ -436,8 +436,7 @@ test.describe("Nested Courses Routing, Progress & Document Download", () => {
       page.getByRole("button", { name: /Đánh dấu hoàn thành/i }),
     ).toHaveCount(0)
 
-    const evalCard = page.getByTestId("lesson-auto-evaluation-card").last()
-    await expect(evalCard).toBeVisible()
+    await expect(page.getByTestId("lesson-auto-evaluation-card")).toHaveCount(0)
     await expect(page.getByTestId("lesson-completion-badge")).toHaveCount(0)
 
     // Scroll to end of lesson content
@@ -458,9 +457,6 @@ test.describe("Nested Courses Routing, Progress & Document Download", () => {
     await expect.poll(() => progressPayload?.is_completed).toBe(true)
     await expect(page.getByTestId("lesson-completion-badge")).toContainText(
       "Đã hoàn thành",
-    )
-    await expect(evalCard).toContainText(
-      "Đã tự động xác nhận hoàn thành bài học",
     )
   })
 })

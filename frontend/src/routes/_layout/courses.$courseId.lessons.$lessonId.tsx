@@ -6,7 +6,6 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronDown,
-  Circle,
   Download,
   ExternalLink,
   FileText,
@@ -31,7 +30,6 @@ import {
   computeLessonContentProfile,
   createVideoWatchState,
   evaluateLessonCompletion,
-  type LessonCompletionEvaluation,
   recordVideoTimeSample,
   resolveExternalResource,
   type VideoWatchSampleState,
@@ -71,135 +69,6 @@ export const Route = createFileRoute(
  *    navigation sits in a thumb-reach bar. Prev/next stays visible because
  *    removing it forces learners to open the index after every lesson.
  */
-function AutoEvaluationCard({
-  evaluation,
-  isCompleted,
-  isConfirming,
-  confirmFailed,
-  onRetry,
-  compact = false,
-}: {
-  evaluation: LessonCompletionEvaluation
-  isCompleted: boolean
-  isConfirming: boolean
-  confirmFailed: boolean
-  onRetry: () => void
-  compact?: boolean
-}) {
-  if (isCompleted) {
-    return (
-      <Card
-        data-testid="lesson-auto-evaluation-card"
-        className="gap-0 border-success/30 bg-success-soft/50 py-0"
-      >
-        <CardContent
-          className={cn(
-            "flex items-center gap-2.5",
-            compact ? "px-3.5 py-2.5" : "p-4",
-          )}
-        >
-          <CheckCircle2
-            className="size-4 shrink-0 text-success"
-            aria-hidden="true"
-          />
-          <p className="text-xs font-medium text-success">
-            Đã tự động xác nhận hoàn thành bài học
-          </p>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  return (
-    <Card
-      data-testid="lesson-auto-evaluation-card"
-      className="gap-0 overflow-hidden py-0"
-    >
-      <CardHeader
-        className={cn(
-          "space-y-2 border-b border-border/70",
-          compact ? "px-3.5 py-2.5" : "p-4",
-        )}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-xs font-semibold sm:text-sm">
-            Đánh giá hoàn thành tự động
-          </CardTitle>
-          <span className="text-xs font-semibold tabular-nums text-primary">
-            {evaluation.overallPercent}%
-          </span>
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
-          <div
-            className="h-full rounded-full bg-primary transition-all duration-300"
-            style={{ width: `${evaluation.overallPercent}%` }}
-          />
-        </div>
-      </CardHeader>
-      <CardContent className={cn("space-y-2.5", compact ? "p-3.5" : "p-4")}>
-        <ul className="space-y-2">
-          {evaluation.criteria.map((criterion) => (
-            <li
-              key={criterion.id}
-              className="flex items-start gap-2 text-xs leading-snug"
-            >
-              {criterion.satisfied ? (
-                <CheckCircle2
-                  className="mt-0.5 size-3.5 shrink-0 text-success"
-                  aria-hidden="true"
-                />
-              ) : (
-                <Circle
-                  className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              )}
-              <div className="min-w-0 flex-1">
-                <p
-                  className={cn(
-                    "font-medium",
-                    criterion.satisfied
-                      ? "text-foreground"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {criterion.label}
-                </p>
-                <p className="text-[11px] text-muted-foreground tabular-nums">
-                  {criterion.detail}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-        {confirmFailed ? (
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <p className="text-[11px] text-danger">
-              Chưa thể gửi xác nhận tự động.
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 px-2.5 text-[11px]"
-              disabled={isConfirming}
-              onClick={onRetry}
-            >
-              Thử xác nhận lại
-            </Button>
-          </div>
-        ) : (
-          <p className="pt-0.5 text-[11px] text-muted-foreground">
-            {isConfirming
-              ? "Đang gửi xác nhận hoàn thành..."
-              : "Hệ thống tự động xác nhận khi bạn đạt đủ các tiêu chí."}
-          </p>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
-
 export function LessonLearningPage() {
   const { courseId: routeCourseId, lessonId = "" } = useParams({
     strict: false,
@@ -230,7 +99,6 @@ export function LessonLearningPage() {
     () => new Set(),
   )
   const [openedDocIds, setOpenedDocIds] = useState<Set<string>>(() => new Set())
-  const [autoConfirmFailed, setAutoConfirmFailed] = useState(false)
 
   const contentEndRef = useRef<HTMLDivElement | null>(null)
   const videoTrackersRef = useRef<Record<string, VideoWatchSampleState>>({})
@@ -298,7 +166,6 @@ export function LessonLearningPage() {
     setVideoErrorIds(new Set())
     setOpenedLinkIds(new Set())
     setOpenedDocIds(new Set())
-    setAutoConfirmFailed(false)
     videoTrackersRef.current = {}
     submittedLessonIdRef.current = null
   }, [lessonId])
@@ -389,7 +256,6 @@ export function LessonLearningPage() {
       return res.data
     },
     onSuccess: (_data, targetLessonId) => {
-      setAutoConfirmFailed(false)
       showSuccessToast("Hệ thống đã tự động xác nhận hoàn thành bài học!")
       queryClient.invalidateQueries({
         queryKey: ["lessonDetail", targetLessonId],
@@ -400,7 +266,6 @@ export function LessonLearningPage() {
       queryClient.invalidateQueries({ queryKey: ["studentHistory"] })
     },
     onError: () => {
-      setAutoConfirmFailed(true)
       showErrorToast("Không thể tự động xác nhận hoàn thành bài học.")
     },
   })
@@ -491,13 +356,6 @@ export function LessonLearningPage() {
       next.add(vidId)
       return next
     })
-  }
-
-  const handleRetryAutoConfirm = () => {
-    if (!lesson) return
-    setAutoConfirmFailed(false)
-    submittedLessonIdRef.current = lesson.id
-    autoCompleteMutation.mutate(lesson.id)
   }
 
   if (isLoadingLesson) {
@@ -644,19 +502,6 @@ export function LessonLearningPage() {
               {lesson.title}
             </h1>
           </div>
-
-          {!isPureTeacher && (
-            <div className="lg:hidden">
-              <AutoEvaluationCard
-                evaluation={evaluation}
-                isCompleted={isCompleted}
-                isConfirming={autoCompleteMutation.isPending}
-                confirmFailed={autoConfirmFailed}
-                onRetry={handleRetryAutoConfirm}
-                compact
-              />
-            </div>
-          )}
 
           {allLessons.length > 0 && (
             <details className="group rounded-lg border border-border bg-surface lg:hidden">
@@ -1049,35 +894,24 @@ export function LessonLearningPage() {
           </div>
         </div>
 
-        {(allLessons.length > 0 || !isPureTeacher) && (
-          <aside className="hidden space-y-4 lg:sticky lg:top-18 lg:block">
-            {!isPureTeacher && (
-              <AutoEvaluationCard
-                evaluation={evaluation}
-                isCompleted={isCompleted}
-                isConfirming={autoCompleteMutation.isPending}
-                confirmFailed={autoConfirmFailed}
-                onRetry={handleRetryAutoConfirm}
-              />
-            )}
-            {allLessons.length > 0 && (
-              <Card className="gap-0 overflow-hidden py-0">
-                <CardHeader className="space-y-2.5 border-b border-border/70 p-4">
-                  <CardTitle className="text-sm font-semibold">
-                    Danh sách bài học
-                  </CardTitle>
-                  <MasteryIndicator
-                    label="Tiến độ"
-                    value={progressPct}
-                    tone={progressPct === 100 ? "success" : "learning"}
-                    meta={`${completedIds.size}/${allLessons.length}`}
-                  />
-                </CardHeader>
-                <CardContent className="max-h-[60vh] overflow-y-auto p-2">
-                  {outline}
-                </CardContent>
-              </Card>
-            )}
+        {allLessons.length > 0 && (
+          <aside className="hidden lg:sticky lg:top-18 lg:block">
+            <Card className="gap-0 overflow-hidden py-0">
+              <CardHeader className="space-y-2.5 border-b border-border/70 p-4">
+                <CardTitle className="text-sm font-semibold">
+                  Danh sách bài học
+                </CardTitle>
+                <MasteryIndicator
+                  label="Tiến độ"
+                  value={progressPct}
+                  tone={progressPct === 100 ? "success" : "learning"}
+                  meta={`${completedIds.size}/${allLessons.length}`}
+                />
+              </CardHeader>
+              <CardContent className="max-h-[60vh] overflow-y-auto p-2">
+                {outline}
+              </CardContent>
+            </Card>
           </aside>
         )}
       </div>
