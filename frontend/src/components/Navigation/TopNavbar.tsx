@@ -398,113 +398,115 @@ export function TopNavbar() {
             aria-label="Điều hướng chính"
             className="hidden lg:flex items-center gap-1"
           >
-          {navNodes.map((node) => {
-            if (node.type === "link") {
-              const active = isPathMatch(
-                pathname,
-                node.to,
-                node.matchPaths,
-                node.search,
-                currentSearchTab,
-              )
-              return (
-                <div key={node.id} className="flex items-center">
-                  {node.separatorBefore && (
-                    <span
-                      aria-hidden="true"
-                      className="mx-1.5 h-4 w-px bg-border"
-                    />
-                  )}
-                  <Link
-                    to={node.to}
-                    search={node.search as never}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      active
-                        ? "bg-primary-soft text-primary font-semibold"
-                        : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
+            {navNodes.map((node) => {
+              if (node.type === "link") {
+                const active = isPathMatch(
+                  pathname,
+                  node.to,
+                  node.matchPaths,
+                  node.search,
+                  currentSearchTab,
+                )
+                return (
+                  <div key={node.id} className="flex items-center">
+                    {node.separatorBefore && (
+                      <span
+                        aria-hidden="true"
+                        className="mx-1.5 h-4 w-px bg-border"
+                      />
                     )}
-                  >
-                    <node.icon
+                    <Link
+                      to={node.to}
+                      search={node.search as never}
+                      aria-current={active ? "page" : undefined}
                       className={cn(
-                        "size-4 shrink-0",
-                        active ? "text-primary" : "text-muted-foreground",
+                        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        active
+                          ? "bg-primary-soft text-primary font-semibold"
+                          : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
                       )}
-                      aria-hidden="true"
-                    />
-                    <span>{node.label}</span>
-                  </Link>
-                </div>
-              )
-            }
-
-            const groupActive = node.items.some((item) =>
-              isPathMatch(pathname, item.to, item.matchPaths),
-            )
-
-            return (
-              <DropdownMenu key={node.id} modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      groupActive
-                        ? "bg-primary-soft text-primary font-semibold"
-                        : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
-                    )}
-                  >
-                    <span>{node.label}</span>
-                    <ChevronDown
-                      className={cn(
-                        "size-3.5 shrink-0 transition-transform",
-                        groupActive ? "text-primary" : "text-muted-foreground",
-                      )}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="center" className="w-52 p-1.5">
-                  {node.items.map((item) => {
-                    const itemActive = isPathMatch(
-                      pathname,
-                      item.to,
-                      item.matchPaths,
-                    )
-                    return (
-                      <DropdownMenuItem
-                        key={item.id}
-                        asChild
+                    >
+                      <node.icon
                         className={cn(
-                          "cursor-pointer text-xs py-2",
-                          itemActive &&
-                            "bg-primary-soft text-primary font-semibold focus:bg-primary-soft focus:text-primary",
+                          "size-4 shrink-0",
+                          active ? "text-primary" : "text-muted-foreground",
                         )}
-                      >
-                        <Link
-                          to={item.to}
-                          aria-current={itemActive ? "page" : undefined}
-                          className="flex items-center gap-2"
+                        aria-hidden="true"
+                      />
+                      <span>{node.label}</span>
+                    </Link>
+                  </div>
+                )
+              }
+
+              const groupActive = node.items.some((item) =>
+                isPathMatch(pathname, item.to, item.matchPaths),
+              )
+
+              return (
+                <DropdownMenu key={node.id} modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        groupActive
+                          ? "bg-primary-soft text-primary font-semibold"
+                          : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
+                      )}
+                    >
+                      <span>{node.label}</span>
+                      <ChevronDown
+                        className={cn(
+                          "size-3.5 shrink-0 transition-transform",
+                          groupActive
+                            ? "text-primary"
+                            : "text-muted-foreground",
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="center" className="w-52 p-1.5">
+                    {node.items.map((item) => {
+                      const itemActive = isPathMatch(
+                        pathname,
+                        item.to,
+                        item.matchPaths,
+                      )
+                      return (
+                        <DropdownMenuItem
+                          key={item.id}
+                          asChild
+                          className={cn(
+                            "cursor-pointer text-xs py-2",
+                            itemActive &&
+                              "bg-primary-soft text-primary font-semibold focus:bg-primary-soft focus:text-primary",
+                          )}
                         >
-                          <item.icon
-                            className={cn(
-                              "size-3.5 shrink-0",
-                              itemActive
-                                ? "text-primary"
-                                : "text-muted-foreground",
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span>{item.label}</span>
-                        </Link>
-                      </DropdownMenuItem>
-                    )
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )
-          })}
+                          <Link
+                            to={item.to}
+                            aria-current={itemActive ? "page" : undefined}
+                            className="flex items-center gap-2"
+                          >
+                            <item.icon
+                              className={cn(
+                                "size-3.5 shrink-0",
+                                itemActive
+                                  ? "text-primary"
+                                  : "text-muted-foreground",
+                              )}
+                              aria-hidden="true"
+                            />
+                            <span>{item.label}</span>
+                          </Link>
+                        </DropdownMenuItem>
+                      )
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )
+            })}
           </nav>
         </div>
 

@@ -1221,38 +1221,38 @@ function TeacherDashboardPage() {
 
         {(!isTeacher || isAdmin) &&
           (classList.length > 0 || activeTab !== "classroom") && (
-          <div className="flex flex-wrap items-center gap-2">
-            {classList.length > 0 && hasPermission("course:update") && (
-              <Button
-                size="sm"
-                className="gap-1.5 h-9"
-                onClick={() => {
-                  selectWorkspaceTab("classroom")
-                  setClassroomDialogTrigger((prev) => ({
-                    mode: "instant",
-                    classId: selectedClassId || undefined,
-                    nonce: (prev?.nonce ?? 0) + 1,
-                  }))
-                }}
-              >
-                <Video className="size-4" aria-hidden="true" />
-                Tạo phòng học
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {classList.length > 0 && hasPermission("course:update") && (
+                <Button
+                  size="sm"
+                  className="gap-1.5 h-9"
+                  onClick={() => {
+                    selectWorkspaceTab("classroom")
+                    setClassroomDialogTrigger((prev) => ({
+                      mode: "instant",
+                      classId: selectedClassId || undefined,
+                      nonce: (prev?.nonce ?? 0) + 1,
+                    }))
+                  }}
+                >
+                  <Video className="size-4" aria-hidden="true" />
+                  Tạo phòng học
+                </Button>
+              )}
 
-            {hasPermission("course:create") && (
-              <Button
-                size="sm"
-                variant={classList.length > 0 ? "outline" : "default"}
-                className={`gap-1.5 h-9 ${classList.length > 0 ? "bg-surface" : ""}`}
-                onClick={() => setNewClassDialogOpen(true)}
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                Tạo lớp học
-              </Button>
-            )}
-          </div>
-        )}
+              {hasPermission("course:create") && (
+                <Button
+                  size="sm"
+                  variant={classList.length > 0 ? "outline" : "default"}
+                  className={`gap-1.5 h-9 ${classList.length > 0 ? "bg-surface" : ""}`}
+                  onClick={() => setNewClassDialogOpen(true)}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  Tạo lớp học
+                </Button>
+              )}
+            </div>
+          )}
       </header>
 
       {/* In-page workspace tab switcher for multi-role (ADMIN / dual TEACHER+STUDENT) users */}
