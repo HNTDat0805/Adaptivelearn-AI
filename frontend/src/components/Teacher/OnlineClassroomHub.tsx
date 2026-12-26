@@ -319,7 +319,6 @@ export function OnlineClassroomHub({
       queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
       queryClient.invalidateQueries({ queryKey: ["teacherClasses"] })
       if (created.status === "LIVE" || created.status === "LOBBY") {
-        toast.success(`Đã mở phòng học "${created.title}"`)
         void navigate({
           to: "/classroom/$sessionId",
           params: { sessionId: created.id },
@@ -374,7 +373,6 @@ export function OnlineClassroomHub({
   const startSessionMutation = useMutation({
     mutationFn: (sessionId: string) => ClassroomService.startSession(sessionId),
     onSuccess: (started) => {
-      toast.success(`Đã bắt đầu buổi học "${started.title}"`)
       queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
       queryClient.invalidateQueries({ queryKey: ["teacherClasses"] })
       void navigate({

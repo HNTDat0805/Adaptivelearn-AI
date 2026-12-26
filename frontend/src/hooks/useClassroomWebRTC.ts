@@ -46,17 +46,24 @@ interface UseClassroomWebRTCOptions {
   onAttentionNotice?: (notice: ClassroomAttentionNoticeItem) => void
 }
 
-function formatMediaError(err: unknown, fallback: string): string {
+function formatMediaError(
+  err: unknown,
+  fallback: string,
+  deviceLabel = "Micro/Camera",
+): string {
   if (err && typeof err === "object" && "name" in err) {
     const name = String((err as { name: string }).name)
     if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-      return "Trình duyệt từ chối quyền truy cập thiết bị (Micro/Camera/Màn hình)."
+      return `Trình duyệt từ chối quyền truy cập ${deviceLabel}.`
     }
     if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-      return "Không tìm thấy thiết bị Micro hoặc Camera trên máy tính này."
+      return `Không tìm thấy thiết bị ${deviceLabel} trên máy tính này.`
     }
     if (name === "NotReadableError" || name === "TrackStartError") {
-      return "Thiết bị Micro/Camera đang được sử dụng bởi ứng dụng khác."
+      if (deviceLabel === "Camera") {
+        return "Camera đang được sử dụng bởi ứng dụng hoặc tab/trình duyệt khác. Vui lòng tắt camera ở tab/ứng dụng khác rồi thử lại."
+      }
+      return `${deviceLabel} đang được sử dụng bởi ứng dụng hoặc tab/trình duyệt khác.`
     }
     if (name === "AbortError") {
       return "Người dùng đã hủy chọn chia sẻ màn hình."
@@ -169,6 +176,9 @@ export function useClassroomWebRTC({
   const micEnabledRef = useRef(false)
   const cameraEnabledRef = useRef(false)
   const screenSharingRef = useRef(false)
+  const micToggleInFlightRef = useRef(false)
+  const cameraToggleInFlightRef = useRef(false)
+  const isMountedRef = useRef(true)
   micEnabledRef.current = micEnabled
   cameraEnabledRef.current = cameraEnabled
   screenSharingRef.current = screenSharing
@@ -1304,13 +1314,16 @@ export function useClassroomWebRTC({
 
   // Cleanup hardware tracks on unmount
   useEffect(() => {
+    isMountedRef.current = true
     return () => {
+      isMountedRef.current = false
       stopAllLocalMedia()
     }
   }, [stopAllLocalMedia])
 
   const toggleMicrophone = useCallback(
     async (syncBackend = true): Promise<boolean> => {
+      if (micToggleInFlightRef.current) return micEnabledRef.current
       setMediaError(null)
       if (!navigator.mediaDevices?.getUserMedia) {
         setMediaError("Trình duyệt không hỗ trợ truy cập Microphone.")
@@ -1337,6 +1350,7 @@ export function useClassroomWebRTC({
         currentStream?.removeTrack(existingTrack)
       }
 
+      micToggleInFlightRef.current = true
       try {
         const audioStream = await navigator.mediaDevices.getUserMedia({
           audio: true,
@@ -1344,6 +1358,10 @@ export function useClassroomWebRTC({
         const track = audioStream.getAudioTracks()[0]
         if (!track) {
           setMediaError("Không thu được tín hiệu từ Microphone.")
+          return false
+        }
+        if (!isMountedRef.current) {
+          track.stop()
           return false
         }
         const merged = localStreamRef.current ?? new MediaStream()
@@ -1365,8 +1383,10 @@ export function useClassroomWebRTC({
         }
         return true
       } catch (err) {
-        setMediaError(formatMediaError(err, "Không thể bật Microphone."))
+        setMediaError(formatMediaError(err, "Không thể bật Microphone.", "Micro"))
         return false
+      } finally {
+        micToggleInFlightRef.current = false
       }
     },
     [renegotiatePeers, sessionId, syncAllPeersTracks],
@@ -1374,6 +1394,7 @@ export function useClassroomWebRTC({
 
   const toggleCamera = useCallback(
     async (syncBackend = true): Promise<boolean> => {
+      if (cameraToggleInFlightRef.current) return cameraEnabledRef.current
       setMediaError(null)
       if (!navigator.mediaDevices?.getUserMedia) {
         setMediaError("Trình duyệt không hỗ trợ truy cập Camera.")
@@ -1414,13 +1435,58 @@ export function useClassroomWebRTC({
         currentStream?.removeTrack(existingTrack)
       }
 
+      cameraToggleInFlightRef.current = true
       try {
-        const videoStream = await navigator.mediaDevices.getUserMedia({
-          video: true,
-        })
+        let videoStream: MediaStream | null = null
+        let lastErr: unknown = null
+        try {
+          videoStream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+          })
+        } catch (primaryErr) {
+          lastErr = primaryErr
+          const errName =
+            primaryErr &&
+            typeof primaryErr === "object" &&
+            "name" in primaryErr
+              ? String((primaryErr as { name: string }).name)
+              : ""
+          if (
+            (errName === "NotReadableError" ||
+              errName === "TrackStartError" ||
+              errName === "OverconstrainedError") &&
+            navigator.mediaDevices?.enumerateDevices
+          ) {
+            const devices = await navigator.mediaDevices
+              .enumerateDevices()
+              .catch(() => [])
+            const videoInputs = devices.filter(
+              (d) => d.kind === "videoinput" && d.deviceId,
+            )
+            if (videoInputs.length > 1) {
+              for (const dev of videoInputs) {
+                try {
+                  videoStream = await navigator.mediaDevices.getUserMedia({
+                    video: { deviceId: { exact: dev.deviceId } },
+                  })
+                  break
+                } catch (altErr) {
+                  lastErr = altErr
+                }
+              }
+            }
+          }
+        }
+        if (!videoStream) {
+          throw lastErr
+        }
         const track = videoStream.getVideoTracks()[0]
         if (!track) {
           setMediaError("Không thu được hình ảnh từ Camera.")
+          return false
+        }
+        if (!isMountedRef.current) {
+          track.stop()
           return false
         }
         const merged = localStreamRef.current ?? new MediaStream()
@@ -1442,8 +1508,10 @@ export function useClassroomWebRTC({
         }
         return true
       } catch (err) {
-        setMediaError(formatMediaError(err, "Không thể bật Camera."))
+        setMediaError(formatMediaError(err, "Không thể bật Camera.", "Camera"))
         return false
+      } finally {
+        cameraToggleInFlightRef.current = false
       }
     },
     [renegotiatePeers, sessionId, syncAllPeersTracks],

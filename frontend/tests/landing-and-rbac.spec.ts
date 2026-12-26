@@ -194,7 +194,7 @@ test.describe("Public Landing Page & RBAC Flows", () => {
     await expect(page.locator('header a[href="/login"]').first()).toBeVisible()
     await expect(page.locator('header a[href="/signup"]').first()).toBeVisible()
     await expect(
-      page.getByRole("link", { name: "Bắt đầu trải nghiệm" }).first(),
+      page.getByRole("link", { name: "Đăng ký" }).first(),
     ).toHaveAttribute("href", "/signup")
     await expect(
       page.getByRole("link", { name: "Đăng ký ngay" }).first(),

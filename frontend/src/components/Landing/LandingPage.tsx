@@ -204,7 +204,7 @@ export function LandingPage() {
                 </Button>
                 <Button asChild size="sm" className="gap-1.5">
                   <Link to="/signup">
-                    Bắt đầu trải nghiệm
+                    Đăng ký
                     <ArrowRight className="size-3.5" aria-hidden="true" />
                   </Link>
                 </Button>
@@ -272,7 +272,7 @@ export function LandingPage() {
                         to="/signup"
                         onClick={() => setMobileMenuOpen(false)}
                       >
-                        Bắt đầu trải nghiệm
+                        Đăng ký
                       </Link>
                     </Button>
                   </>
@@ -320,7 +320,7 @@ export function LandingPage() {
                 ) : (
                   <Button asChild size="lg" className="gap-2">
                     <Link to="/signup">
-                      Bắt đầu trải nghiệm
+                      Đăng ký
                       <ArrowRight className="size-4" aria-hidden="true" />
                     </Link>
                   </Button>

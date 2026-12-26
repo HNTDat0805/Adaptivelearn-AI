@@ -370,9 +370,7 @@ function ClassroomRoomPage() {
       }
     },
     onSessionStateChange: (evt) => {
-      if (evt === "session_started") {
-        toast.info("Giảng viên đã bắt đầu buổi học trực tuyến.")
-      } else if (evt === "session_ended") {
+      if (evt === "session_ended") {
         toast.info("Buổi học trực tuyến đã kết thúc.")
         setInMeeting(false)
         rtc.stopAllLocalMedia()
@@ -675,7 +673,6 @@ function ClassroomRoomPage() {
       setConfirmEndOpen(false)
       queryClient.setQueryData(["classroomSession", sessionId], detail)
       queryClient.invalidateQueries({ queryKey: ["classroomSessions"] })
-      toast.success("Đã kết thúc buổi học trực tuyến")
     },
     onError: () => toast.error("Không thể kết thúc buổi học."),
   })
