@@ -28,12 +28,15 @@ test.describe("Centered LMS Login Page Redesign", () => {
     await expect(card).toBeVisible()
     await expect(footer).toBeVisible()
 
-    // Brand visible in desktop editorial column & tagline above card
-    const aside = page.locator("aside[aria-label='Giới thiệu eduFocus']")
-    await expect(aside.getByText("edu")).toBeVisible()
-    await expect(aside.getByText("Focus")).toBeVisible()
+    // Brand visible in top header & centered headline above card (no split-screen aside)
+    const header = page.locator("header")
+    await expect(header.getByText("edu")).toBeVisible()
+    await expect(header.getByText("Focus")).toBeVisible()
+    await expect(page.locator("aside")).toHaveCount(0)
     await expect(
-      brand.getByText("Nền tảng học tập trực tuyến và lớp học tập trung"),
+      brand.getByRole("heading", {
+        name: "Lớp học tập trung cho giảng dạy và kiểm tra trực tuyến",
+      }),
     ).toBeVisible()
 
     // Card header & form content
@@ -70,7 +73,7 @@ test.describe("Centered LMS Login Page Redesign", () => {
       page.getByText(/^(TEACHER|STUDENT|Adaptive Learning)$/i),
     ).toHaveCount(0)
 
-    // Geometry: asymmetric 2-column desktop layout keeps card compact (420-460px) inside viewport
+    // Geometry: centered desktop layout keeps card compact (420-460px) inside viewport
     const brandBox = await brand.boundingBox()
     const cardBox = await card.boundingBox()
     const footerBox = await footer.boundingBox()

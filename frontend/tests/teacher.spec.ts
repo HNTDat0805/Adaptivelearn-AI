@@ -200,7 +200,7 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
       page.getByRole("button", { name: "Tạo phòng học", exact: true }),
     ).toBeVisible()
     await expect(
-      page.getByRole("button", { name: "Tạo lớp học", exact: true }),
+      page.getByRole("button", { name: "Tạo lớp", exact: true }),
     ).toBeVisible()
 
     // No standalone legacy tabs or Course navigation links
@@ -241,7 +241,7 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
       classCard.getByRole("button", { name: "Quản lý lớp" }),
     ).toBeVisible()
 
-    await topNav.getByRole("link", { name: "Học viên" }).click()
+    await classCard.getByRole("button", { name: "Học viên" }).click()
     await expect(page.getByText(/Tổng số người học/i)).toBeVisible()
     await topNav.getByRole("link", { name: "Đánh giá" }).click()
     await expect(
@@ -338,7 +338,7 @@ test.describe("Teacher Classroom-First Redesign & Secondary Monitoring", () => {
     await expect(detail).toBeHidden()
 
     // Direct Create Class dialog has NO Course selection dropdown
-    await page.getByRole("button", { name: "Tạo lớp học", exact: true }).click()
+    await page.getByTestId("navbar-create-class").click()
     await expect(page.getByText("Khóa học Liên kết")).toHaveCount(0)
     await page.locator("#newClassName").fill("Giải tích 23DTHD2")
     await page.locator("#newClassDesc").fill("Lớp sáng thứ 3")

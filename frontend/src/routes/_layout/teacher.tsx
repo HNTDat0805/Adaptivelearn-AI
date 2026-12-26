@@ -152,9 +152,11 @@ function TeacherDashboardPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const routerSearch = useRouterState({
-    select: (s) => s.location.search as { tab?: string } | undefined,
+    select: (s) =>
+      s.location.search as { tab?: string; action?: string } | undefined,
   })
   const searchTab = routerSearch?.tab
+  const searchAction = routerSearch?.action
 
   // State
   const [selectedClassId, setSelectedClassId] = useState<string>("")
@@ -223,6 +225,47 @@ function TeacherDashboardPage() {
     enabled: canTeach,
   })
   const classList = Array.isArray(classesRaw) ? classesRaw : []
+
+  // Handle quick-action triggers initiated from TopNavbar ("Tạo phòng học" / "Tạo lớp")
+  useEffect(() => {
+    if (!searchAction) return
+    if (searchAction === "create-class") {
+      setNewClassDialogOpen(true)
+      void navigate({
+        to: "/teacher",
+        search: (searchTab && searchTab !== "classroom"
+          ? { tab: searchTab }
+          : {}) as never,
+        replace: true,
+      })
+      return
+    }
+    if (searchAction === "create-room") {
+      if (isClassesLoading) return
+      if (classList.length > 0) {
+        setActiveTab("classroom")
+        setClassroomDialogTrigger((prev) => ({
+          mode: "instant",
+          classId: selectedClassId || undefined,
+          nonce: (prev?.nonce ?? 0) + 1,
+        }))
+      } else {
+        toast.info("Hãy tạo lớp học trước khi tạo phòng học trực tuyến")
+      }
+      void navigate({
+        to: "/teacher",
+        search: {} as never,
+        replace: true,
+      })
+    }
+  }, [
+    searchAction,
+    searchTab,
+    isClassesLoading,
+    classList.length,
+    selectedClassId,
+    navigate,
+  ])
 
   // Set default selected class once loaded
   useEffect(() => {
@@ -410,6 +453,9 @@ function TeacherDashboardPage() {
     })
 
   const selectWorkspaceTab = (nextTab: string) => {
+    if (nextTab !== "classroom") {
+      setClassroomDialogTrigger(null)
+    }
     setActiveTab(nextTab)
     void navigate({
       to: "/teacher",
@@ -1221,39 +1267,40 @@ function TeacherDashboardPage() {
           </h1>
         </div>
 
-        {(classList.length > 0 || activeTab !== "classroom") && (
-          <div className="flex flex-wrap items-center gap-2">
-            {classList.length > 0 && hasPermission("course:update") && (
-              <Button
-                size="sm"
-                className="gap-1.5 h-9"
-                onClick={() => {
-                  selectWorkspaceTab("classroom")
-                  setClassroomDialogTrigger((prev) => ({
-                    mode: "instant",
-                    classId: selectedClassId || undefined,
-                    nonce: (prev?.nonce ?? 0) + 1,
-                  }))
-                }}
-              >
-                <Video className="size-4" aria-hidden="true" />
-                Tạo phòng học
-              </Button>
-            )}
+        {(!isTeacher || isAdmin) &&
+          (classList.length > 0 || activeTab !== "classroom") && (
+            <div className="flex flex-wrap items-center gap-2">
+              {classList.length > 0 && hasPermission("course:update") && (
+                <Button
+                  size="sm"
+                  className="gap-1.5 h-9"
+                  onClick={() => {
+                    selectWorkspaceTab("classroom")
+                    setClassroomDialogTrigger((prev) => ({
+                      mode: "instant",
+                      classId: selectedClassId || undefined,
+                      nonce: (prev?.nonce ?? 0) + 1,
+                    }))
+                  }}
+                >
+                  <Video className="size-4" aria-hidden="true" />
+                  Tạo phòng học
+                </Button>
+              )}
 
-            {hasPermission("course:create") && (
-              <Button
-                size="sm"
-                variant={classList.length > 0 ? "outline" : "default"}
-                className={`gap-1.5 h-9 ${classList.length > 0 ? "bg-surface" : ""}`}
-                onClick={() => setNewClassDialogOpen(true)}
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                Tạo lớp học
-              </Button>
-            )}
-          </div>
-        )}
+              {hasPermission("course:create") && (
+                <Button
+                  size="sm"
+                  variant={classList.length > 0 ? "outline" : "default"}
+                  className={`gap-1.5 h-9 ${classList.length > 0 ? "bg-surface" : ""}`}
+                  onClick={() => setNewClassDialogOpen(true)}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  Tạo lớp học
+                </Button>
+              )}
+            </div>
+          )}
       </header>
 
       {/* In-page workspace tab switcher for multi-role (ADMIN / dual TEACHER+STUDENT) users */}
@@ -1629,6 +1676,9 @@ function TeacherDashboardPage() {
                 }}
                 isDeletingClass={deleteClassMutation.isPending}
                 createDialogTriggerMode={classroomDialogTrigger}
+                onConsumeCreateDialogTrigger={() =>
+                  setClassroomDialogTrigger(null)
+                }
               />
             )}
           </TabsContent>
@@ -1701,6 +1751,12 @@ function TeacherDashboardPage() {
           {/* TAB 2: STUDENT STATUS ROSTER (PER-CLASS, PAGINATED)            */}
           {/* ============================================================== */}
           <TabsContent value="roster" className="flex flex-col gap-4 mt-6">
+            <div>
+              <BackNavButton
+                label="Quay lại lớp học của tôi"
+                onClick={() => selectWorkspaceTab("classroom")}
+              />
+            </div>
             {classList.length === 0 ? (
               <Card className="border-dashed p-8 text-center space-y-2">
                 <Users className="size-8 mx-auto text-muted-foreground" />

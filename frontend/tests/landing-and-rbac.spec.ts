@@ -135,7 +135,7 @@ test.describe("Public Landing Page & RBAC Flows", () => {
 
     await expect(
       page.getByRole("heading", {
-        name: "AdaptiveLearn AI — Nền tảng học tập trực tuyến thông minh",
+        name: "eduFocus — Nền tảng học tập trực tuyến thông minh",
       }),
     ).toBeVisible()
     await expect(page.locator("#tong-quan")).toBeVisible()

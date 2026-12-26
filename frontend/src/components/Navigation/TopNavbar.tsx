@@ -1,4 +1,4 @@
-import { Link, useRouterState } from "@tanstack/react-router"
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   Activity,
   BarChart3,
@@ -17,6 +17,7 @@ import {
   LogOut,
   type LucideIcon,
   Menu,
+  Plus,
   Server,
   Settings,
   ShieldCheck,
@@ -24,6 +25,7 @@ import {
   User,
   UserCheck,
   Users,
+  Video,
   X,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -153,15 +155,6 @@ const TEACHER_PRIMARY_NAV: NavNode[] = [
     to: "/teacher",
     search: { tab: "assessments" },
     icon: ClipboardCheck,
-    matchPaths: ["/teacher"],
-  },
-  {
-    type: "link",
-    id: "teacher-roster",
-    label: "Học viên",
-    to: "/teacher",
-    search: { tab: "roster" },
-    icon: Users,
     matchPaths: ["/teacher"],
   },
 ]
@@ -312,14 +305,37 @@ function isPathMatch(
 }
 
 export function TopNavbar() {
+  const navigate = useNavigate()
   const routerState = useRouterState()
   const pathname = routerState.location.pathname
   const currentSearchTab = (
     routerState.location.search as { tab?: string } | undefined
   )?.tab
-  const { user, isAdmin, isTeacher, isStudent, logout } = useAuth()
+  const { user, isAdmin, isTeacher, isStudent, hasPermission, logout } =
+    useAuth()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const prevPathnameRef = useRef(pathname)
+
+  const canCreateRoom = hasPermission("course:update")
+  const canCreateClass = hasPermission("course:create")
+  const showTeacherQuickActions =
+    isTeacher && !isAdmin && (canCreateRoom || canCreateClass)
+
+  const handleTeacherAction = (action: "create-room" | "create-class") => {
+    setMobileMenuOpen(false)
+    void navigate({
+      to: "/teacher",
+      search: (action === "create-room"
+        ? { tab: "classroom", action }
+        : {
+            ...(currentSearchTab && currentSearchTab !== "classroom"
+              ? { tab: currentSearchTab }
+              : {}),
+            action,
+          }) as never,
+      replace: pathname === "/teacher",
+    })
+  }
 
   const navNodes: NavNode[] = isAdmin
     ? ADMIN_PRIMARY_NAV
@@ -354,9 +370,9 @@ export function TopNavbar() {
       data-testid="top-navbar"
       className="sticky top-0 z-30 border-b border-border/85 bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85"
     >
-      <div className="mx-auto flex h-15 max-w-[1400px] items-center justify-between gap-3 px-4 md:px-6 lg:px-8 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:justify-normal">
-        {/* Left: Mobile drawer button + Brand */}
-        <div className="flex items-center gap-2 min-w-0 justify-self-start">
+      <div className="mx-auto flex h-15 max-w-[1400px] items-center justify-between gap-3 px-4 md:px-6 lg:px-8">
+        {/* Left: Mobile drawer button + Brand + Desktop Primary Navigation */}
+        <div className="flex items-center gap-3 lg:gap-6 min-w-0">
           <Button
             type="button"
             variant="ghost"
@@ -377,124 +393,155 @@ export function TopNavbar() {
           </Button>
 
           <Logo variant="responsive" to={homeHref} className="shrink-0" />
+
+          <nav
+            aria-label="Điều hướng chính"
+            className="hidden lg:flex items-center gap-1"
+          >
+            {navNodes.map((node) => {
+              if (node.type === "link") {
+                const active = isPathMatch(
+                  pathname,
+                  node.to,
+                  node.matchPaths,
+                  node.search,
+                  currentSearchTab,
+                )
+                return (
+                  <div key={node.id} className="flex items-center">
+                    {node.separatorBefore && (
+                      <span
+                        aria-hidden="true"
+                        className="mx-1.5 h-4 w-px bg-border"
+                      />
+                    )}
+                    <Link
+                      to={node.to}
+                      search={node.search as never}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        active
+                          ? "bg-primary-soft text-primary font-semibold"
+                          : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
+                      )}
+                    >
+                      <node.icon
+                        className={cn(
+                          "size-4 shrink-0",
+                          active ? "text-primary" : "text-muted-foreground",
+                        )}
+                        aria-hidden="true"
+                      />
+                      <span>{node.label}</span>
+                    </Link>
+                  </div>
+                )
+              }
+
+              const groupActive = node.items.some((item) =>
+                isPathMatch(pathname, item.to, item.matchPaths),
+              )
+
+              return (
+                <DropdownMenu key={node.id} modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        groupActive
+                          ? "bg-primary-soft text-primary font-semibold"
+                          : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
+                      )}
+                    >
+                      <span>{node.label}</span>
+                      <ChevronDown
+                        className={cn(
+                          "size-3.5 shrink-0 transition-transform",
+                          groupActive
+                            ? "text-primary"
+                            : "text-muted-foreground",
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="center" className="w-52 p-1.5">
+                    {node.items.map((item) => {
+                      const itemActive = isPathMatch(
+                        pathname,
+                        item.to,
+                        item.matchPaths,
+                      )
+                      return (
+                        <DropdownMenuItem
+                          key={item.id}
+                          asChild
+                          className={cn(
+                            "cursor-pointer text-xs py-2",
+                            itemActive &&
+                              "bg-primary-soft text-primary font-semibold focus:bg-primary-soft focus:text-primary",
+                          )}
+                        >
+                          <Link
+                            to={item.to}
+                            aria-current={itemActive ? "page" : undefined}
+                            className="flex items-center gap-2"
+                          >
+                            <item.icon
+                              className={cn(
+                                "size-3.5 shrink-0",
+                                itemActive
+                                  ? "text-primary"
+                                  : "text-muted-foreground",
+                              )}
+                              aria-hidden="true"
+                            />
+                            <span>{item.label}</span>
+                          </Link>
+                        </DropdownMenuItem>
+                      )
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )
+            })}
+          </nav>
         </div>
 
-        {/* Center: Desktop Primary Navigation */}
-        <nav
-          aria-label="Điều hướng chính"
-          className="hidden lg:flex items-center justify-center gap-1 justify-self-center"
-        >
-          {navNodes.map((node) => {
-            if (node.type === "link") {
-              const active = isPathMatch(
-                pathname,
-                node.to,
-                node.matchPaths,
-                node.search,
-                currentSearchTab,
-              )
-              return (
-                <div key={node.id} className="flex items-center">
-                  {node.separatorBefore && (
-                    <span
-                      aria-hidden="true"
-                      className="mx-1.5 h-4 w-px bg-border"
-                    />
-                  )}
-                  <Link
-                    to={node.to}
-                    search={node.search as never}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      active
-                        ? "bg-primary-soft text-primary font-semibold"
-                        : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
-                    )}
-                  >
-                    <node.icon
-                      className={cn(
-                        "size-4 shrink-0",
-                        active ? "text-primary" : "text-muted-foreground",
-                      )}
-                      aria-hidden="true"
-                    />
-                    <span>{node.label}</span>
-                  </Link>
-                </div>
-              )
-            }
+        {/* Right: Teacher Quick Actions + Role Indicator + Theme Utility + Account Dropdown */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {showTeacherQuickActions && (
+            <div className="hidden md:flex items-center gap-1.5 pr-1">
+              {canCreateRoom && (
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="navbar-create-room"
+                  className="gap-1.5 h-8 px-3 text-xs whitespace-nowrap"
+                  onClick={() => handleTeacherAction("create-room")}
+                >
+                  <Video className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Tạo phòng học</span>
+                </Button>
+              )}
+              {canCreateClass && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="navbar-create-class"
+                  className="gap-1.5 h-8 px-3 text-xs bg-surface whitespace-nowrap"
+                  onClick={() => handleTeacherAction("create-class")}
+                >
+                  <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Tạo lớp</span>
+                </Button>
+              )}
+            </div>
+          )}
 
-            const groupActive = node.items.some((item) =>
-              isPathMatch(pathname, item.to, item.matchPaths),
-            )
-
-            return (
-              <DropdownMenu key={node.id} modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      groupActive
-                        ? "bg-primary-soft text-primary font-semibold"
-                        : "font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground",
-                    )}
-                  >
-                    <span>{node.label}</span>
-                    <ChevronDown
-                      className={cn(
-                        "size-3.5 shrink-0 transition-transform",
-                        groupActive ? "text-primary" : "text-muted-foreground",
-                      )}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="center" className="w-52 p-1.5">
-                  {node.items.map((item) => {
-                    const itemActive = isPathMatch(
-                      pathname,
-                      item.to,
-                      item.matchPaths,
-                    )
-                    return (
-                      <DropdownMenuItem
-                        key={item.id}
-                        asChild
-                        className={cn(
-                          "cursor-pointer text-xs py-2",
-                          itemActive &&
-                            "bg-primary-soft text-primary font-semibold focus:bg-primary-soft focus:text-primary",
-                        )}
-                      >
-                        <Link
-                          to={item.to}
-                          aria-current={itemActive ? "page" : undefined}
-                          className="flex items-center gap-2"
-                        >
-                          <item.icon
-                            className={cn(
-                              "size-3.5 shrink-0",
-                              itemActive
-                                ? "text-primary"
-                                : "text-muted-foreground",
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span>{item.label}</span>
-                        </Link>
-                      </DropdownMenuItem>
-                    )
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )
-          })}
-        </nav>
-
-        {/* Right: Role Indicator + Theme Utility + Account Dropdown */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-self-end">
           {isAdmin && (
             <Badge
               variant="outline"
@@ -608,6 +655,34 @@ export function TopNavbar() {
             aria-label="Menu điều hướng di động"
             className="mx-auto max-w-[1400px] px-4 py-3 space-y-3 md:px-6"
           >
+            {showTeacherQuickActions && (
+              <div className="flex flex-col gap-2 pb-2 border-b border-border md:hidden">
+                {canCreateRoom && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="w-full justify-center gap-1.5 h-9 text-xs"
+                    onClick={() => handleTeacherAction("create-room")}
+                  >
+                    <Video className="size-4 shrink-0" aria-hidden="true" />
+                    <span>Tạo phòng học</span>
+                  </Button>
+                )}
+                {canCreateClass && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="w-full justify-center gap-1.5 h-9 text-xs bg-surface"
+                    onClick={() => handleTeacherAction("create-class")}
+                  >
+                    <Plus className="size-4 shrink-0" aria-hidden="true" />
+                    <span>Tạo lớp</span>
+                  </Button>
+                )}
+              </div>
+            )}
+
             {navNodes.map((node) => {
               if (node.type === "link") {
                 const active = isPathMatch(

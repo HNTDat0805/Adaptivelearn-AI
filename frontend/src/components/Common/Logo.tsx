@@ -24,7 +24,7 @@ export function AdaptiveLogoIcon({ className }: { className?: string }) {
         width="36"
         height="36"
         rx="9"
-        className="fill-[#18181B] dark:fill-[#27272A]"
+        className="fill-[#3978D6] dark:fill-[#263C59]"
         stroke="currentColor"
         strokeOpacity="0.14"
         strokeWidth="1"
@@ -43,7 +43,7 @@ export function AdaptiveLogoIcon({ className }: { className?: string }) {
         strokeLinecap="round"
         strokeOpacity="0.85"
       />
-      <circle cx="18" cy="9.6" r="2.1" fill="#F59E0B" />
+      <circle cx="18" cy="9.6" r="2.1" fill="#38BDF8" />
     </svg>
   )
 }

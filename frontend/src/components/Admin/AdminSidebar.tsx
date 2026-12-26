@@ -130,7 +130,7 @@ export function AdminSidebar({
                   data-testid="admin-sidebar-logout"
                   aria-label="Đăng xuất"
                   onClick={logout}
-                  className="size-9 text-sidebar-foreground/75 hover:bg-red-500/15 hover:text-red-300"
+                  className="size-9 text-sidebar-foreground/75 hover:bg-danger/20 hover:text-[#F87171]"
                 >
                   <LogOut className="size-4" aria-hidden="true" />
                 </Button>
@@ -170,7 +170,7 @@ export function AdminSidebar({
               size="sm"
               data-testid="admin-sidebar-logout"
               onClick={logout}
-              className="w-full justify-start gap-2 h-8 text-xs text-sidebar-foreground/75 hover:bg-red-500/15 hover:text-red-300"
+              className="w-full justify-start gap-2 h-8 text-xs text-sidebar-foreground/75 hover:bg-danger/20 hover:text-[#F87171]"
             >
               <LogOut className="size-4 shrink-0" aria-hidden="true" />
               <span>Đăng xuất</span>

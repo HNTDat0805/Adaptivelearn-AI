@@ -77,6 +77,7 @@ interface OnlineClassroomHubProps {
     classId?: string
     nonce: number
   } | null
+  onConsumeCreateDialogTrigger?: () => void
 }
 
 function getInviteLink(sessionId: string): string {
@@ -163,6 +164,7 @@ export function OnlineClassroomHub({
   onDeleteClass,
   isDeletingClass = false,
   createDialogTriggerMode,
+  onConsumeCreateDialogTrigger,
 }: OnlineClassroomHubProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -277,8 +279,15 @@ export function OnlineClassroomHub({
       setFormAllowCamera(true)
       setFormAllowScreenShare(false)
       setCreateModalOpen(true)
+      onConsumeCreateDialogTrigger?.()
     }
-  }, [createDialogTriggerMode, lastTriggeredNonce, selectedClassId, classList])
+  }, [
+    createDialogTriggerMode,
+    lastTriggeredNonce,
+    selectedClassId,
+    classList,
+    onConsumeCreateDialogTrigger,
+  ])
 
   const copyInvite = async (session: ClassroomSessionItem) => {
     const link = getInviteLink(session.id)

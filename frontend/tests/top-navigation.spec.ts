@@ -147,7 +147,7 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
         navBg: nav ? getComputedStyle(nav).backgroundColor : null,
       }
     })
-    expect(colors.bodyBg).toBe("rgb(250, 250, 250)")
+    expect(colors.bodyBg).toBe("rgb(245, 248, 252)")
     expect(colors.navBg).toMatch(
       /^(rgb\(255, 255, 255\)|oklab\(0\.999994 .*\/ 0\.85\)|rgba\(255, 255, 255, 0\.85\))$/,
     )
@@ -204,7 +204,9 @@ test.describe("Top Navigation Bar & Responsive Shell", () => {
     ).toBeVisible()
     await expect(
       desktopNav.getByRole("link", { name: "Học viên" }),
-    ).toBeVisible()
+    ).toHaveCount(0)
+    await expect(page.getByTestId("navbar-create-room")).toBeVisible()
+    await expect(page.getByTestId("navbar-create-class")).toBeVisible()
     await expect(
       desktopNav.getByRole("link", { name: "Phân tích" }),
     ).toHaveCount(0)

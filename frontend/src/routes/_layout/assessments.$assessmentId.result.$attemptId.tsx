@@ -101,13 +101,9 @@ function AssessmentResultPage() {
     return (
       <div className="max-w-md mx-auto space-y-4 py-8">
         <div>
-          <Link
-            to="/assessments/$assessmentId"
-            params={{ assessmentId }}
-            className={BACK_NAV_CLASSNAME}
-          >
+          <Link to="/user/assessments" className={BACK_NAV_CLASSNAME}>
             <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
-            Quay lại Tổng quan Bài kiểm tra
+            Quay lại Trung tâm Kiểm tra
           </Link>
         </div>
         <div className="text-center py-10 space-y-4">
@@ -130,13 +126,9 @@ function AssessmentResultPage() {
     <div className="max-w-3xl mx-auto space-y-8 pb-16">
       {/* Navigation Breadcrumb */}
       <div>
-        <Link
-          to="/assessments/$assessmentId"
-          params={{ assessmentId }}
-          className={BACK_NAV_CLASSNAME}
-        >
+        <Link to="/user/assessments" className={BACK_NAV_CLASSNAME}>
           <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
-          Quay lại Tổng quan Bài kiểm tra
+          Quay lại Trung tâm Kiểm tra
         </Link>
       </div>
 

@@ -1,7 +1,8 @@
+import { BookOpen, GraduationCap, Laptop, PenTool } from "lucide-react"
+
 import { Appearance } from "@/components/Common/Appearance"
 import { Logo } from "@/components/Common/Logo"
 import { cn } from "@/lib/utils"
-import { Footer } from "./Footer"
 
 interface AuthLayoutProps {
   children: React.ReactNode
@@ -9,117 +10,83 @@ interface AuthLayoutProps {
   cardClassName?: string
 }
 
-export function AuthLayout({
-  children,
-  tagline = "Nền tảng học tập trực tuyến và lớp học tập trung",
-  cardClassName,
-}: AuthLayoutProps) {
+export function AuthLayout({ children, cardClassName }: AuthLayoutProps) {
+  const currentYear = new Date().getFullYear()
+
   return (
     <div
       data-testid="auth-layout"
-      className="min-h-svh w-full bg-background text-foreground lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(440px,0.92fr)]"
+      className="relative flex min-h-svh w-full flex-col justify-between overflow-x-clip bg-background text-foreground"
     >
-      {/* Left editorial column (desktop only) */}
-      <aside
-        aria-label="Giới thiệu eduFocus"
-        className="hidden lg:flex flex-col justify-between border-r border-border bg-surface-secondary/70 p-10 xl:p-14"
+      {/* Unified Blue-Cyan blurred decorative background */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden"
       >
-        <div>
-          <Logo variant="full" tone="default" size="lg" asLink={true} />
-        </div>
+        <div className="absolute -top-32 -left-24 size-[420px] rounded-full bg-primary/12 blur-3xl dark:bg-primary/15" />
+        <div className="absolute -right-24 top-1/4 size-[380px] rounded-full bg-accent-cyan/15 blur-3xl dark:bg-accent-cyan/10" />
+        <div className="absolute -bottom-32 left-1/3 size-[400px] rounded-full bg-secondary blur-3xl opacity-80 dark:opacity-50" />
 
-        <div className="my-auto max-w-lg space-y-8 py-8">
-          <div className="space-y-3">
-            <h2 className="text-[32px] font-semibold leading-[1.18] tracking-tight text-foreground">
-              Lớp học tập trung cho giảng dạy và kiểm tra trực tuyến
-            </h2>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              Quản lý đề cương, phòng học trực tuyến, bài kiểm tra và theo dõi
-              tiến độ từng lớp trong một không gian thống nhất
-            </p>
-          </div>
+        {/* Subtle blurred educational motifs */}
+        <Laptop className="hidden sm:block absolute top-[22%] left-[7%] size-28 -rotate-12 text-primary opacity-[0.20] blur-[0.5px] dark:opacity-[0.15]" />
+        <BookOpen className="hidden sm:block absolute bottom-[22%] left-[12%] size-24 rotate-6 text-info opacity-[0.20] blur-[0.5px] dark:text-accent-cyan dark:opacity-[0.14]" />
+        <GraduationCap className="hidden sm:block absolute top-[18%] right-[8%] size-32 rotate-12 text-primary opacity-[0.20] blur-[0.5px] dark:opacity-[0.15]" />
+        <PenTool className="hidden sm:block absolute bottom-[20%] right-[11%] size-24 -rotate-12 text-info opacity-[0.20] blur-[0.5px] dark:text-accent-cyan dark:opacity-[0.14]" />
 
-          {/* Quiet monochrome workspace preview card */}
-          <div
-            aria-hidden="true"
-            className="rounded-2xl border border-border bg-card p-5 space-y-0 divide-y divide-border"
-          >
-            <div className="flex items-center justify-between gap-4 pb-3.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="size-1.5 shrink-0 rounded-full bg-brand-amber" />
-                <span className="truncate text-sm font-medium text-foreground">
-                  Phòng học trực tuyến
-                </span>
-              </div>
-              <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                Trực tiếp
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 py-3.5">
-              <span className="truncate text-sm font-medium text-foreground">
-                Bài kiểm tra &amp; giám sát
-              </span>
-              <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                45 phút · 32 học viên
-              </span>
-            </div>
-
-            <div className="pt-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-4">
-                <span className="truncate text-sm font-medium text-foreground">
-                  Tiến độ giáo trình
-                </span>
-                <span className="shrink-0 font-mono text-xs font-medium text-foreground tabular-nums">
-                  78%
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div className="h-full w-[78%] rounded-full bg-primary" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 text-xs text-muted-foreground">
-          <span>Lớp học &amp; đề cương</span>
-          <span className="h-3 w-px bg-border" aria-hidden="true" />
-          <span>Kiểm tra &amp; phân tích học tập</span>
-        </div>
-      </aside>
-
-      {/* Right form column */}
-      <div className="flex min-h-svh flex-col justify-between bg-background px-4 py-5 sm:px-8 lg:px-12">
-        <header className="flex items-center justify-between lg:justify-end">
-          <div className="lg:hidden">
-            <Logo variant="full" tone="default" size="default" asLink={true} />
-          </div>
-          <Appearance />
-        </header>
-
-        <main className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center py-6">
-          <div data-testid="auth-brand" className="mb-5 space-y-1 text-left">
-            <p className="text-xs font-medium text-muted-foreground">
-              {tagline}
-            </p>
-          </div>
-
-          <section
-            data-testid="auth-card"
-            aria-label="Xác thực tài khoản"
-            className={cn(
-              "w-full rounded-2xl border border-border bg-card text-card-foreground p-6 sm:p-8 shadow-[0_8px_24px_rgba(0,0,0,0.05)] dark:shadow-none",
-              cardClassName,
-            )}
-          >
-            {children}
-          </section>
-        </main>
-
-        <div className="self-stretch">
-          <Footer variant="auth" />
-        </div>
+        {/* Gentle blue-tinted blur overlay so foreground content remains crisp */}
+        <div className="absolute inset-0 bg-gradient-to-br from-secondary/55 via-primary/[0.06] to-accent-cyan/[0.09] backdrop-blur-[1px] dark:from-background/30 dark:via-background/20 dark:to-primary/[0.06]" />
       </div>
+
+      {/* Top Header: Logo top-left + Theme switcher top-right */}
+      <header className="relative z-10 flex w-full items-center justify-between px-4 py-4 sm:px-8 sm:py-5 lg:px-10">
+        <Logo variant="full" tone="default" size="default" asLink={true} />
+        <Appearance />
+      </header>
+
+      {/* Centered Content: Intro above + Form card centered */}
+      <main className="relative z-10 mx-auto flex w-full max-w-[640px] flex-1 flex-col items-center justify-center px-4 py-6 sm:px-6">
+        <div
+          data-testid="auth-brand"
+          className="mb-7 max-w-xl space-y-2.5 text-center"
+        >
+          <h1 className="text-2xl sm:text-[30px] font-semibold leading-[1.22] tracking-tight text-foreground">
+            Lớp học tập trung cho giảng dạy và kiểm tra trực tuyến
+          </h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Quản lý đề cương, phòng học trực tuyến, bài kiểm tra và theo dõi
+            tiến độ từng lớp trong một không gian thống nhất
+          </p>
+        </div>
+
+        <section
+          data-testid="auth-card"
+          aria-label="Xác thực tài khoản"
+          className={cn(
+            "w-full max-w-[440px] rounded-2xl border border-border bg-card/95 text-card-foreground p-6 sm:p-8 shadow-[0_12px_32px_rgba(57,120,214,0.08)] backdrop-blur-sm dark:bg-card dark:shadow-[0_12px_32px_rgba(0,0,0,0.3)]",
+            cardClassName,
+          )}
+        >
+          {children}
+        </section>
+      </main>
+
+      {/* Bottom Footer */}
+      <footer className="relative z-10 w-full px-4 py-4 sm:px-8 sm:py-5 lg:px-10">
+        <div className="flex flex-col items-center justify-between gap-2 text-xs text-muted-foreground sm:flex-row">
+          <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
+            <span>Lớp học &amp; đề cương</span>
+            <span className="h-3 w-px bg-border" aria-hidden="true" />
+            <span>Kiểm tra &amp; phân tích học tập</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-foreground">eduFocus</span>
+            <span className="text-border-strong" aria-hidden="true">
+              •
+            </span>
+            <span>© {currentYear}</span>
+          </div>
+        </div>
+      </footer>
     </div>
   )
 }
