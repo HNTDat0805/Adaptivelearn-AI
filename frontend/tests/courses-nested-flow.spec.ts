@@ -401,7 +401,7 @@ test.describe("Nested Courses Routing, Progress & Document Download", () => {
         await route.fulfill({
           json: {
             id: "prog-1",
-            student_id: STUDENT_USER.id,
+            student_id: USER_PROFILE.id,
             lesson_id: LESSON_1_ID,
             course_id: COURSE_ID,
             is_completed: lessonCompleted,
