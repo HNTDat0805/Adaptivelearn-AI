@@ -672,10 +672,14 @@ test.describe("MediaPipe Client CV Pure Engine Unit Tests", () => {
       processing_fps: 3,
       confidence_threshold: 0.65,
       head_yaw_threshold_degrees: 28,
+      head_down_threshold_seconds: 8,
+      eye_closure_threshold_seconds: 4.5,
     })
     expect(merged.processingFps).toBe(3)
     expect(merged.minFaceDetectionConfidence).toBe(0.65)
     expect(merged.headYawThresholdDegrees).toBe(28)
+    expect(merged.headDownThresholdSeconds).toBe(8)
+    expect(merged.prolongedEyeClosureMs).toBe(4500)
 
     const monitor = new MediaPipeFaceMonitor(merged)
     monitor.pause()

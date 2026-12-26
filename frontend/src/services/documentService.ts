@@ -1,6 +1,26 @@
 import { client } from "@/client/client.gen"
 import type { DocumentResponse } from "@/client/types.gen"
 
+export type DownloadableDocument = Pick<
+  DocumentResponse,
+  "id" | "file_name" | "title" | "access_url"
+> & { storage_path?: string | null }
+
+export function isExternalDocumentUrl(
+  doc: Pick<DownloadableDocument, "access_url" | "storage_path">,
+): string | null {
+  for (const candidate of [doc.storage_path, doc.access_url]) {
+    const trimmed = candidate?.trim()
+    if (!trimmed) continue
+    if (!/^https?:\/\//i.test(trimmed)) continue
+    if (/\/api\/v1\/documents\/[^/]+\/download(?:[?#]|$)/i.test(trimmed)) {
+      continue
+    }
+    return trimmed
+  }
+  return null
+}
+
 function normalizeDownloadUrl(
   doc: Pick<DocumentResponse, "id" | "access_url">,
 ): string {
@@ -33,8 +53,14 @@ function parseFilenameFromHeader(
 }
 
 export async function downloadDocumentFile(
-  doc: Pick<DocumentResponse, "id" | "file_name" | "title" | "access_url">,
+  doc: DownloadableDocument,
 ): Promise<void> {
+  const externalUrl = isExternalDocumentUrl(doc)
+  if (externalUrl) {
+    window.open(externalUrl, "_blank", "noopener,noreferrer")
+    return
+  }
+
   const url = normalizeDownloadUrl(doc)
   const response = await client.instance.get<Blob>(url, {
     responseType: "blob",

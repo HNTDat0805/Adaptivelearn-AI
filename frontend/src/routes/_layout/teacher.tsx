@@ -114,6 +114,29 @@ function resolveTeacherTab(rawTab?: string): string {
   return rawTab && valid.includes(rawTab) ? rawTab : "classroom"
 }
 
+function normalizeExternalUrlInput(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ""
+  if (
+    !/^[a-z][a-z0-9+.-]*:/i.test(trimmed) &&
+    /^(?:www\.|youtu\.be\/|youtube\.com\/|m\.youtube\.com\/|drive\.google\.com\/|docs\.google\.com\/|vimeo\.com\/|loom\.com\/)/i.test(
+      trimmed,
+    )
+  ) {
+    return `https://${trimmed}`
+  }
+  return trimmed
+}
+
+function deriveLinkTitle(rawUrl: string, fallback: string): string {
+  const normalized = normalizeExternalUrlInput(rawUrl)
+  try {
+    return new URL(normalized).hostname.replace(/^www\./, "") || fallback
+  } catch {
+    return fallback
+  }
+}
+
 function TeacherDashboardPage() {
   const {
     user: currentUser,
@@ -597,12 +620,15 @@ function TeacherDashboardPage() {
         )
         documentAttached = true
       }
-      if (createdLesson?.id && newVideoPath.trim()) {
+      const normalizedVideoPath = normalizeExternalUrlInput(newVideoPath)
+      if (createdLesson?.id && normalizedVideoPath) {
         await LessonsService.createVideoApiV1LessonsLessonIdVideosPost({
           path: { lesson_id: createdLesson.id },
           body: {
-            title: newVideoTitle.trim() || createdLesson.title,
-            storage_path: newVideoPath.trim(),
+            title:
+              newVideoTitle.trim() ||
+              deriveLinkTitle(normalizedVideoPath, createdLesson.title),
+            storage_path: normalizedVideoPath,
           },
         })
         videoAttached = true
@@ -634,6 +660,9 @@ function TeacherDashboardPage() {
       if (created?.id) registerCreatedAuthorLesson(created)
       void refetchAuthorLessons()
       void refetchAuthorLessonDetail()
+      void queryClient.invalidateQueries({
+        queryKey: ["courseLessons", authorCourseId],
+      })
     },
     onError: () => toast.error("Không thể tạo bài học mới"),
   })
@@ -718,17 +747,24 @@ function TeacherDashboardPage() {
 
   const attachVideoMutation = useMutation({
     mutationFn: async () => {
-      if (!newVideoTitle.trim() || !newVideoPath.trim()) {
-        throw new Error("Vui lòng nhập đầy đủ tên và đường dẫn video")
+      const normalizedVideoPath = normalizeExternalUrlInput(newVideoPath)
+      if (!normalizedVideoPath) {
+        throw new Error("Vui lòng nhập đường dẫn video hoặc liên kết")
       }
       let targetLessonId =
         effectiveAuthorLessonId || authorLessonsData?.items?.[0]?.id || ""
+      let targetLessonTitle =
+        authorLessonDetail?.title ||
+        authorLessonsData?.items?.find((l) => l.id === targetLessonId)?.title ||
+        "Liên kết bài học"
       if (!targetLessonId) {
         if (!authorCourseId) {
           throw new Error("Chưa chọn khóa học để đính kèm video")
         }
         const autoLessonTitle =
-          newLessonTitle.trim() || newVideoTitle.trim() || "Bài học 1"
+          newLessonTitle.trim() ||
+          newVideoTitle.trim() ||
+          deriveLinkTitle(normalizedVideoPath, "Bài học 1")
         const createdLessonRes =
           await CoursesService.createLessonApiV1CoursesCourseIdLessonsPost({
             path: { course_id: authorCourseId },
@@ -738,6 +774,7 @@ function TeacherDashboardPage() {
             },
           })
         targetLessonId = createdLessonRes.data.id
+        targetLessonTitle = createdLessonRes.data.title
         registerCreatedAuthorLesson(createdLessonRes.data)
         setNewLessonTitle("")
         setNewLessonDesc("")
@@ -747,20 +784,25 @@ function TeacherDashboardPage() {
         await LessonsService.createVideoApiV1LessonsLessonIdVideosPost({
           path: { lesson_id: targetLessonId },
           body: {
-            title: newVideoTitle.trim(),
-            storage_path: newVideoPath.trim(),
+            title:
+              newVideoTitle.trim() ||
+              deriveLinkTitle(normalizedVideoPath, targetLessonTitle),
+            storage_path: normalizedVideoPath,
           },
         })
       return res.data
     },
     onSuccess: () => {
-      toast.success("Đã đính kèm video vào bài học")
+      toast.success("Đã đính kèm video / liên kết vào bài học")
       setNewVideoTitle("")
       setNewVideoPath("")
       void refetchAuthorLessons()
       void refetchAuthorLessonDetail()
+      void queryClient.invalidateQueries({
+        queryKey: ["courseLessons", authorCourseId],
+      })
     },
-    onError: () => toast.error("Không thể đính kèm video"),
+    onError: () => toast.error("Không thể đính kèm video / liên kết"),
   })
 
   const uploadVideoMutation = useMutation({
@@ -865,12 +907,15 @@ function TeacherDashboardPage() {
           })
         createdLesson = createdLessonRes.data
         targetLessonId = createdLesson.id
-        if (newVideoPath.trim()) {
+        const normalizedVideoPath = normalizeExternalUrlInput(newVideoPath)
+        if (normalizedVideoPath) {
           await LessonsService.createVideoApiV1LessonsLessonIdVideosPost({
             path: { lesson_id: targetLessonId },
             body: {
-              title: newVideoTitle.trim() || createdLesson.title,
-              storage_path: newVideoPath.trim(),
+              title:
+                newVideoTitle.trim() ||
+                deriveLinkTitle(normalizedVideoPath, createdLesson.title),
+              storage_path: normalizedVideoPath,
             },
           })
           videoAttached = true
@@ -918,6 +963,9 @@ function TeacherDashboardPage() {
       }
       void refetchAuthorLessons()
       void refetchAuthorLessonDetail()
+      void queryClient.invalidateQueries({
+        queryKey: ["courseLessons", authorCourseId],
+      })
     },
     onError: () => toast.error("Không thể tải lên tài liệu"),
   })
@@ -2141,18 +2189,18 @@ function TeacherDashboardPage() {
                           )}
                         </div>
 
-                        {/* Video URL inputs above Create Lesson & Upload buttons */}
+                        {/* Video URL / external link inputs above Create Lesson & Upload buttons */}
                         <div className="space-y-2 border-t border-border/70 pt-3">
                           <Label className="text-xs font-medium flex items-center gap-1.5">
                             <Video
                               className="size-3.5 text-primary"
                               aria-hidden="true"
                             />
-                            Đính kèm Video Bài giảng (tùy chọn)
+                            Đính kèm Video / Liên kết bên ngoài (tùy chọn)
                           </Label>
                           <Input
                             aria-label="Tiêu đề video"
-                            placeholder="Tiêu đề video"
+                            placeholder="Tiêu đề video hoặc liên kết (tùy chọn)"
                             value={newVideoTitle}
                             onChange={(e) => setNewVideoTitle(e.target.value)}
                             className="h-9 text-xs"
@@ -2160,7 +2208,7 @@ function TeacherDashboardPage() {
                           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                             <Input
                               aria-label="Đường dẫn lưu trữ hoặc URL video"
-                              placeholder="URL video (YouTube/MP4) hoặc tải tệp lên bên dưới"
+                              placeholder="URL YouTube, Google Drive, MP4 hoặc liên kết bên ngoài"
                               value={newVideoPath}
                               onChange={(e) => setNewVideoPath(e.target.value)}
                               className="h-9 text-xs"
@@ -2171,7 +2219,6 @@ function TeacherDashboardPage() {
                               variant="outline"
                               className="h-9 text-xs shrink-0 gap-1 w-full sm:w-auto"
                               disabled={
-                                !newVideoTitle.trim() ||
                                 !newVideoPath.trim() ||
                                 attachVideoMutation.isPending
                               }

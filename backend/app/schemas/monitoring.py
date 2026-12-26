@@ -538,6 +538,8 @@ class MonitoringConfigurationResponse(BaseModel):
     processing_fps: float
     face_absence_threshold_seconds: float
     off_screen_gaze_threshold_seconds: float
+    head_down_threshold_seconds: float = 12.0
+    eye_closure_threshold_seconds: float = 3.0
     head_yaw_threshold_degrees: float
     head_pitch_threshold_degrees: float
     confidence_threshold: float
@@ -574,6 +576,8 @@ class MonitoringConfigurationUpdate(BaseModel):
     off_screen_gaze_threshold_seconds: float | None = Field(
         default=None, gt=0.0, le=300.0
     )
+    head_down_threshold_seconds: float | None = Field(default=None, gt=0.0, le=300.0)
+    eye_closure_threshold_seconds: float | None = Field(default=None, gt=0.0, le=60.0)
     head_yaw_threshold_degrees: float | None = Field(default=None, ge=5.0, le=75.0)
     head_pitch_threshold_degrees: float | None = Field(default=None, ge=5.0, le=75.0)
     confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)

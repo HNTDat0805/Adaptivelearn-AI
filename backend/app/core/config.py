@@ -282,10 +282,12 @@ class Settings(BaseSettings):
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "application/msword",
             "text/plain",
+            "text/markdown",
+            "text/x-markdown",
         ]
     )
     ALLOWED_DOCUMENT_EXTENSIONS: list[str] = Field(
-        default_factory=lambda: [".pdf", ".docx", ".doc", ".txt"]
+        default_factory=lambda: [".pdf", ".docx", ".doc", ".txt", ".md"]
     )
     MAX_VIDEO_UPLOAD_SIZE_BYTES: int = 200 * 1024 * 1024  # 200 MB
     ALLOWED_VIDEO_EXTENSIONS: list[str] = Field(

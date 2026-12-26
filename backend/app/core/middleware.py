@@ -113,6 +113,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                 "font-src 'self' data: https://fonts.gstatic.com; "
                 "connect-src 'self' ws: wss: "
                 "https://cdn.jsdelivr.net https://storage.googleapis.com; "
+                "media-src 'self' blob: https:; "
+                "frame-src 'self' https:; "
                 "frame-ancestors 'none'; "
                 "object-src 'none'"
             )

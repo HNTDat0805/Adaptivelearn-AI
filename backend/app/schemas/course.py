@@ -260,6 +260,13 @@ class LessonCreate(BaseModel):
         ge=1,
         description="Deterministic position index (appended if omitted)",
     )
+    status: LessonStatus = Field(
+        default=LessonStatus.PUBLISHED,
+        description=(
+            "Initial publication status "
+            "(PUBLISHED by default so students can access immediately)"
+        ),
+    )
 
 
 class LessonUpdate(BaseModel):
