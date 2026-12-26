@@ -24,7 +24,6 @@ import {
   Pin,
   PinOff,
   Send,
-  ShieldCheck,
   Users,
   Video,
   VideoOff,
@@ -872,9 +871,6 @@ function ClassroomRoomPage() {
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground">
                   Tóm tắt quan sát AI nền
                 </h2>
-                <span className="text-[11px] text-muted-foreground">
-                  Chỉ mang tính tham khảo
-                </span>
               </div>
               <div className="grid grid-cols-3 gap-3 text-xs">
                 <div>
@@ -1655,50 +1651,6 @@ function ClassroomRoomPage() {
         </Card>
       )}
 
-      {/* Student Clear Privacy Notice (Mandatory observation during live class; no opt-out) */}
-      {!isHost && (
-        <div
-          data-testid="student-ai-disclosure"
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs text-muted-foreground"
-        >
-          <ShieldCheck
-            className="size-4 text-primary shrink-0"
-            aria-hidden="true"
-          />
-          <span>
-            Hệ thống đang ghi nhận tín hiệu quan sát qua camera ở chế độ nền
-            (không đo trực tiếp mức độ chú ý, chỉ lưu tín hiệu tham khảo, không
-            lưu video).
-          </span>
-          {studentMonitoring.imageQualityState === "LOW_VISIBILITY" && (
-            <Badge
-              variant="outline"
-              className="text-[11px] bg-warning/15 text-warning border-warning/30 shrink-0"
-            >
-              Ánh sáng yếu
-            </Badge>
-          )}
-          {studentMonitoring.configError && (
-            <Badge variant="destructive" className="text-[11px] shrink-0">
-              Lỗi tải cấu hình
-            </Badge>
-          )}
-          <Badge
-            variant="outline"
-            data-testid="student-cv-status-badge"
-            className="text-[11px] font-normal shrink-0"
-          >
-            {studentMonitoring.mediaPipeStatus === "active"
-              ? "CV hoạt động"
-              : studentMonitoring.mediaPipeStatus === "initializing"
-                ? "Đang tải mô hình CV..."
-                : studentMonitoring.mediaPipeStatus === "paused"
-                  ? "Camera đang tắt"
-                  : "Chế độ cơ bản"}
-          </Badge>
-        </div>
-      )}
-
       {audioAutoplayBlocked && (
         <button
           type="button"
@@ -2106,10 +2058,6 @@ function ClassroomRoomPage() {
             <DialogTitle>
               {selectedNotice?.title || "Chi tiết tín hiệu quan sát"}
             </DialogTitle>
-            <DialogDescription>
-              Tín hiệu chỉ mang tính tham khảo quan sát, hệ thống không đo trực
-              tiếp mức độ chú ý và không tự động kết luận vi phạm.
-            </DialogDescription>
           </DialogHeader>
           {selectedNotice && (
             <div className="space-y-3 text-xs">

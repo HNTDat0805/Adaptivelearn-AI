@@ -142,20 +142,7 @@ test.describe("Public Landing Page & RBAC Flows", () => {
     await expect(page.locator("#gia-tri")).toBeVisible()
     await expect(page.locator("#giai-phap")).toBeVisible()
     await expect(page.locator("#trai-nghiem")).toBeVisible()
-    await expect(page.locator("#attention-monitoring")).toBeVisible()
     await expect(page.locator("footer")).toBeVisible()
-
-    // Commercial Attention Monitoring messaging & non-punitive positioning
-    await expect(
-      page.getByText(
-        "AI hỗ trợ giáo viên nhận biết những gián đoạn trong quá trình học trực tuyến, từ đó chủ động quan sát và hỗ trợ học viên kịp thời.",
-      ),
-    ).toBeVisible()
-    await expect(
-      page.getByText(
-        "AI không tự xác định gian lận, không tự xử phạt và không tự đánh giá học viên.",
-      ),
-    ).toBeVisible()
 
     // Strict negative check: zero internal/technical/RBAC/operational leaks
     const bodyText = await page.evaluate(() => document.body.innerText)

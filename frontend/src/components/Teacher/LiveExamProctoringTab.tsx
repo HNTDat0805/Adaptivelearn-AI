@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Eye,
   FileText,
-  Info,
   RefreshCw,
   ShieldAlert,
   Smile,
@@ -163,26 +162,6 @@ export function LiveExamProctoringTab({
 
   return (
     <div data-testid="live-exam-proctoring-tab" className="space-y-6">
-      {/* Neutral AI Attention Monitoring Principle Notice */}
-      <div
-        data-testid="ai-monitoring-neutral-notice"
-        className="flex items-start gap-2.5 rounded-xl border border-primary/20 bg-primary-soft/35 px-4 py-3 text-xs text-foreground"
-      >
-        <Info
-          className="size-4 text-primary shrink-0 mt-0.5"
-          aria-hidden="true"
-        />
-        <p className="leading-relaxed">
-          <span className="font-semibold">
-            Tín hiệu AI Attention Monitoring
-          </span>{" "}
-          chỉ tổng hợp quan sát về trạng thái camera, khuôn mặt và hướng nhìn
-          ước lượng để hỗ trợ giảng viên xem xét — hệ thống{" "}
-          <strong>không tự động kết luận gian lận</strong> hay trừ điểm dựa trên
-          tín hiệu AI.
-        </p>
-      </div>
-
       {/* Header KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Card className="p-4 flex items-center justify-between">

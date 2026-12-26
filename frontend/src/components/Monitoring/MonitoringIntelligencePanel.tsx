@@ -7,7 +7,6 @@ import {
   Clock,
   Compass,
   Eye,
-  ShieldAlert,
   Users,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -310,19 +309,6 @@ export function MonitoringIntelligencePanel({
       data-testid="monitoring-intelligence-panel"
       className="space-y-5 text-sm"
     >
-      {/* Ethical Guardrail Reminder */}
-      <div className="rounded-lg border border-warning/35 bg-warning/10 p-3 text-xs space-y-1">
-        <div className="font-semibold flex items-center gap-1.5 text-foreground">
-          <ShieldAlert className="size-4 text-warning" aria-hidden="true" />
-          Nguyên tắc Đạo đức Giám sát: Tín hiệu Quan sát ≠ Kết luận Gian lận
-        </div>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          Mọi thông số quan sát qua camera (khuôn mặt, hướng đầu, hướng nhìn) và
-          báo cáo tổng hợp chỉ phục vụ giảng viên xem xét hỗ trợ người học. Hệ
-          thống không tự động trừ điểm hay kết luận vi phạm.
-        </p>
-      </div>
-
       {/* Header Status Summary */}
       <Card className="p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -470,9 +456,6 @@ export function MonitoringIntelligencePanel({
             <h3 className="font-semibold text-sm">
               Sự kiện Chuẩn hóa ({eventsData.total})
             </h3>
-            <span className="text-xs text-muted-foreground">
-              Tóm tắt bằng chứng thời gian (chỉ tham khảo)
-            </span>
           </div>
           <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
             {eventsData.items.map((ev) => (
@@ -511,9 +494,6 @@ export function MonitoringIntelligencePanel({
           <h3 className="font-semibold text-sm">
             Nhật ký Tín hiệu Quan sát Gần đây ({detail?.signals_count ?? 0})
           </h3>
-          <span className="text-xs text-muted-foreground">
-            Không lưu hình ảnh hay dữ liệu sinh trắc học
-          </span>
         </div>
 
         {detail && detail.recent_signals.length > 0 ? (

@@ -336,9 +336,7 @@ test.describe("UX/UI Redesign — 3-Role Flows & 5-Viewport Responsive Verificat
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await page.goto("/teacher?tab=proctoring")
       await expect(page.getByTestId("teacher-class-context-bar")).toBeVisible()
-      await expect(
-        page.getByTestId("ai-monitoring-neutral-notice"),
-      ).toBeVisible()
+      await expect(page.getByTestId("live-exam-proctoring-tab")).toBeVisible()
       await expect(page.getByText(/Ánh mắt: Nhìn sang phải/i)).toBeVisible()
       await assertNoHorizontalOverflow(page)
     }

@@ -32,7 +32,6 @@ const NAV_LINKS = [
   { href: "#gia-tri", label: "Giá trị" },
   { href: "#giai-phap", label: "Giải pháp" },
   { href: "#trai-nghiem", label: "Trải nghiệm" },
-  { href: "#attention-monitoring", label: "Hỗ trợ tập trung" },
 ]
 
 const VALUE_PROPOSITIONS = [
@@ -140,12 +139,6 @@ const EXPERIENCE_HIGHLIGHTS = [
     description:
       "Nắm bắt tiến độ và kết quả để giáo viên và học viên chủ động đồng hành trong suốt khóa học.",
   },
-]
-
-const ATTENTION_TRUST_POINTS = [
-  "Chỉ đóng vai trò hỗ trợ giáo viên quan sát mức độ tham gia và nâng cao sự gắn kết trong lớp học trực tuyến.",
-  "AI không tự xác định gian lận, không tự xử phạt và không tự đánh giá học viên.",
-  "Giáo viên luôn là người chủ động xem xét, trao đổi và hỗ trợ người học theo ngữ cảnh thực tế.",
 ]
 
 export function LandingPage() {
@@ -574,50 +567,6 @@ export function LandingPage() {
                 )
               })}
             </ol>
-          </div>
-        </section>
-
-        {/* Attention Monitoring (Commercial Benefit Framing) */}
-        <section
-          id="attention-monitoring"
-          className="scroll-mt-20 border-b border-border/70 bg-surface/50 py-14 sm:py-20"
-        >
-          <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8">
-            <Card className="border-primary/35 bg-surface p-6 sm:p-8 lg:p-10">
-              <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
-                <div className="space-y-3 lg:col-span-5">
-                  <Badge
-                    variant="outline"
-                    className="border-primary/40 bg-primary-soft text-foreground text-xs font-medium"
-                  >
-                    Attention Monitoring
-                  </Badge>
-                  <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-                    Hỗ trợ giáo viên quan sát mức độ tham gia trong lớp học
-                  </h2>
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    AI hỗ trợ giáo viên nhận biết những gián đoạn trong quá
-                    trình học trực tuyến, từ đó chủ động quan sát và hỗ trợ học
-                    viên kịp thời.
-                  </p>
-                </div>
-
-                <ul className="space-y-3 lg:col-span-7">
-                  {ATTENTION_TRUST_POINTS.map((point) => (
-                    <li
-                      key={point}
-                      className="flex items-start gap-3 rounded-lg border border-border bg-background/70 p-3.5 text-sm text-foreground"
-                    >
-                      <CheckCircle2
-                        className="mt-0.5 size-4 shrink-0 text-primary"
-                        aria-hidden="true"
-                      />
-                      <span>{point}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </Card>
           </div>
         </section>
 

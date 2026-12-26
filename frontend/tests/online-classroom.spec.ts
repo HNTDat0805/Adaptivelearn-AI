@@ -389,7 +389,6 @@ test.describe("Online Classroom Lifecycle & Student/Teacher Permissions", () => 
 
     // 3. Active meeting renders participant grid, chat, AI disclosure, and strict student permissions (without redundant header pills)
     await expect(page.getByTestId("classroom-active-meeting")).toBeVisible()
-    await expect(page.getByTestId("student-ai-disclosure")).toBeVisible()
     await expect(page.getByTestId("classroom-ai-status")).toHaveCount(0)
     await expect(page.getByTestId("classroom-connection-status")).toHaveCount(0)
     await expect(page.getByText(TEACHER_USER.full_name).first()).toBeVisible()

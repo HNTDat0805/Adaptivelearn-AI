@@ -771,8 +771,8 @@ function AdminOverviewDashboard() {
         {/* AI Platform Status */}
         <AiInsightCard
           title="Trạng thái Nền tảng AI"
-          subtitle="Giám sát mức độ tập trung (Attention Monitoring) & chính sách chỉ quan sát"
-          badgeLabel="Chỉ Quan sát"
+          subtitle="Giám sát mức độ tập trung (MediaPipe)"
+          badgeLabel="Hoạt động"
           className="lg:col-span-5 min-w-0"
           headerAction={
             <Button variant="ghost" size="sm" asChild className="text-xs h-8">
@@ -823,15 +823,8 @@ function AdminOverviewDashboard() {
                 <div className="rounded-lg border border-border bg-surface p-3 space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-foreground">
-                      Giám sát Quan sát
+                      Chu kỳ &amp; Lưu trữ
                     </span>
-                    <StatusBadge
-                      status={
-                        aiConfig.observational_only_invariant
-                          ? "OBSERVATIONAL ONLY"
-                          : "STANDARD"
-                      }
-                    />
                   </div>
                   <div className="flex items-center justify-between pt-1 font-mono text-[11px] text-muted-foreground">
                     <span>
@@ -3698,7 +3691,7 @@ function AdminMonitoringSection() {
     <div className="space-y-6">
       <PageHeader
         title="Giám sát Quan sát AI (MediaPipe)"
-        description="Quản trị ngưỡng xử lý thị giác máy tính cục bộ và nguyên tắc vận hành chạy nền theo vòng đời phòng học (Tín hiệu quan sát ≠ Kết luận gian lận)."
+        description="Quản trị ngưỡng xử lý thị giác máy tính (MediaPipe)."
         actions={
           <Button variant="outline" size="sm" asChild>
             <Link to="/admin/$section" params={{ section: "ai-configuration" }}>
@@ -3707,19 +3700,6 @@ function AdminMonitoringSection() {
           </Button>
         }
       />
-      <Card className="shadow-none">
-        <CardContent className="p-6 space-y-2">
-          <div className="font-semibold text-sm">
-            Nguyên tắc AI Attention Monitoring chạy nền theo vòng đời phòng học
-          </div>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Hệ thống không cung cấp màn hình soi webcam học viên tập trung cho
-            quản trị viên. Xử lý khuôn mặt MediaPipe chạy cục bộ trong phiên
-            phòng học nhằm cung cấp thông số quan sát ẩn danh hỗ trợ giảng viên
-            phụ trách lớp.
-          </p>
-        </CardContent>
-      </Card>
 
       {monConfig && (
         <div className="grid gap-4 sm:grid-cols-2 text-xs">
@@ -3735,14 +3715,9 @@ function AdminMonitoringSection() {
             </div>
           </Card>
           <Card className="p-4 space-y-1 shadow-none">
-            <div className="text-muted-foreground">
-              Chính sách Lưu trữ &amp; Quyền riêng tư
-            </div>
+            <div className="text-muted-foreground">Chính sách Lưu trữ</div>
             <div className="font-bold text-sm">
               Tự động hết hạn sau {monConfig.retention_days} ngày
-            </div>
-            <div className="text-[11px] text-muted-foreground">
-              Không lưu video thô hoặc mẫu sinh trắc học
             </div>
           </Card>
         </div>
@@ -3770,7 +3745,7 @@ function AiConfigSection() {
     <div className="space-y-6">
       <PageHeader
         title="Cấu hình AI"
-        description="Cấu hình chính sách Giám sát Mức độ Tập trung (Attention Monitoring) đang hoạt động theo cấu hình khởi động."
+        description="Thông số cấu hình hệ thống giám sát đang hoạt động."
       />
 
       {isLoading ? (
@@ -3833,23 +3808,8 @@ function AiConfigSection() {
               <CardTitle className="text-base font-semibold">
                 Giới hạn Giám sát Quan sát
               </CardTitle>
-              <CardDescription className="text-xs">
-                Ranh giới quyền riêng tư và chu kỳ gửi dữ liệu giám sát
-              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
-              <div className="flex justify-between border-b pb-2">
-                <span className="text-muted-foreground">
-                  Bất biến Chỉ Quan sát
-                </span>
-                <StatusBadge
-                  status={
-                    aiConfig?.observational_only_invariant
-                      ? "ACTIVE"
-                      : "DISABLED"
-                  }
-                />
-              </div>
               <div className="flex justify-between border-b pb-2">
                 <span className="text-muted-foreground">
                   Chu kỳ gửi tín hiệu

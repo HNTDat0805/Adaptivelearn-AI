@@ -421,11 +421,6 @@ export function CameraMonitoringBadge({
               </>
             )}
           </div>
-          <p className="text-[11px] text-muted-foreground leading-relaxed">
-            Hình ảnh chỉ được xử lý ngay trên thiết bị của bạn để ghi nhận tín
-            hiệu quan sát; hệ thống không lưu video và không tự động kết luận vi
-            phạm.
-          </p>
           {lastAnomaly && (
             <p className="text-[11px] text-warning font-medium">
               Tín hiệu gần nhất: {lastAnomaly}

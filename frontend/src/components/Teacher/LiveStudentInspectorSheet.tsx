@@ -1348,10 +1348,7 @@ export function LiveStudentInspectorSheet({
               </Badge>
             </div>
           </div>
-          <SheetDescription>
-            {session.assessment_title} • Hình ảnh truyền trực tiếp tức thời
-            (không lưu trữ video trên máy chủ).
-          </SheetDescription>
+          <SheetDescription>{session.assessment_title}</SheetDescription>
         </SheetHeader>
 
         <div className="space-y-4 pb-6">

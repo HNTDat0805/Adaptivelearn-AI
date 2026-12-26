@@ -337,7 +337,7 @@ export function AssessmentLaunchPage() {
             {inProgressAttempt
               ? "Bạn đang có một lượt làm bài chưa hoàn tất."
               : canAttempt
-                ? "Hãy đảm bảo kết nối mạng ổn định trước khi bắt đầu. Nếu bật camera, hình ảnh chỉ được xử lý ngay trên thiết bị của bạn khi bạn cho phép và không lưu video."
+                ? "Hãy đảm bảo kết nối mạng ổn định trước khi bắt đầu."
                 : "Bạn đã sử dụng hết số lượt làm bài tối đa."}
           </p>
 

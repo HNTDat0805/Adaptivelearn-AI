@@ -2696,10 +2696,6 @@ function TeacherDashboardPage() {
               <Eye className="size-5 text-primary" aria-hidden="true" />
               Chi tiết Phiên quan sát &amp; Tóm tắt hỗ trợ
             </SheetTitle>
-            <SheetDescription>
-              Dữ liệu quan sát chỉ dùng để hỗ trợ đánh giá khách quan, không kết
-              luận gian lận tự động.
-            </SheetDescription>
           </SheetHeader>
           {monitoringDetailSession && (
             <MonitoringIntelligencePanel
