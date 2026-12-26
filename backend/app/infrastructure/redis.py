@@ -143,6 +143,14 @@ def reset_in_memory_redis() -> None:
     _in_memory_test_client.clear()
 
 
+def reset_redis_globals() -> None:
+    """Reset module-level Redis client/pool singletons and in-memory store."""
+    global _redis_pool, _redis_client
+    _redis_client = None
+    _redis_pool = None
+    _in_memory_test_client.clear()
+
+
 def _sanitize_redis_url(url: str) -> str:
     """Return sanitized Redis connection URL with credentials stripped."""
     try:
@@ -271,13 +279,27 @@ async def close_redis_pool() -> None:
     """Close and dispose of the Redis connection pool and client."""
     global _redis_pool, _redis_client
     _in_memory_test_client.clear()
-    if _redis_client is not None:
-        logger.info("Closing Redis client connection")
-        await _redis_client.aclose()
+    try:
+        if _redis_client is not None:
+            logger.info("Closing Redis client connection")
+            try:
+                await _redis_client.aclose()
+            except RuntimeError as exc:
+                if "Event loop is closed" in str(exc):
+                    logger.debug("Skipping Redis client close on closed event loop")
+                else:
+                    raise
+        if _redis_pool is not None:
+            logger.info("Disconnecting Redis ConnectionPool")
+            try:
+                await _redis_pool.disconnect()
+            except RuntimeError as exc:
+                if "Event loop is closed" in str(exc):
+                    logger.debug("Skipping Redis pool disconnect on closed event loop")
+                else:
+                    raise
+    finally:
         _redis_client = None
-    if _redis_pool is not None:
-        logger.info("Disconnecting Redis ConnectionPool")
-        await _redis_pool.disconnect()
         _redis_pool = None
 
 

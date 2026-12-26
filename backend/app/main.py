@@ -849,9 +849,7 @@ async def _ensure_gemini_monitoring_cleaned(
         cfg_cols = {
             row[1]
             for row in (
-                await conn.execute(
-                    text("PRAGMA table_info(monitoring_configurations)")
-                )
+                await conn.execute(text("PRAGMA table_info(monitoring_configurations)"))
             ).all()
         }
         for col_name in (

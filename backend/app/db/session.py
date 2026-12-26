@@ -131,6 +131,7 @@ async def get_db_session() -> AsyncIterator[AsyncSession]:
 
 async def check_database_health(
     timeout_seconds: float = 3.0,
+    settings: Settings | None = None,
 ) -> tuple[bool, float, str | None]:
     """Probe PostgreSQL database connectivity using SELECT 1 with strict timeout.
 
@@ -139,7 +140,7 @@ async def check_database_health(
     """
     start_time = time.perf_counter()
     try:
-        engine = get_async_engine()
+        engine = get_async_engine(settings)
         async with asyncio.timeout(timeout_seconds):
             async with engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))
@@ -244,6 +245,13 @@ async def warm_db_pool(
         pool_size=target,
         database_url=cfg.async_database_url,
     )
+
+
+def reset_db_globals() -> None:
+    """Reset module-level database engine and sessionmaker singletons for tests."""
+    global _async_engine, _session_factory
+    _async_engine = None
+    _session_factory = None
 
 
 async def close_db_engine() -> None:

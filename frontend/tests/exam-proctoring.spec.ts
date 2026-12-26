@@ -70,7 +70,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         json: {
           id: STUDENT_ID,
           email: "student@exam.test",
-          full_name: "Nguyá»…n VÄƒn Thi",
+          full_name: "Nguyễn Văn Thi",
           roles: ["STUDENT"],
           permissions: ["profile:read", "assessment:read", "assessment:submit"],
           is_active: true,
@@ -128,7 +128,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: {
             id: ASSESSMENT_ID,
             course_id: COURSE_ID,
-            title: "Thi Cuá»‘i ká»³ Python",
+            title: "Thi Cuối kỳ Python",
             assessment_type: "EXAM",
             status: "PUBLISHED",
             time_limit_minutes: 45,
@@ -154,7 +154,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
           server_now: new Date().toISOString(),
           assessment_type: "EXAM",
-          assessment_title: "Thi Cuá»‘i ká»³ Python",
+          assessment_title: "Thi Cuối kỳ Python",
           require_camera: true,
           prevent_tab_switch: true,
           max_violations: 3,
@@ -163,10 +163,10 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           questions: [
             {
               id: Q1_ID,
-              question_text: "CÃ¢u 1: Python lÃ  ngÃ´n ngá»¯ gÃ¬?",
+              question_text: "Câu 1: Python là ngôn ngữ gì?",
               question_type: "SINGLE_CHOICE",
               points: 10,
-              options: [{ id: O1_ID, option_text: "ThÃ´ng dá»‹ch", position: 1 }],
+              options: [{ id: O1_ID, option_text: "Thông dịch", position: 1 }],
             },
           ],
         },
@@ -241,19 +241,19 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
 
     // 1. Questions are blocked behind mandatory camera gate when camera is denied
     await expect(page.getByTestId("mandatory-camera-gate")).toBeVisible()
-    await expect(page.getByText("CÃ¢u 1: Python lÃ  ngÃ´n ngá»¯ gÃ¬?")).toHaveCount(0)
+    await expect(page.getByText("Câu 1: Python là ngôn ngữ gì?")).toHaveCount(0)
 
     // Allow camera & retry -> questions appear, Pause/Stop hidden
     _allowCamera = true
     await page.evaluate(() => {
       ;(window as unknown as { __allowCam?: boolean }).__allowCam = true
     })
-    await page.getByRole("button", { name: /Má»Ÿ camera Ä‘á»ƒ lÃ m bÃ i/i }).click()
+    await page.getByRole("button", { name: /Mở camera để làm bài/i }).click()
 
-    await expect(page.getByText("CÃ¢u 1: Python lÃ  ngÃ´n ngá»¯ gÃ¬?")).toBeVisible()
+    await expect(page.getByText("Câu 1: Python là ngôn ngữ gì?")).toBeVisible()
     await expect(page.getByTestId("exam-violation-counter")).toHaveText(/0\/3/)
     await expect(
-      page.getByRole("button", { name: "Dá»«ng", exact: true }),
+      page.getByRole("button", { name: "Dừng", exact: true }),
     ).toHaveCount(0)
 
     // 2. Simulate 3 tab switches (using visibilityState + visibilitychange, spaced > 2000ms)
@@ -276,14 +276,14 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
     await expect(
       page.getByTestId("exam-violation-warning-dialog"),
     ).toBeVisible()
-    await expect(page.getByText(/Cáº£nh bÃ¡o vi pháº¡m láº§n 1\/3/i)).toBeVisible()
-    await page.getByRole("button", { name: /TÃ´i Ä‘Ã£ hiá»ƒu/i }).click()
+    await expect(page.getByText(/Cảnh báo vi phạm lần 1\/3/i)).toBeVisible()
+    await page.getByRole("button", { name: /Tôi đã hiểu/i }).click()
 
     // Wait past 2s dedup window for Strike 2
     await page.waitForTimeout(2100)
     await triggerTabSwitch()
-    await expect(page.getByText(/Cáº£nh bÃ¡o vi pháº¡m láº§n 2\/3/i)).toBeVisible()
-    await page.getByRole("button", { name: /TÃ´i Ä‘Ã£ hiá»ƒu/i }).click()
+    await expect(page.getByText(/Cảnh báo vi phạm lần 2\/3/i)).toBeVisible()
+    await page.getByRole("button", { name: /Tôi đã hiểu/i }).click()
 
     // Wait past 2s dedup window for Strike 3 -> immediate auto-submit & redirect
     await page.waitForTimeout(2100)
@@ -294,9 +294,9 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
     )
     await expect(page.getByTestId("auto-submitted-banner")).toBeVisible()
     await expect(
-      page.getByText(/BÃ i thi Ä‘Ã£ Ä‘Æ°á»£c há»‡ thá»‘ng tá»± Ä‘á»™ng ná»™p/i),
+      page.getByText(/Bài thi đã được hệ thống tự động nộp/i),
     ).toBeVisible()
-    await expect(page.getByText(/chuyá»ƒn tab trÃ¬nh duyá»‡t/i)).toBeVisible()
+    await expect(page.getByText(/chuyển tab trình duyệt/i)).toBeVisible()
     await expect(page.getByText(/MAX_VIOLATIONS_EXCEEDED/i)).toHaveCount(0)
   })
 
@@ -316,7 +316,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         json: {
           id: TEACHER_ID,
           email: "teacher@exam.test",
-          full_name: "TS. LÃª Minh",
+          full_name: "TS. Lê Minh",
           roles: ["TEACHER"],
           permissions: ["profile:read", "course:read", "assessment:read"],
           is_active: true,
@@ -331,9 +331,9 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         json: [
           {
             id: CLASS_ID,
-            name: "Lá»›p K65-CNTT",
+            name: "Lớp K65-CNTT",
             course_id: COURSE_ID,
-            course_title: "Python NÃ¢ng cao",
+            course_title: "Python Nâng cao",
             status: "PUBLISHED",
             student_count: 1,
           },
@@ -350,9 +350,9 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
               attempt_id: ATTEMPT_ID,
               session_id: SESSION_ID,
               student_id: STUDENT_ID,
-              student_name: "Nguyá»…n VÄƒn Thi",
+              student_name: "Nguyễn Văn Thi",
               assessment_id: ASSESSMENT_ID,
-              assessment_title: "Thi Cuá»‘i ká»³ Python",
+              assessment_title: "Thi Cuối kỳ Python",
               status: "ACTIVE",
               camera_state: "camera_stream_started",
               started_at: new Date().toISOString(),
@@ -370,7 +370,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
                 {
                   violation_number: 1,
                   violation_type: "TAB_SWITCH",
-                  detail: "Chuyá»ƒn sang tab khÃ¡c",
+                  detail: "Chuyển sang tab khác",
                   occurred_at: new Date().toISOString(),
                 },
               ],
@@ -393,27 +393,27 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
 
     const studentCard = page.getByTestId("live-exam-student-card").first()
     await expect(studentCard).toBeVisible()
-    await expect(studentCard.getByText("Nguyá»…n VÄƒn Thi")).toBeVisible()
-    await expect(studentCard.getByText("Vi pháº¡m: 1/3")).toBeVisible()
+    await expect(studentCard.getByText("Nguyễn Văn Thi")).toBeVisible()
+    await expect(studentCard.getByText("Vi phạm: 1/3")).toBeVisible()
     await expect(
-      studentCard.getByText(/Ãnh máº¯t: NhÃ¬n sang trÃ¡i/i),
+      studentCard.getByText(/Ánh mắt: Nhìn sang trái/i),
     ).toBeVisible()
-    await expect(studentCard.getByText(/CÄƒng tháº³ng \/ lo Ã¢u/i)).toBeVisible()
+    await expect(studentCard.getByText(/Căng thẳng \/ lo âu/i)).toBeVisible()
 
     await studentCard
-      .getByRole("button", { name: /Kiá»ƒm tra trá»±c tiáº¿p/i })
+      .getByRole("button", { name: /Kiểm tra trực tiếp/i })
       .click()
 
     const inspector = page.getByTestId("live-student-inspector-sheet")
     await expect(inspector).toBeVisible()
     await expect(
-      inspector.getByText("Kiá»ƒm tra Trá»±c tiáº¿p: Nguyá»…n VÄƒn Thi"),
+      inspector.getByText("Kiểm tra Trực tiếp: Nguyễn Văn Thi"),
     ).toBeVisible()
     await expect(
-      inspector.getByText(/Láº§n 1: Chuyá»ƒn tab trÃ¬nh duyá»‡t/i),
+      inspector.getByText(/Lần 1: Chuyển tab trình duyệt/i),
     ).toBeVisible()
     await expect(
-      inspector.getByPlaceholder(/Vui lÃ²ng nhÃ¬n tháº³ng/i),
+      inspector.getByPlaceholder(/Vui lòng nhìn thẳng/i),
     ).toBeVisible()
   })
 
@@ -490,7 +490,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: {
             id: STUDENT_ID,
             email: "student@exam.test",
-            full_name: "Nguyá»…n VÄƒn Thi",
+            full_name: "Nguyễn Văn Thi",
             roles: ["STUDENT"],
             permissions: [
               "profile:read",
@@ -553,7 +553,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
             json: {
               id: ASSESSMENT_ID,
               course_id: COURSE_ID,
-              title: "Thi Cuá»‘i ká»³ Python",
+              title: "Thi Cuối kỳ Python",
               assessment_type: "EXAM",
               status: "PUBLISHED",
               time_limit_minutes: 45,
@@ -580,7 +580,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
               expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
               server_now: new Date().toISOString(),
               assessment_type: "EXAM",
-              assessment_title: "Thi Cuá»‘i ká»³ Python",
+              assessment_title: "Thi Cuối kỳ Python",
               require_camera: true,
               prevent_tab_switch: true,
               max_violations: 3,
@@ -589,11 +589,11 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
               questions: [
                 {
                   id: Q1_ID,
-                  question_text: "CÃ¢u 1: Python lÃ  ngÃ´n ngá»¯ gÃ¬?",
+                  question_text: "Câu 1: Python là ngôn ngữ gì?",
                   question_type: "SINGLE_CHOICE",
                   points: 10,
                   options: [
-                    { id: O1_ID, option_text: "ThÃ´ng dá»‹ch", position: 1 },
+                    { id: O1_ID, option_text: "Thông dịch", position: 1 },
                   ],
                 },
               ],
@@ -676,7 +676,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: {
             id: TEACHER_ID,
             email: "teacher@exam.test",
-            full_name: "TS. LÃª Minh",
+            full_name: "TS. Lê Minh",
             roles: ["TEACHER"],
             permissions: ["profile:read", "course:read", "assessment:read"],
             is_active: true,
@@ -690,9 +690,9 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: [
             {
               id: CLASS_ID,
-              name: "Lá»›p K65-CNTT",
+              name: "Lớp K65-CNTT",
               course_id: COURSE_ID,
-              course_title: "Python NÃ¢ng cao",
+              course_title: "Python Nâng cao",
               status: "PUBLISHED",
               student_count: 1,
             },
@@ -708,9 +708,9 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
                 attempt_id: ATTEMPT_ID,
                 session_id: SESSION_ID,
                 student_id: STUDENT_ID,
-                student_name: "Nguyá»…n VÄƒn Thi",
+                student_name: "Nguyễn Văn Thi",
                 assessment_id: ASSESSMENT_ID,
-                assessment_title: "Thi Cuá»‘i ká»³ Python",
+                assessment_title: "Thi Cuối kỳ Python",
                 status: "ACTIVE",
                 camera_state: "camera_stream_started",
                 started_at: new Date().toISOString(),
@@ -800,13 +800,13 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         `/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`,
       )
       await expect(
-        studentPage.getByText("CÃ¢u 1: Python lÃ  ngÃ´n ngá»¯ gÃ¬?"),
+        studentPage.getByText("Câu 1: Python là ngôn ngữ gì?"),
       ).toBeVisible({ timeout: 15000 })
 
       await teacherPage.goto("/teacher?tab=proctoring")
       const card = teacherPage.getByTestId("live-exam-student-card").first()
       await expect(card).toBeVisible()
-      await card.getByRole("button", { name: /Kiá»ƒm tra trá»±c tiáº¿p/i }).click()
+      await card.getByRole("button", { name: /Kiểm tra trực tiếp/i }).click()
 
       const inspector = teacherPage.getByTestId("live-student-inspector-sheet")
       await expect(inspector).toBeVisible()
@@ -823,14 +823,14 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           { timeout: 15000 },
         )
         .toBe(true)
-      await expect(inspector.getByText("LIVE Â· HD")).toBeVisible()
+      await expect(inspector.getByText("LIVE · HD")).toBeVisible()
     } finally {
       await studentCtx.close()
       await teacherCtx.close()
     }
   })
 
-  test("Falls back to HTTP proctoring signaling when WebSocket is blocked and streams LIVE Â· HD + reminder", async ({
+  test("Falls back to HTTP proctoring signaling when WebSocket is blocked and streams LIVE · HD + reminder", async ({
     browser,
   }) => {
     const studentCtx = await browser.newContext({
@@ -936,7 +936,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: {
             id: STUDENT_ID,
             email: "student@exam.test",
-            full_name: "Nguyá»…n VÄƒn Thi HTTP",
+            full_name: "Nguyễn Văn Thi HTTP",
             roles: ["STUDENT"],
             permissions: ["profile:read", "course:read", "assessment:read"],
             is_active: true,
@@ -986,10 +986,10 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
               questions: [
                 {
                   id: "q-http-1",
-                  question_text: "CÃ¢u 1: HTTP fallback cÃ³ mÆ°á»£t khÃ´ng?",
+                  question_text: "Câu 1: HTTP fallback có mượt không?",
                   question_type: "MULTIPLE_CHOICE",
                   points: 10,
-                  options: [{ id: "o1", option_text: "CÃ³" }],
+                  options: [{ id: "o1", option_text: "Có" }],
                 },
               ],
               answers: [],
@@ -1130,7 +1130,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: {
             id: TEACHER_ID,
             email: "teacher@exam.test",
-            full_name: "TS. LÃª Minh HTTP",
+            full_name: "TS. Lê Minh HTTP",
             roles: ["TEACHER"],
             permissions: ["profile:read", "course:read", "assessment:read"],
             is_active: true,
@@ -1144,9 +1144,9 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: [
             {
               id: CLASS_ID,
-              name: "Lá»›p K65-CNTT",
+              name: "Lớp K65-CNTT",
               course_id: COURSE_ID,
-              course_title: "Python NÃ¢ng cao",
+              course_title: "Python Nâng cao",
               status: "PUBLISHED",
               student_count: 1,
             },
@@ -1162,7 +1162,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
                 attempt_id: ATTEMPT_ID,
                 session_id: SESSION_ID,
                 student_id: STUDENT_ID,
-                student_name: "Nguyá»…n VÄƒn Thi HTTP",
+                student_name: "Nguyễn Văn Thi HTTP",
                 assessment_id: ASSESSMENT_ID,
                 assessment_title: "Thi HTTP Fallback",
                 status: "ACTIVE",
@@ -1264,13 +1264,13 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         `/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`,
       )
       await expect(
-        studentPage.getByText("CÃ¢u 1: HTTP fallback cÃ³ mÆ°á»£t khÃ´ng?"),
+        studentPage.getByText("Câu 1: HTTP fallback có mượt không?"),
       ).toBeVisible({ timeout: 15000 })
 
       await teacherPage.goto("/teacher?tab=proctoring")
       const card = teacherPage.getByTestId("live-exam-student-card").first()
       await expect(card).toBeVisible()
-      await card.getByRole("button", { name: /Kiá»ƒm tra trá»±c tiáº¿p/i }).click()
+      await card.getByRole("button", { name: /Kiểm tra trực tiếp/i }).click()
 
       const inspector = teacherPage.getByTestId("live-student-inspector-sheet")
       await expect(inspector).toBeVisible()
@@ -1287,7 +1287,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           { timeout: 20000 },
         )
         .toBe(true)
-      await expect(inspector.getByText("LIVE Â· HD")).toBeVisible()
+      await expect(inspector.getByText("LIVE · HD")).toBeVisible()
       expect(wsBlockedCount).toBeGreaterThan(0)
     } finally {
       await studentCtx.close()
@@ -1449,10 +1449,10 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
               questions: [
                 {
                   id: "q-dedup-1",
-                  question_text: "CÃ¢u 1: Offer cÃ³ bá»‹ trÃ¹ng láº·p khÃ´ng?",
+                  question_text: "Câu 1: Offer có bị trùng lặp không?",
                   question_type: "SINGLE_CHOICE",
                   points: 10,
-                  options: [{ id: "o1", option_text: "KhÃ´ng" }],
+                  options: [{ id: "o1", option_text: "Không" }],
                 },
               ],
               answers: [],
@@ -1591,7 +1591,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: [
             {
               id: CLASS_ID,
-              name: "Lá»›p Dedup",
+              name: "Lớp Dedup",
               course_id: COURSE_ID,
               course_title: "Python",
               status: "PUBLISHED",
@@ -1704,13 +1704,13 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         `/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`,
       )
       await expect(
-        studentPage.getByText("CÃ¢u 1: Offer cÃ³ bá»‹ trÃ¹ng láº·p khÃ´ng?"),
+        studentPage.getByText("Câu 1: Offer có bị trùng lặp không?"),
       ).toBeVisible({ timeout: 15000 })
 
       await teacherPage.goto("/teacher?tab=proctoring")
       const card = teacherPage.getByTestId("live-exam-student-card").first()
       await expect(card).toBeVisible()
-      await card.getByRole("button", { name: /Kiá»ƒm tra trá»±c tiáº¿p/i }).click()
+      await card.getByRole("button", { name: /Kiểm tra trực tiếp/i }).click()
 
       const inspector = teacherPage.getByTestId("live-student-inspector-sheet")
       await expect(inspector).toBeVisible()
@@ -1730,7 +1730,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
 
       expect(teacherBootstrapFailures).toBe(1)
       expect(studentOfferCount).toBe(1)
-      await expect(inspector.getByText("LIVE Â· HD")).toBeVisible()
+      await expect(inspector.getByText("LIVE · HD")).toBeVisible()
     } finally {
       await studentCtx.close()
       await teacherCtx.close()
@@ -1891,10 +1891,10 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
               questions: [
                 {
                   id: Q1_ID,
-                  question_text: "CÃ¢u 1: Kiá»ƒm tra ICE disconnected?",
+                  question_text: "Câu 1: Kiểm tra ICE disconnected?",
                   question_type: "SINGLE_CHOICE",
                   points: 10,
-                  options: [{ id: O1_ID, option_text: "CÃ³", position: 1 }],
+                  options: [{ id: O1_ID, option_text: "Có", position: 1 }],
                 },
               ],
             },
@@ -1981,7 +1981,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: [
             {
               id: CLASS_ID,
-              name: "Lá»›p Disconnect",
+              name: "Lớp Disconnect",
               course_id: COURSE_ID,
               course_title: "Python",
               status: "PUBLISHED",
@@ -2067,14 +2067,14 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         `/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`,
       )
       await expect(
-        studentPage.getByText("CÃ¢u 1: Kiá»ƒm tra ICE disconnected?"),
+        studentPage.getByText("Câu 1: Kiểm tra ICE disconnected?"),
       ).toBeVisible({ timeout: 15000 })
 
       await teacherPage.goto("/teacher?tab=proctoring")
       await teacherPage
         .getByTestId("live-exam-student-card")
         .first()
-        .getByRole("button", { name: /Kiá»ƒm tra trá»±c tiáº¿p/i })
+        .getByRole("button", { name: /Kiểm tra trực tiếp/i })
         .click()
 
       const inspector = teacherPage.getByTestId("live-student-inspector-sheet")
@@ -2103,7 +2103,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         telemetry: { face_count: 9 },
       })
       await teacherPage.waitForTimeout(200)
-      await expect(inspector.getByText("9 khuÃ´n máº·t")).toHaveCount(0)
+      await expect(inspector.getByText("9 khuôn mặt")).toHaveCount(0)
 
       // Simulate transient ICE disconnected
       await teacherPage.evaluate(() => {
@@ -2151,7 +2151,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         inspector.getByTestId("proctor-reconnecting-overlay"),
       ).toHaveCount(0)
       await expect(liveVideo).toHaveAttribute("data-test-instance", "same-node")
-      await expect(inspector.getByText("LIVE Â· HD")).toBeVisible()
+      await expect(inspector.getByText("LIVE · HD")).toBeVisible()
     } finally {
       await studentCtx.close()
       await teacherCtx.close()
@@ -2320,10 +2320,10 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
               questions: [
                 {
                   id: Q1_ID,
-                  question_text: "CÃ¢u 1: Reload cÃ³ Ä‘á»•i session?",
+                  question_text: "Câu 1: Reload có đổi session?",
                   question_type: "SINGLE_CHOICE",
                   points: 10,
-                  options: [{ id: O1_ID, option_text: "CÃ³", position: 1 }],
+                  options: [{ id: O1_ID, option_text: "Có", position: 1 }],
                 },
               ],
             },
@@ -2401,7 +2401,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: [
             {
               id: CLASS_ID,
-              name: "Lá»›p Reload",
+              name: "Lớp Reload",
               course_id: COURSE_ID,
               course_title: "Python",
               status: "PUBLISHED",
@@ -2492,14 +2492,14 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         `/assessments/${ASSESSMENT_ID}/attempt/${ATTEMPT_ID}`,
       )
       await expect(
-        studentPage.getByText("CÃ¢u 1: Reload cÃ³ Ä‘á»•i session?"),
+        studentPage.getByText("Câu 1: Reload có đổi session?"),
       ).toBeVisible({ timeout: 15000 })
 
       await teacherPage.goto("/teacher?tab=proctoring")
       await teacherPage
         .getByTestId("live-exam-student-card")
         .first()
-        .getByRole("button", { name: /Kiá»ƒm tra trá»±c tiáº¿p/i })
+        .getByRole("button", { name: /Kiểm tra trực tiếp/i })
         .click()
 
       const inspector = teacherPage.getByTestId("live-student-inspector-sheet")
@@ -2510,7 +2510,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
       // Student reloads -> backend allocates SESSION_2 for the SAME ATTEMPT_ID
       await studentPage.reload()
       await expect(
-        studentPage.getByText("CÃ¢u 1: Reload cÃ³ Ä‘á»•i session?"),
+        studentPage.getByText("Câu 1: Reload có đổi session?"),
       ).toBeVisible({ timeout: 15000 })
 
       // Teacher's open Inspector auto-follows SESSION_2 on the next /live poll and resumes live video
@@ -2686,7 +2686,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
             questions: [
               {
                 id: Q1_ID,
-                question_text: `BÃ i thi cá»§a ${name}`,
+                question_text: `Bài thi của ${name}`,
                 question_type: "SINGLE_CHOICE",
                 points: 10,
                 options: [{ id: O1_ID, option_text: "OK", position: 1 }],
@@ -2745,7 +2745,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
       await setupStudent(
         s1Page,
         S1_ID,
-        "Sinh viÃªn Má»™t",
+        "Sinh viên Một",
         ATT1_ID,
         A1_ID,
         "#2563eb",
@@ -2753,7 +2753,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
       await setupStudent(
         s2Page,
         S2_ID,
-        "Sinh viÃªn Hai",
+        "Sinh viên Hai",
         ATT2_ID,
         A2_ID,
         "#dc2626",
@@ -2784,7 +2784,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
           json: [
             {
               id: CLASS_ID,
-              name: "Lá»›p Multi",
+              name: "Lớp Multi",
               course_id: COURSE_ID,
               course_title: "Python",
               status: "PUBLISHED",
@@ -2802,7 +2802,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
                 attempt_id: ATT1_ID,
                 session_id: A1_ID,
                 student_id: S1_ID,
-                student_name: "Sinh viÃªn Má»™t",
+                student_name: "Sinh viên Một",
                 assessment_id: ASSESSMENT_ID,
                 assessment_title: "Thi Multi",
                 status: "ACTIVE",
@@ -2821,7 +2821,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
                 attempt_id: ATT2_ID,
                 session_id: A2_ID,
                 student_id: S2_ID,
-                student_name: "Sinh viÃªn Hai",
+                student_name: "Sinh viên Hai",
                 assessment_id: ASSESSMENT_ID,
                 assessment_title: "Thi Multi",
                 status: "ACTIVE",
@@ -2892,10 +2892,10 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
 
       await s1Page.goto(`/assessments/${ASSESSMENT_ID}/attempt/${ATT1_ID}`)
       await s2Page.goto(`/assessments/${ASSESSMENT_ID}/attempt/${ATT2_ID}`)
-      await expect(s1Page.getByText("BÃ i thi cá»§a Sinh viÃªn Má»™t")).toBeVisible({
+      await expect(s1Page.getByText("Bài thi của Sinh viên Một")).toBeVisible({
         timeout: 15000,
       })
-      await expect(s2Page.getByText("BÃ i thi cá»§a Sinh viÃªn Hai")).toBeVisible({
+      await expect(s2Page.getByText("Bài thi của Sinh viên Hai")).toBeVisible({
         timeout: 15000,
       })
 
@@ -2905,12 +2905,12 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
 
       // Open Student 1
       await cards
-        .filter({ hasText: "Sinh viÃªn Má»™t" })
-        .getByRole("button", { name: /Kiá»ƒm tra trá»±c tiáº¿p/i })
+        .filter({ hasText: "Sinh viên Một" })
+        .getByRole("button", { name: /Kiểm tra trực tiếp/i })
         .click()
       const inspector = tPage.getByTestId("live-student-inspector-sheet")
       await expect(
-        inspector.getByText("Kiá»ƒm tra Trá»±c tiáº¿p: Sinh viÃªn Má»™t"),
+        inspector.getByText("Kiểm tra Trực tiếp: Sinh viên Một"),
       ).toBeVisible()
       await expect
         .poll(
@@ -2926,14 +2926,14 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
       await tPage.keyboard.press("Escape")
       await expect(inspector).toHaveCount(0)
       await cards
-        .filter({ hasText: "Sinh viÃªn Hai" })
-        .getByRole("button", { name: /Kiá»ƒm tra trá»±c tiáº¿p/i })
+        .filter({ hasText: "Sinh viên Hai" })
+        .getByRole("button", { name: /Kiểm tra trực tiếp/i })
         .click()
       await expect(
-        inspector.getByText("Kiá»ƒm tra Trá»±c tiáº¿p: Sinh viÃªn Hai"),
+        inspector.getByText("Kiểm tra Trực tiếp: Sinh viên Hai"),
       ).toBeVisible()
       await expect(
-        inspector.getByText("Kiá»ƒm tra Trá»±c tiáº¿p: Sinh viÃªn Má»™t"),
+        inspector.getByText("Kiểm tra Trực tiếp: Sinh viên Một"),
       ).toHaveCount(0)
       await expect
         .poll(
@@ -3071,7 +3071,7 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
         json: [
           {
             id: CLASS_ID,
-            name: "Lá»›p OfferID",
+            name: "Lớp OfferID",
             course_id: COURSE_ID,
             course_title: "Python",
             status: "PUBLISHED",
@@ -3226,11 +3226,11 @@ test.describe("Strict Exam Proctoring & Teacher Live Inspector", () => {
 
     await page.goto("/teacher?tab=proctoring")
     const card = page.getByTestId("live-exam-student-card").first()
-    await card.getByRole("button", { name: /Kiá»ƒm tra trá»±c tiáº¿p/i }).click()
+    await card.getByRole("button", { name: /Kiểm tra trực tiếp/i }).click()
     const inspector = page.getByTestId("live-student-inspector-sheet")
     await expect(
       inspector.getByText(
-        "ÄÃ£ nháº­n tÃ­n hiá»‡u tá»« sinh viÃªn, Ä‘ang thiáº¿t láº­p luá»“ng video (ICE/TURN)...",
+        "Đã nhận tín hiệu từ sinh viên, đang thiết lập luồng video (ICE/TURN)...",
       ),
     ).toBeVisible({ timeout: 10000 })
 

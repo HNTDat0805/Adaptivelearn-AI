@@ -371,6 +371,7 @@ export function LessonLearningPage() {
                       preload="metadata"
                       className="h-full w-full"
                     >
+                      <track kind="captions" />
                       Trình duyệt của bạn không hỗ trợ phát video.
                     </video>
                   ) : isExternal && isDirectVideoUrl(rawPath) ? (
@@ -380,6 +381,7 @@ export function LessonLearningPage() {
                       preload="metadata"
                       className="h-full w-full"
                     >
+                      <track kind="captions" />
                       Trình duyệt của bạn không hỗ trợ phát video.
                     </video>
                   ) : isExternal ? (

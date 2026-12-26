@@ -16,7 +16,8 @@ from backend.app.core.authorization import (
     SystemRole,
 )
 from backend.app.core.config import Settings, get_settings
-from backend.app.infrastructure.redis import reset_in_memory_redis
+from backend.app.db.session import reset_db_globals
+from backend.app.infrastructure.redis import reset_redis_globals
 from backend.app.main import create_app
 
 
@@ -73,11 +74,13 @@ async def ensure_default_rbac_permissions(db: object) -> None:
 @pytest.fixture(autouse=True)
 def isolate_test_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Isolate tests from local .env files, ambient env vars, and Redis state."""
-    reset_in_memory_redis()
+    reset_redis_globals()
+    reset_db_globals()
     get_settings.cache_clear()
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     yield
-    reset_in_memory_redis()
+    reset_redis_globals()
+    reset_db_globals()
     get_settings.cache_clear()
 
 

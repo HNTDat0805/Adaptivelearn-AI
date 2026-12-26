@@ -32,8 +32,7 @@ def upgrade() -> None:
 
     if "monitoring_configurations" in existing_tables:
         cols = {
-            col["name"]
-            for col in inspector.get_columns("monitoring_configurations")
+            col["name"] for col in inspector.get_columns("monitoring_configurations")
         }
         to_drop = [
             name
@@ -57,8 +56,7 @@ def downgrade() -> None:
 
     if "monitoring_configurations" in existing_tables:
         cols = {
-            col["name"]
-            for col in inspector.get_columns("monitoring_configurations")
+            col["name"] for col in inspector.get_columns("monitoring_configurations")
         }
         with op.batch_alter_table("monitoring_configurations") as batch_op:
             if "gemini_analysis_enabled" not in cols:
@@ -159,4 +157,3 @@ def downgrade() -> None:
             "gemini_analyses",
             ["status", "created_at"],
         )
-

@@ -1383,7 +1383,9 @@ export function useClassroomWebRTC({
         }
         return true
       } catch (err) {
-        setMediaError(formatMediaError(err, "Không thể bật Microphone.", "Micro"))
+        setMediaError(
+          formatMediaError(err, "Không thể bật Microphone.", "Micro"),
+        )
         return false
       } finally {
         micToggleInFlightRef.current = false
@@ -1446,9 +1448,7 @@ export function useClassroomWebRTC({
         } catch (primaryErr) {
           lastErr = primaryErr
           const errName =
-            primaryErr &&
-            typeof primaryErr === "object" &&
-            "name" in primaryErr
+            primaryErr && typeof primaryErr === "object" && "name" in primaryErr
               ? String((primaryErr as { name: string }).name)
               : ""
           if (

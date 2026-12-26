@@ -57,7 +57,7 @@ async def get_ready(
 ) -> ReadyResponse:
     """Readiness probe reporting component initialization and connectivity status."""
     # Execute subsystem connectivity probes concurrently
-    db_task = check_database_health(timeout_seconds=3.0)
+    db_task = check_database_health(timeout_seconds=3.0, settings=settings)
     redis_task = redis_service.health_check(timeout_seconds=3.0)
     storage_task = storage_service.health_check(timeout_seconds=3.0)
 
