@@ -1409,7 +1409,10 @@ class MonitoringService:
                     mon_session.client_metadata = updated_client_meta
 
                 if saved_signals:
-                    selected_specs = self._select_realtime_anomaly_specs(saved_signals)
+                    selected_specs = self._select_realtime_anomaly_specs(
+                        saved_signals,
+                        is_classroom=(mon_session.classroom_session_id is not None),
+                    )
                     (
                         ws_classroom_events,
                         ws_teacher_events,
@@ -1643,8 +1646,13 @@ class MonitoringService:
     def _select_realtime_anomaly_specs(
         self,
         saved_signals: list[ObservationSignal],
+        *,
+        is_classroom: bool = False,
     ) -> list[tuple[ObservationSignal, tuple[str, str, str, str]]]:
         """Collect at most one representative neutral alert spec per category."""
+        context_phrase = "trong buổi học" if is_classroom else "trong lúc làm bài"
+        window_phrase = "cửa sổ buổi học" if is_classroom else "cửa sổ làm bài"
+
         multi_face_spec = (
             "multi_face",
             AlertSeverity.HIGH.value,
@@ -1656,7 +1664,7 @@ class MonitoringService:
             "camera_off",
             AlertSeverity.HIGH.value,
             "{name}: tắt cam",
-            "{name} đang tắt camera hoặc camera chưa được bật trong buổi học.",
+            f"{{name}} đang tắt camera hoặc camera chưa được bật {context_phrase}.",
         )
         camera_unavailable_spec = (
             "camera_unavailable",
@@ -1705,7 +1713,7 @@ class MonitoringService:
             "tab_switch",
             AlertSeverity.MEDIUM.value,
             "{name}: chuyển cửa sổ / tab trình duyệt",
-            "{name} vừa rời cửa sổ buổi học hoặc chuyển sang tab khác.",
+            f"{{name}} vừa rời {window_phrase} hoặc chuyển sang tab khác.",
         )
         mouth_activity_spec = (
             "mouth_activity",
@@ -1758,10 +1766,15 @@ class MonitoringService:
             SignalType.PROLONGED_EYE_CLOSURE.value: eye_closure_spec,
             SignalType.TAB_SWITCH.value: tab_switch_spec,
             SignalType.WINDOW_BLUR.value: tab_switch_spec,
-            SignalType.MOUTH_ACTIVITY_DETECTED.value: mouth_activity_spec,
-            SignalType.EXAM_VIOLATION_WARNING.value: exam_violation_spec,
-            SignalType.EXAM_AUTO_SUBMITTED.value: exam_auto_submit_spec,
         }
+        if not is_classroom:
+            alert_specs.update(
+                {
+                    SignalType.MOUTH_ACTIVITY_DETECTED.value: mouth_activity_spec,
+                    SignalType.EXAM_VIOLATION_WARNING.value: exam_violation_spec,
+                    SignalType.EXAM_AUTO_SUBMITTED.value: exam_auto_submit_spec,
+                }
+            )
 
         ordered = sorted(saved_signals, key=lambda s: _as_utc(s.timestamp))
         by_category: dict[str, tuple[ObservationSignal, tuple[str, str, str, str]]] = {}
@@ -1781,12 +1794,16 @@ class MonitoringService:
                 and meta.get("sub_category") == "head_down"
             ):
                 spec = head_down_spec
-            elif sig.signal_type == SignalType.FACIAL_EXPRESSION_DETECTED.value:
+            elif (
+                not is_classroom
+                and sig.signal_type == SignalType.FACIAL_EXPRESSION_DETECTED.value
+            ):
                 expr_val = (sig.signal_value or "").strip().lower()
                 if expr_val not in {"", "neutral", "neutral_focused"}:
                     spec = facial_expression_spec
             elif (
-                sig.signal_type == SignalType.POSSIBLE_OFF_SCREEN_GAZE.value
+                not is_classroom
+                and sig.signal_type == SignalType.POSSIBLE_OFF_SCREEN_GAZE.value
                 and (sig.signal_value or "").strip().lower() == "repeated_side_glances"
             ):
                 spec = gaze_glance_spec
@@ -1807,9 +1824,13 @@ class MonitoringService:
     def _select_realtime_anomaly_spec(
         self,
         saved_signals: list[ObservationSignal],
+        *,
+        is_classroom: bool = False,
     ) -> tuple[ObservationSignal, tuple[str, str, str, str]] | None:
         """Pick the highest-severity anomaly or attention signal in a saved batch."""
-        specs = self._select_realtime_anomaly_specs(saved_signals)
+        specs = self._select_realtime_anomaly_specs(
+            saved_signals, is_classroom=is_classroom
+        )
         if not specs:
             return None
         priority_rank = {

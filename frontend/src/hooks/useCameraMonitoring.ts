@@ -796,10 +796,14 @@ export function useCameraMonitoring({
         return
       }
 
-      const effectiveCfg: MediaPipeMonitoringConfig =
-        capReport.performanceTier === "constrained"
+      const effectiveCfg: MediaPipeMonitoringConfig = {
+        ...(capReport.performanceTier === "constrained"
           ? { ...cfg, processingFps: capReport.recommendedFps }
-          : cfg
+          : cfg),
+        monitoringContext: classroomSessionId
+          ? "ONLINE_CLASSROOM"
+          : "ASSESSMENT_ATTEMPT",
+      }
 
       if (capReport.performanceTier === "constrained") {
         queueSignal({
@@ -887,7 +891,7 @@ export function useCameraMonitoring({
         setModelInitError(msg)
       }
     },
-    [queueSignal, queueSignals],
+    [classroomSessionId, queueSignal, queueSignals],
   )
 
   const acquireCameraStream = useCallback(async (): Promise<{

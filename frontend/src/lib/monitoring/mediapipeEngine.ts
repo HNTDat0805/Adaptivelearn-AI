@@ -1871,15 +1871,22 @@ export function evaluateFaceFrame(
       next.lastOffScreenEmitAtMs = nowMs
     }
 
-    // Track repeated side/off-screen eye glances over a 15-second rolling window
-    const recentGlances = prev.offScreenGlanceTimestampsMs.filter(
-      (t) => nowMs - t <= 15000,
-    )
-    if (hysteresisConfirmed && prev.offScreenConsecutiveFrames < gazeHyst) {
+    const isExamContext = config.monitoringContext !== "ONLINE_CLASSROOM"
+
+    // Track repeated side/off-screen eye glances over a 15-second rolling window (exam only)
+    const recentGlances = isExamContext
+      ? prev.offScreenGlanceTimestampsMs.filter((t) => nowMs - t <= 15000)
+      : []
+    if (
+      isExamContext &&
+      hysteresisConfirmed &&
+      prev.offScreenConsecutiveFrames < gazeHyst
+    ) {
       recentGlances.push(nowMs)
     }
     next.offScreenGlanceTimestampsMs = recentGlances
     if (
+      isExamContext &&
       recentGlances.length >= 3 &&
       nowMs - prev.lastRapidGlanceEmitAtMs >= 10000
     ) {
@@ -1941,8 +1948,11 @@ export function evaluateFaceFrame(
     }
   }
 
-  // Evaluate mouth movement (talking/whispering) & sustained non-neutral facial expression
-  if (facialExpression.available) {
+  // Evaluate mouth movement (talking/whispering) & sustained non-neutral facial expression (exam only)
+  if (
+    config.monitoringContext !== "ONLINE_CLASSROOM" &&
+    facialExpression.available
+  ) {
     const recentMouthTransitions = prev.mouthTransitionTimestampsMs.filter(
       (t) => nowMs - t <= 8000,
     )

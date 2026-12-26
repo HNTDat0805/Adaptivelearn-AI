@@ -6,6 +6,7 @@
 
 export interface MediaPipeMonitoringConfig {
   enabled: boolean
+  monitoringContext?: "ONLINE_CLASSROOM" | "ASSESSMENT_ATTEMPT"
   modelAssetPath: string
   modelFallbackAssetPath: string
   wasmBasePath: string
@@ -95,6 +96,7 @@ function readEnvBoolean(key: string, fallback: boolean): boolean {
 export function getDefaultMediaPipeConfig(): MediaPipeMonitoringConfig {
   return {
     enabled: readEnvBoolean("VITE_MEDIAPIPE_ENABLED", true),
+    monitoringContext: "ASSESSMENT_ATTEMPT",
     modelAssetPath: readEnvString(
       "VITE_MEDIAPIPE_MODEL_PATH",
       "/models/face_landmarker.task",

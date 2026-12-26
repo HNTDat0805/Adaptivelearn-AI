@@ -665,6 +665,88 @@ async def test_ai_gaze_expression_and_mouth_alerts(
         assert "mouth_activity" in categories
 
 
+def test_realtime_anomaly_specs_separate_classroom_and_exam_contexts() -> None:
+    """Online classroom must suppress exam-only alerts and use classroom wording."""
+    from datetime import timedelta
+
+    from backend.app.models.monitoring import ObservationSignal
+    from backend.app.services.monitoring.service import MonitoringService
+
+    now = datetime.now(UTC)
+    sid = uuid.uuid4()
+    uid = uuid.uuid4()
+    signals = [
+        ObservationSignal(
+            session_id=sid,
+            student_id=uid,
+            signal_type=SignalType.MOUTH_ACTIVITY_DETECTED.value,
+            signal_value="talking_or_whispering",
+            confidence=0.9,
+            timestamp=now,
+        ),
+        ObservationSignal(
+            session_id=sid,
+            student_id=uid,
+            signal_type=SignalType.FACIAL_EXPRESSION_DETECTED.value,
+            signal_value="anxious_tense",
+            confidence=0.85,
+            timestamp=now + timedelta(seconds=1),
+        ),
+        ObservationSignal(
+            session_id=sid,
+            student_id=uid,
+            signal_type=SignalType.POSSIBLE_OFF_SCREEN_GAZE.value,
+            signal_value="repeated_side_glances",
+            confidence=0.88,
+            timestamp=now + timedelta(seconds=2),
+        ),
+        ObservationSignal(
+            session_id=sid,
+            student_id=uid,
+            signal_type=SignalType.CAMERA_DISABLED.value,
+            signal_value="camera_disabled",
+            confidence=1.0,
+            timestamp=now + timedelta(seconds=3),
+        ),
+        ObservationSignal(
+            session_id=sid,
+            student_id=uid,
+            signal_type=SignalType.TAB_SWITCH.value,
+            signal_value="hidden",
+            confidence=1.0,
+            timestamp=now + timedelta(seconds=4),
+        ),
+        ObservationSignal(
+            session_id=sid,
+            student_id=uid,
+            signal_type=SignalType.EXAM_VIOLATION_WARNING.value,
+            signal_value="TAB_SWITCH",
+            confidence=1.0,
+            timestamp=now + timedelta(seconds=5),
+        ),
+    ]
+
+    svc = MonitoringService.__new__(MonitoringService)
+    class_specs = svc._select_realtime_anomaly_specs(signals, is_classroom=True)
+    class_by_cat = {spec[0]: spec for _, spec in class_specs}
+    assert "mouth_activity" not in class_by_cat
+    assert "facial_expression" not in class_by_cat
+    assert "gaze_glance" not in class_by_cat
+    assert "exam_violation" not in class_by_cat
+    assert "trong buổi học" in class_by_cat["camera_off"][3]
+    assert "trong lúc làm bài" not in class_by_cat["camera_off"][3]
+    assert "cửa sổ buổi học" in class_by_cat["tab_switch"][3]
+
+    exam_specs = svc._select_realtime_anomaly_specs(signals, is_classroom=False)
+    exam_by_cat = {spec[0]: spec for _, spec in exam_specs}
+    assert "mouth_activity" in exam_by_cat
+    assert "facial_expression" in exam_by_cat
+    assert "gaze_glance" in exam_by_cat
+    assert "exam_violation" in exam_by_cat
+    assert "trong lúc làm bài" in exam_by_cat["camera_off"][3]
+    assert "cửa sổ làm bài" in exam_by_cat["tab_switch"][3]
+
+
 def test_teacher_live_proctor_inspect_websocket_relay(
     proctoring_env: dict[str, Any],
 ) -> None:
